@@ -36,6 +36,18 @@ Full 104-row audited breakdown: [capability-inventory.md](docs/reference/capabil
 - Once V5 is installed, routine OTA updates (`deploy.py`) and returning to stock (`v5trip.py to-stock`) require **no** serial connection.
 - V5 does **not** redistribute vendor firmware, bootloader/modem images, or per-device Wi-Fi calibration blobs.
 
+## First-boot access
+
+Connect your computer by Ethernet to the **lower 1G LAN port** on the back of the CPE (recommended for initial setup and management).
+
+| Item | Default / Behavior |
+|---|---|
+| **Web UI** | `https://192.168.9.1/` (LAN `br-lan`; self-signed cert) · USB-C OOB `169.254.9.1` (`usb0`) |
+| **Web UI initial password** | `v5gw-first` — you are required to change it on first sign-in (see [gui-access.md](docs/runbooks/gui-access.md)) |
+| **SSH** | `root@192.168.9.1`, key-only (no default password); stage your public key at `/data/v5/etc/authorized_keys` or add it in the Web UI |
+| **Default Wi-Fi SSID** | Main (2.4 / 5 GHz): `V5-WiFi` · Guest (2.4 GHz): `V5-WiFi-Guest` |
+| **Default Wi-Fi password** | No fixed password — a random 16-character alphanumeric passphrase is generated on first boot into `/data/v5/secrets/wifi_psk` and `/data/v5/secrets/wifi_guest_psk` (`0600`). Set your own passphrase in the Web UI over wired LAN/USB (or read it via SSH) |
+
 ## Quick start
 
 ### 1. Run host checks

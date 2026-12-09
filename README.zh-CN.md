@@ -36,6 +36,18 @@
 - 刷入 V5 之后，日常 OTA 升级（`deploy.py`）与有线切回原厂（`v5trip.py to-stock`）**均不再需要连接串口**。
 - 本仓库**不分发**原厂固件、Bootloader/Modem 镜像或单机 Wi-Fi 校准数据。
 
+## 首次接入
+
+建议将电脑网线连接至设备背面**下方的 1G LAN 口**进行首次配置与日常管理。
+
+| 项目 | 默认值 / 行为说明 |
+|---|---|
+| **Web 管理界面** | `https://192.168.9.1/`（LAN `br-lan`，自签名证书）· USB-C OOB `169.254.9.1`（`usb0`） |
+| **Web UI 初始密码** | `v5gw-first` — 首次登录强制修改密码（详见 [gui-access.md](docs/runbooks/gui-access.md)） |
+| **SSH 接入** | `root@192.168.9.1`，仅公钥认证（无默认密码）；请将公钥写入 `/data/v5/etc/authorized_keys` 或在 Web UI 中配置 |
+| **默认 Wi-Fi SSID** | 主网络（2.4 / 5 GHz 合一）：`V5-WiFi` · 访客网络（2.4 GHz）：`V5-WiFi-Guest` |
+| **默认 Wi-Fi 密码** | 无固定默认密码 — 首次启动自动随机生成 16 位小写字母+数字，写入 `/data/v5/secrets/wifi_psk` 与 `/data/v5/secrets/wifi_guest_psk`（`0600`）；请通过有线 LAN/USB 登录 Web UI 重新设置（或经 SSH 查看） |
+
 ## 快速开始
 
 ### 1. 运行宿主机门禁检查
