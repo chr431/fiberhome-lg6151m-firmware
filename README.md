@@ -56,7 +56,7 @@ Follow [first-image.md](docs/runbooks/first-image.md) to fetch the hash-pinned o
 
 ### 3. Verify a release
 
-Beta and later releases are signed with the SSH release key `v5-release-2026` (fingerprint `SHA256:Wc/lFzU43zafPnmHkMtYc1Fo3CB09Xj4Bu7F6bahCbA`). Verify any downloaded release against `manifest.json` and `SHA256SUMS`:
+Beta and later releases are signed with the SSH release key `v5-release-2026` (fingerprint `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk`). Verify any downloaded release against `manifest.json` and `SHA256SUMS`:
 
 ```bash
 python3 tools/verify_release.py --dir releases/<version>

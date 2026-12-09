@@ -9,7 +9,7 @@
   items in [V5_PARITY_MATRIX.md](V5_PARITY_MATRIX.md) are closed (`0` open at the
   Beta functional gate). Release signing ([ADR-0058](../adr/0058-release-signing.md),
   [release-signing.md](release-signing.md)) is active with public identity
-  `v5-release-2026` (`SHA256:Wc/lFzU43zafPnmHkMtYc1Fo3CB09Xj4Bu7F6bahCbA`) in
+  `v5-release-2026` (`SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk`) in
   [release_allowed_signers](release_allowed_signers). Release images (`profile=prod`)
   carry no baked SSH login keys; operator keys are placed at
   `/data/v5/etc/authorized_keys` (or managed through the GUI **SSH access** page)

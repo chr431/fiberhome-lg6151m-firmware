@@ -6,4 +6,4 @@
 # v5-release-2026: the beta+ release identity. It signs both the annotated
 # v* tag (Git matches chr431@users.noreply.github.com) and manifest.json
 # (namespace v5-release, principal release@v5). Generated 2026-12-08.
-release@v5,chr431@users.noreply.github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBEycp26LaEIq0nKGyHPzy8vRtjfFfcuOHoS3uJIlPTz v5-release-2026
+release@v5,chr431@users.noreply.github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN+hWoMoGll4fICo3R29zdX5C/a2hugIjdyqAOrHJtu8 v5-release-2026

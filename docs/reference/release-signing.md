@@ -10,7 +10,7 @@
 signs `manifest.json`, `v5check --release` requires the signature for beta and
 later, and `verify_release.py` is the user verifier. The `release_ed25519` key
 was generated on 2026-12-08 (`v5-release-2026`,
-`SHA256:Wc/lFzU43zafPnmHkMtYc1Fo3CB09Xj4Bu7F6bahCbA`); its public half is in
+`SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk`); its public half is in
 `release_allowed_signers` for `release@v5` and the tagger principal, and its
 private half is kept passphrase-protected offline/under `_local/keys/`.
 `5.0.0-beta.1` is the first signed public release target.
@@ -70,7 +70,7 @@ Current release identity:
 
 | name | fingerprint | generated | custodian |
 |---|---|---|---|
-| `v5-release-2026` | `SHA256:Wc/lFzU43zafPnmHkMtYc1Fo3CB09Xj4Bu7F6bahCbA` | 2026-12-08 | Lead |
+| `v5-release-2026` | `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk` | 2026-12-08 | Lead |
 
 The release key is Ed25519, passphrase-protected, and backed up in the
 encrypted archive ([key-custody.md](key-custody.md)). It is never copied into
@@ -247,7 +247,7 @@ Offline machine or a live USB. `ssh-keygen -t ed25519 -a 100`. Record:
 - archive digest after the backup is updated.
 
 Recorded at the 2026-12-08 ceremony: `v5-release-2026`,
-`SHA256:Wc/lFzU43zafPnmHkMtYc1Fo3CB09Xj4Bu7F6bahCbA`, custodian Lead.
+`SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk`, custodian Lead.
 
 ### 9.2 Custody
 

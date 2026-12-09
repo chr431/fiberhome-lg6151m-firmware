@@ -56,7 +56,7 @@ make check
 
 ### 3. 验证发布包签名
 
-Beta 及后续版本均使用 SSH 发布密钥 `v5-release-2026` 签名（指纹 `SHA256:Wc/lFzU43zafPnmHkMtYc1Fo3CB09Xj4Bu7F6bahCbA`）。可使用如下命令校验 `manifest.json` 与 `SHA256SUMS`：
+Beta 及后续版本均使用 SSH 发布密钥 `v5-release-2026` 签名（指纹 `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk`）。可使用如下命令校验 `manifest.json` 与 `SHA256SUMS`：
 
 ```bash
 python3 tools/verify_release.py --dir releases/<version>

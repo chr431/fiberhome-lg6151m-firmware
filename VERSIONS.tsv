@@ -1,1 +1,4 @@
 path	version	kind	target	sha256	source	notes
+out/release-5.0.0-beta.1/rootfs-5.0.0-beta.1.squashfs	5.0.0-beta.1	rootfs	slot-a/b (p26/p39)	9a0ecbd79cb249f1b638ee5d54155ed6aac8649609cb5124f6282f0c38d76df2	5d4f36bd5e01ecb16f58c894027a815b49992587	From-zero bit-for-bit reproducible rootfs (open-source /vendor/etc/md)
+out/release-5.0.0-beta.1/boot-g26.img	5.0.0-beta.1	boot	slot-a/b (p25/p38)	f2c50ed4ea350689d2ccb88b22db7770ade4bbe34be2526879d03b1da8649398	g26	MTK-signed g26 kernel boot image
+out/release-5.0.0-beta.1/update-5.0.0-beta.1.v5u	5.0.0-beta.1	bundle	v5.update.v2	45ded71a89ba8b86eb4907e80043158567976a25964c0a08618caf14acdf5b2f	5d4f36bd5e01ecb16f58c894027a815b49992587	Signed symmetric A/B OTA update bundle

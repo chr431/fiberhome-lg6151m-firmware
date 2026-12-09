@@ -25,4 +25,4 @@ Report vulnerabilities privately through **GitHub Security Advisories** (**Secur
 
 ## Verifying releases
 
-Public releases (`5.0.0-beta.1` onward) are signed with the SSH release key `v5-release-2026`, fingerprint `SHA256:Wc/lFzU43zafPnmHkMtYc1Fo3CB09Xj4Bu7F6bahCbA`. See [docs/reference/release-signing.md](docs/reference/release-signing.md) and `tools/verify_release.py` for offline verification instructions.
+Public releases (`5.0.0-beta.1` onward) are signed with the SSH release key `v5-release-2026`, fingerprint `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk`. See [docs/reference/release-signing.md](docs/reference/release-signing.md) and `tools/verify_release.py` for offline verification instructions.

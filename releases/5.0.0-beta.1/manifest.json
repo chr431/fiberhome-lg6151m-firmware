@@ -1,0 +1,88 @@
+{
+  "artifacts": [
+    {
+      "bytes": 13,
+      "path": "VERSION",
+      "sha256": "3024ad0d638605bbf607fb36c769bca76ce43972e2c9a3668acf582b998aa9bc"
+    },
+    {
+      "bytes": 2330,
+      "path": "CHANGELOG.md",
+      "sha256": "c60e5dfac8d895a20a04c2cd6bbde49b18b2c33566b55ddcbe6e470ec5ebe9c4"
+    },
+    {
+      "bytes": 3026,
+      "path": "docs/releases/v5.0.0-beta.1.md",
+      "sha256": "783116c3132ca9d372efc9940c8cf1d08a1b7e27593f16abe71665c41dd990cf"
+    },
+    {
+      "bytes": 15349,
+      "path": "releases/5.0.0-beta.1/sbom.spdx.json",
+      "sha256": "ec46f4f5a962be5d8ca9e2f69e0141b595d4799f3bbc9d5d83281905571ad50c"
+    }
+  ],
+  "boot_unsigned_bytes": 10100736,
+  "boot_unsigned_sha256": "824beb6d30bde7d6e01bec3893fb15ae0390522e278d622b89e9d958874040e2",
+  "commit": "5d4f36bd5e01ecb16f58c894027a815b49992587",
+  "created_at": "2026-12-09T12:33:14Z",
+  "deploy_artifacts": [
+    {
+      "bytes": 21221376,
+      "kind": "rootfs",
+      "notes": "From-zero bit-for-bit reproducible rootfs (open-source /vendor/etc/md)",
+      "observed_bytes": 21221376,
+      "path": "rootfs-5.0.0-beta.1.squashfs",
+      "redistributable": "unknown",
+      "sha256": "9a0ecbd79cb249f1b638ee5d54155ed6aac8649609cb5124f6282f0c38d76df2",
+      "source": "5d4f36bd5e01ecb16f58c894027a815b49992587",
+      "target": "slot-a/b (p26/p39)",
+      "verified": true,
+      "version": "5.0.0-beta.1"
+    },
+    {
+      "bytes": null,
+      "kind": "boot",
+      "notes": "MTK-signed g26 kernel boot image",
+      "path": "boot-g26.img",
+      "redistributable": "unknown",
+      "sha256": "f2c50ed4ea350689d2ccb88b22db7770ade4bbe34be2526879d03b1da8649398",
+      "source": "g26",
+      "target": "slot-a/b (p25/p38)",
+      "verified": false,
+      "version": "5.0.0-beta.1"
+    },
+    {
+      "bytes": null,
+      "kind": "bundle",
+      "notes": "Signed symmetric A/B OTA update bundle",
+      "path": "update-5.0.0-beta.1.v5u",
+      "redistributable": "unknown",
+      "sha256": "45ded71a89ba8b86eb4907e80043158567976a25964c0a08618caf14acdf5b2f",
+      "source": "5d4f36bd5e01ecb16f58c894027a815b49992587",
+      "target": "v5.update.v2",
+      "verified": false,
+      "version": "5.0.0-beta.1"
+    }
+  ],
+  "flashable": true,
+  "floor": "5.0.0-beta.1",
+  "kind": "First public beta release (from-zero reproducible full image)",
+  "locks": {
+    "firmware.lock": "08bee3dfbee50b6f6cf1e0e488ba176334c5dd9d83134aba4161aad93b9e77d4",
+    "sources.lock": "67847d56836163cee4937150f184356961d2f3d344cf335926a34f837e91ea9f",
+    "toolchain.lock": "9ce692e653769b0b10d4fadbade134245bfc34998eef24bd64b5c58dfe66c3f2"
+  },
+  "manifest_sha256": "431f73f241bba485e6f2f7cbd421608242a4810d116aa86ac2051780ebd3010c",
+  "notes": "From-zero bit-for-bit reproducible rootfs, signed g26 boot, and symmetric A/B OTA bundle",
+  "release_key": {
+    "fingerprint": "SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk",
+    "namespace": "v5-release",
+    "principal": "release@v5",
+    "scheme": "ssh-ed25519"
+  },
+  "sbom_sha256": "ec46f4f5a962be5d8ca9e2f69e0141b595d4799f3bbc9d5d83281905571ad50c",
+  "schema": "v5.release.v2",
+  "signature": "manifest signed; tag not created",
+  "tag": "v5.0.0-beta.1",
+  "version": "5.0.0-beta.1"
+}
