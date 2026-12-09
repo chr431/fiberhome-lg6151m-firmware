@@ -79,6 +79,12 @@ tests/unit/      host unit tests and real-time contract suites
 
 External source trees (kernel, OpenWrt, BusyBox) and local secrets/backups live under `_local/` (gitignored).
 
+## Disclaimer
+
+- **Independent project**: This is an independent, community-developed open-source project and is not affiliated with, endorsed by, or supported by FiberHome, MediaTek, or any mobile network operator.
+- **Use at your own risk**: This firmware and its tooling are provided **"as is"**, without warranty of any kind (see [LICENSE](LICENSE)). Opening the chassis, soldering UART headers, or flashing unofficial firmware may void your manufacturer warranty and carries a risk of hardware damage, bricking, or data loss. You assume full responsibility for any actions taken on your device.
+- **Regulatory & compliance**: You are solely responsible for ensuring that device operation, radio emissions, frequency bands, and network usage comply with applicable local laws, RF regulations, and carrier terms of service. Modified firmware is not Wi-Fi CERTIFIED or carrier-certified.
+
 ## Safety, contributing & license
 
 - **A/B safety boundaries**: Active rootfs and B0 partitions are read-only; routine updates touch only the inactive slot (`p38`/`p39` from A, `p25`/`p26` from B). `bootctrl` is written solely via `/dev/mmcblk0p1` offset 2061, and `TRY` flags are cleared only after the four-fold rootfs gate passes (`S98v5boot`).
