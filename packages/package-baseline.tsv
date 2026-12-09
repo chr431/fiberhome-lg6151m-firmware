@@ -1,0 +1,16 @@
+name	version_or_pin	source	status	consumer	notes
+busybox	1.36.1	sources.lock	built	all services	config configs/busybox/full.fragment; 417 applets static aarch64; the `ip` applet is off on purpose since 2026-11-18 - iproute2 6.18.0 owns `ip`, and CONFIG_FEATURE_PREFER_APPLETS made every ash script run the applet while /sbin/ip was the real toolkit
+musl	local pinned toolchain	toolchain.lock	built	all services	static-pie cross toolchain
+dropbear	2026.91	sources.lock	built	SSH	built by tools/build/dropbear_build.sh; overlays the stock p39 package (2022.82-5) in the image; LICENSE + libtomcrypt/LICENSE + libtommath/LICENSE
+nftables	1.1.7	sources.lock	built	v5nft renderer; S35lan	static aarch64-musl (mini-gmp, no cli), sha256 a513b440..., shipped in the alpha.13-dev image as /usr/sbin/nft; tools/build/nftables_build.sh
+dnsmasq	2.93	sources.lock	pinned-source	v5dhcp renderer	built once under _local (447,784 B) but not shipped; SHA-256 pinned; DHCPv6 build still deferred
+hostapd	2.12	sources.lock	built	v5wifi; S35lan	static-pie (OpenSSL 3.0.16, SAE, 11ax/be), sha256 357ded9b..., shipped in the alpha.13-dev image as /usr/sbin/hostapd; no vendor MLO/EHT event parity
+ca-certificates	not pinned	upstream package required	not-packaged	HTTPS client	signing trust deferred
+v5wifid	1.0.0	src/v5wifi/v5wifid.c + wifi_nl.c (build_net.sh)	built	S35lan: creates and deletes the AP netdevs	112,456 B static aarch64; replaces the vendor iw (141,608 B + libnl-tiny 67,992 B) that was a recorded exception until 2026-11-16; nl80211 over generic netlink, no libnl
+libubox	1fe93d2f	sources.lock	built	compat plane (ADR-0024)	dynamic musl: libubox.so 380,960 B + libblobmsg_json 88,544 + libjson_script 98,432; staged _local/build/plane, not in an image; tools/build/openwrt_plane_build.sh
+ubus	24864e78	sources.lock	built	compat plane (ADR-0024)	libubus 213,680 B + ubusd 35,400 + ubus CLI 18,560; connect/call proved under qemu-user; not in an image
+uci	66127cd7	sources.lock	built	compat plane (ADR-0024)	libuci 213,320 B + uci CLI 18,576; not in an image
+json-c	0.18	sources.lock	built	compat plane (ADR-0024)	libjson-c.so.5.4.0 93,360 B; libubox at 1fe93d2f requires json-c; not in an image
+urngd	2025.10.03	sources.lock	built	entropy (kernel pool)	aarch64-musl dynamic (22,456 B stripped), NEEDED libubox.so + libc.so, interp /lib/ld-musl-aarch64.so.1; /usr/sbin/urngd + urngd.svc + the service.urngd row; tools/build/openwrt_app_build.sh; first application admitted under ADR-0024 rule 5 (P6.13)
+ca-certificates	20260601	sources.lock	built	compat plane (ADR-0024)	bundle 182,140 B / 121 certs at etc/ssl/certs/ca-certificates.crt + cert.pem link; update-ca-certificates excluded (read-only rootfs); staged _local/build/ca, not in an image; tools/build/ca_certificates_build.sh
+iproute2	6.18.0	sources.lock	built	network diagnostics/ops (ADR-0024 row 73)	11 static aarch64 binaries + rtstat/ctstat links, /etc/iproute2 name tables, /usr/lib/tc/*.dist; 3,094,023 B stripped; staged _local/build/iproute2, not in an image; tools/build/iproute2_build.sh

@@ -1,0 +1,48 @@
+{
+  "schema": "v5.wan.v1",
+  "priority_base": 1100,
+  "stickiness_ms": 30000,
+  "plan_path": "/run/v5/wan-plan.json",
+  "profiles": [
+    {
+      "name": "wan1",
+      "device": "eth1",
+      "gateway": "203.0.113.1",
+      "table": 100,
+      "fwmark": 256,
+      "metric": 10,
+      "priority": 1,
+      "probe": {
+        "type": "dns",
+        "targets": [
+          "223.5.5.5",
+          "119.29.29.29"
+        ],
+        "interval_ms": 5000,
+        "timeout_ms": 1000,
+        "fail_threshold": 3,
+        "rise_threshold": 2
+      }
+    },
+    {
+      "name": "wan2",
+      "device": "wwan0",
+      "gateway": "198.51.100.1",
+      "table": 101,
+      "fwmark": 512,
+      "metric": 20,
+      "priority": 2,
+      "probe": {
+        "type": "tcp",
+        "targets": [
+          "223.5.5.5"
+        ],
+        "port": 53,
+        "interval_ms": 5000,
+        "timeout_ms": 1500,
+        "fail_threshold": 3,
+        "rise_threshold": 2
+      }
+    }
+  ]
+}

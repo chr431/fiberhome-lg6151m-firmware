@@ -1,0 +1,35 @@
+From: V5 <v5@localhost>
+Subject: [PATCH] i2c: mt65xx: accept the MT6990 controller
+
+The board DT gives every I2C controller on this SoC
+`compatible = "mediatek,mt6990-i2c"` (one node also carries the mt6873
+fallback string), and mtk_i2c_of_match[] has no entry for either, so
+of_match_device() returns NULL, probe() is never called and no adapter is
+registered: /sys/bus/platform/drivers/i2c-mt65xx stays empty and
+/sys/class/i2c-adapter does not exist. Measured on the running 6.18.44-v5
+kernel (docs/investigations/usb-capability.md, E8), where it also leaves the
+Type-C port controller at 4-0x47 unreachable.
+
+The register layout the DT describes - a controller page plus one 0x80 DMA
+window - is the v3 layout, so the entry reuses the mt8188 data. That mapping
+is inferred, not read out of a datasheet; the alpha.22 USB work measures it
+by talking to the HD3SS3220 on bus 4.
+
+ drivers/i2c/busses/i2c-mt65xx.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+--- a/drivers/i2c/busses/i2c-mt65xx.c
++++ b/drivers/i2c/busses/i2c-mt65xx.c
+@@ -534,6 +534,12 @@
+ 	{ .compatible = "mediatek,mt8186-i2c", .data = &mt8186_compat },
+ 	{ .compatible = "mediatek,mt8188-i2c", .data = &mt8188_compat },
+ 	{ .compatible = "mediatek,mt8192-i2c", .data = &mt8192_compat },
++	/* MT6990: the register layout the board DT describes - a controller page
++	 * plus one 0x80 DMA window - is the v3 one below, so this entry reuses the
++	 * mt8188 data. Inferred rather than read out of a datasheet: the alpha.22
++	 * USB work measures it by talking to the Type-C port controller at 0x47 on
++	 * bus 4 (docs/investigations/usb-capability.md). */
++	{ .compatible = "mediatek,mt6990-i2c", .data = &mt8188_compat },
+ 	{}
+ };
+ MODULE_DEVICE_TABLE(of, mtk_i2c_of_match);

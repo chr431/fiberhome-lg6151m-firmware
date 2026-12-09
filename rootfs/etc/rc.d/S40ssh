@@ -1,0 +1,191 @@
+#!/bin/sh
+# S40ssh - start Dropbear on 0.0.0.0:22 once a management interface carries an
+# IPv4 address.
+#
+# Order of preference: the WiFi AP bridge/interface (owned by the WiFi agent),
+# then any non-loopback interface as a fallback. This script never configures
+# an interface, never starts DHCP/DNS, never adds a route, and never touches
+# NAT: it only listens on whatever address already exists.
+#
+# Runtime layout:
+#   image   : /usr/sbin/dropbear (+ /lib musl runtime)
+#   staging : /data/v5/stage/bin/dropbear-run (+ /data/v5/stage/lib)
+set -u
+LOG=${V5_LOG:-/tmp/v5-boot.log}
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$LOG" 2>/dev/null || true; }
+
+PORT=22
+WAIT=45
+IFACES="br-lan usb0 wlan0 wlan1 ra0 ra1 eth0 eth1"
+
+# Optional overrides: port=, wait=, ifaces= (no shell evaluation).
+CONF=${V5_SSH_CONF:-/data/v5/etc/ssh.conf}
+if [ -f "$CONF" ]; then
+    while IFS= read -r line; do
+        case "$line" in ''|'#'*) continue ;; esac
+        case "$line" in
+            port=*)   PORT=${line#port=} ;;
+            wait=*)   WAIT=${line#wait=} ;;
+            ifaces=*) IFACES=${line#ifaces=} ;;
+        esac
+    done < "$CONF"
+fi
+case "$PORT" in ''|*[!0-9]*) PORT=22 ;; esac
+case "$WAIT" in ''|*[!0-9]*) WAIT=45 ;; esac
+
+# The port is this script's one fact, and two probes must look where dropbear
+# really listens: v5wdog's liveness probe and v5probe's banner probe read it
+# here on every cycle. Without this a box on another port answered SSH where
+# the probes never looked, and v5wdog reset it three minutes into every boot
+# (ADR-0050 audit, 2026-12-02).
+RUN=${V5_RUN:-/run/v5}
+mkdir -p "$RUN" 2>/dev/null || true
+printf '%s\n' "$PORT" > "$RUN/ssh.port" 2>/dev/null || true
+
+# Operator keys: a prod image carries none; stage the /data key into the
+# path dropbear reads. This must precede the "already running" check: v5super
+# may have started dropbear from its respawn line before S40ssh runs, and an
+# early exit here would skip the stage.
+if [ -x /usr/sbin/v5ssh-keys ]; then
+    /usr/sbin/v5ssh-keys >>"$LOG" 2>&1 || log "ssh: operator key staging failed"
+fi
+
+
+# --- locate the binary ------------------------------------------------------
+DBIN=''
+KEYGEN=''
+if [ -x /usr/sbin/dropbear ]; then
+    DBIN=/usr/sbin/dropbear
+    KEYGEN=/usr/sbin/dropbearkey
+elif [ -x /usr/sbin/dropbear-run ]; then
+    DBIN=/usr/sbin/dropbear-run
+    KEYGEN=/usr/sbin/dropbearkey
+elif [ -x /data/v5/stage/bin/dropbear-run ]; then
+    DBIN=/data/v5/stage/bin/dropbear-run
+    KEYGEN=/data/v5/stage/bin/dropbearkey
+fi
+if [ -z "$DBIN" ]; then
+    log "ssh: no dropbear binary (image or /data/v5/stage), not starting"
+    exit 0
+fi
+
+# --- already running? -------------------------------------------------------
+if [ -f /run/dropbear.pid ] && kill -0 "$(cat /run/dropbear.pid 2>/dev/null)" 2>/dev/null; then
+    log "ssh: dropbear already running (pid $(cat /run/dropbear.pid 2>/dev/null))"
+    exit 0
+fi
+
+# --- wait for an address ----------------------------------------------------
+have_addr() {
+    [ -n "$1" ] || return 1
+    [ -d "/sys/class/net/$1" ] || return 1
+    ip -4 addr show dev "$1" 2>/dev/null | grep -q 'inet '
+}
+
+found=''
+i=0
+while [ "$i" -lt "$WAIT" ]; do
+    for cand in $IFACES; do
+        if have_addr "$cand"; then
+            found=$cand
+            break
+        fi
+    done
+    [ -n "$found" ] && break
+    i=$((i + 1))
+    sleep 1
+done
+if [ -n "$found" ]; then
+    addr=$(ip -4 addr show dev "$found" 2>/dev/null | grep 'inet ' | awk '{print $2}' | head -n1)
+    log "ssh: using $found ($addr) after ${i}s"
+else
+    # Fallback: any non-loopback interface with an address (never configure one).
+    for n in /sys/class/net/*; do
+        [ -e "$n" ] || continue
+        dev=${n##*/}
+        [ "$dev" = "lo" ] && continue
+        if have_addr "$dev"; then
+            found=$dev
+            break
+        fi
+    done
+    if [ -n "$found" ]; then
+        log "ssh: no AP interface yet, fallback to $found"
+    else
+        log "ssh: no IPv4 address on any interface after ${i}s, not starting"
+        exit 0
+    fi
+fi
+
+# --- host keys --------------------------------------------------------------
+if [ -d /data/v5 ] && [ -w /data/v5 ]; then
+    KEYDIR=/data/v5/dropbear
+else
+    KEYDIR=/tmp/dropbear
+fi
+mkdir -p "$KEYDIR" 2>/dev/null || KEYDIR=/tmp/dropbear
+mkdir -p "$KEYDIR" 2>/dev/null || true
+chmod 700 "$KEYDIR" 2>/dev/null || true
+
+if [ -x "$KEYGEN" ]; then
+    if [ ! -s "$KEYDIR/dropbear_ed25519_host_key" ]; then
+        "$KEYGEN" -t ed25519 -f "$KEYDIR/dropbear_ed25519_host_key" >>"$LOG" 2>&1 \
+            || log "ssh: ed25519 host key generation failed"
+    fi
+    if [ ! -s "$KEYDIR/dropbear_rsa_host_key" ]; then
+        "$KEYGEN" -t rsa -s 2048 -f "$KEYDIR/dropbear_rsa_host_key" >>"$LOG" 2>&1 \
+            || log "ssh: rsa host key generation failed"
+    fi
+else
+    log "ssh: no dropbearkey helper next to $DBIN"
+fi
+
+# Link the active host keys into /run/v5 so dropbear.svc has one stable argv
+# whether /data is mounted or fell back to /tmp.
+mkdir -p /run/v5 2>/dev/null || true
+for k in dropbear_ed25519_host_key dropbear_rsa_host_key; do
+    if [ -s "$KEYDIR/$k" ]; then
+        ln -sf "$KEYDIR/$k" "/run/v5/$k" 2>/dev/null || true
+    fi
+done
+
+# When dropbear.svc is installed and the operator kept the default port 22,
+# v5super is the single owner of dropbear (auto-respawn + health plane restart).
+if [ -f /etc/v5/services/dropbear.svc ] && [ "$PORT" = "22" ]; then
+    log "ssh: host keys ready in $KEYDIR (linked to /run/v5); dropbear supervised by v5super"
+    exit 0
+fi
+
+# --- start ------------------------------------------------------------------
+set -- -F -E -p "0.0.0.0:$PORT" -P /run/dropbear.pid
+for k in "$KEYDIR/dropbear_ed25519_host_key" "$KEYDIR/dropbear_rsa_host_key"; do
+    [ -s "$k" ] && set -- "$@" -r "$k"
+done
+
+if [ ! -c /dev/null ]; then
+    log "ssh: /dev/null missing, refusing to background dropbear"
+    exit 0
+fi
+
+# `command -v` does not exist in this image's shell (measured on the alpha.22
+# boot, see S38usb), so probe the path: without setsid this still starts.
+if [ -x /bin/setsid ] || [ -x /usr/bin/setsid ]; then
+    setsid "$DBIN" "$@" >>"$LOG" 2>&1 &
+else
+    "$DBIN" "$@" >>"$LOG" 2>&1 &
+fi
+log "ssh: dropbear started on 0.0.0.0:$PORT (pid $!), keys $KEYDIR"
+
+n=0
+while [ "$n" -lt 5 ]; do
+    if netstat -ltn 2>/dev/null | grep -q "0.0.0.0:$PORT"; then
+        log "ssh: listening on 0.0.0.0:$PORT"
+        break
+    fi
+    n=$((n + 1))
+    sleep 1
+done
+if [ "$n" -ge 5 ]; then
+    log "ssh: dropbear did not report LISTEN within 5s (see log above)"
+fi
+exit 0

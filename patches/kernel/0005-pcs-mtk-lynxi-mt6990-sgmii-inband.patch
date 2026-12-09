@@ -1,0 +1,171 @@
+# V5 kernel patch: MT6990 SGMII autonegotiation on the 1G-PHY lane
+#
+# The bottom 1G port (RTL8211F on MDIO addr 5, SoC SGMII lane 0) came up at
+# 1 Gbps with zero frames in both directions, and even a PCS-local loopback
+# delivered nothing.  Vendor comparison (slot B booted with init=/bin/sh, read
+# through /sys/kernel/debug/regmap) shows the vendor runs that lane - and only
+# that lane - with SGMII autonegotiation: ctl1 = 0x002c1140 (AN enable),
+# advertise = 0x40014001, sgmii_mode = 0x3112000b.  We forced 0x31120009 with
+# AN disabled, so the SGMII config word was never exchanged, the PHY kept its
+# 10M default and no frame crossed the SerDes.
+#
+# mtk_pcs_mt6990_mode_set() now honours PHYLINK_PCS_NEG_INBAND_ENABLED, in both
+# pcs_config() and pcs_link_up() (the latter re-ran the force-mode sequence on
+# every link-up and reverted the AN bits).  The board DTS marks only gmac0
+# managed = "in-band-status"; the 2.5G lane keeps the vendor's forced mode.
+#
+# The lane rewrite that goes with this (gmac0 and gmac1 at sgmii with a
+# phy-handle, ethphy5/ethphy7 on the mdio-bus, in-band status on the 1G lane)
+# moved into board/lg6151m/mt6990-fiberhome-lg6151m.dts on 2026-11-25: the board
+# DT is a tracked file (ADR-0023), and a second layer applied on top of it is
+# one more place for the two to drift apart. g18 adds the PHY reset GPIOs and
+# timings the vendor overlay carries and this tree had dropped.
+#
+# Measured 2026-11-11: ping 0% loss, SSH reachable, registers as above straight
+# from the boot chain.
+#
+--- a/drivers/net/pcs/pcs-mtk-lynxi.c
++++ b/drivers/net/pcs/pcs-mtk-lynxi.c
+@@ -196,48 +196,91 @@
+ 	mdelay(1);
+ }
+ 
+-static int mtk_pcs_mt6990_config(struct mtk_pcs_lynxi *mpcs,
+-				 phy_interface_t interface)
++/* Vendor mtk_sgmii_setup_mode_force(): the MT6990 PCS is always driven in
++ * forced SGMII mode (SGMII_IF_MODE, 0x31120009) and the analog SerDes table
++ * follows the resolved line rate: 1.25G (gen1) below 2.5G, 3.125G (gen2) for
++ * 2.5G.  The stock 5.15.134 kernel applies exactly this at link-up time.
++ */
++static int mtk_pcs_mt6990_mode_set(struct mtk_pcs_lynxi *mpcs, int speed,
++				   bool do_reset, bool inband, int advertise)
+ {
+-	bool changed = mpcs->interface != interface;
++	u32 rgc3 = (speed >= SPEED_2500) ? SGMII_PHY_SPEED_3_125G :
++					   SGMII_PHY_SPEED_1_25G;
+ 	int ret;
+ 
+-	if (interface != PHY_INTERFACE_MODE_2500BASEX)
+-		return -EINVAL;
+-
+-	if (mpcs->xfi_tphy) {
++	if (do_reset && mpcs->xfi_tphy) {
+ 		/* SDK: PLL on, then cycle only the per-port SGMII TOP domain. */
+ 		ret = phy_reset(mpcs->xfi_tphy);
+ 		if (ret)
+ 			return ret;
+ 	}
+ 
+-	/* Exact MT6990 SDK force-2.5G PCS sequence. Do not run the generic
+-	 * LynxI reset, advertisement or link-timer sequence here.
+-	 */
+ 	regmap_update_bits(mpcs->regmap, mpcs->ana_rgc3,
+-			   SGMII_PHY_SPEED_MASK, SGMII_PHY_SPEED_3_125G);
+-	regmap_clear_bits(mpcs->regmap, SGMSYS_PCS_CONTROL_1, BMCR_ANENABLE);
+-	regmap_write(mpcs->regmap, SGMSYS_SGMII_MODE, 0x31120009);
++			   SGMII_PHY_SPEED_MASK, rgc3);
++	if (inband) {
++		/* Vendor mtk_sgmii_setup_mode_an(): the 1G PHY on lane 0 latches
++		 * its MAC-side rate from the SGMII config word.  In forced mode
++		 * the word is never exchanged, the RTL8211F falls back to its
++		 * 10M default and no frame crosses the SerDes although the link
++		 * reads up (measured 2026-11-11).  Bits 16 and 30 are MTK's own
++		 * advertise extension; the vendor's working state reads
++		 * 0x40014001 there, i.e. this value plus the ACK set by HW.
++		 */
++		regmap_write(mpcs->regmap, SGMSYS_PCS_ADVERTISE,
++			     advertise | 0x40010000);
++		regmap_set_bits(mpcs->regmap, SGMSYS_PCS_CONTROL_1,
++				BMCR_ANENABLE);
++		regmap_write(mpcs->regmap, SGMSYS_SGMII_MODE, 0x3112000b);
++	} else {
++		regmap_clear_bits(mpcs->regmap, SGMSYS_PCS_CONTROL_1,
++				  BMCR_ANENABLE);
++		regmap_write(mpcs->regmap, SGMSYS_SGMII_MODE, 0x31120009);
++	}
+ 	regmap_clear_bits(mpcs->regmap, SGMSYS_QPHY_PWR_STATE_CTRL,
+ 			  SGMII_PHYA_PWD);
+ 
+-	/* mtk_sgmii_phy_gen2() starts with this reserved PCS write. */
++	/* mtk_sgmii_phy_gen*() starts with this reserved PCS write and releases
++	 * PHYA again immediately afterwards; preserve that write ordering.
++	 */
+ 	regmap_write(mpcs->regmap, MT6990_SGMSYS_RESERVED,
+ 		     MT6990_SGMSYS_RESERVED_VAL);
+-	/* The SDK Gen2 routine releases PHYA again immediately after the
+-	 * reserved write. Preserve that write ordering exactly.
+-	 */
+ 	regmap_clear_bits(mpcs->regmap, SGMSYS_QPHY_PWR_STATE_CTRL,
+ 			  SGMII_PHYA_PWD);
+ 
+ 	if (mpcs->xfi_tphy) {
+-		ret = phy_set_mode_ext(mpcs->xfi_tphy, PHY_MODE_ETHERNET,
+-				       interface);
++		ret = phy_set_mode_ext(mpcs->xfi_tphy, PHY_MODE_ETHERNET, speed);
+ 		if (ret)
+ 			return ret;
+ 	}
+ 
++	return 0;
++}
++
++static int mtk_pcs_mt6990_config(struct mtk_pcs_lynxi *mpcs,
++				 phy_interface_t interface,
++				 unsigned int neg_mode, int advertise)
++{
++	bool changed = mpcs->interface != interface;
++	int speed, ret;
++
++	switch (interface) {
++	case PHY_INTERFACE_MODE_2500BASEX:
++		speed = SPEED_2500;
++		break;
++	case PHY_INTERFACE_MODE_SGMII:
++	case PHY_INTERFACE_MODE_1000BASEX:
++		speed = SPEED_1000;
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	ret = mtk_pcs_mt6990_mode_set(mpcs, speed, true,
++				      neg_mode == PHYLINK_PCS_NEG_INBAND_ENABLED,
++				      advertise);
++	if (ret)
++		return ret;
++
+ 	mpcs->interface = interface;
+ 	return changed;
+ }
+@@ -269,7 +312,8 @@
+ 	 */
+ 	if (mpcs->flags & MTK_SGMII_FLAG_MT6990) {
+ 		mpcs->neg_mode = neg_mode;
+-		return mtk_pcs_mt6990_config(mpcs, interface);
++		return mtk_pcs_mt6990_config(mpcs, interface, neg_mode,
++					     advertise);
+ 	}
+ 
+ 	if (interface == PHY_INTERFACE_MODE_SGMII)
+@@ -408,12 +452,18 @@
+ {
+ 	struct mtk_pcs_lynxi *mpcs = pcs_to_mtk_pcs_lynxi(pcs);
+ 	unsigned int sgm_mode;
++	int adv;
+ 
+ 	if (mpcs->flags & MTK_SGMII_FLAG_MT6990) {
+-		/* SDK mtk_sgmii_setup_mode_force() leaves the 2.5G Gen2 PCS
+-		 * in this exact force-mode contract at MAC link-up.
++		/* The stock driver resolves the line rate here and re-runs the
++		 * complete force-mode + analog sequence for that rate, so the
++		 * gen1/gen2 table always matches the negotiated speed.
+ 		 */
+-		regmap_write(mpcs->regmap, SGMSYS_SGMII_MODE, 0x31120009);
++		adv = phylink_mii_c22_pcs_encode_advertisement(interface,
++							       mpcs->advertising);
++		mtk_pcs_mt6990_mode_set(mpcs, speed, false,
++					neg_mode == PHYLINK_PCS_NEG_INBAND_ENABLED,
++					adv < 0 ? 0 : adv);
+ 		return;
+ 	}
+ 

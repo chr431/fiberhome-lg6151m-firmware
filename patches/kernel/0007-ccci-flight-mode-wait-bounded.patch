@@ -1,0 +1,147 @@
+From: V5 source-built modem <build@local>
+Subject: [PATCH] ccci: bound the flight-mode sleep wait so a stop cannot spin
+
+debug_in_flight_mode() waits for the MD to report itself asleep after the AP
+sends EPOF:
+
+	count = 5;
+	while (spm_is_md1_sleep() == 0) {
+		count--;
+		if (count == 0 && atomic_read(&md_dapc_ke_occurred)) {
+			... dump, aed_md_exception_api("MD didn't go to sleep") ...
+			break;
+		}
+	}
+
+Two ways out of that loop exist, and both are wrong:
+
+  - the break needs count to be *exactly* 0 at the moment the test runs.  If
+    no DAC KE has occurred, the condition is false, count goes negative, and
+    "count == 0" is never true again - the loop is infinite;
+  - spm_is_md1_sleep() is a weak stub in this tree (ccci_vendor_compat_stubs.c,
+    ccci_util_dummy.c) and answers 0, "awake", on every call, so the loop is
+    only ever left through that same unreachable break.
+
+Measured on the board 2026-11-14 (cold file-service cell): 9,217
+"[ccci/dummy] spm_is_md1_sleep is not supported!" lines in 6.7 s, then
+"Kernel panic - not syncing: MT6990 global hang detector: missing CPU mask
+0x2", with the stack ccci_md_pre_stop -> md_cd_pre_stop -> spm_is_md1_sleep.
+Every stop of a running modem panicked the board, spending one of LK's TRY_A
+per attempt.
+
+Bound the wait by wall clock (200 x 20 ms, the 4 s the dump message already
+names) and make it return as soon as the MD is asleep.  Keep the dump path for
+a real DAC KE and the timeout hook otherwise, both reached exactly once.
+
+The stub is corrected too: "awake" is a statement it cannot make, and the lie
+is what made the wait unbounded.  It now answers "asleep", which turns the
+wait into a no-op on a platform without the SPM hook, and says so once per
+call so the absence stays visible.
+
+--- a/drivers/misc/mediatek/eccci/modem_sys1.c
++++ b/drivers/misc/mediatek/eccci/modem_sys1.c
+@@ -568,42 +568,51 @@
+ 	}
+ 	md_dbg_dump_flag = per_md_data->md_dbg_dump_flag;
+ 
+-	count = 5;
+-	while (spm_is_md1_sleep() == 0) {
+-		count--;
+-		if (count == 0 && atomic_read(&md_dapc_ke_occurred)) {
+-			if (en_power_check) {
+-				CCCI_NORMAL_LOG(md->index, TAG,
+-				"MD is not in sleep mode, dump md status!\n");
+-				atomic_set(&en_flight_timeout, 1);
+-				CCCI_MEM_LOG_TAG(md->index, TAG,
+-				"Dump MD EX log\n");
+-				if ((md_dbg_dump_flag &
+-					(1 << MD_DBG_DUMP_SMEM)) && mdccci_dbg && mdss_dbg) {
+-					ccci_util_mem_dump(md->index,
+-					CCCI_DUMP_MEM_DUMP,
+-					mdccci_dbg->base_ap_view_vir,
+-					mdccci_dbg->size);
+-					ccci_util_mem_dump(md->index,
+-					CCCI_DUMP_MEM_DUMP,
+-					mdss_dbg->base_ap_view_vir,
+-					mdss_dbg->size);
+-				}
+-				if (md->hw_info->plat_ptr->debug_reg)
+-					md->hw_info->plat_ptr->debug_reg(md, true);
++	/* Bound the wait by wall clock, not by a counter that could pass its
++	 * own test: the original form broke only when count was exactly 0 *and*
++	 * a DAC KE had occurred, so a flight-mode stop without a KE - and any
++	 * platform whose spm_is_md1_sleep() is the weak stub, which always
++	 * answers "awake" - looped here until the MT6990 global hang detector
++	 * fired. Measured 2026-11-14: 9,217 prints in 6.7 s, then
++	 * "missing CPU mask 0x2".
++	 */
++	for (count = 0; count < 200; count++) { /* 200 * 20 ms = 4 s */
++		if (spm_is_md1_sleep())
++			return;
++		msleep(20);
++	}
++	if (atomic_read(&md_dapc_ke_occurred)) {
++		if (en_power_check) {
++			CCCI_NORMAL_LOG(md->index, TAG,
++			"MD is not in sleep mode, dump md status!\n");
++			atomic_set(&en_flight_timeout, 1);
++			CCCI_MEM_LOG_TAG(md->index, TAG,
++			"Dump MD EX log\n");
++			if ((md_dbg_dump_flag &
++				(1 << MD_DBG_DUMP_SMEM)) && mdccci_dbg && mdss_dbg) {
++				ccci_util_mem_dump(md->index,
++				CCCI_DUMP_MEM_DUMP,
++				mdccci_dbg->base_ap_view_vir,
++				mdccci_dbg->size);
++				ccci_util_mem_dump(md->index,
++				CCCI_DUMP_MEM_DUMP,
++				mdss_dbg->base_ap_view_vir,
++				mdss_dbg->size);
++			}
++			if (md->hw_info->plat_ptr->debug_reg)
++				md->hw_info->plat_ptr->debug_reg(md, true);
+ #if IS_ENABLED(CONFIG_MTK_AEE_FEATURE)
+-				if (mdss_dbg && mdss_dbg->base_ap_view_vir)
+-					aed_md_exception_api(
+-					mdss_dbg->base_ap_view_vir,
+-					mdss_dbg->size, NULL, 0,
+-					"After AP send EPOF, MD didn't go to sleep in 4 seconds.",
+-					DB_OPT_DEFAULT);
++			if (mdss_dbg && mdss_dbg->base_ap_view_vir)
++				aed_md_exception_api(
++				mdss_dbg->base_ap_view_vir,
++				mdss_dbg->size, NULL, 0,
++				"After AP send EPOF, MD didn't go to sleep in 4 seconds.",
++				DB_OPT_DEFAULT);
+ #endif
+-			} else
+-				md1_sleep_timeout_proc();
+-			break;
+-		}
+-	}
++		} else
++			md1_sleep_timeout_proc();
++	} else
++		md1_sleep_timeout_proc();
+ }
+ static int md_cd_stop(struct ccci_modem *md, unsigned int stop_type)
+ {
+--- a/drivers/misc/mediatek/ccci_util/ccci_vendor_compat_stubs.c
++++ b/drivers/misc/mediatek/ccci_util/ccci_vendor_compat_stubs.c
+@@ -19,8 +19,14 @@
+ 
+ bool __weak spm_is_md1_sleep(void)
+ {
+-	pr_notice("[ccci/dummy] %s is not supported!\n", __func__);
+-	return 0;
++	/* "is MD1 asleep?" cannot be answered without the SPM hook.  Saying
++	 * "awake" (0) is a lie that makes the caller wait for a transition that
++	 * nothing will ever report; say "asleep" instead, which makes the wait a
++	 * no-op, and say so once per call so the absence stays visible.
++	 */
++	pr_notice("[ccci/dummy] %s is not supported, reporting asleep\n",
++		__func__);
++	return 1;
+ }
+ int __weak switch_sim_mode(int id, char *buf, unsigned int len)
+ {

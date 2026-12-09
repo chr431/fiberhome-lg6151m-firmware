@@ -1,0 +1,35 @@
+# V5 DHCP and DNS - dnsmasq, rendered by v5dhcp, supervised here.
+#
+# One server for both families (matrix rows 24 and 26): the v4 pool and the
+# LAN's ULA (RA + SLAAC + DHCPv6) come from /etc/v5/net/dhcp.json, which
+# S35lan renders into /data/v5/dnsmasq.conf before rcS returns and validates
+# with dnsmasq --test. The carrier's resolver is an include in the conf-dir
+# (/data/v5/dnsmasq.d) because it moves with the dial.
+#
+# The log goes to a file: v5super passes its own stdio to a child, which under
+# BusyBox init is the serial console, and a chatty DHCP server has no business
+# writing there. The "logs" storage class bounds the file like any other.
+#
+# required = 0: with dnsmasq down the LAN still routes and a client keeps its
+# lease until it expires - a health row (service.dnsmasq), not a boot
+# dependency.
+name = dnsmasq
+exec = /usr/sbin/dnsmasq
+# --log-facility=- sends DHCP and resolver messages to stderr, which v5super
+# forwards to v5logd (src=dnsmasq). A file here was unbounded and held open by
+# dnsmasq, so the 64 MiB logs class could never reclaim it.
+args = --conf-file=/data/v5/dnsmasq.conf --keep-in-foreground --log-facility=-
+respawn = always
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0
+# dnsmasq forks one process per TCP query, and a forked process keeps this
+# unit's argv until it exits (up to 150 s after its connection). On SIGTERM
+# dnsmasq ends them itself; killed, it cannot, and they keep the resolver's
+# listening sockets - on 2026-11-25 twenty restarts in a row died with
+# "Address in use" for 146 s. So when this unit is killed or dies, its whole
+# process group goes with it. The health plane's own half of the same defect
+# is in src/common/v5proc.h (a forked worker is not a second instance).
+kill_group = 1

@@ -1,0 +1,466 @@
+From: V5 <build@local>
+Subject: [PATCH] net: ethernet: mtk_soc_eth: MT6990 TX poll keeps off the unfetched descriptor; a reclaim at the TX timeout
+
+The TX stalls of 2026-11-28 and 2026-11-29 (eth0 twice, eth1 once) left
+one queue stopped for good: ctx == dtx, crx == drx, no TX-done pending,
+DQL holding one small frame in flight with its limit at zero. g21 made
+the timeout recover by restarting the DMA of both ports; it did not say
+where the lost completion comes from.
+
+The MT6990 completion loop takes dtx_ptr as its end. dtx_ptr names the
+first descriptor the engine has NOT fetched (at rest it equals ctx_ptr,
+which the xmit path writes as the descriptor after the last one), while
+the loop runs until the anchor (the last descriptor freed) equals it -
+so its last step is the unfetched descriptor at dtx itself, stopped only
+by that descriptor having no buffer. When the xmit path on another CPU
+is filling exactly that descriptor, it has one. The poll frees it there:
+the descriptor is the poll's again (release pointer past it, free count
+returned), the xmit path goes on to attach its skb to it, and no poll
+ever visits it again. Its completion never reaches DQL; inprogress never
+returns to zero, so dql_completed() takes the decrease branch at every
+round until the limit is zero, and netdev_tx_sent_queue() then stops the
+queue for good (54 bytes in flight is a TCP ACK).
+
+1. mtk_poll_tx_qdma(): on MT6990 the loop stops before the descriptor at
+   dtx_ptr. A counter (tx_unfetched_holds) and a dev_info at 1, 2, 4 ...
+   occurrences record each time the old loop would have freed a
+   descriptor with a buffer there - the evidence the race is real.
+2. At the TX timeout, with the ring drained for the engine, a work item
+   (tx_reclaim_work) takes the place of the DMA restart: with the TX NAPI
+   disabled and the xmit path locked out, it frees what the engine
+   released and no poll took, returns the buffers the polls handed back
+   early (they sit behind the release pointer, in the free stretch),
+   makes the free count say what the ring says, and re-enables the poll.
+   It logs every queue, every descriptor that carries a buffer and where
+   it stands. The DMA restart of both ports stays as the last resort, for
+   a queue still stopped after the reclaim.
+
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -915,7 +915,8 @@
+ 
+ enum mtk_dev_state {
+ 	MTK_HW_INIT,
+-	MTK_RESETTING
++	MTK_RESETTING,
++	MTK_TX_RECLAIMING
+ };
+ 
+ /* PSE Port Definition */
+@@ -1388,6 +1389,8 @@
+  * @tx_events:		Net DIM TX event counter
+  * @tx_packets:		Net DIM TX packet counter
+  * @tx_bytes:		Net DIM TX byte counter
++ * @tx_unfetched_holds:	Times the TX poll stood down from a descriptor
++				the engine had not fetched (MT6990)
+  * @tx_dim:		Net DIM TX context
+  * @scratch_ring:	Newer SoCs need memory for a second HW managed TX ring
+  * @phy_scratch_ring:	physical address of scratch_ring
+@@ -1395,6 +1398,8 @@
+  * @clks:		clock array for all clocks required
+  * @mii_bus:		If there is a bus we need to create an instance for it
+  * @pending_work:	The workqueue used to reset the dma ring
++ * @tx_reclaim_work:	The workqueue that returns the TX ring's lost
++				completions (MT6990)
+  * @state:		Initialization and runtime state of the device
+  * @soc:		Holding specific data among various SoCs
+  */
+@@ -1433,6 +1438,7 @@
+ 	struct mii_bus			*mii_bus;
+ 	unsigned int			mdc_divider;
+ 	struct work_struct		pending_work;
++	struct work_struct		tx_reclaim_work;
+ 	unsigned long			state;
+ 
+ 	const struct mtk_soc_data	*soc;
+@@ -1447,6 +1453,7 @@
+ 	u32				tx_events;
+ 	u32				tx_packets;
+ 	u32				tx_bytes;
++	atomic_t			tx_unfetched_holds;
+ 	struct dim			tx_dim;
+ 
+ 	int				ip_align;
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -2851,6 +2851,39 @@
+ 			next_cpu &= ~((1U << eth->soc->tx.desc_shift) - 1);
+ 
+ 		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
++			struct mtk_tx_dma *next;
++
++			/* dtx_ptr names the first descriptor the engine has not
++			 * taken. Nothing at it or beyond it is the poll's. The
++			 * SDK loop ran until the anchor itself reached dtx, so
++			 * its last step was that descriptor, stopped only by a
++			 * NULL buffer - and a buffer is what it has when the xmit
++			 * path on another CPU is filling it. Freed there, the
++			 * descriptor is the poll's again while the xmit path goes
++			 * on to attach its skb to it: behind the release pointer,
++			 * it is never visited again, its completion never reaches
++			 * DQL, the limit falls to zero and the queue stays stopped
++			 * (the TX stalls of 2026-11-28 and 2026-11-29).
++			 */
++			if (next_cpu == dma) {
++				next = mtk_qdma_phys_to_virt(ring, next_cpu);
++
++				if (READ_ONCE(mtk_desc_to_tx_buf(ring, next,
++							 eth->soc->tx.desc_shift)->data)) {
++					u32 holds = atomic_inc_return(&eth->tx_unfetched_holds);
++
++					/* 1, 2, 4, 8 ...: each of the first times, then
++					 * exponentially rarely.
++					 */
++					if (!(holds & (holds - 1)))
++						dev_info(eth->dev,
++							 "TX poll stood down from the unfetched "
++							 "descriptor %#x, which already carries a "
++							 "buffer (%u times)\n",
++							 next_cpu, holds);
++				}
++				break;
++			}
+ 			/* Exact SDK order: DDONE belongs to the release anchor. */
+ 			if ((desc->txd3 & TX_DMA_OWNER_CPU) == 0)
+ 				break;
+@@ -3748,6 +3781,280 @@
+ 	return (val & MTK_FE_INT_FQ_EMPTY) || (val & MTK_FE_INT_RFIFO_UF) ||
+ 	       (val & MTK_FE_INT_RFIFO_OV) || (val & MTK_FE_INT_TSO_FAIL) ||
+ 	       (val & MTK_FE_INT_TSO_ALIGN) || (val & MTK_FE_INT_TSO_ILLEGAL);
++}
++
++/* ---- MT6990: the TX ring's lost completions ---------------------------- *
++ *
++ * A queue stopped for five seconds with ctx == dtx and crx == drx: the engine
++ * has taken everything and released everything it took, and the software has
++ * freed everything it released - yet DQL holds bytes in flight and the ring is
++ * a descriptor short. The polls cannot see those: what a poll returned early
++ * is behind the release pointer for good. This path looks where the polls do
++ * not, with the xmit path and the poll both standing aside, and gives every
++ * buffer back to the stack by its own count. It runs from the transmit
++ * timeout only.
++ */
++
++static bool mtk_tx_stack_stopped(struct mtk_eth *eth)
++{
++	int i, q;
++
++	for (i = 0; i < MTK_MAX_DEVS; i++) {
++		struct net_device *dev = eth->netdev[i];
++
++		if (!dev)
++			continue;
++		for (q = 0; q < dev->num_tx_queues; q++) {
++			struct netdev_queue *txq = netdev_get_tx_queue(dev, q);
++
++			if (test_bit(__QUEUE_STATE_STACK_XOFF, &txq->state))
++				return true;
++		}
++	}
++
++	return false;
++}
++
++/* The queues that say something: stopped, or with bytes the stack counts as
++ * in flight.
++ */
++static void mtk_tx_dump_queues(struct mtk_eth *eth, const char *why)
++{
++	int i, q;
++
++	for (i = 0; i < MTK_MAX_DEVS; i++) {
++		struct net_device *dev = eth->netdev[i];
++
++		if (!dev)
++			continue;
++		for (q = 0; q < dev->num_tx_queues; q++) {
++			struct netdev_queue *txq = netdev_get_tx_queue(dev, q);
++			int inflight = 0, limit = 0;
++
++#ifdef CONFIG_BQL
++			inflight = READ_ONCE(txq->dql.num_queued) -
++				   READ_ONCE(txq->dql.num_completed);
++			limit = READ_ONCE(txq->dql.limit);
++#endif
++			if (!netif_xmit_stopped(txq) && inflight <= 0)
++				continue;
++			netdev_info(dev,
++				    "%s: q=%d state=%#lx inflight=%d limit=%d stopped for %u ms\n",
++				    why, q, READ_ONCE(txq->state), inflight, limit,
++				    jiffies_to_msecs(jiffies -
++						     READ_ONCE(txq->trans_start)));
++		}
++	}
++}
++
++/* Every descriptor that still carries a buffer, and where it stands: in the
++ * pending stretch (release pointer, allocation pointer), or behind the
++ * release pointer, where only a poll that returned early can have left it.
++ */
++static void mtk_tx_dump_buffers(struct mtk_eth *eth)
++{
++	struct mtk_tx_ring *ring = &eth->tx_ring;
++	const u32 step = TX_DESC_OFS(eth, 1);
++	const u32 span = (u32)ring->dma_size * step;
++	const u32 crx = ring->last_free_ptr;
++	const u32 base = (u32)ring->phys;
++	u32 nf_off;
++	int i, with_buf = 0, shown = 0;
++
++	nf_off = (u32)(base + ((char *)ring->next_free - (char *)ring->dma));
++	nf_off = (nf_off - crx + span) % span / step;
++
++	for (i = 0; i < ring->dma_size; i++) {
++		struct mtk_tx_buf *tx_buf = &ring->buf[i];
++		struct mtk_tx_dma *desc = ring->dma + i * step;
++		void *data = READ_ONCE(tx_buf->data);
++		const char *where;
++		u32 off, txd3;
++
++		if (!data)
++			continue;
++		with_buf++;
++		if (shown == 24)
++			continue;
++		shown++;
++		off = (base + i * step - crx + span) % span / step;
++		where = off && off <= nf_off ? "pending" : "behind the release pointer";
++		txd3 = le32_to_cpu(READ_ONCE(desc->txd3));
++		if (data == (void *)MTK_DMA_DUMMY_DESC) {
++			dev_info(eth->dev, "TX reclaim: desc %u (%s): dummy buffer, txd3=%#x\n",
++				 i, where, txd3);
++		} else if (tx_buf->type == MTK_TYPE_SKB) {
++			struct sk_buff *skb = data;
++
++			dev_info(eth->dev, "TX reclaim: desc %u (%s): skb mac=%u q=%u len=%u, txd3=%#x\n",
++				 i, where, tx_buf->mac_id,
++				 skb_get_queue_mapping(skb), skb->len, txd3);
++		} else {
++			dev_info(eth->dev, "TX reclaim: desc %u (%s): xdp frame mac=%u, txd3=%#x\n",
++				 i, where, tx_buf->mac_id, txd3);
++		}
++	}
++	dev_info(eth->dev, "TX reclaim: %d descriptors with a buffer (%d shown)\n",
++		 with_buf, shown);
++}
++
++/* Give one buffer back to the stack by its own count. With the xmit path and
++ * the poll standing aside, a buffer here is one the engine released and no
++ * poll took, or one a poll returned early.
++ */
++static void mtk_tx_release_buffer(struct mtk_eth *eth, struct mtk_tx_buf *tx_buf,
++				  const char *where)
++{
++	void *data = tx_buf->data;
++	struct sk_buff *skb;
++	struct net_device *dev;
++	bool completed = false;
++
++	if (data == (void *)MTK_DMA_DUMMY_DESC ||
++	    tx_buf->type != MTK_TYPE_SKB) {
++		dev_info(eth->dev, "TX reclaim: %s: %s mac=%u\n", where,
++			 data == (void *)MTK_DMA_DUMMY_DESC ? "dummy buffer" : "xdp frame",
++			 tx_buf->mac_id);
++		mtk_tx_unmap(eth, tx_buf, NULL, false);
++		return;
++	}
++	skb = data;
++	dev = eth->netdev[tx_buf->mac_id];
++	if (dev && netif_running(dev)) {
++		struct netdev_queue *txq = netdev_get_tx_queue(dev, skb_get_queue_mapping(skb));
++
++		completed = true;
++#ifdef CONFIG_BQL
++		/* Only what DQL still counts as queued: a netdev brought down
++		 * meanwhile had its queue reset.
++		 */
++		completed = txq->dql.num_queued - txq->dql.num_completed >= skb->len;
++#endif
++		if (completed)
++			netdev_tx_completed_queue(txq, 1, skb->len);
++	}
++	dev_info(eth->dev, "TX reclaim: %s: skb mac=%u q=%u len=%u%s\n",
++		 where, tx_buf->mac_id, skb_get_queue_mapping(skb), skb->len,
++		 completed ? ", completed" : ", freed without a completion");
++	mtk_tx_unmap(eth, tx_buf, NULL, false);
++}
++
++static void mtk_tx_reclaim_work(struct work_struct *work)
++{
++	struct mtk_eth *eth = container_of(work, struct mtk_eth, tx_reclaim_work);
++	struct mtk_tx_ring *ring = &eth->tx_ring;
++	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
++	const u32 step = TX_DESC_OFS(eth, 1);
++	const u32 shift = eth->soc->tx.desc_shift;
++	const u32 span = (u32)ring->dma_size * step;
++	u32 mask = mtk_tx_done_mask(eth);
++	u32 ctx, dtx, crx, drx, cpu, next, nf;
++	int unpolled = 0, early = 0, pending, expected, i;
++	bool restart;
++
++	rtnl_lock();
++	if (!refcount_read(&eth->dma_refcnt))
++		goto out;
++
++	/* No poll and no xmit from here on: the ring is the reclaim's alone. */
++	mtk_tx_irq_disable(eth, mask);
++	napi_disable(&eth->tx_napi);
++	spin_lock_bh(&eth->page_lock);
++
++	ctx = mtk_r32(eth, reg_map->qdma.ctx_ptr);
++	dtx = mtk_r32(eth, reg_map->qdma.dtx_ptr);
++	crx = mtk_r32(eth, reg_map->qdma.crx_ptr);
++	drx = mtk_r32(eth, reg_map->qdma.drx_ptr);
++	nf = (u32)(ring->phys + ((char *)ring->next_free - (char *)ring->dma));
++	cpu = ring->last_free_ptr;
++	dev_info(eth->dev,
++		 "TX reclaim: ctx=%#x dtx=%#x crx=%#x drx=%#x; "
++		 "software next=%#x last=%#x free=%d holds=%u\n",
++		 ctx, dtx, crx, drx, nf, cpu, atomic_read(&ring->free_count),
++		 atomic_read(&eth->tx_unfetched_holds));
++	mtk_tx_dump_queues(eth, "TX reclaim");
++	mtk_tx_dump_buffers(eth);
++
++	/* 1. Released by the engine and taken by no poll: the poll's own
++	 *    walk, to the release pointer.
++	 */
++	for (i = 0; i < ring->dma_size && cpu != drx; i++) {
++		struct mtk_tx_dma *desc = mtk_qdma_phys_to_virt(ring, cpu);
++		struct mtk_tx_buf *tx_buf;
++
++		next = READ_ONCE(desc->txd2) & ~(step - 1);
++		if (next == nf)
++			break;
++		desc = mtk_qdma_phys_to_virt(ring, next);
++		tx_buf = mtk_desc_to_tx_buf(ring, desc, shift);
++		if (READ_ONCE(tx_buf->data)) {
++			mtk_tx_release_buffer(eth, tx_buf, "released, not polled");
++			unpolled++;
++		}
++		/* The next poll judges this descriptor, as anchor, done. */
++		WRITE_ONCE(desc->txd3, TX_DMA_LS0 | TX_DMA_OWNER_CPU);
++		cpu = next;
++	}
++	if (cpu != ring->last_free_ptr) {
++		ring->last_free_ptr = cpu;
++		ring->last_free = mtk_qdma_phys_to_virt(ring, cpu);
++		mtk_w32(eth, cpu, reg_map->qdma.crx_ptr);
++	}
++
++	/* 2. Behind the release pointer, in the free stretch: what the polls
++	 *    returned early.
++	 */
++	for (next = nf, i = 0; i < ring->dma_size && next != cpu; i++) {
++		struct mtk_tx_dma *desc = mtk_qdma_phys_to_virt(ring, next);
++		struct mtk_tx_buf *tx_buf = mtk_desc_to_tx_buf(ring, desc, shift);
++
++		if (READ_ONCE(tx_buf->data)) {
++			mtk_tx_release_buffer(eth, tx_buf, "returned early by a poll");
++			early++;
++		}
++		next = READ_ONCE(desc->txd2) & ~(step - 1);
++	}
++
++	/* 3. The count says what the ring says. */
++	pending = (int)((nf - cpu + span) % span / step);
++	if (pending > 0)
++		pending--;
++	expected = ring->dma_size - 2 - pending;
++	if (atomic_read(&ring->free_count) != expected) {
++		dev_info(eth->dev, "TX reclaim: free count %d, the ring says %d (pending %d)\n",
++			 atomic_read(&ring->free_count), expected, pending);
++		atomic_set(&ring->free_count, expected);
++	}
++
++	spin_unlock_bh(&eth->page_lock);
++	napi_enable(&eth->tx_napi);
++	mtk_tx_irq_enable(eth, mask);
++	if (mtk_r32(eth, reg_map->tx_irq_status) & mask) {
++		if (napi_schedule_prep(&eth->tx_napi)) {
++			disable_irq_nosync(eth->irq[MTK_MT6990_FE_IRQ_TX]);
++			mtk_tx_irq_disable(eth, mask);
++			__napi_schedule(&eth->tx_napi);
++		}
++	}
++	if (mtk_queue_stopped(eth) &&
++	    atomic_read(&ring->free_count) > ring->thresh)
++		mtk_wake_queue(eth);
++
++	restart = mtk_tx_stack_stopped(eth);
++	dev_info(eth->dev,
++		 "TX reclaim: %d released unpolled, %d returned early, free=%d: %s\n",
++		 unpolled, early, atomic_read(&ring->free_count),
++		 restart ? "a queue is still stopped, DMA restart" : "done");
++
++	clear_bit(MTK_TX_RECLAIMING, &eth->state);
++	rtnl_unlock();
++	if (restart)
++		schedule_work(&eth->pending_work);
++	return;
++
++out:
++	clear_bit(MTK_TX_RECLAIMING, &eth->state);
++	rtnl_unlock();
+ }
+ 
+ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
+@@ -3784,17 +4091,17 @@
+ 			   mtk_r32(eth, eth->soc->reg_map->tx_irq_status),
+ 			   mtk_r32(eth, eth->soc->reg_map->tx_irq_mask));
+ 		netdev_err(dev,
+-			   "MT6990 TX timeout: q=%u stopped=%d inflight=%u limit=%u status2=%#x\n",
++			   "MT6990 TX timeout: q=%u stopped=%d inflight=%u limit=%u status2=%#x holds=%u\n",
+ 			   txqueue, netif_xmit_stopped(txq),
+-			   inflight, limit, mtk_r32(eth, MTK_INT_STATUS2));
++			   inflight, limit, mtk_r32(eth, MTK_INT_STATUS2),
++			   atomic_read(&eth->tx_unfetched_holds));
++		mtk_tx_dump_queues(eth, "MT6990 TX timeout");
+ 
+ 		if (test_bit(MTK_RESETTING, &eth->state))
+ 			return;
+ 
+ 		/* If HW rings still have unpolled descriptors, try one balanced
+-		 * TX NAPI poll first.  When ctx==dtx and crx==drx (the observed
+-		 * orphaned-descriptor / DQL stall), polling cannot recover it:
+-		 * fall through to schedule pending_work for a clean DMA restart.
++		 * TX NAPI poll first.
+ 		 */
+ 		if (!mtk_hw_reset_check(eth) && (ctx != dtx || crx != drx)) {
+ 			if (napi_schedule_prep(&eth->tx_napi)) {
+@@ -3803,6 +4110,18 @@
+ 				__napi_schedule(&eth->tx_napi);
+ 				return;
+ 			}
++		}
++		if (!mtk_hw_reset_check(eth)) {
++			/* Drained, or a poll is already on its way: the engine owes the
++			 * ring nothing more. g21 restarted the DMA of both ports here,
++			 * which bounces the link that has nothing wrong with it too.
++			 * The reclaim returns what the polls lost without that, and
++			 * asks for the restart only if a queue is still stopped after
++			 * it.
++			 */
++			if (!test_and_set_bit(MTK_TX_RECLAIMING, &eth->state))
++				schedule_work(&eth->tx_reclaim_work);
++			return;
+ 		}
+ 	} else {
+ 		if (test_bit(MTK_RESETTING, &eth->state))
+@@ -5184,6 +5503,7 @@
+ 	mtk_unreg_dev(eth);
+ 	mtk_free_dev(eth);
+ 	cancel_work_sync(&eth->pending_work);
++	cancel_work_sync(&eth->tx_reclaim_work);
+ 	cancel_delayed_work_sync(&eth->reset.monitor_work);
+ 
+ 	return 0;
+@@ -6011,6 +6331,8 @@
+ 
+ 	eth->msg_enable = netif_msg_init(mtk_msg_level, MTK_DEFAULT_MSG_ENABLE);
+ 	INIT_WORK(&eth->pending_work, mtk_pending_work);
++	INIT_WORK(&eth->tx_reclaim_work, mtk_tx_reclaim_work);
++	atomic_set(&eth->tx_unfetched_holds, 0);
+ 
+ 	err = mtk_hw_init(eth, false);
+ 	if (err)

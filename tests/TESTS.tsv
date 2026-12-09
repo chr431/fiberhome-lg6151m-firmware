@@ -1,0 +1,172 @@
+# reviewed: 2026-12-08
+# The test ledger: one row per module under tests/unit/. Owned by
+# docs/reference/test-discipline.md. tier = loop | gate | contracts | nightly;
+# needs = what the venue must provide (a module may skip only on a need it names);
+# budget_s = the module's wall-time budget, set from a measurement (`v5t report`);
+# scope = docs when the module joins a document or a ledger to the tree (the docs job runs it).
+# A comment line `# <tier>_budget_s: N` is a tier's wall-clock budget.
+# loop_budget_s: 20
+# gate_budget_s: 150
+# contracts_budget_s: 110
+# nightly_budget_s: 900
+module	tier	needs	budget_s	scope	note
+test_board_dts	loop	patch	2	-	The board DT: pinned, tracked, and composable from patches/kernel/ (ADR-0023).
+test_board_io_registry	gate	-	2	docs	The case register: names and positions pinned, functions proved against the tree.
+test_boot_audit	loop	-	2	docs	-
+test_boot_order	gate	-	2	docs	The boot order is a contract: pin the script set, the order and the one start path.
+test_bootimg	loop	-	2	-	-
+test_mtk_sign	loop	-	2	-	The independent MTK signer: shape refusals and a synthetic sign/verify roundtrip.
+test_stage_inputs	loop	-	2	-	The pinned build-input stager: missing rows, wrong hashes and multi-root archives are refused.
+test_ca_certificates_build	loop	-	2	-	Host-side contract for the ca-certificates bundle build (ADR-0024, P6.11).
+test_capcheck	gate	-	2	docs	Unit tests for tools/check/capcheck.py (the capability inventory gate).
+test_cell_hold	loop	sh	2	-	Host tests for tools/devkit/cell_hold.py.
+test_checklist	gate	pillow	2	docs	Rules added after the 2026-11-16 doc-drift audit.
+test_checklist_figures	gate	-	2	docs	Host unit tests for the checklist's quoted figures (AGENTS, project-state).
+test_common	loop	-	2	-	Host tests for tools/check/_common.py (the checkers' one definition set).
+test_compile_check	loop	cc	2	-	A gate that cannot print its own failure is not a gate.
+test_config_merge	loop	-	2	-	-
+test_config_resolved	loop	-	2	-	The resolved-config gate: requested vs the config olddefconfig produced.
+test_control_audit	loop	-	2	-	A control apply leaves a start row before its child can hang.
+test_cvecheck	loop	-	2	-	Host unit tests for tools/check/cvecheck.py, the SBOM/advisory gate.
+test_daemon_log_channels	loop	-	2	-	Every daemon logs to the socket v5logd binds; the supervisor's pipe contract.
+test_deploy	loop	-	2	-	Audit W9.3: a refusal before the reboot is not "phase 1 dispatched".
+test_depot	loop	-	2	-	The depot's wire contract: byte-exact GET/HEAD, no escape from the serve dir, digest-vetoed uploads, a released port.
+test_device_lock	loop	-	2	-	Write a holder row directly, as another session would have left it.
+test_devput	loop	-	11	-	-
+test_dhcpv6_probe	loop	-	2	-	Host tests for tools/devkit/dhcpv6_probe.py: the packet, not the network.
+test_dnsmasq_build	loop	-	2	-	The dnsmasq build's contract: pinned source, one binary, nothing installed.
+test_drill	loop	-	4	docs	The pre-state parser is the part of the read a host test can own.
+test_etc_services	loop	-	2	-	Host-only checks for rootfs/etc/services, the image's service-name database.
+test_fsd_bootdiff	nightly	local-fsd-captures	11	-	Host tests for tools/devkit/fsd_bootdiff.py.
+test_fsd_ops	loop	-	2	-	The v5mdfs daemon's 0x1017/0x1021 replies and seek arms, driven through the C harness; this module holds the runner join.
+test_fsd_replay	loop	pty	2	-	Host tests for tools/devkit/fsd_replay.py.
+test_fsd_replay_live	gate	cc,pty	19	-	The committed traces, replayed against a freshly built daemon.
+test_governance	gate	-	2	docs	The two rules added after the 2026-11-16 doc-drift audit.
+test_healthcheck	loop	-	2	-	Host unit tests for tools/check/healthcheck.py, the health registry gate.
+test_hostapd_build	loop	-	2	-	tools/build/hostapd_build.py - the AP-MLD hostapd recipe (audit W15).
+test_hw_surface_c	loop	cc	2	-	Host unit test for the hardware-surface cores: v5led's panel policy
+test_image_bootdone	loop	sh	2	-	S98v5boot's bytes, gates and order, joined to lk_bootctrl, p26_gate and ADR-0042.
+test_image_build	loop	-	60	-	tools/build/image_build.py - the image build's one entry point (audit W15); budget 3->60 on 2026-12-09 after 24 tests measured 44 s on WSL.
+test_image_lan	loop	sh	4	-	The LAN stack, executed: S35lan, v5wifi-bringup, rcS's deferral, and the build's stale-script prune.
+test_image_netd	loop	sh	2	-	Behavioural tests for rootfs/etc/rc.d/S16netd (the one-shot network apply).
+test_image_netid	loop	sh	2	-	Behavioural tests for rootfs/etc/rc.d/S15netid (stable wired-link identity).
+test_image_pstore	loop	sh	2	-	The kernel pstore filesystem is mounted before its records are read.
+test_pstore_archive	loop	sh	4	-	S05v5logd run whole: a kernel record is saved once, by content, and released from the zone; the panic budget counts it once, and three in a row switch the slot only to a peer under its limit.
+test_rcs_boot_hang	loop	sh	3	-	rcS's hang on request, run from its own statements: spends one boot, is bounded at four, and is dropped by a boot that cannot prove the peer slot is under its TRY limit.
+test_image_qos	loop	-	2	-	Image wiring for v5qos: the document, the unit, the rows and the names.
+test_image_wan	loop	cc,sh,openssl	8	-	Behavioural tests for rootfs/etc/rc.d/S36wan (the top 2.5G WAN port), and the link document through the real renderer. None with a login first submits the ownership-only address plan, so a previous Static plan is reaped while the plugin plan stays.
+test_iproute2_build	loop	-	2	-	Host-side contract for the iproute2 build (ADR-0024, P6.11).
+test_kernel_patches	loop	-	2	-	Every kernel patch is well formed and applies with plain -p1.
+test_keycheck	loop	-	2	-	tools/check/keycheck.py - the key-custody gate (ADR-0037, audit W12).
+test_kmod_carry	loop	-	2	-	tools/build/kmod_carry.py - the module carry set is generated, and it closes.
+test_lan_up	loop	-	2	-	Host-only checks for the device-side LAN bring-up script.
+test_leak_check	loop	-	2	-	The terms file is half the gate; losing it silently is not a mode.
+test_libmipc_c	loop	cc	3	-	Host unit tests for the C MIPC/modem skeleton.
+test_lk_bootctrl	loop	-	2	docs	Checks bootctrl command builders and tracked flash-state.tsv digest rows.
+test_lk_console	loop	-	2	-	Host-only tests for lk_console's BREAK / SysRq reset path, and its raw-shell /dev: a tmpfs where the kernel has no devtmpfs, a background job as the proof, a refusal when no job can run.
+test_lk_flash	loop	-	2	-	--skip-if-match pre-reads with the verify reader; a skip is the proof.
+test_lk_rootfs	loop	-	2	-	-
+test_lk_write	loop	-	2	-	-
+test_modem_up	loop	-	4	-	The device-side 5G bring-up, run for real: the dial ladder, roles, counter, liveness and the fallback window.
+test_module_closure	loop	-	2	-	tools/build/module_closure.py - a shipped module set must close.
+test_netwriter_check	loop	-	2	-	Unit tests for tools/check/netwriter_check.py (the kernel-writer gate).
+test_openssl_build	loop	-	2	-	The OpenSSL build script: the shape a 6-minute cross build must have.
+test_openwrt_plane_build	loop	-	2	-	Host-side contract for the ADR-0024 compatibility-plane build.
+test_p26_gate	loop	-	2	-	-
+test_p2_services	loop	cc,sh	34	-	The P2 service plane deterministic scenarios: manifests, the C unit suite, state, supervisor, health, log, config and control, and the timed SNTP scenario (its gate fact and result are asserted).
+test_p3net	loop	cc	6	-	P3 network skeleton tests: declarative models plus the C logic self-test.
+test_plane_app	nightly	cross	2	-	Row 74's host acceptance: an OpenWrt-style application runs on the plane.
+test_pmic_module	loop	sh	2	docs	The v5pmic MT6361 probe and MT6685 RTC: register tables and #defines joined to the reference docs and the board DT.
+test_pmic_overlay	loop	sh	2	-	Host-only checks for tools/build/pmic_overlay.py (the image's PMIC modules).
+test_probe_c	loop	cc	6	-	Host unit test for v5probe: the two liveness claims' judgement and plumbing.
+test_push	loop	-	3	-	Host tests for tools/devkit/push.py - the key-only SSH transport.
+test_rcs_dev_fallback	loop	sh	2	-	rcS /dev robustness: the boot must survive a kernel without devtmpfs.
+test_reset_paths	gate	-	2	docs	The reset table is an inventory, so the set it judges must equal the set
+test_rootfs	loop	-	2	-	-
+test_rootfs_release	loop	squashfs	2	-	Host unit test for the release image's vendor-userspace rule.
+test_serial_cmd	loop	-	11	-	-
+test_serial_deaf	loop	-	2	-	-
+test_serial_flash	loop	-	2	-	-
+test_serial_get	loop	-	2	-	serial_get - the chunk framing, tested without COM6.
+test_serial_put	loop	-	2	-	serial_put - the verification answer, tested without COM6.
+test_serialio	loop	-	2	-	serialio - the console handshake and pacing, tested without a port.
+test_soak_poll	loop	-	2	-	Host tests for tools/devkit/soak_poll.py.
+test_source_built_modem_c	loop	cc	3	-	Host compile/run wrapper for source-built modem C modules.
+test_source_wifi	loop	-	2	-	Host regressions for tracked source-built WiFi building blocks.
+test_state_capacity	loop	-	2	-	The fact table's cap is a threshold, so it needs a schedule.
+test_stats_core_c	loop	cc	2	-	Host unit test for v5statsd: the statistics reader plane's arithmetic.
+test_storagecheck	loop	-	2	-	Host unit tests for tools/check/storagecheck.py, the storage budget gate.
+test_stock_web	loop	-	2	-	stock_web.py - read-only route discovery, vendor vs V5 HTTP probe, and CLI usage checks.
+test_svc_probe	loop	-	2	-	Host tests for tools/test/svc_probe.py (the client-side outage sampler).
+test_testlint	loop	-	2	-	testlint: a source-text pin, an absence pin, a clock assertion and a write are each refused
+test_toollint	loop	-	2	-	Host unit tests for tools/check/toollint.py.
+test_tripbackup	loop	-	6	-	The round-trip backup reproduces every partition byte for byte, fails closed on a digest mismatch, and a settings restore refuses another box (ADR-0051).
+test_v5trip	loop	sh	4	-	v5trip.py - unified Stock <-> V5 gates, bundle extraction, SSH key staging, trigger modes, clean factory restore, and simulated raw-shell hop 1 (ADR-0051).
+test_tree_modes	loop	git	2	-	-
+test_update_bundle	loop	-	3	-	tools/build/update_bundle.py - the bundle format and its gates.
+test_update_image_build	loop	sh	2	-	tools/build/update_image_build.sh - the update kernel's build contract.
+test_update_init_script	loop	sh	8	-	configs/update/update-init.sh - phase 2, executed for real on the host.
+test_usb_gadget	loop	sh	2	-	S18usb - USB device mode, and the boundary it must not cross.
+test_usign_build	nightly	wsl-build	2	-	tools/build/usign_build.sh - the pin, the selftest and the staging shape.
+test_v5check_tags	gate	-	2	docs	Charter 5.3 needs to see both signature shapes, and only one was read.
+test_release	gate	-	8	-	Charter 5.3 end to end in a throwaway repository: the manifest directory, the refusals, and a signed tag both halves of the gate accept.
+test_v5disk_c	loop	cc	4	-	Host unit test for v5disk: the /data budget policy.
+test_v5fw_c	loop	cc	3	-	Host unit test for v5fw: the firewall control's judgement.
+test_v5hostapd	loop	sh	2	-	Host tests for the hostapd -> v5logd wrapper.
+test_v5modemd_c	loop	cc	2	-	Host unit test for v5modemd: the supervised-redial decision.
+test_v5pmic_script	loop	sh	2	-	S06v5pmic, run for real (ADR-0044).
+test_v5qos_c	loop	cc	3	-	Host unit test for v5qos: the egress shaping model, renderer and judgement.
+test_v5reset_script	loop	sh	2	-	v5reset and S08v5reset, run for real (ADR-0043).
+test_v5slot_script	loop	sh	4	-	/usr/sbin/v5slot - dual-V5 slot status, write-inactive, switch, and commit (ADR-0050).
+test_v5trial_script	loop	sh	4	-	/usr/sbin/v5trial - monotonic commit-or-rollback timer for A/B slot trials (ADR-0050).
+test_v5wdog_c	loop	cc	3	-	Host unit test for v5wdog: the supervised stage's multi-signal decision, the boot stage's budget decision, and the panic-streak reset.
+test_v5wdog_stage	gate	cc	8	-	v5wdog's two stages with the real binary: the boot stage hands over without the magic close and releases at its budget, the supervised stage disarms on SIGTERM, takes a device held when it started, and probes the SSH port S40ssh serves.
+test_s40ssh_port	loop	sh	3	-	S40ssh publishes the port it will serve ($RUN/ssh.port) on every path, for the probes that must find dropbear.
+test_v5sha_c	loop	afalg,cc	2	-	Host unit test for v5sha256: the update chain's hasher (ADR-0025).
+test_v5t	loop	git	7	docs	v5t and the runner: a module without a tier is refused, a skip needs a need, a budget bites on the workstation and is only reported where the run says so (CI judges no wall time); the Windows hand-off reads a talkative stderr while it reads stdout and keeps every line but the launcher's notice
+test_v5update_script	loop	sh	11	-	/usr/sbin/v5update on the legacy two-phase v5.update.v1 chain, executed for real.
+test_update_v2_script	loop	sh	8	-	/usr/sbin/v5update on the symmetric v5.update.v2 path (deploy.py's default, ADR-0050): apply, commit only on the job's own slot and version, rollback without a reboot when already there, status naming the safe step.
+test_bootdone_trial	loop	sh	3	-	S98v5boot's A/B branches, run from the script's own statements: a slot in its own trial defers the TRY clear; a pending job of another slot is buried with its trial.
+test_v5uplink_c	loop	cc,sandbox,lua,openssl	18	-	Host tests for the uplink runner in the loop: the plan contract, the link document, and the plugin sandbox with a probe host and the shipped Lua host - told its settings, its secret files and its state, ended by each limit's name, with no form of its secret in a word the runner writes (ADR-0054). The real binary end-to-end suite is test_v5uplink_run, at the gate.
+test_v5webd	loop	cc	7	-	v5webd host integration: build the daemon in a POSIX venue and drive it.
+test_v5webd_contracts	contracts	cc	48	-	The GUI daemon's real-time contracts over a socket: the serve loop's touch, a slow applier served beside (ADR-0034)
+test_v5wifi_conf	loop	sh	4	-	The WiFi config renderers, run: rendered hostapd/wpa_supplicant configs, secrets, guest and bring-up paths.
+test_v5wifid_c	loop	cc	2	-	Host unit test for v5wifid: the nl80211 wire format.
+test_wan_policy_doc	loop	-	5	-	The egress document as the boot script reads it (ADR-0032).
+test_web_fixture	loop	-	2	-	Unit tests for tests/unit/web_fixture.py (the SPA's host venue).
+test_webcheck	loop	-	2	-	Unit tests for tools/check/webcheck.py (the GUI bundle gate).
+test_webd_c	loop	cc	15	-	The v5webd C units, in the gate.
+test_wifi_overlay	nightly	local-hostapd	2	-	Tests for tools/build/wifi_overlay.py (the image's WiFi/firewall overlay).
+test_p2_contracts	contracts	cc,sh	133	-	The real-time contracts with the real binaries - respawn, publish, detection, alert, the two keys, the socket - against a guard band
+test_p2_install	nightly	local-install	2	-	install.sh stages exactly one start path: a check of the untracked work artifact
+test_kernel_base	loop	git,patch,zstd	4	-	tools/build/kernel_base.py - the base is derived from the pinned tarballs, or it is nothing (ADR-0046).
+test_kernel_generation	loop	git,patch,zstd	12	-	tools/build/kernel_generation.py - a tree proves itself before any compiler runs (ADR-0046).
+test_kernel_build	loop	git,patch,sh,zstd	14	-	tools/build/kernel_build.sh - what the script proves before the first make (ADR-0046).
+test_kernel_repro	loop	-	2	-	tools/build/kernel_repro.py - one command, one verdict on whether a kernel reproduces another.
+test_v5fan_c	loop	cc	2	-	v5fan: the fan ladder's decision - every level, the hysteresis, no reading, silent, the duties.
+test_v5fan_stage	gate	cc	8	-	v5fan with the real binary on a fake sysfs - the tach fan found by name, every duty read back, the two measured top levels, the boot speed back on a clean stop.
+test_kernel_modules	loop	-	2	-	tools/build/kernel_modules.py - a module ships only from the build that made the Image (ADR-0046).
+test_kernel_registry	loop	git	4	docs	tools/check/v5check.py - the generation registry's shape, and what is written once (ADR-0046).
+test_kernel_room	loop	-	1	-	tools/build/kernel_generation.py - room on the build host: the current generation and one in progress stay, an older family goes with the directories named after it, what is nobody's by its stamp never does (ADR-0046 decision 11).
+test_version_ladder	gate	sh	5	-	One grammar, three mirrors: the box's awk and both host parsers on one table of names, and v5update's verify on a beta bundle (ADR-0052).
+test_lua_build	loop	sh	2	-	The Lua build tool: the lock pins one release and the script pins nothing of its own; a tarball that is not the pinned one, a missing one, a lock without the row and an unknown target are each refused before a compiler runs (ADR-0054).
+test_v5hash_c	loop	cc	2	-	MD5, SHA-1, SHA-256 and HMAC for the plugin host, against the published vectors (RFC 1321, FIPS 180-4, RFC 2202, RFC 4231); the host hashes inside a sandbox that lets no socket through (ADR-0054).
+test_pluginmanifest_c	loop	cc	2	-	The plugin manifest (ADR-0054, section 2): the smallest manifest and the design's example are taken and read; every refusal names its rule; settings judged by a manifest; a secret's text; a Lua file's name.
+test_pluginhost_c	loop	cc,lua	4	-	The plugin host, bare (ADR-0054, sections 3, 6 and 11): started on a channel the way the runner starts it, with a runner that answers as each case says. The Lua surface, the step and memory budgets with small limits passed in the start record and no time asserted, load for text alone, the include rules, the v5 table's pure calls against published digests, and the records the host sends.
+test_pluginredact_c	loop	cc	2	-	Redaction (ADR-0054, section 10): a secret and its percent-encoded, base64 and hex forms are asterisks in a text and in the string values of a JSON text, with keys and other words untouched; a secret straddling a line's cut is gone; the three encodings by themselves.
+test_pluginbroker_c	loop	cc,sandbox,lua,openssl	12	-	The uplink runner's broker, for HTTP and for EAPOL (ADR-0054, section 9), in two suites. The judging half: a URL taken apart or refused by name; every address the destination rule refuses is refused with its reason, read from the network model and never copied into the runner; a resolver's answer parsed - CNAMEs, an IPv4 address in its IPv6-mapped form, IPv6 only, malformed; a request rendered as the broker writes it, with the headers that are its own refused when the plugin wrote them; a response parsed by the byte - chunked, cut, malformed, a redirect - and an answer become one record, cut where the record ends. The half that speaks, against a network the suite makes (a namespace with a resolver, an HTTP server, an HTTPS server with certificates made at run time, and a state bus): the real runner and the shipped Lua host in its sandbox; a request goes over the link's device to the address that was checked, with the name as Host and as SNI, resolved once; a redirect is an answer; the clock rule; a certificate verified against the trust store, or named by its digest when the manifest asks for an unverified request; the request budget; and no form of the secret in a word the runner writes, though the wire carried it. On a wire the network makes too (section 9.3), with an authenticator of the suite's on the far end: the header of every frame is the runner's - the group address 802.1X fixes, or the address a frame came from for a reply, and the link's own as the source - whatever the plugin wrote; the frames a supplicant must not be given are waited past; a wait that ends with nothing spends no frame; the frames a run may send end it by their limit's name; and the capability is refused by name to a package that does not declare it, and on a link that is not a wire.
+test_uplinkctl_c	loop	cc,openssl	6	-	The uplink runner's verbs for the control plane (the link design, sections 7 and 8; ADR-0055), judged on what lands on the disk: check - the document's rules, then the plugin's own word on its settings, a password never in the document, a required password sent on stdin or already in its file; plugins - every installed package with the runner's verdict, a valid one with the fields its manifest declares, and more when the listing is full; confirm - the engine's socket first, the same file work by hand when no engine answers or one takes the line and stays silent; undo-pending - the previous document, each overwritten secret, each secret the trial first made, and the two files rendered again, which is the boot path's step and the engine's undo job in one.
+test_webd_uplink	contracts	cc,openssl	126	-	The engine's uplink domain over real sockets (ADR-0054, ADR-0055): the real daemon and the real v5uplink, with the supervisor's socket, v5netd's socket and the boot script's address path played by the venue. The view before any document; the baseline written from the older files at the first apply; a login change that is no trial; a document stored in its owner's form so that omitted defaults open no trial; the owner's refusals as 400s; a password in its file and in no word of the document, and a request that carries one moves the login half and restarts the runner; an address change as a trial - tentative, a record, a 409 on other writes, a keep, a window that undoes, keep false, a password changed on trial back after the undo; DELETE a trial when it moves the address; a verify that disagrees restores; the socket's CONFIRM line; a state file that did not change is no runner's word; an engine that starts on a record undoes it or records it, once. The run ends with ADR-0034's contract for a trial's jobs: with the address path taking 16 s, past the 15 s web.serve allows, a session read is served in under 2 s and the liveness file is touched while a trial is applied, while its undo runs and while an engine forks the undo at its start.
+test_pluginpkg_c	gate	cc,asan	3	-	The plugin package check (ADR-0054, section 1) under the address sanitizer: the whole package is taken and read, and every refusal names its rule - among them the two that name an entry of the directory's walk, whose words are written before the stream is closed because an entry's name is the stream's to free (the box's musl gives the page back and the runner died on signal 11; glibc kept it, and every host suite passed: measured 2026-12-05)
+test_image_accounts	loop	-	2	-	The image's account files: the layered build installs the tree's passwd, shadow and group, and every account's primary group is a line of the installed group file (the plugin account's group never reached alpha.43.dev.7: found on the box 2026-12-05).
+test_v5uplink_run	gate	cc,sandbox,openssl	14	-	The real uplink runner end to end: a link document, a stub package and protocol host, the plan it leaves, the supervisor's cadence (including a boot before the clock is set: a document dated under another clock owes no second login), and the N-1 adoption with no binary login.
+test_shutdown_marker	loop	sh	2	-	v5shutdown, the inittab shutdown action: the marker that says the stop was asked for is written whole or not at all, the unmount runs and its answer is the script's, the table runs the script for ::shutdown, and the layered image names it.
+test_wheelcheck	loop	-	2	-	Host unit tests for tools/check/wheelcheck.py (crypto/hash and double-JSON link gate).
+test_v5irq_script	loop	sh	2	-	Host unit tests for /usr/sbin/v5irq (GICv3 IRQ affinity across CPU 1-3).
+test_v5wifi_eeprom	loop	sh	2	-	Host unit tests for /usr/sbin/v5wifi-eeprom.sh (factory calibration EEPROM staging and fail-closed fallback).
+test_verify_release	loop	-	2	-	tools/verify_release.py - the manifest signature and the artifact hashes; a tampered file, a tampered manifest and a missing signature are refused (ADR-0058).
+test_v5ssh_keys	loop	-	2	-	The prod operator-key stager: a /data key replaces a baked one, and no source leaves the destination alone (ADR-0058).
+test_fetch_inputs	loop	-	2	-	tools/build/fetch_inputs.py - a matching baseline installs, a wrong hash or a foreign local file is refused before anything lands, and an unpinned toolchain row is refused.
+test_baseline_publish	loop	-	2	-	tools/build/baseline_publish.py - a missing base or boot image stops the package with exit 2 before a manifest is written.
+test_verify_repro	loop	-	2	-	tools/build/verify_repro.py - bit-for-bit reproducibility comparison across two build directories.
+test_md_data_build	loop	-	2	-	tools/build/md_data_build.py - deterministic open-source /vendor/etc/md generation, credential stripping, and DER cert output.

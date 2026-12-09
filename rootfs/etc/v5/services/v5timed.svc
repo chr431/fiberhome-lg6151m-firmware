@@ -1,0 +1,16 @@
+# V5 time service (P6.3) - SNTP against /etc/v5/time/servers.conf.
+#
+# Gated on the bearer (no route, no query), validates every answer hard
+# before the clock moves, steps only on a justified offset, and logs each
+# step with its size. required = 0: a wrong clock is a health row and a
+# logged defect, never a reason to drop the management channel.
+name = v5timed
+exec = /usr/sbin/v5timed
+args =
+respawn = always
+depends = v5state
+backoff_base_ms = 500
+backoff_max_ms = 30000
+stable_ms = 60000
+stop_timeout_ms = 3000
+required = 0

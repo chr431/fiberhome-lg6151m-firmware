@@ -1,0 +1,26 @@
+# V5 semantic health: the judge of the health plane (ADR-0018).
+#
+# Parser limit: a manifest value must stay under V5_PATH_MAX (128) or the
+# service is rejected and skipped. Only non-default arguments belong here:
+# the checks, their thresholds and the verb budgets are data in
+# configs/health/checks.tsv, not daemon arguments.
+#
+# --kernel-ring hands the judge the one device it may read: the kernel ring,
+# for the evidence snapshot a SEV1/SEV2 row takes as it goes down
+# (src/v5health/snapshot.h, ADR-0018 rule 4 as amended 2026-11-23). It has no
+# single opener and belongs to no component; without the option nothing is read.
+#
+# --intake is the ledger's intake (docs/reference/health-plane.md): the rows
+# other components leave for the ledger - a crash of a daemon (v5super), a
+# kernel crash (v5logd), a panic or an unclean boot (S05v5logd). Without the
+# option nothing is read from it.
+name = v5health
+exec = /usr/sbin/v5health
+args = --incident-file /data/v5/incidents.tsv --kernel-ring /dev/kmsg --intake /run/v5/incidents.intake
+respawn = always
+depends = v5state
+backoff_base_ms = 500
+backoff_max_ms = 5000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 1

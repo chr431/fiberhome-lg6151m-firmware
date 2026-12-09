@@ -1,0 +1,8 @@
+local ok, why = pcall(v5.set_state, { [1] = "a", x = 1 })
+v5.log("hole=" .. tostring(ok) .. " " .. tostring(why))
+local ok2, why2 = pcall(v5.set_state, { f = function() end })
+v5.log("fn=" .. tostring(ok2) .. " " .. tostring(why2))
+local ok3, why3 = pcall(v5.plan, "text")
+v5.log("str=" .. tostring(ok3) .. " " .. tostring(why3))
+local ok4, why4 = pcall(v5.log, "a\0b")
+v5.log("nul=" .. tostring(ok4) .. " " .. tostring(why4))

@@ -1,0 +1,34 @@
+#!/bin/sh
+# v5ssh-keys - stage the operator's SSH key before dropbear starts.
+#
+# A prod rootfs carries no operator key (ADR-0058). The operator places their
+# authorized_keys at /data/v5/etc/authorized_keys; this script mounts a tmpfs
+# over each path dropbear may read (the build's /etc/dropbear and root's
+# ~/.ssh) and copies the file there. A dev image keeps its baked key when no
+# operator file exists.
+set -u
+SRC=${V5_SSH_KEYS_SRC:-/data/v5/etc/authorized_keys}
+DST=${V5_SSH_KEYS_DST:-/etc/dropbear}
+DST2=${V5_SSH_KEYS_DST2:-/root/.ssh}
+LOG=${V5_LOG:-/tmp/v5-boot.log}
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$LOG" 2>/dev/null || true; }
+
+[ -f "$SRC" ] || { log "ssh-keys: no operator key at $SRC"; exit 0; }
+rc=0
+for dst in "$DST" "$DST2"; do
+    mkdir -p "$dst" 2>/dev/null || true
+    if ! mount -t tmpfs tmpfs "$dst" >>"$LOG" 2>&1; then
+        log "ssh-keys: tmpfs mount on $dst failed; writing in place"
+    fi
+    # A fresh tmpfs is mode 1777. Dropbear refuses a world-writable .ssh
+    # directory: on dev.7 both files were staged and every key was denied.
+    chmod 700 "$dst" 2>/dev/null || true
+    if cp "$SRC" "$dst/authorized_keys" 2>/dev/null; then
+        chmod 600 "$dst/authorized_keys" 2>/dev/null || true
+        log "ssh-keys: staged $(wc -l < "$SRC" 2>/dev/null || echo '?') key line(s) in $dst"
+    else
+        log "ssh-keys: could not write $dst/authorized_keys"
+        rc=1
+    fi
+done
+exit $rc

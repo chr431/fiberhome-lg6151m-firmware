@@ -1,0 +1,177 @@
+From: V5 <v5@localhost>
+Subject: [PATCH] phy: mediatek: sgmii: pick the gen1/gen2 table by line rate
+
+The MT6990 SGMII driver in the base tree hard-codes the 3.125G (gen2) analog
+table and caches "configured" with no notion of speed, so a port that comes up
+at 1.25G keeps the gen2 SerDes settings. The board has both rates in use: the
+2.5G lane (gmac1, forced 2500base-x) and the 1G lane (gmac0, now SGMII
+in-band, patch 0005), and the vendor 5.15.134 kernel selects between two
+tables - mtk_sgmii_phy_gen1() at offset 0x86d8d4 and mtk_sgmii_phy_gen2() at
+0x86dc80 of the vendor Image - on the resolved speed.
+
+The two routines share every register except the rows this patch makes
+conditional: 0x50ec (gen1 only), the 0x3014/0x3018/0x301c drive strengths,
+the four 0x223c..0x2248 writes, 0x50f8's upper half, 0x90d0, and the PLL
+settle delays (the vendor's gen1 path waits 644 us/43 us where gen2 uses
+150 us/10 us). The cache now remembers the speed as well, so a port that
+re-negotiates reprograms the analog block instead of reusing the other rate's
+table, and phy_reset() drops the remembered speed.
+
+The LynxI PCS passes the resolved speed down as the PHY submode (patch 0005
+made mode_set pass it), which is where submode comes from here.
+
+Measured on the 1G lane after this change: link up at 1 Gbps with the gen1
+table applied (docs/investigations/eth-1g-port-open.md).
+
+Provenance: the vendor kernel image (5.15.134, slot B) and its decompiled
+mtk_sgmii_phy_gen1/gen2; the change itself was made in the lab tree on
+2026-11-10 and had never been captured as a patch (kernel-config-audit,
+section 5.1).
+--- a/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
++++ b/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
+@@ -37,6 +37,7 @@
+ 	u32 top_ctl;
+ 	u32 top_sta_mask;
+ 	bool configured;
++	int speed;
+ };
+ 
+ static int mt6990_sgmii_top_cycle(struct mt6990_sgmii_phy *priv)
+@@ -103,73 +104,84 @@
+ 	writel(tmp, priv->base + reg);
+ }
+ 
+-static int mt6990_sgmii_phy_configure(struct phy *phy)
++static int mt6990_sgmii_phy_configure(struct phy *phy, int speed)
+ {
+ 	struct mt6990_sgmii_phy *priv = phy_get_drvdata(phy);
++	bool gen2 = (speed >= 2500);
++	u32 f8 = gen2 ? 0x09c : 0x0fa;
+ 
+ 	/* The SDK requires the shared PLL enable to remain asserted for the
+ 	 * complete SGMII active lifetime.  Reassert it even when the analog
+ 	 * table is already configured: another consumer of the shared AO
+-	 * register bank must not leave a live port without its 3.125G clock.
++	 * register bank must not leave a live port without its clock.
+ 	 */
+ 	regmap_update_bits(priv->pll, MT6990_SGMII_PLL_CON0,
+ 			   MT6990_SGMII_PLL_EN, MT6990_SGMII_PLL_EN);
+ 
+-	if (priv->configured)
++	if (priv->configured && priv->speed == speed)
+ 		return 0;
+ 
+-	dev_info(&phy->dev, "applying MT6990 SGMII Gen2 SerDes settings\n");
++	dev_info(&phy->dev, "applying MT6990 SGMII %s SerDes settings (speed %d)\n",
++		 gen2 ? "Gen2 3.125G" : "Gen1 1.25G", speed);
+ 
+-	/* The analog XFI windows discard accesses until the shared PLL is on. */
+-	regmap_update_bits(priv->pll, MT6990_SGMII_PLL_CON0,
+-			   MT6990_SGMII_PLL_EN, MT6990_SGMII_PLL_EN);
+-
+-	/* Exact SDK mtk_sgmii_phy_gen2() sequence selected by the MT6990
+-	 * CONFIG_MEDIATEK_NETSYS_V2=y kernel configuration.
++	/* Vendor mtk_sgmii_phy_gen1()/gen2() sequence, taken from the stock
++	 * 5.15.134 kernel image (functions at file offsets 0x86d8d4 and
++	 * 0x86dc80).  Only the registers with a gen1/gen2 alternative below
++	 * differ between the two line rates; every other write is shared.
+ 	 */
+-	mt6990_sgmii_rmw(priv, 0x00f4, BIT(0) | BIT(5), BIT(0) | BIT(5));
++	mt6990_sgmii_rmw(priv, 0x0024, GENMASK(31, 0), 0x001000fa);
++	mt6990_sgmii_rmw(priv, 0x00e8, BIT(4), 0);
++	mt6990_sgmii_rmw(priv, 0x00f4, BIT(0), BIT(0));
++	mt6990_sgmii_rmw(priv, 0x00f4, BIT(5), BIT(5));
+ 	mt6990_sgmii_rmw(priv, 0x0030, GENMASK(31, 10), 3 << 10);
+-	mt6990_sgmii_rmw(priv, 0x00f8, GENMASK(8, 0), 0x09c);
+-	mt6990_sgmii_rmw(priv, 0x00f8, GENMASK(25, 16), 0x09c << 16);
++	mt6990_sgmii_rmw(priv, 0x00f8, GENMASK(8, 0), f8);
++	mt6990_sgmii_rmw(priv, 0x00f8, GENMASK(25, 16), f8 << 16);
+ 	mt6990_sgmii_rmw(priv, 0x0070, GENMASK(26, 24), 2 << 24);
+ 	mt6990_sgmii_rmw(priv, 0x3080, GENMASK(5, 4), 2 << 4);
+ 	mt6990_sgmii_rmw(priv, 0x3028, GENMASK(17, 0), 0x08a01);
+ 	mt6990_sgmii_rmw(priv, 0x302c, GENMASK(17, 0), 0x0a884);
+ 	mt6990_sgmii_rmw(priv, 0x3024, GENMASK(20, 8), 0x0830 << 8);
+-	mt6990_sgmii_rmw(priv, 0x3014, GENMASK(15, 8), 0x50 << 8);
+-	mt6990_sgmii_rmw(priv, 0x3018, GENMASK(15, 8), 0x28 << 8);
+-	mt6990_sgmii_rmw(priv, 0x301c, GENMASK(15, 8), 0x50 << 8);
++	if (!gen2)
++		mt6990_sgmii_rmw(priv, 0x50ec, GENMASK(12, 8), 6 << 8);
++	mt6990_sgmii_rmw(priv, 0x3014, GENMASK(15, 8), (gen2 ? 0x50 : 0x08) << 8);
++	mt6990_sgmii_rmw(priv, 0x3018, GENMASK(15, 8), (gen2 ? 0x28 : 0x04) << 8);
++	mt6990_sgmii_rmw(priv, 0x301c, GENMASK(15, 8), (gen2 ? 0x50 : 0x08) << 8);
+ 	mt6990_sgmii_rmw(priv, 0x00ec, GENMASK(28, 17), 0x249 << 17);
+ 	mt6990_sgmii_rmw(priv, 0x2230, GENMASK(23, 20), 0);
+-	writel(0x14000000, priv->base + 0x223c);
+-	writel(0x14000000, priv->base + 0x2240);
+-	writel(0x14000000, priv->base + 0x2244);
+-	writel(0x14000000, priv->base + 0x2248);
+-	mt6990_sgmii_rmw(priv, 0x50f8, GENMASK(31, 16), 0x0055 << 16);
++	writel(gen2 ? 0x14000000 : 0x20000000, priv->base + 0x223c);
++	writel(gen2 ? 0x14000000 : 0x20000000, priv->base + 0x2240);
++	writel(gen2 ? 0x14000000 : 0x20000000, priv->base + 0x2244);
++	writel(gen2 ? 0x14000000 : 0x20000000, priv->base + 0x2248);
++	mt6990_sgmii_rmw(priv, 0x50f8, GENMASK(31, 16),
++			 (gen2 ? 0x0055 : 0x00ff) << 16);
+ 	mt6990_sgmii_rmw(priv, 0x30f8, GENMASK(31, 20), 0xfff << 20);
+-	mt6990_sgmii_rmw(priv, 0x90d0, GENMASK(3, 0), 7);
+-	mt6990_sgmii_rmw(priv, 0x0070, BIT(15) | BIT(14), BIT(15) | BIT(14));
+-	udelay(150);
+-	mt6990_sgmii_rmw(priv, 0x0070, BIT(0) | BIT(8), BIT(0) | BIT(8));
++	mt6990_sgmii_rmw(priv, 0x90d0, GENMASK(3, 0), gen2 ? 7 : 9);
++	mt6990_sgmii_rmw(priv, 0x0070, BIT(15), BIT(15));
++	mt6990_sgmii_rmw(priv, 0x0070, BIT(14), BIT(14));
++	fsleep(644);
++	mt6990_sgmii_rmw(priv, 0x0070, BIT(0), BIT(0));
++	mt6990_sgmii_rmw(priv, 0x0070, BIT(8), BIT(8));
+ 	mt6990_sgmii_rmw(priv, 0x0070, GENMASK(13, 10), 0);
+ 	mt6990_sgmii_rmw(priv, 0x0070, BIT(4), BIT(4));
+-	udelay(10);
++	fsleep(43);
+ 	mt6990_sgmii_rmw(priv, 0x0070, BIT(4), 0);
+-	udelay(10);
++	fsleep(43);
+ 	mt6990_sgmii_rmw(priv, 0x0070, GENMASK(17, 16), 1 << 16);
+ 	mt6990_sgmii_rmw(priv, 0x0070, BIT(4), BIT(4));
+-	udelay(10);
++	fsleep(43);
+ 	mt6990_sgmii_rmw(priv, 0x0070, BIT(4), 0);
+-	udelay(1000);
++	fsleep(1000);
+ 	mt6990_sgmii_rmw(priv, 0x3080, GENMASK(5, 4), 3 << 4);
+ 	mt6990_sgmii_rmw(priv, 0x00f4, BIT(5), 0);
+ 	mt6990_sgmii_rmw(priv, 0x3040, GENMASK(29, 28), 3 << 28);
+ 
+ 	dev_info(&phy->dev,
+-		 "MT6990 SDK NETSYS_V2 Gen2 configured: 070=%08x 3028=%08x 3080=%08x 3040=%08x\n",
+-		 readl(priv->base + 0x0070), readl(priv->base + 0x3028),
+-		 readl(priv->base + 0x3080), readl(priv->base + 0x3040));
++		 "MT6990 %s configured: 070=%08x 3028=%08x 3080=%08x 3040=%08x\n",
++		 gen2 ? "Gen2" : "Gen1", readl(priv->base + 0x0070),
++		 readl(priv->base + 0x3028), readl(priv->base + 0x3080),
++		 readl(priv->base + 0x3040));
+ 	priv->configured = true;
++	priv->speed = speed;
+ 
+ 	return 0;
+ }
+@@ -194,8 +206,10 @@
+ 	if (mode != PHY_MODE_ETHERNET)
+ 		return -EINVAL;
+ 
+-	/* LynxI calls this after clearing SGMII_PHYA_PWD, matching the SDK. */
+-	return mt6990_sgmii_phy_configure(phy);
++	/* The LynxI PCS passes the resolved link speed as submode so the analog
++	 * table matches the line rate: gen1 for 1.25G SGMII, gen2 for 3.125G.
++	 */
++	return mt6990_sgmii_phy_configure(phy, submode);
+ }
+ 
+ static int mt6990_sgmii_phy_reset(struct phy *phy)
+@@ -216,6 +230,7 @@
+ 		return ret;
+ 
+ 	priv->configured = false;
++	priv->speed = 0;
+ 	return 0;
+ }
+ 

@@ -1,0 +1,16 @@
+# V5 hardware watchdog feeder (mtk-wdt /dev/watchdog, timeout 31 s), supervised
+# stage. rcS starts the boot stage (`v5wdog --boot-stage`) and it hands over an
+# armed device when rcS returns; this stage retries its open while it waits.
+#
+# Feeds /dev/watchdog every 10 s while v5super, v5netd and the SSH port S40ssh
+# serves (/run/v5/ssh.port) are alive. After the 120 s boot grace window, 3 consecutive failed intervals
+# withhold kicks so hardware TOPRGU resets a wedged SoC.
+name = v5wdog
+exec = /usr/sbin/v5wdog
+args = --device /dev/watchdog --interval 10
+respawn = always
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0

@@ -1,0 +1,216 @@
+From: V5 <build@local>
+Subject: [PATCH] net: ethernet: mtk_soc_eth: MT6990 TX reclaim runs in the poll, not from a work item with the poll disabled
+
+The fault injection of 0019, run on the box (5.0.0-alpha.41.dev.9,
+2026-12-01): the detector found the lost completion within a second,
+and the reclaim then took the box down. napi_disable() waits with the
+NAPI marked disabled; this driver's poll, completing, re-arms the
+interrupt source and the line; the next completion's interrupt found
+napi_schedule_prep() refused and the handler returned without
+acknowledging or masking it - a storm on CPU0 that kept the poll from
+ever running again, until the hang detector panicked 27 s later.
+mtk_stop() is safe because it stops the engine first; the reclaim
+cannot.
+
+So the reclaim runs in the poll itself, where the ring has no other
+software user and no interrupt is touched: the detector calls it in
+the pass that finds the loss, and the transmit timeout asks for it
+with the state bit and, if no poll is coming, one more. The work item
+goes, and rtnl_lock() and napi_disable() with it.
+
+Also the module parameter's path in its comment: the module is mtk_eth
+(/sys/module/mtk_eth/parameters/tx_orphan_once).
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -1405,8 +1405,6 @@
+  * @clks:		clock array for all clocks required
+  * @mii_bus:		If there is a bus we need to create an instance for it
+  * @pending_work:	The workqueue used to reset the dma ring
+- * @tx_reclaim_work:	The workqueue that returns the TX ring's lost
+-				completions (MT6990)
+  * @state:		Initialization and runtime state of the device
+  * @soc:		Holding specific data among various SoCs
+  */
+@@ -1445,7 +1443,6 @@
+ 	struct mii_bus			*mii_bus;
+ 	unsigned int			mdc_divider;
+ 	struct work_struct		pending_work;
+-	struct work_struct		tx_reclaim_work;
+ 	unsigned long			state;
+ 
+ 	const struct mtk_soc_data	*soc;
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -49,7 +49,7 @@
+  * the same, and the buffer is dropped first, with no completion and
+  * no pointer left. Either way one completion is lost on purpose: the
+  * poll is to find it and the reclaim to return it. Off unless written;
+- * /sys/module/mtk_eth_soc/parameters/tx_orphan_once.
++ * /sys/module/mtk_eth/parameters/tx_orphan_once.
+  */
+ static uint tx_orphan_once;
+ module_param(tx_orphan_once, uint, 0600);
+@@ -3036,6 +3036,7 @@
+ }
+ 
+ static bool mtk_tx_lost_completion(struct mtk_eth *eth);
++static void mtk_tx_reclaim(struct mtk_eth *eth);
+ 
+ static int mtk_poll_tx(struct mtk_eth *eth, int budget)
+ {
+@@ -3053,16 +3054,19 @@
+ 
+ 	/* At most once a jiffy, with this pass's completions counted:
+ 	 * a queue the stack still counts bytes for, and no buffer left
+-	 * a poll can reach, has lost a completion - give it back now,
+-	 * not at the watchdog.
++	 * a poll can reach, has lost a completion - and the reclaim
++	 * gives it back here, in this pass, not at the watchdog. The
++	 * transmit timeout asks for the same with the state bit.
+ 	 */
+-	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) &&
+-	    !test_bit(MTK_TX_RECLAIMING, &eth->state) &&
+-	    time_after_eq(jiffies, READ_ONCE(eth->tx_lost_next)) &&
+-	    mtk_tx_lost_completion(eth) &&
+-	    !test_and_set_bit(MTK_TX_RECLAIMING, &eth->state)) {
+-		WRITE_ONCE(eth->tx_lost_next, jiffies + HZ);
+-		schedule_work(&eth->tx_reclaim_work);
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
++		if (!test_bit(MTK_TX_RECLAIMING, &eth->state) &&
++		    time_after_eq(jiffies, READ_ONCE(eth->tx_lost_next)) &&
++		    mtk_tx_lost_completion(eth)) {
++			WRITE_ONCE(eth->tx_lost_next, jiffies + HZ);
++			set_bit(MTK_TX_RECLAIMING, &eth->state);
++		}
++		if (test_bit(MTK_TX_RECLAIMING, &eth->state))
++			mtk_tx_reclaim(eth);
+ 	}
+ 
+ 	dim_update_sample(eth->tx_events, eth->tx_packets, eth->tx_bytes,
+@@ -3882,9 +3886,9 @@
+  * freed everything it released - yet DQL holds bytes in flight and the ring is
+  * a descriptor short. The polls cannot see those: what a poll returned early
+  * is behind the release pointer for good. This path looks where the polls do
+- * not, with the xmit path and the poll both standing aside, and gives every
+- * buffer back to the stack by its own count. It runs from the transmit
+- * timeout only.
++ * not, with the xmit path locked out, and gives every buffer back to the
++ * stack by its own count. It runs in the poll itself, asked for by the
++ * detector below or by the transmit timeout.
+  */
+ 
+ static bool mtk_tx_stack_stopped(struct mtk_eth *eth)
+@@ -4087,7 +4091,7 @@
+  * the ring: nothing is left to return for them, and no frame of theirs is
+  * in the engine, so their count is started again. The xmit path's lock
+  * order - the queue's lock, then the page lock - and under the two, its
+- * count and the ring agree. With the poll stopped. Returns how many.
++ * count and the ring agree. Called from the poll. Returns how many.
+  */
+ static int mtk_tx_reset_lost_queues(struct mtk_eth *eth)
+ {
+@@ -4184,26 +4188,25 @@
+ 	mtk_tx_unmap(eth, tx_buf, NULL, false);
+ }
+ 
+-static void mtk_tx_reclaim_work(struct work_struct *work)
+-{
+-	struct mtk_eth *eth = container_of(work, struct mtk_eth, tx_reclaim_work);
++static void mtk_tx_reclaim(struct mtk_eth *eth)
++{
+ 	struct mtk_tx_ring *ring = &eth->tx_ring;
+ 	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
+ 	const u32 step = TX_DESC_OFS(eth, 1);
+ 	const u32 shift = eth->soc->tx.desc_shift;
+ 	const u32 span = (u32)ring->dma_size * step;
+-	u32 mask = mtk_tx_done_mask(eth);
+ 	u32 ctx, dtx, crx, drx, cpu, next, nf;
+ 	int unpolled = 0, early = 0, reset = 0, pending, expected, i;
+ 	bool restart;
+ 
+-	rtnl_lock();
+-	if (!refcount_read(&eth->dma_refcnt))
+-		goto out;
+-
+-	/* No poll and no xmit from here on: the ring is the reclaim's alone. */
+-	mtk_tx_irq_disable(eth, mask);
+-	napi_disable(&eth->tx_napi);
++	/* In the poll, as the poll: the ring has no other software user,
++	 * and the xmit path is locked out. Not from a work item with the
++	 * poll disabled: with the engine still completing frames, the
++	 * poll's own completion re-arms the interrupt that napi_disable()
++	 * had put away, and the handler, refused by the disabled NAPI,
++	 * neither acknowledges nor masks it - a storm, and the hang
++	 * detector's panic (the fault injection of 2026-12-01).
++	 */
+ 	spin_lock_bh(&eth->page_lock);
+ 
+ 	ctx = mtk_r32(eth, reg_map->qdma.ctx_ptr);
+@@ -4290,15 +4293,6 @@
+ 	 *    count is the stack's to start again.
+ 	 */
+ 	reset = mtk_tx_reset_lost_queues(eth);
+-	napi_enable(&eth->tx_napi);
+-	mtk_tx_irq_enable(eth, mask);
+-	if (mtk_r32(eth, reg_map->tx_irq_status) & mask) {
+-		if (napi_schedule_prep(&eth->tx_napi)) {
+-			disable_irq_nosync(eth->irq[MTK_MT6990_FE_IRQ_TX]);
+-			mtk_tx_irq_disable(eth, mask);
+-			__napi_schedule(&eth->tx_napi);
+-		}
+-	}
+ 	if (mtk_queue_stopped(eth) &&
+ 	    atomic_read(&ring->free_count) > ring->thresh)
+ 		mtk_wake_queue(eth);
+@@ -4310,14 +4304,8 @@
+ 		 restart ? "a queue is still stopped, DMA restart" : "done");
+ 
+ 	clear_bit(MTK_TX_RECLAIMING, &eth->state);
+-	rtnl_unlock();
+ 	if (restart)
+ 		schedule_work(&eth->pending_work);
+-	return;
+-
+-out:
+-	clear_bit(MTK_TX_RECLAIMING, &eth->state);
+-	rtnl_unlock();
+ }
+ 
+ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
+@@ -4380,10 +4368,16 @@
+ 			 * which bounces the link that has nothing wrong with it too.
+ 			 * The reclaim returns what the polls lost without that, and
+ 			 * asks for the restart only if a queue is still stopped after
+-			 * it.
++			 * it. It runs in the poll, so the request is the state bit
++			 * and, if no poll is coming, one more: the balanced poll of
++			 * patch 0016, which its own completion re-arms.
+ 			 */
+-			if (!test_and_set_bit(MTK_TX_RECLAIMING, &eth->state))
+-				schedule_work(&eth->tx_reclaim_work);
++			set_bit(MTK_TX_RECLAIMING, &eth->state);
++			if (napi_schedule_prep(&eth->tx_napi)) {
++				disable_irq_nosync(eth->irq[MTK_MT6990_FE_IRQ_TX]);
++				mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
++				__napi_schedule(&eth->tx_napi);
++			}
+ 			return;
+ 		}
+ 	} else {
+@@ -5766,7 +5760,6 @@
+ 	mtk_unreg_dev(eth);
+ 	mtk_free_dev(eth);
+ 	cancel_work_sync(&eth->pending_work);
+-	cancel_work_sync(&eth->tx_reclaim_work);
+ 	cancel_delayed_work_sync(&eth->reset.monitor_work);
+ 
+ 	return 0;
+@@ -6594,7 +6587,6 @@
+ 
+ 	eth->msg_enable = netif_msg_init(mtk_msg_level, MTK_DEFAULT_MSG_ENABLE);
+ 	INIT_WORK(&eth->pending_work, mtk_pending_work);
+-	INIT_WORK(&eth->tx_reclaim_work, mtk_tx_reclaim_work);
+ 	atomic_set(&eth->tx_unfetched_holds, 0);
+ 	atomic_set(&eth->tx_unfetched_committed, 0);
+ 	atomic_set(&eth->tx_unfetched_building, 0);

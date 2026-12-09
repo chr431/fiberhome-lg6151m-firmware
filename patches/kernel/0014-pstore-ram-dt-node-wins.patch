@@ -1,0 +1,46 @@
+# V5 kernel patch: a board-declared ramoops region owns the crash record
+#
+# The V5 board's bootloader appends `ramoops.mem_address=0x9c100000
+# ramoops.mem_size=0xe0000 ramoops.pmsg_size=0x10000 ramoops.console_size=0x40000`
+# to every boot and reserves `mblock-9-pstore` at that address. The mainline
+# driver turns those parameters into a platform device, that device probes first,
+# and `ramoops_probe()` refuses a second one:
+#
+#   [    0.044552] ramoops: using module parameters
+#   [    0.049111] ramoops: already initialized
+#   [    0.049676] ramoops 9dc40000.ramoops: probe with driver ramoops failed with error -22
+#
+# So a `ramoops` node in the board DT - the only place a kernel-owned region can
+# live, since the bootloader picks its own - can never bind. Worse, the block the
+# parameters name is the bootloader's: it is rewritten at every boot, so both a
+# pmsg record and a panic dump written there were gone by the next boot
+# (measured on the box, 2026-11-25).
+#
+# This patch makes a DT node win over the parameters, which is the direction the
+# binding is supposed to express: the board describes its memory, the command
+# line is a firmware default for boards that do not. It changes nothing for a
+# board without a ramoops node.
+#
+# Kept as one hunk in fs/pstore/ram.c so a 6.18.y rebase finds it again.
+#
+--- a/fs/pstore/ram.c
++++ b/fs/pstore/ram.c
+@@ -918,6 +918,18 @@ static void __init ramoops_register_dummy(void)
+ {
+ 	struct ramoops_platform_data pdata;
+ 
++	/*
++	 * A board that declares its own ramoops region owns the crash record.
++	 * This board's bootloader appends ramoops.* for a block it rewrites at
++	 * every boot - a record written there never survives - and the driver
++	 * allows one device, so those parameters would shadow the DT node
++	 * forever (measured 2026-11-25: "already initialized", probe -EINVAL).
++	 */
++	if (of_find_compatible_node(NULL, NULL, "ramoops")) {
++		pr_info("DT node owns the crash record; module parameters ignored\n");
++		return;
++	}
++
+ 	if (mem_name) {
+ 		phys_addr_t start;
+ 		phys_addr_t size;

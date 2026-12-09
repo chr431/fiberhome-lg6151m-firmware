@@ -1,0 +1,28 @@
+# V5 network reconciler - the only netlink writer (ADR-0007).
+#
+# The boot path applies the model once from S16netd (rcS runs before BusyBox
+# init starts the respawn entry, so a service would come up after S40ssh and
+# too late to own the LAN address). This service is the resident half: it
+# re-reconciles every reconcile_interval_ms (15 s in the model), serves the
+# status socket and publishes network.converged / generation / ops_last /
+# links to v5state - which is what the health row network.converged judges.
+#
+# Paths are the binary's compiled defaults (config /etc/v5/net/net.json, netid
+# /run/v5/netid.env, socket /run/v5netd.sock, state /data/v5/state); only the
+# two that differ from them are explicit, because a manifest value must stay
+# under 128 bytes.
+#
+# required = 0: with the daemon down the LAN still works - S16netd applied the
+# same model at boot - so this is a health row, not a boot dependency. The
+# restart verb is bounded by the plane's budget like every other service.
+name = v5netd
+exec = /usr/sbin/v5netd
+args = --state-socket /run/v5/state.sock --wan-plan /run/v5/wan-plan.json --uplink-dir /run/v5/uplink.d
+respawn = always
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+probe = socket:/run/v5netd.sock
+depends = v5state
+required = 0

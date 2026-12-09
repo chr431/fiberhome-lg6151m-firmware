@@ -1,0 +1,261 @@
+#!/bin/sh
+# V5 P2 rc.d bootstrap: runtime directories and an early log sink.
+#
+# The supervisor has exactly one start point: the inittab respawn line for
+# v5super (init starts it after rcS completes - too late to be the first log
+# owner). rc.d must never start v5super as well: two supervisors would each
+# start the manifest services and judge each other's copies as duplicate
+# instances (measured 2026-11-13: restart storm until every budget was
+# exhausted, on every boot that carried both).
+#
+# This script only fills the gap before the supervisor starts; v5super
+# performs the bootstrap-sink handover itself at startup (v5_takeover_sink).
+#
+# The V5_* defaults below are the box's paths; a host test points them at a
+# venue (tests/unit/test_pstore_archive.py), the way v5update and v5slot do.
+set -u
+RUN=${V5_RUN:-/run/v5}
+DATA=${V5_DATA:-/data/v5}
+LOGS=$DATA/logs
+# The archive of the kernel's records: a class of its own in the budget, so
+# the logs pass never trims it for the modem logs' sake.
+ARCHIVE=${V5_CRASH:-/data/v5/crash}
+PSTORE=${V5_PSTORE:-/sys/fs/pstore}
+MOUNTS=${V5_MOUNTS:-/proc/mounts}
+BOOT_ID_FILE=${V5_BOOT_ID:-/proc/sys/kernel/random/boot_id}
+P1=${V5_P1:-/dev/mmcblk0p1}
+CMDLINE=${V5_CMDLINE:-/proc/cmdline}
+V5SLOT=${V5_V5SLOT:-/usr/sbin/v5slot}
+REBOOT_BIN=${V5_REBOOT:-/sbin/reboot}
+V5LOGD=${V5_V5LOGD:-/usr/sbin/v5logd}
+KMSG=${V5_KMSG:-/dev/kmsg}
+# What this script finds goes into the record too (2026-12-05: a panic was a
+# file and a counter, with no line in the log and no row in the ledger).
+V5CTL=${V5_V5CTL:-/usr/sbin/v5ctl}
+INTAKE=${V5_INTAKE:-$RUN/incidents.intake}
+# Who says the last boot was meant to end: init (v5shutdown, ::shutdown in
+# inittab), the update chain (its pending job; it reboots past init), the
+# reset key (a staged request, performed by S08 after this).
+REQUESTED=${V5_REBOOT_REQUESTED:-$DATA/run/reboot.requested}
+PENDING=${V5_PENDING:-$DATA/update/pending}
+RESET_MARKER=${V5_RESET_MARKER:-$DATA/run/v5reset.requested}
+mkdir -p "$RUN" "$LOGS" "$DATA/cfg" 2>/dev/null || true
+[ -x "$V5CTL" ] || V5CTL=""
+
+# One line through the sink when it is up and through its spool until it is
+# (v5ctl logline does both); never a word on the console for a log that is down.
+log_say() {
+    [ -n "$V5CTL" ] || return 0
+    "$V5CTL" --log-socket "$RUN/log.sock" logline --src S05v5logd --level "$1" "$2" \
+        >/dev/null 2>&1 || true
+}
+
+# One row for the incident ledger's intake, read by v5health --intake: six
+# tab-separated fields (docs/reference/health-plane.md).
+ledger_note() {
+    printf '%s\t%s\t%s\t0\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "$INTAKE" 2>/dev/null || true
+}
+
+if [ -f "$RUN/bootstrap.logd.pid" ]; then
+    pid=$(cat "$RUN/bootstrap.logd.pid" 2>/dev/null || echo)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        exit 0
+    fi
+    rm -f "$RUN/bootstrap.logd.pid"
+fi
+
+if [ ! -S "$RUN/log.sock" ]; then
+    # The ring from the boot's first second: until 2026-12-05 nothing on the
+    # box followed it, and its 128 KiB held about twelve minutes. The cursor
+    # the sink keeps lets the managed one take over without a gap or a repeat.
+    "$V5LOGD" --log-dir "$LOGS" --socket "$RUN/log.sock" \
+        --state-socket "$RUN/state.sock" --min-free 64M --max-bytes 2M --keep 6 \
+        --kmsg "$KMSG" --intake "$INTAKE" &
+    echo $! > "$RUN/bootstrap.logd.pid"
+fi
+panics=""
+oopses=""
+
+# Kernel evidence belongs to the record too. Without a pstore backend a panic
+# exists only on the serial console; this keeps the boot ring and copies any
+# backend record the kernel did keep (R1.5). Both are best-effort and bounded.
+if [ -d "$LOGS" ]; then
+    klog=$LOGS/dmesg.log
+    # Keep the previous 5 boots' rings, bounding the newest rotated copy.
+    if [ -s "$klog" ]; then
+        for r in 4 3 2 1; do
+            [ -e "$klog.$r" ] && mv -f "$klog.$r" "$klog.$((r + 1))" 2>/dev/null || true
+        done
+        mv -f "$klog" "$klog.1" 2>/dev/null || true
+    fi
+    dmesg > "$klog" 2>/dev/null || true
+    # Only a previous ring has a size to bound; asking for one that is not
+    # there (a fresh box, or one whose ring the storage pass trimmed) put a
+    # shell error on the console at every such boot.
+    if [ -e "$klog.1" ]; then
+        size=$(wc -c < "$klog.1" 2>/dev/null || echo 0)
+        if [ "${size:-0}" -gt 524288 ] 2>/dev/null; then
+            tail -c 524288 "$klog.1" > "$klog.1.tmp" 2>/dev/null && mv -f "$klog.1.tmp" "$klog.1" || true
+        fi
+    fi
+    # The kernel's pstore filesystem is not mounted by BusyBox init. Until it
+    # is, the records the kernel recovered sit in an internal tree that no path
+    # shows: /sys/fs/pstore is an empty sysfs directory and every "pstore is
+    # empty" reading is false. Measured 2026-11-25 after a real panic: the
+    # record was in the ramoops zone, the directory was empty, and one mount
+    # made dmesg-ramoops-0 (135,664 B, naming the RTNL holder) appear.
+    if [ -d "$PSTORE" ]; then
+        grep -q " $PSTORE " "$MOUNTS" 2>/dev/null \
+            || mount -n -t pstore pstore "$PSTORE" 2>/dev/null || true
+    fi
+    mkdir -p "$ARCHIVE" 2>/dev/null || true
+    # saved RECORD: an identical copy is already in the archive. Content
+    # decides, not the name - and a record is released from the kernel's zone
+    # once it is, so the next boot finds only what is new. Without that the
+    # box counted one panic at every boot for days (measured 2026-12-02): the
+    # storage pass had deleted the copies while the records stayed in ramoops,
+    # so each boot re-copied them as new ones and walked the panic budget up.
+    saved() {
+        for c in "$ARCHIVE"/*-"$(basename "$1")"; do
+            [ -f "$c" ] && cmp -s "$1" "$c" && return 0
+        done
+        return 1
+    }
+    new_panic=0
+    boot_id=$(cat "$BOOT_ID_FILE" 2>/dev/null || echo boot)
+    for f in "$PSTORE"/*; do
+        [ -f "$f" ] || continue
+        base=$(basename "$f")
+        if saved "$f"; then
+            # Saved by an earlier boot (the release did not take): not a panic
+            # of this one.
+            rm -f "$f" 2>/dev/null || true
+            continue
+        fi
+        # A dump is named by its own time, not by its slot: the same record is
+        # visible on every boot until a new panic overwrites the slot, and a
+        # slot name would either duplicate it per boot or lose the older crash.
+        # A console record has no time of its own (its mtime is seconds into
+        # the boot that reads it), so it is named by that boot's id: one console
+        # tail per boot, of the boot that just ended.
+        case "$base" in
+            dmesg-*) ts=$(stat -c %Y "$f" 2>/dev/null || echo 0) ;;
+            *) ts=$boot_id ;;
+        esac
+        copy="$ARCHIVE/${ts}-$base"
+        # A second dump within the same second as the one saved before it (a
+        # panic before the clock is set): a different crash is not that copy.
+        [ -e "$copy" ] && copy="$ARCHIVE/${ts}.${boot_id}-$base"
+        cp "$f" "$copy" 2>/dev/null || true
+        # Released only once the copy is verified: a record whose copy failed
+        # (a full disk) stays in the zone for the next boot to save. The zone
+        # is free for the next crash either way.
+        if saved "$f"; then
+            rm -f "$f" 2>/dev/null || true
+            name=${copy##*/}
+            case "$base" in
+                dmesg-*)
+                    new_panic=1
+                    # The budget counts every dump (conservatively, as it
+                    # always has); the record says which it was.
+                    if grep -q "Kernel panic" "$copy" 2>/dev/null; then
+                        panics="$panics crash/$name"
+                        log_say crit "kernel panic record archived: crash/$name"
+                        ledger_note SEV1 system kernel.panic "crash/$name" \
+                            "kernel panic record archived"
+                    else
+                        oopses="$oopses crash/$name"
+                        log_say crit "kernel oops record archived: crash/$name"
+                        ledger_note SEV1 system kernel.oops "crash/$name" \
+                            "kernel oops record archived"
+                    fi ;;
+                console-*)
+                    log_say warn "kernel console tail archived: crash/$name" ;;
+            esac
+        fi
+    done
+    # Panic budget (ADR-0050): 3 consecutive short-uptime panics switch to the
+    # peer slot if peer TRY < 4 (double-failure guard). v5wdog resets
+    # panic-streak to 0 once the box stays healthy for 600 s. The counter lives
+    # in its own storage class for that reason: deleted, the budget never
+    # reaches three.
+    if [ "$new_panic" = "1" ]; then
+        streak_file=$LOGS/panic-streak
+        streak=$(cat "$streak_file" 2>/dev/null | head -1)
+        case "$streak" in ''|*[!0-9]*) streak=0 ;; esac
+        streak=$((streak + 1))
+        printf '%d\n' "$streak" > "$streak_file" 2>/dev/null || true
+        # v5slot owns the partition gate (it refuses a missing or raw device);
+        # a peer TRY that cannot be read counts as 4, so nothing switches.
+        if [ "$streak" -ge 3 ] && [ -x "$V5SLOT" ]; then
+            peer=""; peer_off=""
+            case " $(cat "$CMDLINE" 2>/dev/null) " in
+                *" bootslot=a "*) peer=b; peer_off=2066 ;;
+                *" bootslot=b "*) peer=a; peer_off=2061 ;;
+            esac
+            if [ -n "$peer" ]; then
+                ptry=$(dd if="$P1" bs=1 skip="$peer_off" count=1 2>/dev/null \
+                    | od -An -tx1 -v | tr -d ' \n')
+                pdec=$(printf '%d' "0x${ptry:-04}" 2>/dev/null || echo 4)
+                if [ "${pdec:-4}" -lt 4 ]; then
+                    # The outcome is said out loud, and the count is spent
+                    # only by a switch that took. Refused once with its
+                    # stderr thrown away and the counter at 0, the budget
+                    # looked spent and the box had not moved (measured on
+                    # the box, 2026-12-02: three panics, v5slot could not
+                    # create its gate under /mnt).
+                    if out=$("$V5SLOT" switch "$peer" --yes 2>&1); then
+                        printf '0\n' > "$streak_file" 2>/dev/null || true
+                        echo "panic budget: $streak panics in a row; switching to slot $peer"
+                        sync
+                        "$REBOOT_BIN" -f 2>/dev/null || reboot -f 2>/dev/null || true
+                    else
+                        echo "panic budget: v5slot switch $peer refused, the count stays at $streak: $out"
+                    fi
+                fi
+            fi
+        fi
+    fi
+fi
+
+# How the last boot ended. An unattended box has to be able to say it went
+# down, and the boot after it is the only one that can. A kernel panic is
+# said whatever else the disk holds: a marker says how the box meant to end,
+# not how it did. The update chain and the reset key reboot past init (-f), so
+# they leave no marker of init's; their own is read here. Anything else ended
+# without a word from software - a reset, a power cut, or a forced reboot
+# nothing marked (a GUI or key reboot, v5trial) - and is said as what it is.
+slot=""
+case " $(cat "$CMDLINE" 2>/dev/null) " in
+    *" bootslot=a "*) slot=a ;;
+    *" bootslot=b "*) slot=b ;;
+esac
+mode=""; target=""
+if [ -f "$PENDING" ]; then
+    mode=$(sed -n 's/^mode=//p' "$PENDING" 2>/dev/null | head -1)
+    target=$(sed -n 's/^target_slot=//p' "$PENDING" 2>/dev/null | head -1)
+fi
+requested=0
+if [ -f "$REQUESTED" ]; then
+    requested=1
+    rm -f "$REQUESTED" 2>/dev/null || true
+fi
+if [ -n "$panics" ]; then
+    log_say crit "boot: the last one ended in a kernel panic (archived:$panics)"
+elif [ "$requested" = "1" ]; then
+    log_say info "boot: the last shutdown was requested (orderly)"
+elif [ "$mode" = "apply" ] || [ "$mode" = "rollback" ] ||
+     { [ "$mode" = "ab-apply" ] && [ -n "$target" ] && [ "$target" = "$slot" ]; }; then
+    log_say info "boot: the last reboot was the update chain's (mode=$mode)"
+elif [ "$mode" = "ab-apply" ]; then
+    # The trial on another slot returned by itself: v5trial's forced reboot.
+    log_say crit "boot: the update's trial on slot ${target:-?} returned by itself (forced reboot to slot ${slot:-?})"
+    ledger_note SEV1 system boot.unclean critical.log \
+        "the update's trial on slot ${target:-?} returned by itself"
+elif [ -f "$RESET_MARKER" ]; then
+    log_say info "boot: the last reboot was the reset key's (v5reset)"
+else
+    log_say crit "boot: no orderly shutdown before this one: panic, reset, power cut or a forced reboot"
+    ledger_note SEV1 system boot.unclean critical.log "no orderly shutdown before this boot"
+fi
+exit 0

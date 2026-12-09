@@ -1,0 +1,87 @@
+From: V5 <build@local>
+Subject: [PATCH] net: ethernet: mtk_soc_eth: fix MT6990 QDMA reclaim free_count inversion and GSO wake livelock
+
+Live capture on g25 (2026-12-02, 10h29m uptime,
+_local/evidence/2026-12-02-eth0-live-stall/dmesg-mtk-eth.txt) caught two
+coupled bugs that caused eth0 TX stalls and NETDEV WATCHDOG timeouts:
+
+1. In mtk_tx_reclaim(), Step 3 estimated pending descriptors by linear
+   physical-address subtraction `(nf - cpu + span) % span / step`. Because
+   MT6990 QDMA is a linked-list ring (txd2) whose 16 TX queues can reorder
+   completions, drx_ptr can sit physically ahead of nf (e.g. nf=0x8f762b00,
+   cpu=drx=0x8f762b60). Linear subtraction inverted free and pending,
+   slamming ring->free_count from 2044 down to 2, 8, or 24. Walk the actual
+   txd2 linked list from cpu to nf instead.
+
+2. ring->thresh was fixed at MAX_SKB_FRAGS (17), while a 65 KB GSO /
+   frag_list SKB on eth0 can require more than 17 descriptors. Whenever
+   free_count fell between 18 and tx_num (e.g. 24 after the bug above, or
+   under heavy load), eth0 stopped its queue and returned NETDEV_TX_BUSY
+   (requeueing the head-of-line GSO SKB), while eth1's 1-descriptor frames
+   kept completing and waking eth0 via mtk_poll_tx() (free_count > 17) —
+   creating a permanent NETDEV_TX_BUSY livelock on eth0 with zero watchdog
+   timeout (requeues 1622 -> 1786, backlog 1911p, tx_timeout 0). Raise
+   ring->thresh to at least 64 on rings >= 512 descriptors, and when
+   mtk_start_xmit() stops on free_count <= tx_num, raise ring->thresh to
+   cover tx_num (capped at dma_size / 2) so mtk_poll_tx() never wakes a
+   queue before its head-of-line SKB can fit.
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -2155,6 +2155,9 @@ static netdev_tx_t mtk_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ 
+ 	tx_num = mtk_cal_txd_req(eth, skb);
+ 	if (unlikely(atomic_read(&ring->free_count) <= tx_num)) {
++		if (tx_num > ring->thresh)
++			ring->thresh = min_t(int, tx_num,
++					     ring->dma_size / 2);
+ 		netif_tx_stop_all_queues(dev);
+ 		netif_err(eth, tx_queued, dev,
+ 			  "Tx Ring full when queue awake!\n");
+@@ -3230,7 +3233,7 @@ static int mtk_tx_alloc(struct mtk_eth *eth)
+ 	ring->next_free = ring->dma;
+ 	ring->last_free = (void *)txd;
+ 	ring->last_free_ptr = (u32)(ring->phys + TX_DESC_OFS(eth, ring_size - 1));
+-	ring->thresh = MAX_SKB_FRAGS;
++	ring->thresh = ring_size >= 512 ? max_t(int, MAX_SKB_FRAGS, 64) : MAX_SKB_FRAGS;
+ 
+ 	/* make sure that all changes to the dma ring are flushed before we
+ 	 * continue
+@@ -4194,7 +4197,6 @@ static void mtk_tx_reclaim(struct mtk_eth *eth)
+ 	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
+ 	const u32 step = TX_DESC_OFS(eth, 1);
+ 	const u32 shift = eth->soc->tx.desc_shift;
+-	const u32 span = (u32)ring->dma_size * step;
+ 	u32 ctx, dtx, crx, drx, cpu, next, nf;
+ 	int unpolled = 0, early = 0, reset = 0, pending, expected, i;
+ 	bool restart;
+@@ -4276,11 +4278,25 @@ static void mtk_tx_reclaim(struct mtk_eth *eth)
+ 		}
+ 	}
+ 
+-	/* 3. The count says what the ring says. */
+-	pending = (int)((nf - cpu + span) % span / step);
+-	if (pending > 0)
+-		pending--;
++	/* 3. The count says what the ring says: walk the QDMA txd2 linked
++	 *    list from cpu (last_free_ptr) to nf (next_free) rather than
++	 *    subtracting physical addresses, which inverts free/pending when
++	 *    multi-queue completions reorder drx past nf.
++	 */
++	{
++		struct mtk_tx_dma *desc = mtk_qdma_phys_to_virt(ring, cpu);
++
++		pending = 0;
++		next = READ_ONCE(desc->txd2) & ~(step - 1);
++		while (pending < ring->dma_size && next != nf) {
++			desc = mtk_qdma_phys_to_virt(ring, next);
++			next = READ_ONCE(desc->txd2) & ~(step - 1);
++			pending++;
++		}
++	}
+ 	expected = ring->dma_size - 2 - pending;
++	if (expected < 0)
++		expected = 0;
+ 	if (atomic_read(&ring->free_count) != expected) {
+ 		dev_info(eth->dev, "TX reclaim: free count %d, the ring says %d (pending %d)\n",
+ 			 atomic_read(&ring->free_count), expected, pending);

@@ -1,0 +1,19 @@
+# V5 P2 BusyBox init table. procd is deferred, not replaced (ADR-0005);
+# v5super supervises v5logd, v5state and v5health from /etc/v5/services/*.svc.
+#
+# Exactly ONE start point for the supervisor: this respawn line. rc.d must
+# not start v5super as well - two supervisors would each start the manifest
+# services and judge each other's copies as duplicate instances (measured
+# 2026-11-13: a restart storm until every restart budget was exhausted, on
+# every boot of the images that carried both this table and S06v5super).
+# v5super's built-in defaults match the sockets below /run/v5; it performs
+# the S05v5logd bootstrap-sink handover itself at startup.
+#
+# The shutdown action leaves a marker that says the stop was asked for - the
+# next boot reads it and can tell an orderly stop from a panic, a reset or a
+# power cut (S05v5logd) - and then unmounts, as this line once did itself.
+::sysinit:/etc/init.d/rcS
+::respawn:/usr/sbin/v5super
+ttyS0::askfirst:/bin/sh
+::ctrlaltdel:/sbin/reboot
+::shutdown:/etc/init.d/v5shutdown

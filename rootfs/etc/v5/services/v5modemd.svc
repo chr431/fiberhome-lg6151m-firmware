@@ -1,0 +1,18 @@
+# V5 modem fact producer - the bearer's resident publisher (ADR-0018 rule 4).
+#
+# --keep: no MIPC until /run/v5/modem.keep exists, because v5modem-up.sh owns
+# the channel while it dials (the script removes the marker when it starts
+# and writes it back once the route is in); then refresh registration every
+# pass and publish the modem.* facts the health plane judges. The supervisor
+# starts it after rcS, so a normal boot finds the marker already there.
+# Parser limit: a manifest value must stay under V5_PATH_MAX (128).
+name = v5modemd
+exec = /usr/sbin/v5modemd
+args = --keep
+respawn = always
+depends = v5state
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 1

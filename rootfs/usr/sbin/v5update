@@ -1,0 +1,553 @@
+#!/bin/sh
+# v5update - the device half of the update chain (ADR-0025, ADR-0050).
+#
+# Two bundle formats, one entry point:
+#
+#   v5.update.v2  symmetric A/B, the default since alpha.42: `apply` verifies
+#                 the bundle, writes the inactive slot's pair through v5slot,
+#                 arms a 600 s trial and does ONE soft reboot. The box then
+#                 runs the new slot uncommitted until `commit` - or returns to
+#                 the old one by itself (v5trial's deadline, the watchdog, the
+#                 panic budget, Preloader's fourth TRY).
+#   v5.update.v1  the two-phase chain (legacy): `apply` backs the running pair
+#                 up, puts the update kernel on p25 and leaves a job for the
+#                 initramfs /init (phase 2, configs/update/update-init.sh,
+#                 staged by tools/build/update_image_build.sh); `commit` and
+#                 `rollback` finish it.
+#
+# The manifest is flat key=value lines because busybox sh is the only parser
+# the box guarantees (format v5.update.v1, owner: tools/build/update_bundle.py).
+# Version order and the anti-rollback floor are ADR-0025's, the names are the
+# charter's ladder (ADR-0052): `alpha.N.dev.M` sorts below `alpha.N`, and
+# alpha < beta < rc < the plain release. Rollback is the one deliberate
+# floor-lowering path. In the v2 chain `commit` is refused off the job's own
+# slot: an automatic return leaves the job pending on the old slot, and
+# raising the floor there would lock the box out of the version it runs.
+#
+# V5_USIGN / V5_PUBKEY (and the V5_P25... path overrides below) exist for the
+# dev-loop rung and the host test venue: a candidate running from /data, or a
+# unit test in its own mkdtemp sandbox, judges with its own binaries and
+# paths without touching the image's or the device's.
+set -u
+
+USIGN=${V5_USIGN:-/usr/bin/usign}
+PUBKEY=${V5_PUBKEY:-/etc/v5/keys/update.pub}
+RELEASE=${V5_RELEASE:-/etc/v5-release}
+P25=${V5_P25:-/dev/mmcblk0p25}
+P26=${V5_P26:-/dev/mmcblk0p26}
+V5SLOT=${V5_V5SLOT:-/usr/sbin/v5slot}
+CMDLINE=${V5_CMDLINE:-/proc/cmdline}
+UPD=${V5_UPDATE_DIR:-/data/v5/update}
+RB=${V5_ROLLBACK_DIR:-/data/v5/rollback}
+BUNDLE=$UPD/bundle
+PENDING=$UPD/pending
+TRIAL=$UPD/trial
+STATE=$UPD/state
+P25_SIZE=33554432
+
+# The hasher (see hash_extent). V5_SHA256 is the host venue's: it has no
+# /usr/sbin/v5sha256, so it either injects one or leaves this empty.
+SHA256=${V5_SHA256:-}
+if [ -z "$SHA256" ]; then
+    for c in /usr/sbin/v5sha256 /usr/bin/v5sha256; do
+        if [ -x "$c" ]; then SHA256=$c; break; fi
+    done
+fi
+
+log() { printf 'v5update: %s\n' "$*" >&2; }
+die() { log "FAIL: $*"; exit 1; }
+
+# ---- version grammar and order (mirror of update_bundle.py; test both) ----
+# A version is x.y.z with an optional pre-release - alpha.N, beta.N or rc.N -
+# and an optional .dev.M after it. The order is the charter's ladder (5.1,
+# ADR-0052): alpha.N < beta.N < rc.N < x.y.z, and a dev image sorts below its
+# own number. The key is a fixed-width digit string: major, minor, patch,
+# stage (0 alpha, 1 beta, 2 rc, 3 none), number, 1 without .dev / 0 with, dev.
+ver_key() {
+    # empty is refused here: awk on no input prints nothing and exits 0
+    [ -n "$1" ] || die "bad version: empty"
+    printf '%s' "$1" | awk -F'[.-]' '
+        $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ { exit 1 }
+        NF == 3 { printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, 3, 0, 1, 0; exit }
+        $4 != "alpha" && $4 != "beta" && $4 != "rc" { exit 1 }
+        $5 !~ /^[0-9]+$/ { exit 1 }
+        { s = ($4 == "alpha") ? 0 : ($4 == "beta") ? 1 : 2 }
+        NF == 5 { printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, s, $5, 1, 0; exit }
+        NF == 7 && $6 == "dev" && $7 ~ /^[0-9]+$/ {
+            printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, s, $5, 0, $7; exit }
+        { exit 1 }' || die "bad version: $1"
+}
+ver_cmp() {
+    local a b
+    a=$(ver_key "$1"); b=$(ver_key "$2")
+    # "" forces awk to compare strings: -v values that merely look numeric
+    # compare as doubles, and 29-digit keys lose precision to equality
+    # (found by test_apply_refuses_a_version_below_the_floor, 2026-11-19).
+    [ -n "$a" ] && [ -n "$b" ] || die "cannot order versions '$1' and '$2'"
+    awk -v a="$a" -v b="$b" \
+        'BEGIN { print (a "" == b "") ? 0 : ((a "") < (b "")) ? -1 : 1 }'
+}
+
+manifest_get() { # file key -> value on stdout; exit 1 when absent
+    awk -F= -v k="$2" '$1 == k { print substr($0, length($1) + 2); found = 1 }
+        END { exit found ? 0 : 1 }' "$1"
+}
+
+# sha256 over exactly $2 bytes of $1. v5sha256 asks the kernel's crypto API
+# (AF_ALG, CONFIG_CRYPTO_USER_API_HASH) instead of hashing in user space:
+# busybox's sha256sum measured 2.0 MB/s on the box (2026-11-20 - 32 MiB in
+# 16.35 s, the same from a file, through a pipe and off a partition), and one
+# apply hashes ~300 MB in phase 1 plus ~100 MB in phase 2, which was 159 s of
+# a deploy spent here alone.
+#
+# The fallback is not dead code and must stay: a rootfs that predates the
+# tool, and a kernel built without the user-space crypto API (v5sha256 exits
+# 3), both take the old path. A missing accelerator makes an update slower,
+# never failed.
+hash_extent() {
+    local got
+    if [ -n "$SHA256" ]; then
+        got=$("$SHA256" "$1" "$2" 2>/dev/null) || got=""
+        if [ ${#got} -eq 64 ]; then
+            printf '%s\n' "$got"
+            return 0
+        fi
+    fi
+    head -c "$2" "$1" 2>/dev/null | sha256sum | awk '{print $1}'
+}
+
+# The extent of the squashfs image on p26: bytes_used (u64 LE at superblock
+# offset 40; magic "hsqs" at 0) rounded up to the 4096 pad mksquashfs always
+# adds. Pinned empirically 2026-11-19 against adfac6dd (16,161,466 -> a
+# 16,162,816 B file, unsquashfs -stat agreeing on all four images checked);
+# offset 32 is NOT it. This is the same read the backup and restore use, so
+# both cover exactly what a flash wrote.
+rootfs_extent() {
+    local node=$1 magic ext hex le
+    magic=$(dd if="$node" bs=1 skip=0 count=4 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    [ "$magic" = "68737173" ] || return 1
+    ext=$(dd if="$node" bs=1 skip=40 count=8 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    [ ${#ext} -eq 16 ] || return 1
+    hex=$(printf '%s' "$ext" | awk '{ for (i = length($0) - 1; i >= 1; i -= 2) printf "%s", substr($0, i, 2) }')
+    le=$((0x$hex))
+    [ "$le" -ge 4096 ] && [ "$le" -le $((128 * 1024 * 1024)) ] || return 1
+    echo $(( (le + 4095) / 4096 * 4096 ))
+}
+
+running_version() {
+    awk -F'"' '/"version"/ { print $4; exit }' "$RELEASE" 2>/dev/null
+}
+
+active_slot() { # a or b from $CMDLINE's bootslot=; exit 1 when neither is there
+    case " $(cat "$CMDLINE" 2>/dev/null) " in
+        *" bootslot=a "*) echo a ;;
+        *" bootslot=b "*) echo b ;;
+        *) return 1 ;;
+    esac
+}
+
+read_state() {
+    [ -f "$STATE" ] || return 1
+    manifest_get "$STATE" "$1"
+}
+
+sync_file() { # from to - the /data discipline: sync, rename, sync
+    sync "$1" 2>/dev/null || sync
+    mv "$1" "$2"
+    sync
+}
+
+write_state() { # merged key=value lines on stdin
+    local tmp=$UPD/state.new
+    : > "$tmp"
+    if [ -f "$STATE" ]; then
+        grep -v -e '^floor=' -e '^committed=' -e '^updated_utc=' -e '^rollback_staged=' "$STATE" >> "$tmp" || true
+    fi
+    cat >> "$tmp"
+    sync_file "$tmp" "$STATE"
+}
+
+# ---- bundle verification: signature first, then every artifact by hash ----
+# Exits non-zero on any failure; on success sets VERSION_BUNDLE and
+# SIZE_boot / SIZE_bootupdate / SIZE_rootfs (the hyphen cannot be a shell
+# variable name, hence the rename).
+verify_bundle_dir() { # dir
+    local m=$1/manifest fmt v f key name size want got keys
+    [ -f "$m" ] || die "no manifest in $1"
+    [ -f "$1/manifest.sig" ] || die "no manifest.sig in $1"
+    fmt=$(manifest_get "$m" format) || die "manifest has no format"
+    case "$fmt" in
+        v5.update.v1) keys="boot bootupdate rootfs" ;;
+        v5.update.v2) keys="boot rootfs" ;;
+        *) die "unknown manifest format: $fmt" ;;
+    esac
+    v=$(manifest_get "$m" version) || die "manifest has no version"
+    ver_key "$v" >/dev/null
+    "$USIGN" -V -q -p "$PUBKEY" -m "$m" -x "$1/manifest.sig" \
+        || die "signature verification failed"
+    SIZE_bootupdate=""
+    for key in $keys; do
+        case "$key" in
+            boot) f=boot_img ;;
+            bootupdate) f=boot-update_img ;;
+            rootfs) f=rootfs_img ;;
+        esac
+        name=$(manifest_get "$m" "$f") || die "manifest names no $f"
+        size=$(manifest_get "$m" "${f%_img}_size") || die "manifest names no size for $f"
+        want=$(manifest_get "$m" "${f%_img}_sha256") || die "manifest names no sha256 for $f"
+        case "$size" in ''|*[!0-9]*) die "bad size for $f" ;; esac
+        [ -f "$1/$name" ] || die "bundle misses $name"
+        got=$(hash_extent "$1/$name" "$size")
+        [ "$got" = "$want" ] || die "$name hash mismatch: $got != $want"
+        eval "SIZE_$key=$size"
+    done
+    FORMAT_BUNDLE=$fmt
+    VERSION_BUNDLE=$v
+}
+
+floor_of_box() {
+    local f
+    f=$(read_state floor) && { printf '%s\n' "$f"; return; }
+    running_version || die "cannot read the running version to seed the floor"
+}
+
+require_ready() {
+    # -e, not -b: the host venue backs the nodes with files; on the box these
+    # paths can only be devtmpfs nodes.
+    [ -e "$P25" ] && [ -e "$P26" ] || die "partitions missing"
+    [ -f "$RELEASE" ] || die "no release identity at $RELEASE: this box does not identify itself"
+    [ -x "$USIGN" ] || die "no usign at $USIGN"
+    [ -f "$PUBKEY" ] || die "no public key at $PUBKEY"
+}
+
+cmd_verify() { # bundle.tar - extract, verify, judge the floor; writes nothing
+    local tar=$1 floor
+    [ -f "$tar" ] || die "no such bundle: $tar"
+    require_ready
+    # The whole check runs in a subshell behind a trap: every exit path -
+    # a refused floor, a bad signature, a tampered artifact - removes the
+    # 83 MB scratch extraction. The leak was measured on the box
+    # (2026-11-19): a refused verify left bundle.check behind, the update
+    # class went over its cap at the next boot, and the trim ate the live
+    # job's pending and state.
+    (
+        trap 'rm -rf "$BUNDLE.check"' EXIT INT TERM
+        rm -rf "$BUNDLE.check"
+        mkdir -p "$BUNDLE.check"
+        tar -xf "$tar" -C "$BUNDLE.check" || die "cannot extract $tar"
+        verify_bundle_dir "$BUNDLE.check"
+        floor=$(floor_of_box)
+        [ "$(ver_cmp "$VERSION_BUNDLE" "$floor")" -ge 0 ] \
+            || die "anti-rollback: bundle $VERSION_BUNDLE is below the floor $floor"
+        printf 'verify ok: %s (floor %s)\n' "$VERSION_BUNDLE" "$floor"
+        printf '  format          %s\n' "$FORMAT_BUNDLE"
+        printf '  boot.img        %s B\n' "$SIZE_boot"
+        [ -n "${SIZE_bootupdate:-}" ] && printf '  boot-update.img %s B\n' "$SIZE_bootupdate"
+        printf '  rootfs.squashfs %s B\n' "$SIZE_rootfs"
+    )
+}
+
+# Writes the update kernel to p25 and reboots into phase 2. Shared by apply
+# and rollback so there is exactly one writer with exactly one read-back.
+#
+# The write is skipped when p25 already holds those bytes (a retry of a job
+# whose phase 2 never ran, or whose reboot landed back in slot A). The
+# decision is the hash of what is there, not a flag, so a skipped write is
+# proved rather than assumed - and with v5sha256 a 32 MiB check costs well
+# under a second against a write that costs tens of seconds.
+#
+# The bundle is NOT re-verified here: cmd_apply and cmd_rollback both verify
+# it before they call, and both need VERSION_BUNDLE and the sizes for their
+# own bookkeeping. Verifying again cost a second pass over the 85.7 MB
+# extraction (42 s of busybox sha256sum, measured 2026-11-20) seconds after
+# the first one passed.
+stage_update_kernel_and_reboot() {
+    local upname upsize upwant
+    [ -n "${SIZE_bootupdate:-}" ] || die "stage: no verified bundle in memory"
+    upname=$(manifest_get "$BUNDLE/manifest" boot-update_img)
+    upsize=$SIZE_bootupdate
+    upwant=$(manifest_get "$BUNDLE/manifest" boot-update_sha256)
+    if [ "$(hash_extent "$P25" "$upsize")" = "$upwant" ]; then
+        log "p25 already holds the update kernel ($upsize B); skipping the write"
+    else
+        log "writing the update kernel to p25 ($upsize B)"
+        dd if="$BUNDLE/$upname" of="$P25" bs=1M 2>/dev/null || die "p25 write failed"
+        sync
+        if [ "$(hash_extent "$P25" "$upsize")" != "$upwant" ]; then
+            log "read-back mismatch on p25"
+            restore_p25_from_backup || die "p25 restore also failed: DO NOT REBOOT; recover per docs/runbooks/recovery.md"
+            rm -f "$PENDING"
+            die "update kernel write failed read-back; backup restored, job cancelled"
+        fi
+    fi
+    log "update kernel on p25 verified; rebooting into phase 2"
+    sync
+    reboot
+    sleep 5
+    reboot -f
+}
+
+restore_p25_from_backup() {
+    [ -f $RB/p25.bin ] || return 1
+    dd if=$RB/p25.bin of="$P25" bs=1M 2>/dev/null || return 1
+    sync
+    [ "$(hash_extent "$P25" "$P25_SIZE")" = "$(hash_extent $RB/p25.bin "$P25_SIZE")" ]
+}
+
+cmd_apply() { # bundle.tar [--dry-run]
+    local tar=$1 dry=0 floor rsize oldb oldr newb newr
+    [ "${2:-}" = "--dry-run" ] && dry=1
+    [ -f "$tar" ] || die "no such bundle: $tar"
+    require_ready
+    [ ! -f "$PENDING" ] || die "a job is pending; run v5update status / commit first"
+    mkdir -p "$UPD" "$RB"
+
+    rm -rf "$BUNDLE"
+    mkdir -p "$BUNDLE"
+    tar -xf "$tar" -C "$BUNDLE" || die "cannot extract $tar"
+    verify_bundle_dir "$BUNDLE"
+    floor=$(floor_of_box)
+    [ "$(ver_cmp "$VERSION_BUNDLE" "$floor")" -ge 0 ] \
+        || die "anti-rollback: bundle $VERSION_BUNDLE is below the floor $floor"
+    log "bundle $VERSION_BUNDLE ($FORMAT_BUNDLE) verified against floor $floor"
+    [ "$dry" = 1 ] && { log "dry-run: nothing written, no reboot"; exit 0; }
+
+    # Symmetric A/B path (v5.update.v2, ADR-0050): write directly to the
+    # inactive slot via v5slot, arm trial-or-rollback, and do ONE soft reboot.
+    if [ "$FORMAT_BUNDLE" = "v5.update.v2" ]; then
+        local cur target bname rname
+        [ ! -f "$TRIAL" ] || die "an uncommitted A/B trial is active; commit or rollback first"
+        [ -x "$V5SLOT" ] || die "no v5slot helper at $V5SLOT"
+        cur=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+        [ "$cur" = a ] && target=b || target=a
+        bname=$(manifest_get "$BUNDLE/manifest" boot_img)
+        rname=$(manifest_get "$BUNDLE/manifest" rootfs_img)
+        newb=$(manifest_get "$BUNDLE/manifest" boot_sha256)
+        newr=$(manifest_get "$BUNDLE/manifest" rootfs_sha256)
+        "$V5SLOT" write-inactive \
+            --boot "$BUNDLE/$bname" --rootfs "$BUNDLE/$rname" \
+            --boot-sha256 "$newb" --rootfs-sha256 "$newr" --yes \
+            || die "v5slot write-inactive failed"
+        rm -f "$tar"
+        sync
+        printf 'mode=ab-apply\nversion=%s\nstaged_utc=%s\ntarget_slot=%s\npeer_slot=%s\nnew_boot_size=%s\nnew_boot_sha256=%s\nnew_rootfs_size=%s\nnew_rootfs_sha256=%s\nphase=done\n' \
+            "$VERSION_BUNDLE" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)" \
+            "$target" "$cur" "$SIZE_boot" "$newb" "$SIZE_rootfs" "$newr" > "$UPD/pending.new"
+        sync_file "$UPD/pending.new" "$PENDING"
+        "$V5SLOT" switch "$target" --trial 600 --yes || die "v5slot switch $target failed"
+        log "symmetric A/B slot $target verified; rebooting into slot $target"
+        sync
+        reboot
+        sleep 5
+        reboot -f
+        exit 0
+    fi
+
+    # Nothing to do? A p25/p26 pair that hashes to this bundle's own
+    # artifacts IS this bundle's pair: writing it again would rewrite 50 MiB
+    # and reboot the box into the bytes it already runs. That is the retry
+    # path - a deploy whose audit failed, or one interrupted after phase 2 -
+    # and it must not cost a second flash. The job is staged as done so
+    # `commit` raises the floor exactly as it would after a real apply.
+    rsize=$(rootfs_extent "$P26") || die "cannot read the squashfs extent on p26"
+    newb=$(manifest_get "$BUNDLE/manifest" boot_sha256)
+    newr=$(manifest_get "$BUNDLE/manifest" rootfs_sha256)
+    if [ "$(hash_extent "$P25" "$SIZE_boot")" = "$newb" ] \
+        && [ "$(hash_extent "$P26" "$rsize")" = "$newr" ]; then
+        rm -f "$tar"
+        sync
+        printf 'mode=apply\nversion=%s\nstaged_utc=%s\nnew_boot_size=%s\nnew_boot_sha256=%s\nnew_rootfs_size=%s\nnew_rootfs_sha256=%s\nold_boot_sha256=%s\nold_rootfs_size=%s\nold_rootfs_sha256=%s\nphase=done\n' \
+            "$VERSION_BUNDLE" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)" \
+            "$SIZE_boot" "$newb" "$SIZE_rootfs" "$newr" \
+            "$newb" "$rsize" "$newr" > "$UPD/pending.new"
+        sync_file "$UPD/pending.new" "$PENDING"
+        printf 'already applied: %s is what p25 and p26 hold\n' "$VERSION_BUNDLE"
+        printf 'nothing written, no reboot; the job is done, v5update commit raises the floor\n'
+        exit 0
+    fi
+
+    # The tar is transport, not state: the extraction is what was verified
+    # and what phase 2 reads. Dropping it here keeps the update class at
+    # ~124 MiB (bundle + pinned history), below its cap, so the next boot's
+    # trim pass has nothing to say about this job's files at all.
+    rm -f "$tar"
+    sync
+
+    # Backup of the running pair: p25 whole (it is one padded image), p26
+    # exactly the squashfs extent, so restore verifies over the bytes a
+    # flash wrote and the ledger's prefix hash stays comparable.
+    log "backing up p25 ($P25_SIZE B) and p26 ($rsize B) to $RB"
+    dd if="$P25" of=$RB/p25.bin bs=1M 2>/dev/null || die "p25 backup failed"
+    dd if="$P26" of=$RB/p26.bin bs=4096 count=$(( rsize / 4096 )) 2>/dev/null \
+        || die "p26 backup failed"
+    sync
+    oldb=$(hash_extent "$P25" "$P25_SIZE")
+    oldr=$(hash_extent "$P26" "$rsize")
+    [ "$oldb" = "$(hash_extent $RB/p25.bin "$P25_SIZE")" ] || die "p25 backup hash mismatch"
+    [ "$oldr" = "$(hash_extent $RB/p26.bin "$rsize")" ] || die "p26 backup hash mismatch"
+
+    # The pending job is phase 2's whole world: the targets, and the old
+    # pair's hashes so `status` can prove what was replaced.
+    printf 'mode=apply\nversion=%s\nstaged_utc=%s\nnew_boot_size=%s\nnew_boot_sha256=%s\nnew_rootfs_size=%s\nnew_rootfs_sha256=%s\nold_boot_sha256=%s\nold_rootfs_size=%s\nold_rootfs_sha256=%s\nphase=staged\n' \
+        "$VERSION_BUNDLE" \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)" \
+        "$SIZE_boot" "$(manifest_get "$BUNDLE/manifest" boot_sha256)" \
+        "$SIZE_rootfs" "$(manifest_get "$BUNDLE/manifest" rootfs_sha256)" \
+        "$oldb" "$rsize" "$oldr" > "$UPD/pending.new"
+    sync_file "$UPD/pending.new" "$PENDING"
+
+    stage_update_kernel_and_reboot
+}
+
+cmd_status() {
+    local rv floor ph mode cur target
+    rv=$(running_version 2>/dev/null || echo unknown)
+    floor=$(floor_of_box 2>/dev/null || echo none)
+    printf 'running=%s\nfloor=%s\n' "$rv" "$floor"
+    if [ -f "$PENDING" ]; then
+        printf 'pending='; tr '\n' ' ' < "$PENDING"; printf '\n'
+        ph=$(manifest_get "$PENDING" phase)
+        mode=$(manifest_get "$PENDING" mode 2>/dev/null || echo apply)
+        if [ "$ph" != "done" ]; then
+            log "a job is staged but phase 2 has not run; the next reboot applies it"
+        elif [ "$mode" != "ab-apply" ]; then
+            log "phase 2 finished; judge the health plane, then v5update commit (or v5update rollback)"
+        else
+            # The job's slot against the running one: after an automatic return
+            # the box is on the old slot with the job still pending, and the
+            # one safe step is the one that clears it.
+            cur=$(active_slot 2>/dev/null || echo '?')
+            target=$(manifest_get "$PENDING" target_slot 2>/dev/null || echo '?')
+            if [ "$cur" = "$target" ]; then
+                log "running the job's slot $cur; judge the health plane, then v5update commit (or v5update rollback)"
+            else
+                log "the job's trial on slot $target returned by itself; this box runs slot $cur. v5update rollback clears the job (no reboot); v5update commit is refused off the job's slot"
+            fi
+        fi
+    else
+        printf 'pending=none\n'
+    fi
+    if [ -f $RB/p25.bin ] && [ -f $RB/p26.bin ]; then
+        printf 'backup=p25.bin %s B, p26.bin %s B\n' \
+            "$(wc -c < $RB/p25.bin | tr -d ' ')" "$(wc -c < $RB/p26.bin | tr -d ' ')"
+    fi
+}
+
+cmd_commit() {
+    local v mode cur target
+    [ -f "$PENDING" ] || die "no pending job to commit"
+    [ "$(manifest_get "$PENDING" phase)" = "done" ] \
+        || die "phase 2 has not finished for this job"
+    mode=$(manifest_get "$PENDING" mode 2>/dev/null || echo apply)
+    if [ "$mode" = "ab-apply" ]; then
+        # Only the job's own slot, running the job's own version. After an
+        # automatic return the box is on the old slot with the job still
+        # pending, and `v5slot commit` there would clear the old slot's TRY
+        # and raise the floor for a version that is not running.
+        cur=$(active_slot 2>/dev/null || echo '?')
+        target=$(manifest_get "$PENDING" target_slot 2>/dev/null || echo '?')
+        [ "$cur" = "$target" ] \
+            || die "not on the job's slot: the job targeted slot $target and this box runs slot $cur (the trial returned by itself); v5update rollback clears the job"
+        v=$(manifest_get "$PENDING" version)
+        [ "$(running_version)" = "$v" ] \
+            || die "not on the job's version: the job is $v and this box runs $(running_version); v5update rollback clears the job"
+    fi
+    if [ "$mode" = "ab-apply" ] || [ -f "$TRIAL" ]; then
+        [ -x "$V5SLOT" ] || die "no v5slot helper at $V5SLOT"
+        "$V5SLOT" commit || die "v5slot commit failed"
+    fi
+    v=$(manifest_get "$PENDING" version)
+    # After a rollback the job names no version the box can trust; the
+    # restored image identifies itself, so the floor follows it.
+    [ "$v" = "unknown" ] && v=$(running_version) && ver_key "$v" >/dev/null
+    printf 'floor=%s\ncommitted=%s\nupdated_utc=%s\n' "$v" "$v" \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo -)" | write_state
+    rm -f "$PENDING"
+    sync
+    printf 'committed %s; the floor is now %s\n' "$v" "$v"
+}
+
+cmd_rollback() {
+    local rsize oldb oldr mode peer cur
+    # Instant symmetric A/B rollback when an ab-apply or trial is active.
+    mode=""
+    [ -f "$PENDING" ] && mode=$(manifest_get "$PENDING" mode 2>/dev/null || echo "")
+    if [ "$mode" = "ab-apply" ] || [ -f "$TRIAL" ]; then
+        [ -x "$V5SLOT" ] || die "no v5slot helper at $V5SLOT"
+        peer=""
+        [ -f "$PENDING" ] && peer=$(manifest_get "$PENDING" peer_slot 2>/dev/null || echo "")
+        if [ -z "$peer" ] && [ -f "$TRIAL" ]; then
+            peer=$(sed -n 's/^peer=//p' "$TRIAL" 2>/dev/null | head -1)
+        fi
+        if [ -z "$peer" ]; then
+            peer=$(active_slot) && case "$peer" in a) peer=b ;; b) peer=a ;; esac
+            [ -n "$peer" ] || die "cannot determine peer slot for A/B rollback"
+        fi
+        # Already there: the trial returned by itself (v5trial, the watchdog,
+        # the panic budget, Preloader) and only the files are left. Clearing
+        # them is the whole rollback; a reboot would reset a box that already
+        # runs the slot it names.
+        cur=$(active_slot 2>/dev/null || echo "")
+        if [ "$cur" = "$peer" ]; then
+            rm -f "$PENDING" "$TRIAL"
+            sync
+            log "already on slot $peer: job and trial cleared, nothing to reboot"
+            exit 0
+        fi
+        "$V5SLOT" switch "$peer" --yes || die "v5slot switch $peer failed"
+        rm -f "$PENDING" "$TRIAL"
+        sync
+        log "instant A/B rollback armed; rebooting into slot $peer"
+        reboot
+        sleep 5
+        reboot -f
+        exit 0
+    fi
+    [ ! -f "$PENDING" ] || die "a job is pending; commit or investigate it first"
+    [ -f $RB/p25.bin ] && [ -f $RB/p26.bin ] || die "no backup pair in $RB"
+    require_ready
+    [ -f "$BUNDLE/manifest" ] || die "no verified bundle staged at $BUNDLE (the update kernel must come from one)"
+    verify_bundle_dir "$BUNDLE"
+    rsize=$(wc -c < $RB/p26.bin | tr -d ' ')
+    [ $(( rsize % 4096 )) -eq 0 ] || die "backup p26.bin is not a 4096-aligned extent"
+    oldb=$(hash_extent $RB/p25.bin "$P25_SIZE")
+    oldr=$(hash_extent $RB/p26.bin "$rsize")
+    # Rollback is ADR-0025's deliberate exception: phase 2 restores the two
+    # files this box saved, and the restored image seeds the floor at commit
+    # (version=unknown above), so the log always says who lowered it.
+    printf 'mode=rollback\nversion=unknown\nstaged_utc=%s\nnew_boot_size=%s\nnew_boot_sha256=%s\nnew_rootfs_size=%s\nnew_rootfs_sha256=%s\nold_boot_sha256=%s\nold_rootfs_size=%s\nold_rootfs_sha256=%s\nphase=staged\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)" \
+        "$P25_SIZE" "$oldb" "$rsize" "$oldr" "$oldb" "$rsize" "$oldr" > "$UPD/pending.new"
+    sync_file "$UPD/pending.new" "$PENDING"
+    log "restore staged; rebooting into phase 2 (targets = the backup pair)"
+    stage_update_kernel_and_reboot
+}
+
+usage() {
+    cat <<'EOF'
+usage: v5update <command> [args]
+  verify <bundle.v5u>           extract + signature + hash + floor check; writes nothing
+  apply <bundle.v5u> [--dry-run]
+      v5.update.v2: write the inactive slot, arm a 600 s trial, one soft reboot
+      v5.update.v1: verify, back up, update kernel to p25, reboot (legacy)
+  status                        running version, floor, pending job, backup
+  commit                        accept the running slot and raise the floor; in the
+                                v2 chain only on the job's slot and version
+  rollback
+      v5.update.v2: back to the peer slot in one reboot (no reboot when already there)
+      v5.update.v1: re-apply the backup pair through the same phase 2 (legacy)
+EOF
+    exit 2
+}
+
+[ $# -ge 1 ] || usage
+case "$1" in
+    verify) [ $# -eq 2 ] || usage; cmd_verify "$2" ;;
+    apply) [ $# -eq 2 ] || [ $# -eq 3 ] || usage; cmd_apply "$2" "${3:-}" ;;
+    status) cmd_status ;;
+    commit) cmd_commit ;;
+    rollback) cmd_rollback ;;
+    *) usage ;;
+esac

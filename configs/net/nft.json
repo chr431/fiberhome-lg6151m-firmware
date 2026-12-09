@@ -1,0 +1,85 @@
+{
+  "schema": "v5.nft.v1",
+  "table": "v5",
+  "family": "inet",
+  "input_policy": "drop",
+  "forward_policy": "drop",
+  "meter": {
+    "enabled": true,
+    "timeout_s": 3600,
+    "size": 256
+  },
+  "flow_offload": {
+    "enabled": true,
+    "counter": true,
+    "devices": [
+      "br-lan",
+      "br-guest",
+      "eth1",
+      "wwan0"
+    ]
+  },
+  "nft_path": "/usr/sbin/nft",
+  "zones": {
+    "wan": {
+      "role": "wan",
+      "interfaces": [
+        "wwan0",
+        "eth1"
+      ],
+      "services": [
+        "udp/68"
+      ],
+      "masquerade": true
+    },
+    "lan": {
+      "role": "lan",
+      "interfaces": [
+        "br-lan"
+      ],
+      "services": [
+        "dhcp",
+        "dhcpv6",
+        "dns",
+        "ssh",
+        "http",
+        "https",
+        "icmp"
+      ],
+      "forward_to": [
+        "wan"
+      ]
+    },
+    "guest": {
+      "role": "guest",
+      "interfaces": [
+        "br-guest"
+      ],
+      "services": [
+        "dhcp",
+        "dhcpv6",
+        "dns",
+        "icmp"
+      ],
+      "forward_to": [
+        "wan"
+      ],
+      "isolate": [
+        "lan",
+        "usb"
+      ]
+    },
+    "usb": {
+      "role": "mgmt",
+      "interfaces": [
+        "usb0"
+      ],
+      "services": [
+        "icmp",
+        "ssh"
+      ]
+    }
+  },
+  "port_forwards": [],
+  "extra_rules": []
+}

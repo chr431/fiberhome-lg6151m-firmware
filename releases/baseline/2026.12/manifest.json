@@ -1,0 +1,216 @@
+{
+  "schema": "v5.baseline.v1",
+  "id": "2026.12",
+  "created_at": "2026-12-08T19:06:32Z",
+  "base_version": "5.0.0-alpha.48.dev.10",
+  "generation": "g26",
+  "entries": [
+    {
+      "file": "files/rootfs-5.0.0-alpha.48.dev.10.squashfs",
+      "dest": "_local/baseline/base.squashfs",
+      "bytes": 26677248,
+      "sha256": "6ab1c65b846a89253641f70713a05bbc69f7713cc527d37c98114ad20b45b933",
+      "mode": "0644",
+      "license": "GPL-2.0 AND MIT (V5 image; see NOTICE and sources.lock)",
+      "origin": "V5 base rootfs 5.0.0-alpha.48.dev.10"
+    },
+    {
+      "file": "files/boot-g26.img",
+      "dest": "_local/baseline/boot-g26.img",
+      "bytes": 33554432,
+      "sha256": "f2c50ed4ea350689d2ccb88b22db7770ade4bbe34be2526879d03b1da8649398",
+      "mode": "0644",
+      "license": "GPL-2.0 (kernel) with the device signing chain",
+      "origin": "MTK-signed boot image, generation g26"
+    },
+    {
+      "file": "files/mt76-connac-lib.ko",
+      "dest": "_local/build/source-built-wifi/wifi-modules-g18/mt76-connac-lib.ko",
+      "bytes": 94048,
+      "sha256": "0d100309a1794128f50bd70ea3902636a333d4b7250d60e6e0714b8fca858942",
+      "mode": "0644",
+      "license": "GPL-2.0 (kernel modules) / BSD-3-Clause (hostapd) / GPL-2.0-or-later (nftables)",
+      "origin": "source-built WiFi set, pinned by wifi_overlay.py"
+    },
+    {
+      "file": "files/mt76.ko",
+      "dest": "_local/build/source-built-wifi/wifi-modules-g18/mt76.ko",
+      "bytes": 171272,
+      "sha256": "073ce852cad92b07abd4fed787072bab25a07aa5fcd60ea00fbc1cbb66d95eee",
+      "mode": "0644",
+      "license": "GPL-2.0 (kernel modules) / BSD-3-Clause (hostapd) / GPL-2.0-or-later (nftables)",
+      "origin": "source-built WiFi set, pinned by wifi_overlay.py"
+    },
+    {
+      "file": "files/mt7996e.ko",
+      "dest": "_local/build/source-built-wifi/wifi-modules-g18/mt7996e.ko",
+      "bytes": 242048,
+      "sha256": "e67f3a76a7c8e6e6822668e522781c73ac7a227ddccd3ca9dedce70e342df327",
+      "mode": "0644",
+      "license": "GPL-2.0 (kernel modules) / BSD-3-Clause (hostapd) / GPL-2.0-or-later (nftables)",
+      "origin": "source-built WiFi set, pinned by wifi_overlay.py"
+    },
+    {
+      "file": "files/mac80211.ko",
+      "dest": "_local/build/source-built-wifi/wifi-modules-g18/mac80211.ko",
+      "bytes": 1454904,
+      "sha256": "a5bb9683a6d0665afdbbb211387054298415e6567558d389c848eb319123eae9",
+      "mode": "0644",
+      "license": "GPL-2.0 (kernel modules) / BSD-3-Clause (hostapd) / GPL-2.0-or-later (nftables)",
+      "origin": "source-built WiFi set, pinned by wifi_overlay.py"
+    },
+    {
+      "file": "files/cfg80211.ko",
+      "dest": "_local/build/source-built-wifi/wifi-modules-g18/cfg80211.ko",
+      "bytes": 1477224,
+      "sha256": "7b0c30a6c79755a52e09dd463c598b0d52f526783d21c824e289ce1ff03b1874",
+      "mode": "0644",
+      "license": "GPL-2.0 (kernel modules) / BSD-3-Clause (hostapd) / GPL-2.0-or-later (nftables)",
+      "origin": "source-built WiFi set, pinned by wifi_overlay.py"
+    },
+    {
+      "file": "files/hostapd",
+      "dest": "_local/build/source-built-wifi/hostapd/hostapd",
+      "bytes": 5248752,
+      "sha256": "357ded9bcdb64de894fd423958bdb7b470ab5592439dd7afb8d0cf6e68e38c37",
+      "mode": "0755",
+      "license": "GPL-2.0 (kernel modules) / BSD-3-Clause (hostapd) / GPL-2.0-or-later (nftables)",
+      "origin": "source-built WiFi set, pinned by wifi_overlay.py"
+    },
+    {
+      "file": "files/hostapd.mlo",
+      "dest": "_local/build/source-built-wifi/hostapd-mlo/hostapd",
+      "bytes": 1232488,
+      "sha256": "4d2180ce1d54dd00f1787a52c84c6adcabf3d9e2434030abf8c4c8ee2b7a5a1c",
+      "mode": "0755",
+      "license": "GPL-2.0 (kernel modules) / BSD-3-Clause (hostapd) / GPL-2.0-or-later (nftables)",
+      "origin": "source-built WiFi set, pinned by wifi_overlay.py"
+    },
+    {
+      "file": "files/nft",
+      "dest": "_local/build/source-built-wifi/nftables/nft",
+      "bytes": 1113168,
+      "sha256": "a513b440bcf26182559bf62812d323703e77427837a792fc0c9be646d10d8a3f",
+      "mode": "0755",
+      "license": "GPL-2.0 (kernel modules) / BSD-3-Clause (hostapd) / GPL-2.0-or-later (nftables)",
+      "origin": "source-built WiFi set, pinned by wifi_overlay.py"
+    },
+    {
+      "file": "files/mt7992_dsp.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_dsp.bin",
+      "bytes": 63568,
+      "sha256": "1a90a88c0da90dc8e4259472b91cb0e1cb37ba131652da0530c8af6fe7b1e540",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_dsp_23.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_dsp_23.bin",
+      "bytes": 63568,
+      "sha256": "43f2db9152dd9aaeb9c27848215445ee8a48978fb2d2f15b13a3af5ecb77e631",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_eeprom.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_eeprom.bin",
+      "bytes": 7680,
+      "sha256": "9dde8b84b9c2308d264a2aee5a1a87fe6549884226c4e44047bdb48d0a2257f3",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_eeprom_23.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_eeprom_23.bin",
+      "bytes": 7680,
+      "sha256": "ccc92839a805320e5f3708dcd9559bbfe5f741b4e8628f384e9f500aaf372275",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_eeprom_23_2i5i.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_eeprom_23_2i5i.bin",
+      "bytes": 7680,
+      "sha256": "f88ad725f82aa54269eba65f8e10b7eb9d652a3da46edde53c6a48f3960c7376",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_eeprom_2i5e.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_eeprom_2i5e.bin",
+      "bytes": 7680,
+      "sha256": "898439862ecc00a00a0896d7327f319e425e04e466937434728966b2d68c22a8",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_eeprom_2i5i.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_eeprom_2i5i.bin",
+      "bytes": 7680,
+      "sha256": "454ce57758188e1aab934863d0a67a64b66ac88c509c41c1283f2d226fb2fd48",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_rom_patch.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_rom_patch.bin",
+      "bytes": 20896,
+      "sha256": "836ab41cb5c7266fc60e16c5312c9726a1bf3ab8e1cbd50fb8a8d340236b0e29",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_rom_patch_23.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_rom_patch_23.bin",
+      "bytes": 20896,
+      "sha256": "1577fb68e31bb6535ec7d5757fa07d0df5aa0c0024f6fa9d2da1423b3ca73248",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_wa.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_wa.bin",
+      "bytes": 517552,
+      "sha256": "5c982d6c7f7346096d165374ce70c21beb2fc1a7d97d7ae1b837dfbe887c3f78",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_wa_23.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_wa_23.bin",
+      "bytes": 517552,
+      "sha256": "667a345e351d1a3c3d0d34989794aa8c615e478dc6b785a1fe5f9aee1f587c20",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_wm.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_wm.bin",
+      "bytes": 1745440,
+      "sha256": "8df1e82b58a64df7c693af01849a1a961f9f8a34cd3273512b771c00b8f9293f",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    },
+    {
+      "file": "files/mt7992_wm_23.bin",
+      "dest": "_local/firmware/mt7996-upstream/mt7992_wm_23.bin",
+      "bytes": 1704688,
+      "sha256": "74dc06194134a79e30d8ebd1d1fbe0a62f1deabda9efa592a4a0d32743811381",
+      "mode": "0644",
+      "license": "MediaTek-Firmware (linux-firmware LICENCE.mediatek)",
+      "origin": "official linux-firmware 2026-03-10 (redistributable=yes)"
+    }
+  ]
+}

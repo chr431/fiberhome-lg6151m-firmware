@@ -1,0 +1,111 @@
+# v5.storage.v1 - the budget every writer under /data/v5 is held to.
+#
+# Owner: docs/reference/storage-budget.md (the numbers) and
+# docs/adr/0017-storage-budget.md (why). tools/check/storagecheck.py fails the
+# build when a tracked writer has no class here, when the caps sum past the
+# total, or when the total plus the reserve past the partition.
+#
+# The three numbers first, so the table below stays a plain TSV:
+#   reserve_bytes   the partition must keep this much free, whatever else goes
+#   total_cap_bytes the most /data/v5 may occupy at all
+#   partition_bytes the /data partition as the device reports it (623,984 x 4096)
+# storagecheck.py checks that total + reserve fits partition, and that no class
+# can grow without either a cap or a count.
+#reserve_bytes	83886080
+#total_cap_bytes	1610612736
+#partition_bytes	2555838464
+#
+# class	path	glob	cap_bytes	keep_newest	evict_order	owner
+#   keep_newest 0 means "no count limit, the cap alone decides"; otherwise it
+#   counts only the entries the pass may drop, so a pinned or open file never
+#   spends the budget that keeps a freshly staged one alive
+#
+# The logs cap is 64 MiB: three modem logs at 8 MiB with a 1 MiB tail (27 MiB)
+# and dmesg/boot/uplink/journal (~5 MiB) fit inside it; the arithmetic is
+# docs/reference/logging.md's. The log sink's own three files are classes of
+# their own, the rows before it. A class cap the writers cannot fit inside
+# forces a deletion every boot - which is how the first real run unlinked
+# three live logs. An entry a process still has open is never deleted (v5disk
+# checks /proc).
+#   evict_order is the order classes give up space when the reserve is short:
+#   the highest number goes first. 0 is reserved for classes that never yield.
+class	path	glob	cap_bytes	keep_newest	evict_order	owner
+rollback	/data/v5/rollback	*	402653184	0	1	flash tools (v5disk claim)
+# update: since ADR-0025 the bundle tar (~80 MiB: two padded 32 MiB boot
+# images plus the rootfs) sits beside its extraction (another ~80 MiB)
+# between verify and apply, plus the phase files v5update keeps - several
+# entries that must SURVIVE the reboots of a two-phase apply. keep_newest 1
+# (pure staging) swept pending and state away at the new image's boot and
+# cost the commit its bookkeeping (measured on the box, 2026-11-19, the
+# round's second on-box find); the cap alone now bounds the class, and the
+# boot pass trims oldest-first only when the cap is exceeded.
+update	/data/v5/update	*	201326592	0	2	flash tools (v5disk claim); v5update
+bootimg	/data/v5	boot-*.img	134217728	3	1	flash tools (v5disk claim)
+p38boot	/data/v5	p38-boot.img	67108864	1	2	flash tools (v5disk claim)
+# rootfs-* covers the ~20 rootfs images left at the top of /data/v5: the same
+# side effect as the boot images, at 13 MB each. Two are pinned on the device.
+rootfsimg	/data/v5	rootfs-*	268435456	2	1	flash tools (v5disk claim)
+# The forensic set (2026-12-02, after the logs class ate it). A file written
+# before the clock is stepped carries a boot-relative mtime - seconds into
+# 1970-01-01 - so inside the logs class it is older than every real-time
+# entry and the first to go when the class sits at its cap, which it does.
+# Measured on the box: v5disk deleted the early dmesg rings, the saved
+# ramoops records (1.6 MB, the only copies of a real panic) and the panic
+# counter, while 48 MB of modem logs stayed. Each row below takes one kind of
+# record out of that race and bounds it on its own. They yield to the reserve
+# after the staging classes and before the rollback floor; the counter never
+# yields, because without it the budget (ADR-0050) cannot reach three.
+#   crash      the archive S05v5logd keeps of the kernel's records, in a
+#              directory of its own: a panic dump is 135 KB, a console tail
+#              a few KB per boot
+#   dmesg      the early ring (S05) and the late one (S98), rotated by count
+#   bootlog    rcS's own log, rotated at 256 KiB
+#   streak     the panic budget's counter: one line, rewritten at each panic
+crash	/data/v5/crash	*	8388608	0	2	S05v5logd
+dmesg	/data/v5/logs	dmesg*	8388608	0	2	v5logd; S05v5logd; S98v5boot
+bootlog	/data/v5/logs	boot.log*	4194304	0	2	rcS
+streak	/data/v5/logs	panic-streak*	65536	1	0	S05v5logd; v5wdog
+probe	/data/v5	probe*	33554432	1	3	investigations
+# The log sink's three files, a class each (2026-12-05). They are written by
+# level, and what a level is kept for is time (docs/reference/logging.md):
+# seven days for warn, fourteen for error, thirty for alert and worse. The
+# caps are the storm bound, not the target - a healthy box keeps a few
+# hundred lines of warn and error in a month.
+#   A sink file written before the clock is stepped carries a 1970 mtime: the
+#   race the forensic set above was taken out of. On the box the logs class
+#   sat at its cap with the modem logs, and important.log (mtime 1970-01-01)
+#   was next in line for the oldest-first trim.
+#   messages   every level, the rolling window: 2 MiB x 6. The first to go
+#              when the reserve is short
+#   important  warn and error: 2 MiB x 32. It yields only after the modem logs
+#   critical   alert, crit and fatal - every crash, of a daemon or of the
+#              kernel, and an unclean boot: 2 MiB x 8. It never yields to the
+#              reserve (R1.6: a SEV1 record is not deleted by the plane
+#              itself); the cap alone bounds it
+messages	/data/v5/logs	messages.log*	14680064	0	5	v5logd
+important	/data/v5/logs	important.log*	67108864	0	3	v5logd
+critical	/data/v5/logs	critical.log*	16777216	8	0	v5logd
+# logs is what is left of /data/v5/logs after the rows above: the daemon and
+# modem logs the arithmetic in the header counts. Oldest-first still applies
+# inside it, so an early-boot log of this class (usb, modem-up) is trimmed
+# before any real-time one when the class is over its cap.
+logs	/data/v5/logs	*	67108864	0	4	v5logd
+# The incident ledger: retention is the writer's job (ADR-0018 rule 7 - SEV1
+# 90 d, SEV2 30 d, SEV3 7 d), so this class never yields to the reserve
+# (evict_order 0) and the cap is the ceiling v5health's own retention and
+# rotation stay under; boot-time enforce only trims it if the writer failed.
+# The evidence snapshots (incidents.tsv.snapshot-*, six at most, 32 KiB each)
+# are a class of their own since 2026-12-02: under the ledger's glob they
+# spent its keep_newest 2 at every boot - a ledger and six snapshots is seven
+# entries - and the ledger, rewritten before the clock is stepped, was the
+# oldest of them. Measured on the box: the pass deleted incidents.tsv
+# (165,748 B, the live ledger) at the boot after a trial return.
+snapshots	/data/v5	incidents.tsv.snap*	2097152	6	0	v5health
+incidents	/data/v5	incidents.tsv*	16777216	2	0	v5health
+stats	/data/v5/stats	*.tsv	33554432	14	5	v5statsd
+# The operator's uplink plugin packages (ADR-0054): a few text packages, never
+# the image's, and never evicted - deleting the package an operator installed
+# to keep their uplink logged in is not a budget decision, so the class never
+# yields to the reserve; the count (eight) is what keeps it bounded. 4 MiB is a
+# ceiling on the directory, not a target: the old binary-hook path is gone.
+hooks	/data/v5/plugins	*	4194304	8	0	operator (v5uplink)

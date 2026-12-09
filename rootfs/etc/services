@@ -1,0 +1,95 @@
+# V5 /etc/services - service names and their port numbers.
+#
+# libc answers a port-by-name lookup (getservbyname) from this file, and
+# BusyBox asks by name: wget looks up http, https, ftp or ftps before it
+# connects, telnet looks up telnet when no port is given, rdate looks up
+# time. A name that is not here makes the applet die ("bad port '<name>'"),
+# and this image shipped no file at all until alpha.37.dev.21, so wget could
+# not fetch one URL (measured 2026-11-23).
+#
+# Every line is an assignment from the IANA Service Name and Transport
+# Protocol Port Number Registry (https://www.iana.org/assignments/
+# service-names-port-numbers/); which of them are listed is this image's
+# choice. Format: <name> <port>/<protocol> [alias ...]. A name comes first
+# when IANA lists it; the two aliases are identd, BusyBox's own name for
+# auth (IANA lists ident and auth on that port, not identd), and rdp,
+# the everyday name of ms-wbt-server.
+
+# The classic test services (nc, connectivity checks)
+echo             7/tcp
+echo             7/udp
+discard          9/tcp
+discard          9/udp
+daytime          13/tcp
+daytime          13/udp
+chargen          19/tcp
+chargen          19/udp
+
+# File transfer and the web
+ftp-data         20/tcp
+ftp              21/tcp
+ftps-data        989/tcp
+ftps             990/tcp
+tftp             69/udp
+http             80/tcp
+sftp             115/tcp
+https            443/tcp
+rsync            873/tcp
+
+# Remote access
+ssh              22/tcp
+telnet           23/tcp
+ident            113/tcp
+auth             113/tcp identd
+socks            1080/tcp
+ms-wbt-server    3389/tcp rdp
+
+# Name, address and time service
+time             37/tcp
+time             37/udp
+domain           53/tcp
+domain           53/udp
+bootps           67/tcp
+bootps           67/udp
+bootpc           68/tcp
+bootpc           68/udp
+dhcpv6-client    546/udp
+dhcpv6-server    547/udp
+ntp              123/udp
+
+# Management and logging
+tacacs           49/tcp
+syslog           514/udp
+syslog-conn      601/tcp
+snmp             161/udp
+snmptrap         162/udp
+radius           1812/udp
+radius-acct      1813/udp
+
+# Tunnels and voice
+isakmp           500/udp
+ipsec-nat-t      4500/udp
+l2tp             1701/udp
+pptp             1723/tcp
+openvpn          1194/tcp
+openvpn          1194/udp
+sip              5060/tcp
+sip              5060/udp
+sips             5061/tcp
+
+# Mail
+smtp             25/tcp
+submission       587/tcp
+submissions      465/tcp
+pop3             110/tcp
+pop3s            995/tcp
+imap             143/tcp
+imaps            993/tcp
+
+# Directory and file sharing
+ldap             389/tcp
+ldaps            636/tcp
+netbios-ns       137/udp
+netbios-dgm      138/udp
+netbios-ssn      139/tcp
+microsoft-ds     445/tcp

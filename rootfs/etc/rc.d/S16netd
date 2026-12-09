@@ -1,0 +1,83 @@
+#!/bin/sh
+# S16netd - the wired side of the box, declaratively, once per boot.
+#
+# What this script owns: the br-lan bridge, its address, the member port and
+# the two sysctls the model declares. It runs *before* S20wifi/S30modem/S35lan
+# and after S15netid (the MAC facts it reads), so the address exists when
+# S40ssh binds it.
+#
+# Why a boot script and not a service: BusyBox init runs rcS (sysinit) to
+# completion before it starts the respawn entry, so a manifest service under
+# v5super would come up *after* S40ssh - too late to own the LAN. The resident
+# reconciler (rootfs/etc/v5/services/v5netd.svc) starts later and keeps the
+# model converged from there; this one-shot is the boot path's guarantee.
+#
+# Why S35lan still looks at the same facts: promoting a writer is a matrix
+# experiment (docs/reference/substitution-protocol.md), one domain at a time.
+# S35lan no longer writes them - it asserts five of them (the bridge, its MAC,
+# the member port, the port's addresses, the LAN address) and repairs a
+# deviation out loud, because a boot that loses its LAN before the management
+# channel is up has no other way back. Its verdict says netd=yes when it found
+# nothing to repair, which is the reading this script's work has to earn.
+#
+# Every failure logs and returns 0: a network fault must never cost the LAN,
+# the management channel or the boot. Interruptible, bounded, no shell-outs to
+# ip/brctl - the netlink writes belong to v5netd (ADR-0007).
+set -u
+
+LOG=${V5_LOG:-/tmp/v5-boot.log}
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$LOG" 2>/dev/null || true; }
+
+# Overridable so a host test can run this script against a stub binary
+# (tests/unit/test_image_netd.py); the device uses the defaults.
+NETD=${V5_NETD:-/usr/sbin/v5netd}
+# The image ships the model under /etc/v5/net (tools/build/rootfs_release.py
+# copies configs/net/*.json there); this default must name that path, not the
+# pre-image flat /etc/v5/net.json, which a real boot found unreadable and then
+# left the wired side to S35lan without saying why (2026-11-17).
+CFG=${V5_NETD_CONFIG:-/etc/v5/net/net.json}
+NETID=${V5_NETID:-/run/v5/netid.env}
+export V5_LOG
+
+if [ ! -x "$NETD" ]; then
+    log "netd: $NETD is missing or not executable; the wired links stay with S35lan"
+    exit 0
+fi
+if [ ! -r "$CFG" ]; then
+    log "netd: FAIL $CFG is not readable; the wired links stay with S35lan"
+    exit 0
+fi
+
+# One field out of the status JSON. The daemon prints a single object line on
+# the keys v5netd.c owns (converged/residual_ops/ops_last_*/error); a missing
+# key is "-" so the log line is always the same shape.
+jget() {
+    _v=$(printf '%s' "$1" | tr -d '\n' | sed -n "s/.*\"$2\":\\([^,}]*\\).*/\\1/p" | head -1 | tr -d '"')
+    [ -n "$_v" ] || _v=-
+    printf '%s' "$_v"
+}
+
+out=$("$NETD" apply --config "$CFG" --netid "$NETID" 2>&1)
+rc=$?
+
+if [ "$rc" -eq 0 ]; then
+    log "netd: apply converged=$(jget "$out" converged) residual=$(jget "$out" residual_ops) ops=$(jget "$out" ops_last_ok)/$(jget "$out" ops_last_attempted) failed=$(jget "$out" ops_last_failed)"
+else
+    # The error string can hold the first failed op with its errno text.
+    log "netd: FAIL apply rc=$rc converged=$(jget "$out" converged) residual=$(jget "$out" residual_ops) error=$(jget "$out" error)"
+fi
+
+# The verdict line the boot log is read for: the bridge, its address and the
+# member ports. The port count comes from the kernel's own brif directory, not
+# from parsing brctl: BusyBox prints the first member on the bridge's own line,
+# so a word count reads 5 for a two-port bridge (measured 2026-11-17, first
+# device run of this script). This also keeps the script free of brctl.
+if [ -d /sys/class/net/br-lan ]; then
+    _addr=$(ip -4 addr show br-lan 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\/[0-9]*\).*/\1/p' | head -1)
+    _ports=-
+    [ -d /sys/class/net/br-lan/brif ] && _ports=$(ls /sys/class/net/br-lan/brif 2>/dev/null | wc -l | tr -d ' ')
+    log "netd: done br-lan=${_addr:--} ports=${_ports}"
+else
+    log "netd: done br-lan absent"
+fi
+exit 0

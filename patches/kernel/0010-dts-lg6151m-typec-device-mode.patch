@@ -1,0 +1,51 @@
+From: V5 <v5@localhost>
+Subject: [PATCH] arm64: dts: mediatek: lg6151m: describe the Type-C port and pin device mode
+
+Two changes to the board DT, both measured on the device on 2026-11-16.
+
+1. hd3ss3200@47 gains a connector child. hd3ss3220's probe() resolves a
+   connector fwnode first and returns -ENODEV when the node has neither a
+   connector child nor a graph endpoint, which is what the alpha.22 boot
+   logged. With the child the probe reaches the chip and fails later, with
+   -ETIMEDOUT after 2.08 s on the I2C transfer to 0x47 - the bus question this
+   patch does not solve, but it moves the failure from "no driver will ever
+   bind" to "the driver cannot talk to the part"
+   (docs/investigations/usb-capability.md E12).
+
+2. dr_mode becomes "peripheral". The property is inert in this tree -
+   mtu3_plat.c overrides it from CONFIG_USB_MTU3_GADGET, and two builds whose
+   DT said "peripheral" and "otg" both logged "dr_mode: 2"
+   (USB_DR_MODE_PERIPHERAL) - but the board is a device-only port
+   (ADR-0016), so the DT should say what the build does. The missing piece
+   that made device mode inert is in patch 0009.
+
+arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletions(-)
+
+--- a/arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts
+@@ -4422,6 +4422,15 @@
+ 			interrupt-parent = <0x05>;
+ 			interrupts = <0x08 0x02>;
+ 			phandle = <0x14b>;
++
++			connector {
++				compatible = "usb-c-connector";
++				label = "USB-C";
++				power-role = "dual";
++				try-power-role = "sink";
++				data-role = "dual";
++				typec-power-opmode = "default";
++			};
+ 		};
+ 	};
+ 
+@@ -4454,7 +4463,7 @@
+ 		#address-cells = <0x02>;
+ 		#size-cells = <0x02>;
+ 		ranges;
+-		dr_mode = "otg";
++		dr_mode = "peripheral";
+ 		maximum-speed = "super-speed-plus";
+ 		mediatek,force-vbus;
+ 		mediatek,clk-mgr;

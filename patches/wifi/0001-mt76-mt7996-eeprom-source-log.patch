@@ -1,0 +1,169 @@
+# patches/wifi/0001-mt76-mt7996-eeprom-source-log.patch
+#
+# Owner: tools/build/wifi_module_build.py. It is applied to the disposable
+# copy the WiFi module stack is built from and nowhere else: patches/kernel/
+# is the kernel Image's identity, and this change lives in mt7996e.ko, which
+# the overlay ships (docs/reference/wifi-bringup.md, checklist row 36).
+#
+# Against Linux 6.18.44 drivers/net/wireless/mediatek/mt76/mt7996. The driver
+# reads the chip's efuse and, when it cannot serve as a calibration or does
+# not match the variant it detected, copies a default bin over it - and
+# said so only as "eeprom load fail, use default bin". Two dev_info lines
+# now name the EEPROM the radio runs, why, and the bytes the decision was
+# made from (the MAC at offset 4 is never printed):
+#
+#   eeprom: <bin name or efuse>, <kept|replaced: reason> (var.type N,
+#           var.fem int|mix|ext, devid 0xNNNN, wifi conf <8 bytes>,
+#           free blocks N (-1: not asked))
+#   variant: type N (strap 0xNNNNNNNN), adie[i] 0xNNNN rev 0xNNNN,
+#           efuse 0x470 read N byte 0xNN: fem int|mix|ext
+#
+# One behaviour change rides along, so the logged byte is a fact: the
+# 7976C test read that efuse byte from an uninitialised buffer when the
+# read answered -EINVAL; it now reads zero.
+--- a/drivers/net/wireless/mediatek/mt76/mt7996/eeprom.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7996/eeprom.c
+@@ -131,8 +131,28 @@
+ 	return true;
+ }
+ 
++/* One line that says which calibration the radio runs and why - the
++ * board's own efuse data or a default bin that replaced it - with the
++ * bytes the decision was made from. The MAC at offset 4 is never
++ * printed. free blocks is -1 when the efuse was not asked. */
++static void
++mt7996_eeprom_log_source(struct mt7996_dev *dev, const char *source,
++			 const char *why, int free_blocks)
++{
++	u8 *eeprom = dev->mt76.eeprom.data;
++
++	dev_info(dev->mt76.dev,
++		 "eeprom: %s, %s (var.type %d, var.fem %s, devid 0x%04x, wifi conf %ph, free blocks %d)\n",
++		 source, why, dev->var.type,
++		 dev->var.fem == MT7996_FEM_INT ? "int" :
++		 dev->var.fem == MT7996_FEM_MIX ? "mix" : "ext",
++		 get_unaligned_le16(eeprom), eeprom + MT_EE_WIFI_CONF,
++		 free_blocks);
++}
++
+ static int
+-mt7996_eeprom_check_or_use_default(struct mt7996_dev *dev, bool use_default)
++mt7996_eeprom_check_or_use_default(struct mt7996_dev *dev, bool use_default,
++					   const char *why, int free_blocks)
+ {
+ 	u8 *eeprom = dev->mt76.eeprom.data;
+ 	const struct firmware *fw = NULL;
+@@ -148,9 +168,16 @@
+ 		goto out;
+ 	}
+ 
+-	if (!use_default && mt7996_eeprom_variant_valid(dev, fw->data))
++	if (!use_default && mt7996_eeprom_variant_valid(dev, fw->data)) {
++		mt7996_eeprom_log_source(dev, dev->flash_mode ? "file" : "efuse",
++					 "kept: valid for this variant",
++					 free_blocks);
+ 		goto out;
+-
++	}
++
++	/* logged before the copy: these are the bytes that were rejected */
++	mt7996_eeprom_log_source(dev, mt7996_eeprom_name(dev), why,
++				 free_blocks);
+ 	dev_warn(dev->mt76.dev, "eeprom load fail, use default bin\n");
+ 	memcpy(eeprom, fw->data, MT7996_EEPROM_SIZE);
+ 	dev->flash_mode = true;
+@@ -163,6 +190,8 @@
+ 
+ static int mt7996_eeprom_load(struct mt7996_dev *dev)
+ {
++	const char *why = "replaced: does not match this variant";
++	int free_blocks = -1;
+ 	bool use_default = false;
+ 	int ret;
+ 
+@@ -172,6 +201,7 @@
+ 
+ 	if (ret && !mt7996_check_eeprom(dev)) {
+ 		dev->flash_mode = true;
++		why = "replaced: file does not match this variant";
+ 		goto out;
+ 	}
+ 
+@@ -185,10 +215,12 @@
+ 		ret = mt7996_mcu_get_eeprom_free_block(dev, &free_block_num);
+ 		if (ret < 0)
+ 			return ret;
++		free_blocks = free_block_num;
+ 
+ 		/* efuse info isn't enough */
+ 		if (free_block_num >= 59) {
+ 			use_default = true;
++			why = "replaced: efuse too sparse to hold a calibration";
+ 			goto out;
+ 		}
+ 
+@@ -196,6 +228,7 @@
+ 		if (mt7996_mcu_get_eeprom(dev, 0, NULL, 0) ||
+ 		    mt7996_check_eeprom(dev)) {
+ 			use_default = true;
++			why = "replaced: efuse unreadable or not this device";
+ 			goto out;
+ 		}
+ 
+@@ -209,13 +242,15 @@
+ 						    NULL, len);
+ 			if (ret && ret != -EINVAL) {
+ 				use_default = true;
++				why = "replaced: efuse read failed";
+ 				goto out;
+ 			}
+ 		}
+ 	}
+ 
+ out:
+-	return mt7996_eeprom_check_or_use_default(dev, use_default);
++	return mt7996_eeprom_check_or_use_default(dev, use_default, why,
++							   free_blocks);
+ }
+ 
+ static int mt7996_eeprom_parse_efuse_hw_cap(struct mt7996_phy *phy,
+--- a/drivers/net/wireless/mediatek/mt76/mt7996/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7996/init.c
+@@ -1159,6 +1159,7 @@
+ 	u32 regval, val = mt76_rr(dev, MT_PAD_GPIO);
+ 	u16 adie_id, adie_ver;
+ 	bool is_7976c;
++	int efuse_ret;
+ 	int ret;
+ 
+ 	if (is_mt7992(&dev->mt76)) {
+@@ -1173,9 +1174,12 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = mt7996_mcu_get_eeprom(dev, MT7976C_EFUSE_OFFSET, buf, sizeof(buf));
+-	if (ret && ret != -EINVAL)
+-		return ret;
++	/* An efuse with nothing at that offset answers -EINVAL and leaves buf
++	 * as it was: start from zero, so the test below reads a fact. */
++	memset(buf, 0, sizeof(buf));
++	efuse_ret = mt7996_mcu_get_eeprom(dev, MT7976C_EFUSE_OFFSET, buf, sizeof(buf));
++	if (efuse_ret && efuse_ret != -EINVAL)
++		return efuse_ret;
+ 
+ 	adie_ver = u32_get_bits(regval, MT_ADIE_VERSION_MASK);
+ 	idx = MT7976C_EFUSE_OFFSET % MT7996_EEPROM_BLOCK_SIZE;
+@@ -1190,6 +1194,13 @@
+ 		dev->var.fem = MT7996_FEM_MIX;
+ 	else
+ 		dev->var.fem = MT7996_FEM_EXT;
++
++	dev_info(dev->mt76.dev,
++		 "variant: type %d (strap 0x%08x), adie[%d] 0x%04x rev 0x%04x, efuse 0x470 read %d byte 0x%02x: fem %s\n",
++		 dev->var.type, val, adie_idx, adie_id, adie_ver, efuse_ret,
++		 buf[idx],
++		 dev->var.fem == MT7996_FEM_INT ? "int" :
++		 dev->var.fem == MT7996_FEM_MIX ? "mix" : "ext");
+ 
+ 	return 0;
+ }

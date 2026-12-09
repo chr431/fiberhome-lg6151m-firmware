@@ -1,0 +1,3 @@
+#!/bin/sh
+# procd service definition for the P2 supervisor. Not used by BusyBox init.
+exec /usr/sbin/v5super --manifest-dir /etc/v5/services --socket /run/v5/super.sock --state-socket /run/v5/state.sock --log-socket /run/v5/log.sock

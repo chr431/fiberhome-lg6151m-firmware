@@ -1,0 +1,20 @@
+# V5 key reader: the one place that decides what a press of the box's keys
+# means. The Reset key (ADR-0043): A hold of ten seconds asks v5reset for the
+# image's defaults and reboots; a shorter press only acknowledges itself; a
+# key that is down when this daemon starts is ignored until it is seen up,
+# because nothing can tell a hand on the key from a pad wired to ground.
+# The POWER key (ADR-0044): held four seconds it runs poweroff - the PMIC
+# cuts power by itself at about eight, so the clean stop has to be done by
+# then; a shorter press does nothing. The key is optional: S06v5pmic loads
+# its driver after this daemon has started, and the daemon waits for it.
+# required = 0: a box without the key keeps its management channel.
+name = v5keyd
+exec = /usr/sbin/v5keyd
+args =
+respawn = always
+depends = v5state
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0

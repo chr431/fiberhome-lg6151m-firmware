@@ -1,0 +1,21 @@
+# The statistics reader plane (ADR-0035 phase 2, rule 4: a reader is a plane
+# with a query API, not a fact payload). It samples what the kernel already
+# counts - the egress interfaces' byte counters and the per-client counters the
+# nft sets keep - and answers the GUI's one query over its own socket. History
+# is one TSV per UTC month under /data/v5/stats, held by the storage budget's
+# "stats" class.
+#
+# required = 0, and no fact-pushing consumer: with the reader down the network
+# is exactly what it was, the page says unknown, and no chart is drawn from
+# nothing. probe = socket: a connect is readiness (ADR-0036), so the GUI's first
+# query cannot race the store.
+name = v5statsd
+exec = /usr/sbin/v5statsd
+args = run --stats-dir /data/v5/stats --socket /run/v5/stats.sock
+respawn = always
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0
+probe = socket:/run/v5/stats.sock

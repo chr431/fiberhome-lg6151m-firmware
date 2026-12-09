@@ -1,0 +1,51 @@
+From: V5 source-built modem <build@local>
+Subject: [PATCH] ccci: read the qraw DRDI RF set index on this board too
+
+The modem asks the AP, once per boot, for "mediatek,md_drdi_rf_set_idx" over
+CCCI RPC.  The vendor 5.15.134 kernel answers with item 5 of the per-device
+qraw partition (24 bytes at offset 0xc9: a 20-byte "QLDRDISETIDX" magic and an
+unaligned LE32 index), but only when the machine is "fiberhome,lg6851f".
+This board reports "fiberhome,lg6151m", so the lookup was skipped, the DT
+property does not exist either, and the driver passed the sentinel
+0xf0f0f0f to the modem.
+
+The qraw item is present on this board and says 12:
+
+    /dev/mmcblk0p42 @ 0xc9: 51 4c 44 52 44 49 53 45 54 49 44 58 00 ... 0c 00 00 00
+
+With 0xf0f0f0f the modem receives a non-existent RF set: it boots, the SIM is
+readable, every PMIC rail is powered, but the receiver sees nothing (+CSQ
+99,99, a MIPC scan returns zero cells).  With the correct index the same image
+measures a signal immediately (+CSQ 17..18, +COPS reports the operator on NR).
+
+Accept either machine compatible; the magic still decides whether the value is
+trusted and the stock set0 fallback is unchanged.
+
+Provenance:
+- vendor kernel 5.15.134: lg6851f_qraw_get_drdi_setidx() and the
+  of_machine_is_compatible("fiberhome,lg6851f") gate in port_rpc.c
+- device: /dev/mmcblk0p42 bytes 0xc9..0xe0 read with dd (2026-11-10)
+---
+
+--- a/drivers/misc/mediatek/eccci/port/port_rpc.c
++++ b/drivers/misc/mediatek/eccci/port/port_rpc.c
+@@ -439,7 +439,8 @@
+ 	ssize_t len;
+ 	int i;
+ 
+-	if (!of_machine_is_compatible("fiberhome,lg6851f"))
++	if (!of_machine_is_compatible("fiberhome,lg6851f") &&
++	    !of_machine_is_compatible("fiberhome,lg6151m"))
+ 		return 0;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(paths); i++) {
+@@ -484,7 +485,8 @@
+ 
+ 	switch (input->req) {
+ 	case RPC_REQ_PROP_VALUE:
+-		if (of_machine_is_compatible("fiberhome,lg6851f") &&
++		if ((of_machine_is_compatible("fiberhome,lg6851f") ||
++		     of_machine_is_compatible("fiberhome,lg6151m")) &&
+ 		    !strcmp(input->strName, "mediatek,md_drdi_rf_set_idx")) {
+ 			output->retValue = lg6851f_qraw_get_drdi_setidx();
+ 			CCCI_NORMAL_LOG(-1, RPC,

@@ -1,0 +1,153 @@
+#!/bin/sh
+# S15netid - stable link identity for the two wired ports.
+#
+# What this script owns: the MAC address of eth0 (LAN) and eth1 (WAN), and the
+# LAN MAC that S35lan copies onto br-lan.
+#
+# Why: our DT nodes mac@0/mac@1 carry no mac-address and the driver has no
+# NVMEM source on this board, so the kernel assigned a random MAC on every
+# boot (measured 2026-11-13: br-lan came up with a different address on
+# each of two consecutive boots). A LAN gateway whose identity changes per
+# boot stalls a client's cached ARP entry, and any uplink or operator
+# registration bound to an address breaks on every reboot.
+#
+# How: the eMMC serial (/sys/class/mmc_host/mmc0/mmc0:0001/serial, measured
+# 0xc2f882b2 on this board) is the only stable per-unit identity outside /data.
+# The address is 02: plus five octets of sha256("v5-lg6151m:<serial>:<port>");
+# 02: is the locally-administered unicast prefix, so a derived address can
+# never collide with a real vendor OUI and can never be a multicast address.
+#
+# Override: /data/v5/etc/macs.conf, one "LAN_MAC=<mac>" and/or
+# "WAN_MAC=<mac>" per line, for a registration that is already bound to a
+# fixed address. /data is outside the image, so a rebuild never loses it.
+#
+# Output: /run/v5/netid.env with LAN_MAC=, WAN_MAC=, GUEST_MAC=, SERIAL= and
+# SRC=, read by S35lan (bridge MAC), S36wan (WAN port MAC) and the netlink
+# writer (the guest bridge's MAC, resolved from "netid:GUEST_MAC" in net.json).
+# Only a MAC
+# that is actually on the interface is recorded: a value the hardware refused
+# must not be written where another script would trust it. GUEST_MAC is derived
+# and has no interface of its own - it is the br-guest bridge's identity, so
+# nothing is programmed for it here and it is written as derived (ADR-0022).
+#
+# A missing serial or a refused write logs and continues with the kernel MAC:
+# the LAN must come up even without a stable identity, and this script must
+# never be the reason a boot loses its management channel.
+set -u
+
+LOG=${V5_LOG:-/tmp/v5-boot.log}
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$LOG" 2>/dev/null || true; }
+
+SALT=v5-lg6151m
+# The three roots are overridable so a host test can run this script against a
+# fake tree (tests/unit/test_image_netid.py); the device uses the defaults.
+SYS=${V5_SYSFS:-/sys}
+DATA=${V5_DATA:-/data}
+RUN=${V5_RUN:-/run/v5}
+# The serial path is its own override because "mmc0:0001" cannot exist on a
+# Windows filesystem, so a host test has to name the file directly.
+SERIAL_PATH=${V5_SERIAL:-$SYS/class/mmc_host/mmc0/mmc0:0001/serial}
+CONF=$DATA/v5/etc/macs.conf
+mkdir -p "$RUN" 2>/dev/null || true
+
+serial=$(tr -d ' \t\r\n' < "$SERIAL_PATH" 2>/dev/null || true)
+
+# A MAC we are willing to program: six hex octets and a unicast first octet.
+valid_mac() {
+    case "$1" in
+        [0-9a-fA-F][02468aceACE]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# derive <port>: 02: + five octets of the digest, or nothing.
+derive() {
+    _h=$(printf '%s' "$SALT:$serial:$1" | sha256sum 2>/dev/null | cut -d' ' -f1)
+    [ -n "$_h" ] || return 1
+    printf '02:%s:%s:%s:%s:%s' \
+        "$(printf '%s' "$_h" | cut -c1-2)" "$(printf '%s' "$_h" | cut -c3-4)" \
+        "$(printf '%s' "$_h" | cut -c5-6)" "$(printf '%s' "$_h" | cut -c7-8)" \
+        "$(printf '%s' "$_h" | cut -c9-10)"
+}
+
+conf_mac() {
+    [ -r "$CONF" ] || return 1
+    _c=$(sed -n "s/^$1=//p" "$CONF" 2>/dev/null | head -1 | tr -d ' \t\r')
+    [ -n "$_c" ] || return 1
+    printf '%s' "$_c"
+}
+
+# apply <dev> <mac>: true only when the interface reads back that MAC.
+apply() {
+    _dev=$1
+    _mac=$2
+    [ -d "$SYS/class/net/$_dev" ] || { log "netid: FAIL $_dev absent, skipped"; return 1; }
+    [ -n "$_mac" ] || return 1
+    if ! valid_mac "$_mac"; then
+        log "netid: FAIL $_dev refuses malformed MAC '$_mac'"
+        return 1
+    fi
+    if [ "$(cat "$SYS/class/net/$_dev/address" 2>/dev/null)" = "$_mac" ]; then
+        log "netid: $_dev already $_mac"
+        return 0
+    fi
+    _was_up=no
+    [ "$(cat "$SYS/class/net/$_dev/operstate" 2>/dev/null)" = up ] && _was_up=yes
+    # SIOCSIFHWADDR is refused with EBUSY while the port is administratively up
+    # (measured on this board), so drop it for the write and restore the state.
+    ip link set "$_dev" down 2>/dev/null
+    ip link set "$_dev" address "$_mac" 2>/dev/null
+    _now=$(cat "$SYS/class/net/$_dev/address" 2>/dev/null)
+    [ "$_was_up" = yes ] && ip link set "$_dev" up 2>/dev/null
+    if [ "$_now" = "$_mac" ]; then
+        log "netid: $_dev -> $_mac"
+        return 0
+    fi
+    log "netid: FAIL $_dev reads '$_now' after setting '$_mac'"
+    return 1
+}
+
+lan_mac=$(conf_mac LAN_MAC || true)
+wan_mac=$(conf_mac WAN_MAC || true)
+guest_mac=$(conf_mac GUEST_MAC || true)
+src=conf
+if [ -z "${lan_mac:-}${wan_mac:-}" ]; then
+    src=derive
+    if [ -n "$serial" ]; then
+        lan_mac=$(derive eth0 || true)
+        wan_mac=$(derive eth1 || true)
+    else
+        log "netid: no eMMC serial at $SERIAL_PATH; kernel MACs stay in place"
+        src=none
+    fi
+fi
+# The guest bridge is not a port: it has no interface to program, so its MAC is
+# always derived (or configured) rather than read back from a device. It gets
+# its own salt so it cannot collide with LAN_MAC or WAN_MAC.
+if [ -z "${guest_mac:-}" ] && [ -n "$serial" ]; then
+    guest_mac=$(derive guest || true)
+fi
+[ -n "${lan_mac:-}" ] && log "netid: LAN candidate $lan_mac ($src, serial ${serial:-none})"
+[ -n "${wan_mac:-}" ] && log "netid: WAN candidate $wan_mac ($src)"
+
+apply eth0 "${lan_mac:-}" || true
+apply eth1 "${wan_mac:-}" || true
+
+# Record what actually holds, not what we wanted.
+lan_now=$(cat $SYS/class/net/eth0/address 2>/dev/null || true)
+wan_now=$(cat $SYS/class/net/eth1/address 2>/dev/null || true)
+if [ -n "$lan_now" ] && [ -n "$wan_now" ] && [ "$lan_now" = "$wan_now" ]; then
+    log "netid: FAIL eth0 and eth1 share $lan_now; clearing WAN entry"
+    wan_now=''
+fi
+{
+    echo "# generated by S15netid - not tracked"
+    echo "SERIAL=${serial:-}"
+    echo "SRC=$src"
+    [ -n "$lan_now" ] && echo "LAN_MAC=$lan_now"
+    [ -n "$wan_now" ] && echo "WAN_MAC=$wan_now"
+    [ -n "${guest_mac:-}" ] && echo "GUEST_MAC=${guest_mac}"
+} > "$RUN/netid.env" 2>/dev/null || log "netid: FAIL could not write $RUN/netid.env"
+
+log "netid: done lan=$lan_now wan=$wan_now guest=${guest_mac:-none} src=$src"
+exit 0

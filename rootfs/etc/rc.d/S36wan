@@ -1,0 +1,565 @@
+#!/bin/sh
+# S36wan - the WAN side of the box: the top 2.5G port (eth1).
+#
+# What this script owns: eth1 alone - its bridge membership (never a member)
+# and the *acquisition* of its address: the operator's static facts or a
+# DHCP lease. It is an acquirer, not a writer (ADR-0035 rule 3): everything
+# it learns is rendered to /run/v5/wan.addr.json - the same plan format the
+# uplink plugin uses - and applied by `v5netd apply`, the same one-shot
+# identity S16netd runs. The kernel writes, and the address ownership the
+# reaper needs, both belong to the daemon; a mode switch that re-runs this
+# script therefore cannot race the resident reconcile (and both hold
+# /run/v5/net.lock besides).
+#
+# The one legacy write left in here is the bridge-membership cleanup below:
+# until alpha.16 eth1 was a br-lan member, and the model cannot express
+# "no master" yet (it enslaves, it does not detach).
+#
+# Why: until alpha.16 eth1 was a br-lan member, so the segment a cable reached
+# was flooded into the LAN (measured 2026-11-13: 19 foreign MACs learned on
+# that port). Uplink access is a link (ADR-0054): one device, one way to get
+# an address, and one login or none. The link document
+# (/data/v5/etc/uplink.json) says what the link is; `v5uplink render` writes
+# the two files this script reads from it, wan.env and uplink.env. Until a
+# document exists the previous round's files are read as they are. V5 runs the
+# login bounded, believes only a plan, and applies the plan through v5netd.
+# Without a login this script stops at the honest state "the port holds the
+# operator's address and a standby default route": the 5G bearer stays the
+# default path (metric 0) and the uplink route is installed with WAN_METRIC
+# (default 100), so it is only used when the bearer is gone. Moving the two
+# metrics is the login's to ask for, and row 28 owns the arbiter that would
+# move the bearer's.
+#
+# The address comes first, the login second (section 4): a login that has to
+# talk before it authenticates - a web portal, a captive login page - cannot
+# do that on a port that holds no address. So the address path runs first (the
+# one-shot puts its plan on the port before the login runs) and its result is
+# the fallback a failing login keeps. /run/v5/uplink.d/wan.pre records that
+# this run installed one, and v5uplink reads it: a login that withdraws then
+# leaves the port alone instead of asking v5netd to reap an address the boot
+# path owns. A login-only network is unchanged - with no address path there is
+# nothing to keep, and a withdrawal still reaps.
+#
+# The port mapping is measured, not assumed: eth0's PHY is an RTL8211F (1G,
+# bottom jack, LAN) and eth1's is an RTL8221B (2.5G, top jack, uplink).
+#
+# Configuration: /data/v5/etc/wan.env (root-owned, 0600), sourced if present.
+# It is rendered from the link document; until there is one it is the
+# operator's own file, and `v5uplink render` adopts it.
+#   WAN_ENABLE=1|0              default 1; 0 = leave the port up and empty
+#   WAN_MODE=static|dhcp|none   default static
+#   WAN_ADDR=203.0.113.10/24    static only, required
+#   WAN_GW=203.0.113.1          static only, required
+#   WAN_DNS="1.1.1.1 8.8.8.8"   optional, recorded in /run/v5/wan.resolv
+#   WAN_MTU=1500                optional, 576..9000 (rendered into the plan)
+#   WAN_METRIC=100              optional, 1..1000
+#   WAN_PREFER=bearer|wire      optional, default bearer; ADR-0020: wire hands
+#                               v5netd the bearer's default route so the uplink
+#                               wins while its plan is live
+#
+# The link's own files (ADR-0054), all written by v5uplink:
+#   /data/v5/etc/uplink.json   the link document: the address mode above, and
+#                              the login - none or a package
+#   /data/v5/etc/uplink.env    UPLINK_ENABLE, UPLINK_PLUGIN, UPLINK_INTERVAL,
+#                              rendered from the document
+#   /run/v5/uplink.d/          wan.plan.json (the plan v5netd merges), wan.pre,
+#                              wan.resolv, wan.state
+# The previous round's uplink.conf is adopted for an address baseline, never
+# for a login: the binary-hook path is gone.
+# WAN_MODE=dhcp is one bounded attempt (6 x 5 s): the lease is rendered and
+# applied and the client exits, so nothing renews it. It exists to answer
+# "does this uplink port hand out leases" once, in the log, without leaving
+# a daemon behind.
+#
+# Every failure logs and returns 0. A WAN fault must never cost the LAN, the
+# management channel or the boot.
+set -u
+
+LOG=${V5_LOG:-/tmp/v5-boot.log}
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$LOG" 2>/dev/null || true; }
+
+WAN_DEV=eth1
+BR=br-lan
+LAN_NET=192.168.9.0/24
+# Overridable so a host test can run this script against a fake tree
+# (tests/unit/test_image_wan.py); the device uses the defaults.
+SYS=${V5_SYSFS:-/sys}
+DATA=${V5_DATA:-/data}
+RUN=${V5_RUN:-/run/v5}
+V5UPLINK=${V5UPLINK:-/usr/sbin/v5uplink}
+WAN_ENV=$DATA/v5/etc/wan.env
+# ADR-0035 rule 2: this script's kernel writes hold the same lock v5netd's
+# apply holds. The lock lives around write bursts only, never across the
+# udhcpc wait or the plugin's timeout.
+NETLOCK=$RUN/net.lock
+# The plan this script renders and the one-shot that applies it (ADR-0035
+# rule 3). Overridable so a host test can run this script against stub
+# binaries (tests/unit/test_image_wan.py); the device uses the defaults.
+NETD=${V5_NETD:-/usr/sbin/v5netd}
+CFG=${V5_NETD_CONFIG:-/etc/v5/net/net.json}
+NETIDF=${V5_NETID:-/run/v5/netid.env}
+ADDR_PLAN=$RUN/wan.addr.json
+UPLINK_DOC=$DATA/v5/etc/uplink.json
+UPLINK_ENV=$DATA/v5/etc/uplink.env
+UPLINK_RUN=$RUN/uplink.d
+UPLINK_PLAN=$UPLINK_RUN/wan.plan.json
+WAN_RESOLV=$UPLINK_RUN/wan.resolv
+mkdir -p "$RUN" "$UPLINK_RUN" 2>/dev/null || true
+
+# --- 0a. a trial nobody confirmed (ADR-0055) ---------------------------------
+# An address change is applied as a trial: it holds only while the operator
+# confirms it, inside a window the engine keeps. A boot inside that window - a
+# power cut, a reset, an engine that never came back - finds the trial's record
+# beside the document, and nobody confirmed it: the previous document returns
+# before anything below reads what the trial rendered. The file work is the
+# owner's (`v5uplink undo-pending`): the document, the secret files and the two
+# files this script reads - no plan, no wait. The record stays as
+# .pending.undone, for the row the engine writes when it starts.
+#
+# A live apply is not a boot. The engine runs this script for the address path
+# of the trial it is opening, and so does v5wan-apply.sh for an egress-mode
+# change; both say --no-boot-undo, and the record is then not this run's.
+BOOT_UNDO=1
+case "${1:-}" in --no-boot-undo) BOOT_UNDO=0 ;; esac
+if [ "$BOOT_UNDO" = 1 ] && [ -e "$UPLINK_DOC.pending" ]; then
+    if [ -x "$V5UPLINK" ]; then
+        "$V5UPLINK" undo-pending --doc "$UPLINK_DOC" --plugins-dir "$DATA/v5/plugins" \
+            --secrets-dir "$DATA/v5/secrets" --run-dir "$UPLINK_RUN" \
+            --log "$DATA/v5/logs/uplink.log" >>"$LOG" 2>&1
+        log "wan: an unconfirmed trial is undone (rc=$?)"
+    else
+        log "wan: FAIL an unconfirmed trial is open but $V5UPLINK is missing; its files are read as they are"
+    fi
+fi
+
+# One field out of the one-shot's status JSON (the same sed shape S16netd
+# owns; a missing key prints "-" so the log line keeps its shape).
+jget() {
+    _v=$(printf '%s' "$1" | tr -d '\n' | sed -n "s/.*\"$2\":\\([^,}]*\\).*/\\1/p" | head -1 | tr -d '"')
+    [ -n "$_v" ] || _v=-
+    printf '%s' "$_v"
+}
+
+# Render the address plan and apply it through the one-shot. Ownership of
+# eth1's addresses moves to the daemon with the first plan, so a later plan
+# that names none reaps what an earlier one installed - the same withdrawal
+# semantics the uplink plugin's plan always had.
+#   $1 = address ("A/P" or "" for none), $2 = gateway ("" = no default),
+#   $3 = log prefix
+plan_apply() {
+    _addr=${1%%/*}
+    _prefix=${1#*/}
+    [ "$_prefix" = "$1" ] && _prefix=""
+    _gw=$2
+    {
+        printf '{"schema":"v5.addr.v1","interfaces":["%s"]\n' "$WAN_DEV"
+        if [ -n "$WAN_MTU" ]; then
+            printf ',"links":[{"name":"%s","mtu":%s}]\n' "$WAN_DEV" "$WAN_MTU"
+        fi
+        if [ -n "$_addr" ]; then
+            printf ',"addresses":[{"interface":"%s","address":"%s","prefix":%s}]\n' \
+                "$WAN_DEV" "$_addr" "${_prefix:-24}"
+        fi
+        if [ -n "$_gw" ] && [ "${WIRE_DEFAULT:-1}" = 1 ]; then
+            printf ',"routes":[{"dst":"0.0.0.0/0","gateway":"%s","device":"%s","table":254,"metric":%s}]\n' \
+                "$_gw" "$WAN_DEV" "$WAN_METRIC"
+        fi
+        printf '}\n'
+    } > "$ADDR_PLAN.tmp.$$" 2>/dev/null || { log "$3: FAIL cannot write $ADDR_PLAN"; return 1; }
+    mv -f "$ADDR_PLAN.tmp.$$" "$ADDR_PLAN" 2>/dev/null || { log "$3: FAIL cannot install $ADDR_PLAN"; return 1; }
+    if [ ! -x "$NETD" ]; then
+        log "$3: FAIL $NETD is missing; the plan sits unapplied"
+        return 1
+    fi
+    _out=$(timeout 15 "$NETD" apply --config "$CFG" --netid "$NETIDF" \
+        --addr-plan "$ADDR_PLAN" 2>&1)
+    _rc=$?
+    if [ "$_rc" -eq 0 ]; then
+        log "$3: plan applied addr=${_addr:--} gw=${_gw:--} converged=$(jget "$_out" converged) residual=$(jget "$_out" residual_ops)"
+    else
+        log "$3: FAIL one-shot rc=$_rc converged=$(jget "$_out" converged) error=$(jget "$_out" error)"
+    fi
+    return "$_rc"
+}
+
+bearer_net() {
+    # The bearer's own connected route, if any: the WAN address must not land
+    # inside it or the route lookup would send bearer traffic out the wire.
+    _c=$(ip -4 addr show wwan0 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\/[0-9]*\).*/\1/p' | head -1)
+    [ -n "$_c" ] && printf '%s' "$_c"
+}
+
+WAN_ENABLE=1
+WAN_MODE=static
+WAN_ADDR=''
+WAN_GW=''
+WAN_DNS=''
+WAN_MTU=''
+WAN_METRIC=100
+WAN_PREFER=bearer
+if [ -r "$WAN_ENV" ]; then
+    # shellcheck disable=SC1090
+    . "$WAN_ENV" 2>/dev/null && log "wan: read $WAN_ENV" || log "wan: FAIL cannot source $WAN_ENV"
+else
+    log "wan: no $WAN_ENV; port stays up and unaddressed"
+    WAN_MODE=none
+fi
+
+# Whether a login is configured: uplink.env, rendered from the link document.
+# The previous round's uplink.conf is adopted for its cadence, never executed.
+UPLINK_ON=0
+if [ -r "$UPLINK_ENV" ]; then
+    UPLINK_ENABLE=1
+    UPLINK_PLUGIN=''
+    # shellcheck disable=SC1090
+    . "$UPLINK_ENV" 2>/dev/null || log "wan: FAIL cannot source $UPLINK_ENV"
+    if [ "${UPLINK_ENABLE:-1}" != 0 ] && [ -n "${UPLINK_PLUGIN:-}" ]; then
+        UPLINK_ON=1
+    fi
+fi
+
+case "$WAN_METRIC" in
+    ''|*[!0-9]*) log "wan: WAN_METRIC '$WAN_METRIC' is not a number, using 100"; WAN_METRIC=100 ;;
+esac
+[ "$WAN_METRIC" -ge 1 ] && [ "$WAN_METRIC" -le 1000 ] || WAN_METRIC=100
+# The MTU is rendered into the plan's links overlay, so it is validated here
+# (the operator range) and again by the model's parser (the format bounds).
+case "$WAN_MTU" in
+    '') ;;
+    *[!0-9]*) log "wan: WAN_MTU '$WAN_MTU' is not a number, ignored"; WAN_MTU='' ;;
+    *)
+        if [ "$WAN_MTU" -lt 576 ] || [ "$WAN_MTU" -gt 9000 ]; then
+            log "wan: WAN_MTU $WAN_MTU out of range 576..9000, ignored"
+            WAN_MTU=''
+        fi
+        ;;
+esac
+
+# --- 0. the egress plan ------------------------------------------------------
+# Two WANs, one default route: the 5G bearer is installed by the modem bring-up
+# at metric 0, so it wins unless someone says otherwise. The operator's egress
+# document (ADR-0032) is one key=value file that this script and v5netd both
+# read, so the mode a page saved is the mode the next boot holds:
+#
+#   /data/v5/etc/wan.policy   mode=cellular_only|cellular_preferred|
+#                             ethernet_only|ethernet_preferred|split
+#                             weight=5..95 (the wire's share in split)
+#                             wire=eth1 bearer=wwan0
+#
+# WAN_PREFER (ADR-0020) is still honoured when the document is absent, so an
+# operator's wan.env keeps working exactly as it did. This script installs the
+# wired default only when the mode wants one: "cellular_only" removes it, and
+# v5netd keeps it removed while the mode holds.
+BEARER_DEV=wwan0
+WIRE_DEV=eth1
+case "$WAN_PREFER" in
+    wire|bearer) ;;
+    *) log "wan: WAN_PREFER '$WAN_PREFER' is not wire|bearer, using bearer"; WAN_PREFER=bearer ;;
+esac
+EGRESS_MODE=$([ "$WAN_PREFER" = wire ] && echo ethernet_preferred || echo cellular_preferred)
+EGRESS_WEIGHT=50
+EGRESS_DOC=$DATA/v5/etc/wan.policy
+if [ -r "$EGRESS_DOC" ]; then
+    # Read-only, one key at a time: the file is the GUI's, and sourcing another
+    # writer's key/value file would let a value run as a command.
+    while IFS= read -r _line || [ -n "$_line" ]; do
+        # A document written on another system may carry CR before the
+        # newline; a value with a stray CR is not one of the five.
+        _line=$(printf '%s' "$_line" | tr -d '\r')
+        case "$_line" in
+            mode=*)   _v=${_line#mode=};   [ -n "$_v" ] && EGRESS_MODE=$_v ;;
+            weight=*) _v=${_line#weight=}; [ -n "$_v" ] && EGRESS_WEIGHT=$_v ;;
+            wire=*)   _v=${_line#wire=};   [ -n "$_v" ] && WIRE_DEV=$_v ;;
+            bearer=*) _v=${_line#bearer=}; [ -n "$_v" ] && BEARER_DEV=$_v ;;
+        esac
+    done < "$EGRESS_DOC"
+fi
+case "$EGRESS_MODE" in
+    cellular_only|cellular_preferred|ethernet_only|ethernet_preferred|split) ;;
+    *) log "wan: egress mode '$EGRESS_MODE' is not one of the five, using cellular_preferred"
+       EGRESS_MODE=cellular_preferred ;;
+esac
+case "$EGRESS_WEIGHT" in
+    ''|*[!0-9]*) EGRESS_WEIGHT=50 ;;
+esac
+[ "$EGRESS_WEIGHT" -ge 5 ] && [ "$EGRESS_WEIGHT" -le 95 ] || EGRESS_WEIGHT=50
+WIRE_DEFAULT=1
+[ "$EGRESS_MODE" = cellular_only ] && WIRE_DEFAULT=0
+{
+    printf 'mode=%s\n' "$EGRESS_MODE"
+    printf 'weight=%s\n' "$EGRESS_WEIGHT"
+    printf 'wire=%s\n' "$WIRE_DEV"
+    printf 'bearer=%s\n' "$BEARER_DEV"
+    printf 'prefer=%s\n' "$([ "$EGRESS_MODE" = ethernet_preferred ] && echo wire || echo bearer)"
+} > "$RUN/wan.policy" 2>/dev/null
+log "wan: egress mode=$EGRESS_MODE weight=$EGRESS_WEIGHT wire=$WIRE_DEV (wired default $([ "$WIRE_DEFAULT" = 1 ] && echo on || echo off))"
+
+if [ ! -d "$SYS/class/net/$WAN_DEV" ]; then
+    log "wan: FAIL $WAN_DEV absent; nothing to configure"
+    exit 0
+fi
+
+# --- 1. the port is never a bridge member -----------------------------------
+# The bridge is the LAN's; a member port would flood the uplink segment into
+# it. This also cleans up an image that still added both ports (<= alpha.16).
+if brctl show "$BR" 2>/dev/null | grep -qw "$WAN_DEV"; then
+    if flock "$NETLOCK" brctl delif "$BR" "$WAN_DEV" 2>/dev/null; then
+        log "wan: removed $WAN_DEV from $BR (a member port floods the uplink into the LAN)"
+    else
+        log "wan: FAIL could not remove $WAN_DEV from $BR"
+    fi
+fi
+
+# --- 2. link ------------------------------------------------------------------
+# The port's link facts (up, MTU) and its address ownership are the model's
+# now: the base model holds eth1 up, the plan renders the operator's MTU,
+# and the first plan this run installs makes the daemon own - and reap -
+# eth1's addresses. Nothing to flush by hand: a stale address from a
+# previous mode is what ownership reaps.
+log "wan: $WAN_DEV mac $(cat $SYS/class/net/eth1/address 2>/dev/null || echo ?) carrier $(cat $SYS/class/net/eth1/carrier 2>/dev/null || echo 0)"
+
+# The resolver list only means something while the port holds an address, so a
+# run that ends without one must not leave a previous run's list behind. Both
+# modes write it again once they get that far.
+rm -f "$WAN_RESOLV" 2>/dev/null
+
+if [ "$WAN_ENABLE" = 0 ] || [ "$WAN_MODE" = none ]; then
+    if [ "$UPLINK_ON" = 1 ]; then
+        # The address plan owns eth1 even when it asks for no address. A
+        # previous Static plan put one there; the plugin's plan carries its
+        # own address, not the withdrawal of that one. Submit the empty plan
+        # before the login: netd merges the plugin's existing plan with it,
+        # so its address stays while the previous mode's goes (dev.10,
+        # 2026-12-05).
+        plan_apply "" "" wan || true
+        log "wan: WAN_MODE=$WAN_MODE, but an uplink login is configured; it still runs"
+    else
+        # The ownership-only plan: names the interface, asks for nothing -
+        # which is exactly how a leftover address from an earlier mode is
+        # reaped rather than left shadowing nothing.
+        rm -f "$UPLINK_PLAN" "$UPLINK_RUN/wan.pre" 2>/dev/null
+        plan_apply "" "" wan || true
+        log "wan: done port=$WAN_DEV mode=none addr=- (up, unaddressed)"
+        exit 0
+    fi
+fi
+
+# --- 3. address sanity ------------------------------------------------------
+# Two CIDRs that share a network at the shorter prefix overlap. No bitwise
+# operators: busybox awk has no portability guarantee for and()/or().
+cidr_overlap() {
+    awk -v a="$1" -v b="$2" 'function ip2n(s,   p) {
+            split(s, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]
+        }
+        BEGIN {
+            split(a, x, "/"); split(b, y, "/")
+            pa = x[2] + 0; pb = y[2] + 0
+            if (pa == 0) pa = 32
+            if (pb == 0) pb = 32
+            pm = (pa < pb) ? pa : pb
+            size = 2 ^ (32 - pm)
+            if (size <= 0) { print "unknown"; exit }
+            print (int(ip2n(x[1]) / size) == int(ip2n(y[1]) / size)) ? "overlap" : "distinct"
+        }'
+}
+
+wan_cfg() {
+    if [ "$WAN_MODE" = static ]; then
+        case "$WAN_ADDR" in
+            */*) ;;
+            *) log "wan: FAIL WAN_ADDR '$WAN_ADDR' has no prefix length"; return 1 ;;
+        esac
+        case "$WAN_ADDR" in
+            *[!0-9./]*) log "wan: FAIL WAN_ADDR '$WAN_ADDR' is not an address"; return 1 ;;
+        esac
+        [ -n "$WAN_GW" ] || { log "wan: FAIL WAN_GW empty"; return 1; }
+        if [ "$(cidr_overlap "$WAN_ADDR" "$LAN_NET")" = overlap ]; then
+            log "wan: FAIL $WAN_ADDR overlaps the LAN $LAN_NET; refusing"
+            return 1
+        fi
+        _b=$(bearer_net)
+        if [ -n "$_b" ] && [ "$(cidr_overlap "$WAN_ADDR" "$_b")" = overlap ]; then
+            log "wan: FAIL $WAN_ADDR overlaps the bearer $_b; refusing"
+            return 1
+        fi
+        if [ "${WIRE_DEFAULT:-1}" != 1 ]; then
+            log "wan: the egress mode removes the wired default; $WAN_DEV stays addressed"
+        fi
+        # The renderer's whole kernel footprint: one plan, one one-shot
+        # (ADR-0035 rule 3). The route rides the plan only while the
+        # egress mode wants a wired default; the address always does.
+        plan_apply "$WAN_ADDR" "$WAN_GW" wan || return 1
+        if [ -n "$WAN_DNS" ]; then
+            : > "$WAN_RESOLV" 2>/dev/null
+            for _d in $WAN_DNS; do
+                printf 'nameserver %s\n' "$_d" >> "$WAN_RESOLV" 2>/dev/null
+            done
+            log "wan: dns recorded in $WAN_RESOLV ($WAN_DNS)"
+        fi
+        return 0
+    fi
+
+    if [ "$WAN_MODE" = dhcp ]; then
+        # One bounded attempt. -q exits after the lease is applied, so no
+        # daemon survives; -n makes a lease-less result a clean exit, not a
+        # background retry loop. The handler renders the lease into the
+        # address plan and runs the same one-shot - it never writes the
+        # kernel either.
+        _h=$RUN/wan-dhcp.sh
+        cat > "$_h" <<HANDLER
+#!/bin/sh
+# generated by S36wan - the udhcpc handler for the WAN port only
+NETD="$NETD"
+CFG="$CFG"
+NETIDF="$NETIDF"
+ADDR_PLAN="$ADDR_PLAN"
+RUNDIR="$RUN"
+UPLINKDIR="$UPLINK_RUN"
+WAN_DEV="$WAN_DEV"
+WAN_METRIC="${WAN_METRIC:-100}"
+WAN_WIRE_DEFAULT="${WIRE_DEFAULT:-1}"
+mask2prefix() {
+    awk -v m="\$1" 'BEGIN {
+        split(m, o, "."); n = 0
+        for (i = 1; i <= 4; i++)
+            for (b = 7; b >= 0; b--)
+                if (int(o[i] / (2 ^ b)) % 2 == 1) n++
+        print n }' 2>/dev/null
+}
+plan_write() {
+    _a=\${1%%/*}; _p=\${1#*/}; [ "\$_p" = "\$1" ] && _p=""
+    {
+        printf '{"schema":"v5.addr.v1","interfaces":["%s"]\n' "\$WAN_DEV"
+        if [ -n "\$_a" ]; then
+            printf ',"addresses":[{"interface":"%s","address":"%s","prefix":%s}]\n' \\
+                "\$WAN_DEV" "\$_a" "\${_p:-24}"
+        fi
+        if [ -n "\${2:-}" ] && [ "\$WAN_WIRE_DEFAULT" = 1 ]; then
+            printf ',"routes":[{"dst":"0.0.0.0/0","gateway":"%s","device":"%s","table":254,"metric":%s}]\n' \\
+                "\${2%% *}" "\$WAN_DEV" "\$WAN_METRIC"
+        fi
+        printf '}\n'
+    } > "\$ADDR_PLAN.tmp.\$\$" 2>/dev/null && mv -f "\$ADDR_PLAN.tmp.\$\$" "\$ADDR_PLAN"
+}
+case "\$1" in
+    bound|renew)
+        _p=\$(mask2prefix "\${mask:-255.255.255.0}")
+        plan_write "\${ip:-}/\$_p" "\${router:-}"
+        [ -n "\${dns:-}" ] && { : > "\$UPLINKDIR/wan.resolv" 2>/dev/null; for d in \$dns; do printf 'nameserver %s\n' "\$d" >> "\$UPLINKDIR/wan.resolv" 2>/dev/null; done; }
+        timeout 15 "\$NETD" apply --config "\$CFG" --netid "\$NETIDF" --addr-plan "\$ADDR_PLAN" >>/tmp/v5-boot.log 2>&1
+        ;;
+    deconfig)
+        plan_write ""
+        timeout 15 "\$NETD" apply --config "\$CFG" --netid "\$NETIDF" --addr-plan "\$ADDR_PLAN" >>/tmp/v5-boot.log 2>&1
+        ;;
+esac
+exit 0
+HANDLER
+        chmod 700 "$_h" 2>/dev/null
+        if udhcpc -f -q -n -t 6 -T 5 -i "$WAN_DEV" -s "$_h" >>"$LOG" 2>&1; then
+            log "wan: dhcp got $(ip -4 addr show "$WAN_DEV" 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\/[0-9]*\).*/\1/p' | head -1)"
+        else
+            log "wan: dhcp got no lease in 30 s (mode=dhcp, one attempt)"
+        fi
+        return 0
+    fi
+
+    log "wan: FAIL unknown WAN_MODE '$WAN_MODE' (static|dhcp|none)"
+    return 1
+}
+
+# --- 4. the address a login starts from (the link's .pre marker) -----------
+# The address path runs before the login, and only when a login is configured:
+# with no login it is the whole story (section 6). Its result is a fallback,
+# not a precondition - a failing login keeps it, and uplink.d/wan.pre tells
+# v5uplink that the port addressing is the boot path, so a withdrawal leaves
+# it standing instead of reaping it.
+WAN_PRE_MARK=$UPLINK_RUN/wan.pre
+if [ "$BOOT_UNDO" = 1 ]; then
+    rm -f "$UPLINK_PLAN" 2>/dev/null
+fi
+rm -f "$WAN_PRE_MARK" 2>/dev/null
+
+PRE=0
+LOGIN=$UPLINK_ON
+_pre=''
+if [ "$LOGIN" = 1 ] && [ "$WAN_ENABLE" != 0 ] && [ "$WAN_MODE" != none ]; then
+    if wan_cfg; then
+        PRE=1
+        _pre=$(ip -4 addr show "$WAN_DEV" 2>/dev/null | awk '/inet /{print $2; exit}')
+        echo "mode=$WAN_MODE addr=$_pre gw=$WAN_GW metric=$WAN_METRIC" > "$WAN_PRE_MARK" 2>/dev/null
+        log "wan: pre $WAN_MODE gave ${_pre:--} on $WAN_DEV (the login starts from here)"
+    fi
+fi
+
+# --- 5. the login, if the link has one --------------------------------------
+# A login may only describe what it wants (ADR-0054). It runs bounded, it
+# writes a plan, and v5netd applies that plan - the login never touches the
+# kernel, the firewall or another interface. A login that fails leaves the
+# port exactly as section 4 left it, which is what a box with no login has.
+#
+# Under --no-boot-undo this is a live address apply (the control plane or
+# v5wan-apply.sh), never a boot: the resident supervisor owns the login, so
+# this run leaves the address in place and does not run the plugin a second
+# time or race the supervisor.
+if [ "$BOOT_UNDO" = 0 ] && [ "$LOGIN" = 1 ]; then
+    log "wan: address path applied (runtime); login stays with v5uplink"
+    _wanaddr=$(ip -4 addr show "$WAN_DEV" 2>/dev/null | awk '/inet /{print $2; exit}')
+    log "wan: done port=$WAN_DEV mode=$WAN_MODE addr=${_wanaddr:--} metric=$WAN_METRIC pre=$PRE"
+    exit 0
+fi
+if [ "$LOGIN" = 1 ] && [ -x "$V5UPLINK" ]; then
+    log "wan: an uplink login is configured ($UPLINK_DOC)"
+    timeout 20 "$V5UPLINK" run --doc "$UPLINK_DOC" --run-dir "$UPLINK_RUN" \
+        --plugins-dir "$DATA/v5/plugins" --log "$DATA/v5/logs/uplink.log" \
+        --device "$WAN_DEV" --bearer "$(bearer_net)" --lan "$LAN_NET" --event boot \
+        >>"$LOG" 2>&1
+    _prc=$?
+    if [ -r "$UPLINK_PLAN" ]; then
+        if grep -q '"address"' "$UPLINK_PLAN" 2>/dev/null; then
+            # A network plan carries the address, and v5netd owns eth1
+            # addresses from then on. Quote the plan, not the interface: at
+            # this point in the boot the interface still holds the pre state,
+            # which is why this line used to read addr=- for every plan.
+            _kv=$(tr ',}]' '\n\n\n' < "$UPLINK_PLAN" 2>/dev/null)
+            _pa=$(printf '%s\n' "$_kv" | awk -F'"' '/"address"/{print $4; exit}')
+            _pp=$(printf '%s\n' "$_kv" | awk -F: '/"prefix"/{print $2; exit}')
+            _pg=$(printf '%s\n' "$_kv" | awk -F'"' '/"gateway"/{print $4; exit}')
+            _pm=$(printf '%s\n' "$_kv" | awk -F: '/"metric"/{print $2; exit}')
+            log "wan: the login owns the uplink; v5netd applies $UPLINK_PLAN"
+            log "wan: done port=$WAN_DEV mode=plugin addr=${_pa:--}/${_pp:--} gw=${_pg:--} metric=${_pm:--} plan=set pre=$PRE"
+            exit 0
+        fi
+        if [ "$PRE" = 1 ]; then
+            # A withdrawal while the boot path owns an address on this port:
+            # dropping the file (rather than leaving the withdrawal) is what
+            # keeps that address - v5netd only reaps what it was told it owns.
+            rm -f "$UPLINK_PLAN" 2>/dev/null
+            log "wan: the login withdrew (rc=$_prc); $WAN_DEV keeps the pre state"
+            log "wan: done port=$WAN_DEV mode=plugin addr=${_pre:--} plan=kept pre=1"
+            exit 0
+        fi
+        log "wan: the login withdrew (rc=$_prc); v5netd reaps $WAN_DEV"
+        log "wan: done port=$WAN_DEV mode=plugin addr=- plan=withdrawn pre=0"
+        exit 0
+    fi
+    if [ "$PRE" = 1 ]; then
+        log "wan: the login produced no plan (rc=$_prc); $WAN_DEV keeps the pre state"
+        log "wan: done port=$WAN_DEV mode=plugin addr=${_pre:--} plan=none pre=1"
+        exit 0
+    fi
+    log "wan: the login produced no plan (rc=$_prc); falling back to mode=$WAN_MODE"
+elif [ "$LOGIN" = 1 ]; then
+    log "wan: FAIL an uplink login is configured but $V5UPLINK is missing"
+fi
+
+# --- 6. the address path on its own (no login, or its tool is missing) ------
+if [ "$PRE" = 0 ]; then
+    wan_cfg || true
+fi
+
+# --- 7. verdict -------------------------------------------------------------
+_wanaddr=$(ip -4 addr show "$WAN_DEV" 2>/dev/null | awk '/inet /{print $2; exit}')
+_def=$(ip route 2>/dev/null | sed -n 's/^default \(.*\)$/\1/p' | tr '\n' ';')
+log "wan: done port=$WAN_DEV mode=$WAN_MODE addr=${_wanaddr:--} metric=$WAN_METRIC pre=$PRE defaults=[$_def]"
+exit 0

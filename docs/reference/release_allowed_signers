@@ -1,0 +1,9 @@
+# V5 release signers (ADR-0058). Public keys only; a private key here is a leak.
+#
+# `release@v5` is the principal for manifest.json. The tagger address is the
+# principal Git matches for a signed tag.
+#
+# v5-release-2026: the beta+ release identity. It signs both the annotated
+# v* tag (Git matches chr431@users.noreply.github.com) and manifest.json
+# (namespace v5-release, principal release@v5). Generated 2026-12-08.
+release@v5,chr431@users.noreply.github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBEycp26LaEIq0nKGyHPzy8vRtjfFfcuOHoS3uJIlPTz v5-release-2026

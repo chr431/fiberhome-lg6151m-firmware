@@ -1,0 +1,45 @@
+From: V5 source-built modem <build@local>
+Subject: [PATCH] ccci: deliver downlink frames when no PPE hook is registered
+
+dpmaif_send_med_skb_to_net() only hands a received frame to the stack when
+ppe_result is non-zero, and ppe_result comes from the PPE hook
+(ppe_hook_rx_modem).  That pointer lives in net/nat/foe_hook/hook_ext.c and is
+initialised to NULL; only MediaTek's HW NAT module assigns it, and this image
+builds CONFIG_HW_NAT=y without that module.  The hook therefore stays NULL, the
+"if (ppe_hook_rx_modem)" guard is skipped, ppe_result stays 0, and the else
+branch does nothing: every downlink frame is consumed and dropped.
+
+The symptom is a bearer that transmits and never receives.  With a vendor MIPC
+dial returning ifname/address/mask/gateway and the interface configured from
+that answer:
+
+    ccmni1:  tx=13 packets, tx_drop=0, rx=0
+    dpmaif:  net txq0-3(status=0xf)[8400]: ... 8400-6-6 ...
+             Current txq pos: w/r/rel=(0,0,0)(0,0,0)(12,12,12)(0,0,0)
+
+The queue is released (rel == w) so the modem consumed the uplink, and the
+downlink PITs are read, but nothing reaches any ccmni.  Delivering when there is
+no hook, and leaving the hook in charge when there is one, restores the path:
+
+    ping 8.8.8.8 -> 3/3 replies, DNS resolves, HTTP/1.0 200 OK
+
+Provenance:
+- hook_ext.c: int (*ppe_hook_rx_modem)(...) = NULL; nothing in this tree
+  assigns it (checked with grep over drivers/ and net/)
+- device: /proc/kallsyms has the symbol in .bss, no HW NAT module loaded
+---
+
+--- a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
++++ b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
+@@ -2296,6 +2296,11 @@
+ 		else
+ #endif
+ 			ppe_result = ppe_hook_rx_modem(new_skb, 0, rxq->cur_chn_idx);
++	} else {
++		/* No PPE is registered (this image ships no HW NAT module),
++		 * so nothing will consume the frame: deliver it to the stack.
++		 */
++		ppe_result = 1;
+ 	}
+ #elif defined(CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD)
+ 	ccmni_set_ppe_rx_info(new_skb, 0, rxq->cur_chn_idx);

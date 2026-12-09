@@ -1,0 +1,122 @@
+{
+  "schema": "v5.net.v1",
+  "name": "v5-device",
+  "description": "V5 device model, measured on the board 2026-11-13. eth0 is the bottom 1G jack (RTL8211F) and the LAN port; eth1 is the top 2.5G jack (RTL8221B) and the WAN port; the uplink is the 5G bearer wwan0.",
+  "ownership": {
+    "addresses": true,
+    "links": false
+  },
+  "reconcile_interval_ms": 15000,
+  "reconcile_addresses_note": "only interfaces with declared addresses are reconciled",
+  "interfaces": [
+    {
+      "name": "lo",
+      "kind": "physical",
+      "up": true
+    },
+    {
+      "name": "eth0",
+      "kind": "physical",
+      "up": true,
+      "master": "br-lan",
+      "mac": "netid:LAN_MAC",
+      "address_down_note": "the only wired LAN port; a bridge member must never hold the LAN address itself, or its connected route hijacks 192.168.9.0/24 and the LAN stops answering",
+      "mac_note": "the same identity the bridge carries: a member port and its bridge must present one address to the wired peer, or a cached ARP entry stalls after a reboot"
+    },
+    {
+      "name": "ap-mld0",
+      "kind": "physical",
+      "up": true,
+      "master": "br-lan",
+      "note": "the AP MLD netdev S35lan creates (one netdev over two links); V5_WIFI_MLO=0 falls back to the dual-BSS path, whose bridge ports are wlan0 and wlan1"
+    },
+    {
+      "name": "ifb0",
+      "kind": "physical",
+      "up": true,
+      "note": "the kernel's intermediate functional block: with CONFIG_IFB=y, ifb_init_module() creates ifb0 and ifb1 at boot, and this model only holds ifb0 administratively up. v5qos puts the aggregate download queue on it (docs/reference/qos-shaping.md); it holds no address, joins no bridge, and carries nothing except what v5qos mirrors into it, so the cost of a box that shapes nothing is one idle netdev"
+    },
+    {
+      "name": "br-lan",
+      "kind": "bridge",
+      "up": true,
+      "mtu": 1500,
+      "addresses": [
+        {
+          "address": "192.168.9.1",
+          "prefix": 24
+        },
+        {
+          "address": "fd00:9::1",
+          "prefix": 64
+        }
+      ],
+      "mac": "netid:LAN_MAC",
+      "mac_source": "S15netid derives a stable MAC from the eMMC serial; the DT nodes carry no mac-address and the kernel otherwise assigned a random MAC per boot. It is written before the member port is enslaved: the kernel takes a bridge address from its lowest member unless the address was set first (measured 2026-11-13)",
+      "ipv6_note": "the ULA is on the box (measured 2026-11-17: fd00:9::1/64 + its connected route) and dnsmasq advertises it - RA with RDNSS plus a stateless DHCPv6 answer - so a LAN client autoconfigures from it (measured 2026-11-17: a Windows host on the wired port took a fd00:9::/64 address by SLAAC - EUI-64 form, so it is address-derived identity and stays out of git - and installed a default route via this bridge's link-local)"
+    },
+    {
+      "name": "br-guest",
+      "kind": "bridge",
+      "up": true,
+      "mtu": 1500,
+      "addresses": [
+        {
+          "address": "192.168.10.1",
+          "prefix": 24
+        },
+        {
+          "address": "fd00:10::1",
+          "prefix": 64
+        }
+      ],
+      "mac": "netid:GUEST_MAC",
+      "mac_source": "derived like the LAN's (S15netid, salt per port) but programmed nowhere: br-guest has no port of its own, so the identity is written straight onto the bridge before any member joins it (ADR-0022)",
+      "note": "the guest plane's own bridge: the guest BSS (ap-guest, S35lan) is its only member, dnsmasq serves 192.168.10.0/24 and fd00:10::/64 on it, and the nft guest zone drops everything from it toward lan and usb. Separate from br-lan on purpose - a guest VLAN or a second bridge is the only isolation this board can offer, because it has no switch to split ports with (dsa-an8855 E10)"
+    },
+    {
+      "name": "eth1",
+      "kind": "physical",
+      "up": true,
+      "wan": true,
+      "mac": "netid:WAN_MAC",
+      "note": "the WAN port (top 2.5G jack). S36wan owns it and it must never be a br-lan member: as one, the segment a cable reaches is flooded into the LAN (measured 2026-11-13: 19 foreign MACs). Its address is the operator's fixed uplink address in /data/v5/etc/wan.env, which is not tracked; its default route carries a higher metric than the bearer"
+    },
+    {
+      "name": "usb0",
+      "kind": "physical",
+      "up": true,
+      "owned_by": "S18usb",
+      "note": "the USB gadget's netdev: S18usb binds one ncm+ecm gadget early in boot and gives usb0 169.254.9.1/16 for OOB recovery. Once S35lan brings up br-lan, v5usb-apply.sh bridges usb0 onto br-lan when /data/v5/etc/usb.conf has lan_bridge=1 (default) or keeps it in OOB mode (nft usb zone) when lan_bridge=0 or br-lan is absent (ADR-0016 2026-12-07 amendment)"
+    },
+    {
+      "name": "wwan0",
+      "kind": "physical",
+      "up": true,
+      "wan": true,
+      "owned_by": "v5modem-up.sh",
+      "note": "the 5G bearer, renamed to a stable name by the modem bring-up; it gets its address from the MIPC data call, not from this model, and the nft wan zone masquerades onto it"
+    }
+  ],
+  "routes": [],
+  "rules": [],
+  "arbiter": {
+    "probe": {
+      "enabled": true,
+      "interval_ms": 2000,
+      "timeout_ms": 800,
+      "fail_threshold": 3,
+      "rise_threshold": 3
+    }
+  },
+  "sysctls": {
+    "net.ipv4.ip_forward": 1,
+    "net.ipv6.conf.all.forwarding": 0,
+    "net.ipv4.fib_multipath_hash_policy": 1,
+    "net.bridge.bridge-nf-call-iptables": 0,
+    "net.bridge.bridge-nf-call-ip6tables": 0,
+    "net.netfilter.nf_conntrack_acct": 1,
+    "kernel.print-fatal-signals": 1
+  },
+  "sysctls_note": "fib_multipath_hash_policy=1 is what makes the split egress mode (ADR-0032) hash a flow's 4-tuple instead of only its destination: with the default L3 hash every flow to one server takes the same exit. The key has no effect while there is no multipath route, so it is safe on a box that never splits. kernel.print-fatal-signals is the model's one non-net key (2026-11-23): it makes the kernel print the signal, code and instruction pointer of a process that dies of a signal, which is what the next wedge's incident snapshot needs (docs/investigations/wedge-2026-11-23.md). The cost is log lines on a crash, bounded by the ring and the snapshot's tail. The two net.bridge keys (2026-11-26) keep a zone's bridge one L2 segment: the kernel is built with CONFIG_BRIDGE_NETFILTER=y, whose default hands every bridged IPv4 and IPv6 frame to the inet forward chain, where a LAN client talking to another LAN client is ct state new under a drop policy - so the box isolated its own LAN clients from each other, and no device could stream to another (docs/investigations/lan-clients-cannot-talk.md). Nothing in the nft model is written for a bridged frame: its rules name zone interfaces, and a bridged frame enters the IP hooks under its bridge port's name, so no zone rule could ever match one. The guest stays isolated with the call off, because guest -> lan is routed across two bridges and still meets the forward chain."
+}

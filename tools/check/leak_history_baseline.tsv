@@ -1,0 +1,5 @@
+# Accepted history hits for the leak gate's --history half.
+#
+# A row is <full commit>\t<hit>\t<reason>. `hit` is `private-key` or
+# `term:<sha256(term)[:8]>`; the term itself is never written here.
+# Empty in the public repository baseline.

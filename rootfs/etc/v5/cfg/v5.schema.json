@@ -1,0 +1,16 @@
+{
+  "schema": "v5.cfg.schema.v1",
+  "version": 1,
+  "note": "Informational in the P2 skeleton: v5cfg validates JSON and the document version, not this table.",
+  "keys": {
+    "lan.ip": {"type": "string", "format": "ipv4"},
+    "lan.netmask": {"type": "string", "format": "ipv4"},
+    "lan.dhcp.enabled": {"type": "boolean"},
+    "lan.dhcp.start": {"type": "string", "format": "ipv4"},
+    "lan.dhcp.end": {"type": "string", "format": "ipv4"},
+    "wan.mode": {"type": "string", "enum": ["dhcp", "static", "pppoe"]},
+    "log.min_free_bytes": {"type": "integer", "min": 0},
+    "log.max_bytes": {"type": "integer", "min": 4096},
+    "log.keep": {"type": "integer", "min": 1, "max": 32}
+  }
+}

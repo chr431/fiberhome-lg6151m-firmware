@@ -1,0 +1,200 @@
+#!/bin/sh
+# v5reset - restore the image's defaults (ADR-0043).
+#
+# A reset is one act in two halves. `request` only stages a marker under
+# /data/v5/run, and refuses while an update job is pending. `boot` is the
+# rc.d half (S08v5reset): it removes the table's paths on the next boot,
+# before S15netid or any service opens an operator document - so no running
+# owner can write a document back between the removal and the reboot. The
+# marker goes only after the whole set is gone and synced: a power cut in the
+# middle resumes on the next boot, and an absent path is not an error.
+#
+# What goes is one tracked table, /etc/v5/reset/paths.tsv (v5.reset.paths.v1):
+# an allowlist of removal. A path the table does not name survives, whatever
+# a later component puts under /data. Partitions are never this script's:
+# p25, p26, p39 and the boot-control bytes are outside /data.
+#
+#   plan                    what a reset would remove and keep; writes nothing
+#   request --yes [--by W]  stage the request; the reboot is the caller's
+#   cancel                  withdraw a staged request
+#   boot                    perform a staged request (rc.d calls this)
+#
+# V5_ overrides exist for the host test venue: a unit test runs this script
+# for real against its own /data, exactly as the device runs it.
+set -u
+
+DATA=${V5_DATA:-/data}
+ROOT=$DATA/v5
+PATHS=${V5_RESET_PATHS:-/etc/v5/reset/paths.tsv}
+RUN=$ROOT/run
+MARKER=${V5_RESET_MARKER:-$RUN/v5reset.requested}
+UPDATE_DIR=${V5_UPDATE_DIR:-$DATA/v5/update}
+FORMAT=v5.reset.request.v1
+
+log() { printf 'v5reset: %s\n' "$*" >&2; }
+die() { log "FAIL: $*"; exit 1; }
+
+usage() {
+    cat <<'EOF'
+usage: v5reset <command>
+  plan                    what a reset would remove and keep; writes nothing
+  request --yes [--by W]  stage the request; the reboot is the caller's
+  cancel                  withdraw a staged request
+  boot                    perform a staged request (rc.d calls this)
+EOF
+}
+
+sync_file() { # from to - the /data discipline: sync, rename, sync
+    sync "$1" 2>/dev/null || sync
+    mv "$1" "$2"
+    sync
+}
+
+valid_rel() { # one path from the table: v5/<something>, no dot-dot, no empty part
+    case "$1" in
+        v5/*) ;;
+        *) return 1 ;;
+    esac
+    case "$1" in
+        *..*|*//*) return 1 ;;
+    esac
+    case "$1" in
+        *[!A-Za-z0-9_./-]*) return 1 ;;
+    esac
+    return 0
+}
+
+table_rows() { # "action path mode" per data row; comments and the header are skipped
+    [ -r "$PATHS" ] || die "no table at $PATHS"
+    awk -F'\t' '
+        /^#/ { next }
+        NF < 4 { next }
+        $1 == "action" { next }
+        { print $1, $2, $3 }' "$PATHS"
+}
+
+check_table() { # every row well-formed, before anything is removed or staged
+    table_rows | while read -r action rel mode _rest; do
+        case "$action" in
+            remove|keep) ;;
+            *) die "unknown action '$action' in the table" ;;
+        esac
+        valid_rel "$rel" || die "the table names a path a reset may not touch: '$rel'"
+        if [ "$action" = remove ] && [ "$mode" != "-" ]; then
+            case "$mode" in
+                0[0-7][0-7][0-7]) ;;
+                *) die "bad mode '$mode' for $rel in the table" ;;
+            esac
+        fi
+    done
+}
+
+remove_one() { # rel mode full - prints one line per path it touched
+    if [ "$2" = "-" ]; then
+        if [ -e "$3" ] || [ -L "$3" ]; then
+            rm -f "$3" || die "cannot remove $1"
+            echo "removed $1"
+        fi
+        return 0
+    fi
+    # A symlink is taken away, never followed: /data/v5/etc pointing elsewhere
+    # loses the link, not the target's content.
+    [ -L "$3" ] && rm -f "$3"
+    rm -rf "$3" || die "cannot remove $1"
+    mkdir -p "$3" || die "cannot recreate $1"
+    chmod "$2" "$3" || die "cannot set mode $2 on $1"
+    echo "emptied $1 (mode $2)"
+}
+
+remove_all() { # every remove row, in table order
+    table_rows | while read -r action rel mode _rest; do
+        [ "$action" = remove ] || continue
+        remove_one "$rel" "$mode" "$DATA/$rel"
+    done
+}
+
+cmd_plan() {
+    local staged="(none)" full state n
+    [ -r "$PATHS" ] || die "no table at $PATHS"
+    [ -f "$MARKER" ] && staged="(staged)"
+    echo "data=$DATA table=$PATHS request=$staged"
+    table_rows | while read -r action rel mode _rest; do
+        full=$DATA/$rel
+        if [ -d "$full" ] && [ ! -L "$full" ]; then
+            n=$(find "$full" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')
+            state="directory, $n entries"
+        elif [ -e "$full" ] || [ -L "$full" ]; then
+            state=present
+        else
+            state=absent
+        fi
+        printf '%-7s %-22s %-5s %s\n' "$action" "$rel" "$mode" "$state"
+    done
+    echo "a reset removes the remove rows at the next boot and touches nothing else"
+}
+
+cmd_request() { # --yes [--by WHO]
+    local by=operator tmp
+    [ "${1:-}" = "--yes" ] || die "refusing without --yes: a reset removes every operator document at the next boot (v5reset plan lists them)"
+    shift
+    if [ "${1:-}" = "--by" ]; then
+        by=${2:-}
+        [ $# -eq 2 ] || die "request --yes [--by WHO] takes one word after --by"
+    fi
+    case "$by" in
+        ''|*[!A-Za-z0-9_-]*) die "bad --by '$by'" ;;
+    esac
+    [ -r "$PATHS" ] || die "no table at $PATHS: nothing would be removed"
+    check_table || die "the table is not usable: nothing staged"
+    # Two state transitions must not share a reboot: the chain's phase 2 and
+    # this one both begin with one, and a reset on top of a half-applied
+    # update would remove the documents an operator had just put back.
+    [ ! -f "$UPDATE_DIR/pending" ] || die "an update job is pending: v5update status, then commit or rollback, before a reset"
+    mkdir -p "$RUN" 2>/dev/null || die "cannot make $RUN"
+    tmp=$RUN/v5reset.requested.new
+    {
+        echo "format=$FORMAT"
+        echo "by=$by"
+        echo "utc=$(date -u +%FT%TZ 2>/dev/null || echo unknown)"
+        echo "boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
+    } > "$tmp" || die "cannot write $tmp"
+    sync_file "$tmp" "$MARKER" || die "cannot stage the request"
+    echo "staged: the image's defaults return on the next boot (reboot to apply; v5reset cancel withdraws it)"
+}
+
+cmd_cancel() {
+    if [ -f "$MARKER" ]; then
+        rm -f "$MARKER"
+        sync
+        echo "withdrawn: no reset is staged"
+    else
+        echo "nothing to withdraw: no reset is staged"
+    fi
+}
+
+cmd_boot() {
+    local out by utc
+    [ -f "$MARKER" ] || exit 0
+    check_table || die "the table is not usable: nothing removed, the request stays"
+    by=$(sed -n 's/^by=//p' "$MARKER" 2>/dev/null | head -1)
+    utc=$(sed -n 's/^utc=//p' "$MARKER" 2>/dev/null | head -1)
+    out=$(remove_all 2>&1)
+    if [ $? -ne 0 ]; then
+        printf '%s\n' "$out"
+        die "a path could not be removed; the request stays and the next boot resumes"
+    fi
+    [ -z "$out" ] || printf '%s\n' "$out"
+    sync
+    rm -f "$MARKER"
+    sync
+    echo "reset done by=${by:-?} requested=${utc:-?}: the image's defaults are back"
+}
+
+case "${1:-}" in
+    plan) cmd_plan ;;
+    request) shift; cmd_request "$@" ;;
+    cancel) cmd_cancel ;;
+    boot) cmd_boot ;;
+    -h|--help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac

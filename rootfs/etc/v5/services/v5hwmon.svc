@@ -1,0 +1,16 @@
+# V5 hardware telemetry - thermal zones and the fan, onto the bus.
+#
+# Reads only: the fan's duty is v5fan's, the second fan (no tach,
+# board-facts) is deliberately not judged, and every fact is published only
+# when its source exists so absence reads unknown. required = 0: telemetry
+# loss is a health row, not a boot failure.
+name = v5hwmon
+exec = /usr/sbin/v5hwmon
+args =
+respawn = always
+depends = v5state
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0

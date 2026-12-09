@@ -1,0 +1,158 @@
+From: V5 source-built modem <build@local>
+Subject: [PATCH] spmi: mtk-pmif: support MT6990 (VLP clock names, SoC id)
+
+The board boots MT6990, whose SPMI PMIF is described as
+"mediatek,mt6990-spmi" with the VLP clock names "vlp_pmif_clk_mux" and
+"vlp_spmimst_m_clk_mux".  Mainline spmi-mtk-pmif knows only mt6873 and
+mt8195, and clk_bulk_get() requires all three upstream clock names, so the
+controller never probed and no SPMI device existed on V5.
+
+Two changes:
+
+1. Match "mediatek,mt6990-spmi" and reuse mt8195_pmif_arb.  This is not a
+   guess: the vendor 5.15.134 kernel Image carries the register tables for
+   its own "spmi_mtk_pmif_v2" driver, and the values for MT6990 are the same
+   set as mt8195 (PMIF_INIT_DONE 0x0000, INF_EN 0x0024, ARB_EN 0x0150,
+   SWINF_0_ACC 0x0800 ... SWINF_3_STA 0x08e8; spmimst block 0x0000..0x00fc).
+   The channel count agrees with the device tree: ap_swinf_no = 2,
+   swinf_ch_start = 0x0a = PMIF_CHAN_OFFSET(5) * 2.
+
+2. Resolve the clocks individually and tolerate their absence, falling back
+   to the VLP names.  This kernel has no clock provider for
+   "mediatek,mt6990-vlp_cksys" (the node is a syscon), so requiring the
+   upstream names aborted the probe.  When no clock is found the driver
+   warns and continues: the gates are left as the boot loader set them, and
+   a wrong assumption shows up as a read timeout (10 ms, polled atomically)
+   rather than a hang.  Verified on hardware: the controller probes and the
+   MT6361 answers on USID 4.
+
+Provenance:
+- Linux 6.18.44 drivers/spmi/spmi-mtk-pmif.c (upstream)
+- vendor kernel Image: mt6990 PMIF register tables at file offset 0x9451cc
+  and 0x945178, sha256 732f5a46 (see _local/evidence/modem/)
+
+---
+
+--- a/drivers/spmi/spmi-mtk-pmif.c
++++ b/drivers/spmi/spmi-mtk-pmif.c
+@@ -57,6 +57,33 @@
+ 	"pmif_sys_ck", "pmif_tmr_ck", "spmimst_clk_mux",
+ };
+ 
++/* MT6990 (VLP PMIF) names the same gates differently in its device tree. */
++static const char * const pmif_vlp_clock_names[] = {
++	"vlp_pmif_clk_mux", "vlp_spmimst_m_clk_mux",
++};
++
++static int mtk_spmi_get_clocks(struct platform_device *pdev, struct pmif *arb,
++			       const char * const *names, int count)
++{
++	struct clk *clk;
++	int i;
++
++	arb->nclks = 0;
++	for (i = 0; i < count; i++) {
++		clk = devm_clk_get_optional(&pdev->dev, names[i]);
++		if (IS_ERR(clk))
++			return dev_err_probe(&pdev->dev, PTR_ERR(clk),
++					     "failed to get clock %s\n", names[i]);
++		if (!clk)
++			continue;
++		arb->clks[arb->nclks].clk = clk;
++		arb->clks[arb->nclks].id = names[i];
++		arb->nclks++;
++	}
++
++	return 0;
++}
++
+ enum pmif_regs {
+ 	PMIF_INIT_DONE,
+ 	PMIF_INF_EN,
+@@ -450,7 +477,7 @@
+ {
+ 	struct pmif *arb;
+ 	struct spmi_controller *ctrl;
+-	int err, i;
++	int err;
+ 	u32 chan_offset;
+ 
+ 	ctrl = devm_spmi_controller_alloc(&pdev->dev, sizeof(*arb));
+@@ -472,20 +499,29 @@
+ 	if (IS_ERR(arb->spmimst_base))
+ 		return PTR_ERR(arb->spmimst_base);
+ 
+-	arb->nclks = ARRAY_SIZE(pmif_clock_names);
+-	for (i = 0; i < arb->nclks; i++)
+-		arb->clks[i].id = pmif_clock_names[i];
+-
+-	err = clk_bulk_get(&pdev->dev, arb->nclks, arb->clks);
+-	if (err) {
+-		dev_err(&pdev->dev, "Failed to get clocks: %d\n", err);
++	err = mtk_spmi_get_clocks(pdev, arb, pmif_clock_names,
++				  ARRAY_SIZE(pmif_clock_names));
++	if (err)
++		return err;
++	if (!arb->nclks)
++		err = mtk_spmi_get_clocks(pdev, arb, pmif_vlp_clock_names,
++					  ARRAY_SIZE(pmif_vlp_clock_names));
++	if (err)
+ 		return err;
+-	}
+ 
+-	err = clk_bulk_prepare_enable(arb->nclks, arb->clks);
+-	if (err) {
+-		dev_err(&pdev->dev, "Failed to enable clocks: %d\n", err);
+-		goto err_put_clks;
++	if (arb->nclks) {
++		err = clk_bulk_prepare_enable(arb->nclks, arb->clks);
++		if (err) {
++			dev_err(&pdev->dev, "Failed to enable clocks: %d\n", err);
++			return err;
++		}
++	} else {
++		/* The VLP naming used by MT6990 has no provider in this tree;
++		 * assume the boot loader left the gates running and let the
++		 * first transfer time out if it did not.
++		 */
++		dev_warn(&pdev->dev,
++			 "no PMIF clocks found, assuming they are enabled\n");
+ 	}
+ 
+ 	ctrl->cmd = pmif_arb_cmd;
+@@ -510,9 +546,8 @@
+ 	return 0;
+ 
+ err_domain_remove:
+-	clk_bulk_disable_unprepare(arb->nclks, arb->clks);
+-err_put_clks:
+-	clk_bulk_put(arb->nclks, arb->clks);
++	if (arb->nclks)
++		clk_bulk_disable_unprepare(arb->nclks, arb->clks);
+ 	return err;
+ }
+ 
+@@ -522,8 +557,8 @@
+ 	struct pmif *arb = spmi_controller_get_drvdata(ctrl);
+ 
+ 	spmi_controller_remove(ctrl);
+-	clk_bulk_disable_unprepare(arb->nclks, arb->clks);
+-	clk_bulk_put(arb->nclks, arb->clks);
++	if (arb->nclks)
++		clk_bulk_disable_unprepare(arb->nclks, arb->clks);
+ }
+ 
+ static const struct of_device_id mtk_spmi_match_table[] = {
+@@ -534,6 +569,12 @@
+ 		.compatible = "mediatek,mt8195-spmi",
+ 		.data = &mt8195_pmif_arb,
+ 	}, {
++		/* MT6990 PMIF: register map and channel count match mt8195,
++		 * verified against the vendor kernel's own tables.
++		 */
++		.compatible = "mediatek,mt6990-spmi",
++		.data = &mt8195_pmif_arb,
++	}, {
+ 		/* sentinel */
+ 	},
+ };

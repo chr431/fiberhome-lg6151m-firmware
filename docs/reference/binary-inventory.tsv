@@ -1,0 +1,271 @@
+path	type	bytes	sha256	origin	tier	source	license	reason	quarantine	allowed_access	network
+/fhrom/bin/adaptmgr	elf	528032	8805d249cdad69b9a8a15abd98089264934758a11d49e765fe2b138964fe047c	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/arping	elf	67912	8ff4e3517497a7d52191d6948175fbb3d500e60f591322416734430db845b0b4	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/cfg_cmd	elf	67960	bdf3be149fcaff4a9809afd4bbb740403dbf99d772c64e183b072f625e307dc7	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/cfg_tool	elf	67920	d2025c0d9ef7aecac4dbcde7d5f63f5ddf2064911dc5ea78ae1e6b6595765be2	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/cfgmgr	elf	134360	f2ee611f80d0831199d2128f9bb410852cb5035d24b3685619650da31d56bbf3	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/charon	elf	67856	10ef7bc0acc207aa3acaedb45461dbfe1609542f5daaea2d0e44fa671e4c310b	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/curl	elf	199688	9e288c6582bdd68bb98f86b5bdacc6aa92f66949748fb7c2a995c9f8206e6136	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/ddnsd	elf	68016	3c046203c093b3b9c4722307f5244cd37440a4001d24b34cc1116929f44772d5	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/dev_mgm_debug	elf	67824	f22e401ae16dc15fc8e6247ecc67e4d483789b39df006ef1d222de21df24a101	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/dhcp6c	elf	265384	2d496cde1bced6a7940495f1b6f2cfe1684a2a6c75adb411d194e3105a4bc9db	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/dhcp6s	elf	199656	77cce50b0a1e65ea3be051b907999b87cee9ee0e2199b32810d77e19a385b312	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/dnsmasq	elf	534264	e0574e6665b3df1480f14082a9095c546e73288c10fc87ddb2d8a070ae04750b	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/dnsrelay	elf	67728	aa9fd7f63b580f33ad6a0da22c743c5ce9834bfb71be1b1f8728cf4d22084f0c	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/dumpleases	elf	67840	6d83057b086e1fd9ccad3e314a452e8d748405187bd56e64760f41d8bfcd7804	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/eventmgr	elf	67952	5d4dc7bd04b6c7a7494201b0d1e5b658f4da78e420cda79e7b5129a43fe90eee	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/ez-ipupdate	elf	137528	501a6eeb309a77e4d1fe4aede39ea42609b95553a37d14e57669f1d71ea5aef4	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/fh_printf_redirect	elf	67928	f4ee3d4bcf1e37360c7299872c566085d3c73348c8be18388d690502c520707b	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/fh_security_usb	elf	67616	95978a1e742aa93fa94f099ae58251d9228f0268c6ad228835ccae17f3d07fb3	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/fhdrv_kdrv_fs_watcher	elf	67848	0f38266763e3efab06830e9cea448eb271d7669a14f18cf34df412bd556cc7c4	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/fhtopo	elf	135024	d03cfc699825aa597b4701915320f5e9237cc193b8ca4e4495c4f0bcefe7352c	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/filink	elf	266400	9f80378d3347572bffe94b0c4cce3a2ace84b8da231b2faf79c35dca9da403c9	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/get_led_config	elf	67432	ff0b1cd351a6b796475154b78e27d613f23f80531757daacba6ac5aa29ab443f	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/i5_ctl	elf	70240	2c2a6c9669792bfd0972357752d33177a3fbe2588af7cd3cbc793fc1f87fd2b8	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/inadyn	elf	203816	6d441c9b26b70c27404c4be2f637d692b53d1b53660f99ecbf0c7b2309668562	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/iotagtd	elf	398184	2b36388c29759ce8ff5c779b3214bb645f48c68cf74d89ac648d3c9e7bdd5659	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/ipset	elf	185696	be563020ecdc4f0e955666643fbc4d08cbbfa30961f8eaad77887a3e8ba62997	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/kdrv_debug	elf	67904	fb9ed7157ce3674c65b3238f1f7467af3bb191c0ddbef3cfa6d88c6002db839f	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/lancc	elf	265360	d76f76ca6cbdcdc94b83efd63dfb0927ed1f99c91850b2fb3346f20c518217e2	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/link_detection	elf	67808	3c080059af47ce8348d9159fe0f0474b5e45f4d83eb30e20fb735e29e0208d2c	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/load_cli	elf	138848	9495988171d56a177b358e4446e025cd79fd49a9fa6a98221e34ac657c7492f8	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/logmgr	elf	68144	6b1c8f96e8fc419386c6e124251ebb06bee8aa80ea6d008d296b326079ec28e9	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/map_cli	elf	68792	80426b25694f4a97ca5f404faf664b70fcd90cc039f6d16f2b6e4530ff4c68b9	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/map_master	elf	332592	9c5010aa8b2bec192cf231539b3d84617849813978ce43c7f79e19b59e96c42b	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/map_slave	elf	332176	c51281212bc5c1abf7782d0ac2a0395216c2456807fd838cda6c60c8f414ecbe	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/mn_read_sms	elf	67864	2e54eab00032dfae5d897a9361f211790061011bd82d40742422437e4ecae10b	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/mn_resolve	elf	26816	0b2d00fb88c61d5c7154b04fd6a52e77280e011a29690ac5d9efad985b7ac74c	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/mn_send_pdu	elf	67840	6d6a2b0e3046714be4935b99646f1e431c8534ac83ec53403e4e712767ffffb7	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/mn_send_sms	elf	67840	bd0ae06be0979c35a000c5f3b635731bb69462ed9185c99a56ea41dd8f4bd140	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/mobilenetwork	elf	266488	9dbf5667b334150ef6f749a08057dc2b620bbcb245c68e98f017552f814610bf	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/mtk_cli	elf	68184	2e5b46b462167df05834f6e57b48250ca8d2e3b5d5aef13ed440e1fe1afdfe69	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/nding	elf	67960	25221a0354163b440d22412072c525c62c8493b69ff2617c09352a7d09b0b0c1	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/nginx	elf	1631352	1dce2faa147800ec23842efa1fd20c058cdb9168d3801bfef27a5dcb2d707aa2	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/ntpdate	elf	139832	3276d33620150cb5d221658995f9974fe35addd49bc52bcc55d3e0a6adc86886	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/onu_igmpv3	elf	67584	dfaf4a1ba66431347cbdb6dc84029860e8103c409bc7ac460baa26ea4164148a	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/openssl	elf	632672	2983481056c5947b9ff30716e2ada1c5115461438f4c325f598808bf6cda3515	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/peripheral	elf	69800	e2b18373e2781aa30d47f1453dbbf991172906907983bf53f22616e655ccd565	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/phddns	elf	68224	5e88f9a35d68ae1914717877041ea3cec6e8ddd9b75f12fe264bda5f92e6a6ca	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/pingdiag	elf	134864	6fae8089d8682b3d2bde93cf168484e9106dab3d793a4bbc16098939d505b944	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/pki	elf	133840	4f314b0c3771fda1cf551ceaa1932c6f5735aa3804a5fc946cda0091293d42c7	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/pppd	elf	349808	d26c74971302bb679197d9e84d6dc70bec48f20fcfc1fb6cbdfba2c8a9190d61	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/pppoe_timeout_caculator	elf	67752	0d17ea39b0daec77ab38442f2ffa1628522967ff6aed06eb2be7db9484d538fa	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/pptp	elf	135288	30b0fd9c468369d3398f034193506eea213bc0daa734821f3c67f945a0cd8e28	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/preconfig_handler	elf	67584	e66f0db3f596c23589ae25f0a41e7575e4236523e733fcf2220f3b0d7c759a6e	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/preconfig_handler_img	elf	67432	376940e14063053efc71596aded3af80de2b62b1f51279c401a3095e3667e3c9	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/protocolmgr	elf	599792	caf451dbf2f824fa5bd7749c395d6c5efa7eb6df6e42768cb284e202d45d7b36	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/radvd	elf	134424	a192e01214c8ff4fdd2ae3d9f88c24b9ac5489403c65c88dc469da5f79304ef4	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/rastatus	elf	68128	9681e9e82fa1b2408446f3a5ee70690d50d691bb23f9895d07a0da65b972213a	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/secmgr	elf	530504	3892568c64f541bd4f5488f4a359bbdd8ca5023be24140491b251c296f7baa74	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/sip	elf	67680	fe66501e44c09a2715f0e0d6cfaa06d54be2bfd57ef16a06eadaf1bbe544c530	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/spawn-fcgi	elf	67960	6967b1c00779e55d54be612cb97d7cd92719cd93022c5c7e685761f3dd31ca93	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/starter	elf	134232	27f1a9f7de9e68ed13909621ed094d25dae70dc5216b4e2c82570789d8c994e0	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/stroke	elf	67728	79c9441a2cef96f677b4fe216cc6c0bcdba87397ce7fd2cdff93b1cd00da5d4f	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/su_tool	elf	67952	87221cd29d6b35c4568acfe520d8279a56910ab137acae126a9f7f7f96f66a9f	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/sysmgr	elf	68344	6b9f70e24148e4cc9fedfc366f0e8f0720ebc0ac5d71d4cdbde82e0fb91fc3a1	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/telnetd_multicall	elf	68008	137886ec1dc818f72c430fd891a750dd0a9e2d2bf73808d8f98d3742b72596e8	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/temprotection	elf	67760	66fbea3bff1092b34004230ff6716010adbb491fe1fa9d302fe6661a2b11a258	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/tr069	elf	338040	7ef870791f82d290588c32fbbd95b6783e63399bed070e7cf76902967f08b065	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/traceroute	elf	139304	6aad832ff75749a2bd62d5bb65115cc5e8c15302e20a730387b2ac460905aa77	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/trafficmgr	elf	67712	40aa5ca43e579da6e6c61b03532835130d56dff2d300f050be632ea5de08ae34	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/uci	elf	68200	7b1bb4b878ef4cedd8d271e5b77173f19459103194049b3612cf2013096523a3	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/udhcpc	elf	199632	31ad4af8cf47e9684b5ae598f0ac254e776e6664c26439eb5901923832b3a819	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/udhcpd	elf	205432	c93377a4307484c9e24a27c42ceccd923c7fa83dcf82eeab2035794fb5c7422c	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/upnpd	elf	68280	0a8e2f0b888415d8ff3c529f89010ac71d223fe67a59d31663372d4346438bcb	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/wancc	elf	900400	885c85f8c8375523ea6e8006f0eedba2a4f4bed79895e1393fc68fdbd655baca	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/webs	elf	404672	7b645cd6f6db2a8a542bb555190b9fd7026eb46a4ff1960f5a5f68d8a51d5968	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/wifimgr	elf	463136	7b2f82f9a172380c5ee69ff239d211f0283064afb6d5e73134eb19a1b41b6e2e	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/xl2tpd	elf	136408	4e8dbbfe2d179db0ceeafd860b5aab577992d33340f6859fd7e7e2db9a571da8	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/xl2tpd-control	elf	67864	3832915f1d1f3ceb0a8e6c49f341dccf29260a04b7e7d3bf1e23d2304d7f1678	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/xl2tpd6	elf	136672	c7bb45b0a0ba6eb82a3d76db90ae3328feb56f13805a0dee3712591c2590b5a3	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/xl2tpd6-control	elf	68056	e8d6638a7a484aa5276471e652ab5f47b3cea9936c0a08655d5fbcddb403bcc0	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/bin/xtables-legacy-multi	elf	557424	942e848226553c8df056a6e8614fb7a34cb31fe57a1ef644ce60d2c40c931279	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/fh_kcrypto.ko	ko	13104	796c9a9c50710e413e49162fc82b8272a2b8769cdd5d39f20c40bad6a0d4636d	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_eth_drv.ko	ko	16408	ed459cc73dbb8b0ba8095987a3af07a573871b15de585f33c54d25fd1f9c1e27	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_eth_hook.ko	ko	57656	e46e95fee27fdfad974cbd91e2d73f7bd51c4172b52134c76ef01e5f1ed2697b	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_kdrv_board.ko	ko	54168	58316c5400a452a6d1f2cac32da791c180e448314962cb0abbd391d5bafac25d	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_kdrv_board_impl.ko	ko	10112	e98e10f61e2fcbab6eb446558491314aa0d695749f8f727e2324f869bb074c96	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_kdrv_board_impl2.ko	ko	4480	ee6219ca4f7f3d619fa26aec392d4d4648cf38bb4f3c9e4922e478e5960b3c13	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_map_filter.ko	ko	11152	9de401f06c3edef65796e7030a0751d0919be1df1a73e06a4bff2436c9ef47e0	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_net_dev.ko	ko	8040	6d57fc7bf3a571d6a88cdd263f903e96578b1e01cd467283a372cd6c4b2907fe	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_net_fdb.ko	ko	31936	5439a197fb6e704dfefa1b1f97d1677d648ad7f7943cdb6e999b4dcce797c505	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_net_flow.ko	ko	26544	fcb8be656f50f4a9552ca313af63ef01bc32f0f9878aa13c7b665658f0d760c5	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_net_forward.ko	ko	76176	1963a9fcc0cd3f6f484beba7c446af3a293d75ff57388c61206f5e035f3780a9	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_net_ondemand.ko	ko	18928	60a5a207870b299a69f2794ed5ecec43acd323dab0291cd445501a80b477dcd4	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_net_quecadp.ko	ko	30464	d8d73c116d6ae0e558bf5f4a8cd71ce3e9364fc2f8f5ce4aaa89ce724b130600	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_net_userlimit.ko	ko	22760	522f35cbd83abaa7b33acaf35d489aef7ed9fbfe05f57d7c6cfcbac80b1b900d	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_pon_dev.ko	ko	41320	70f3463a74fb9b4e10040403102af25f85982166c36a4ed6f6155c766468226d	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_pon_drv.ko	ko	9472	93dd49dc79155ce6a6e3b7bc3dffc65d19b8dde72c4a4f08b490505f32121550	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_pon_service.ko	ko	50008	aa5a326c4ce57923fed1b701cf2f7e6dd76e9ecfb9bc1ac0ecd8b1e29825a484	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/fhdrv_roaming_accel.ko	ko	6064	e1bd945c4d76d8e533d7c1420c1b4d5ee84260eae920170f52f339025b8694e6	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/fhrom/lib/libLedState.so	elf	137000	73c52f3362b27791c08e4556938da4417ad794ff4d12a5362c01ac466dc5e174	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libatos_port.so	elf	398160	ba44392a7e5000ad03c2f129bf2d590a85c0b859424be0b12593e80521088053	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libcharon.so.0.0.0	elf	677168	b32c1b6d83762f5761354c6e4fea90bbc89103b667ae0cf3c9c3c582dc91abea	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libcli_adaptation_layer.so	elf	208232	388fc9a5772059c7312b9f28e2d6901caf8df09bf7978b8bd0605e51f85c07d4	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libcli_cli.so	elf	200936	817f278feea342c82da9704e3adffd0f34a2d735452031c6ae3e5843cb955828	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libcoap-2.so.2	elf	200672	64aedbd1924ac0e1eb4ce2985bbfaa447ff7ab155f1c5c83f002846c4c46feb3	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libcomshared.so	elf	68072	d0ece0318f8c989b536b345d50e367d020ef604e44b56d8f8b3e3766859f3440	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libcrypto.so.1.1	elf	2564952	ee9b1115770979c27d67ed4000409fd740ed3dd85cd008d9937cc16a28e72143	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libcurl.so.4.7.0	elf	404416	acc8670b7c1c26103fe7b7ec52a390e1d350dc9ddccc3167d420d21e968b766d	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libdata_model_adapter.so	elf	664816	3198c8ae308d656c5855fc4559924d895a269a3fee951ec94f2a5064bab80aaf	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libdev_mgm_cli.so	elf	71072	29608f038c3f713619e14988288fa48056f2c321b246470f86f0f3ffa0afb4d2	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libdev_wancc_cli.so	elf	70344	9c55aa6334071c8941ee02dfd25f2bfb8bfde9053108bee4ffe793bc0b4dae89	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libdspCli.so	elf	67664	78bccbe493e4eef9b71df298431e1eac1278ddc41c4ec8eeb16244494ec8f6fd	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfactory_test.so	elf	68320	bc636ba8c6f2236b8ea8b6a67979b96d5daf904e44a8141b983bf10b9c71523b	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfh_uni_info.so	elf	68152	f34b66a08e0f1504ba21a9fc664b770095d854ea2fd3b06502bd6daed87e3371	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhapi.so	elf	134024	5e3f277f5f5969437e452187f797e56bba7aeb7187c6320f87ded9973a5f0958	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhapiadapter.so	elf	70880	7b66426a2a4b573ec84c7cd85c575676e29a59d4e1ad211cc151d8253b8fa6d1	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhcfg.so	elf	331992	0ef8611521d638852559f808dd484207fcc0997778807ea5750ccfbaa031866a	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhcfgcustz.so	elf	67952	0b923434f855e518d7b9a9de466da5c6ab36b0efe0d92dff1cf9cc52dce9d26d	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhcrypto_new.so	elf	73088	d0df63620a893ebb289b49542004db6019815e70857f72a07859d95a1d282631	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhdev.so	elf	201864	140e28ebe3e4c38337063623cc6759e94f516396e7ad2aa2a4b0ab779fba29c2	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhdrv_kdrv_board.so	elf	134760	04729230bb5f2fd49826baf78377cd50029608803a4ee5dbe72455d39ade53af	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhdrv_kdrv_cli.so	elf	69168	5ad2d714bf24c0cf5712fcd133630c957a9d5a0a314d36c612e191724dabcc32	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhdrv_kdrv_cli_impl.so	elf	67440	55507742c1f1c282c3d0c9bee0fd091800a809968831f28fa28dbb6e5dfa6b70	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhdrv_net_api.so	elf	135088	7e3ed95f8b5a71bbb3fbc125d58c3735ff188644b9f831424301a3c8788335d8	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhdrv_net_cli.so	elf	140296	8f86783bf526079d4acd26808bda7dca64430c743afdcd7ac622b20af5dad86d	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhdrv_pon_api.so	elf	134104	8528c9a6901244180d7ff0a2f875eb15b9e12ec226196008eb1ceed541e97bcf	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhdrv_pon_cli.so	elf	139544	773c810c5fb44a95a82ea5065dae7941ffe7a009348f25bc4f26ceff254f452f	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhfile.so	elf	68504	7173c7331ffc3618f651cfb5915ae10cc7d8a14128b0a98d3afaab717dd10b7f	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhkeysyscli.so	elf	67920	9c4f1825b8dc74e61f4326c98a897f6a9662ffd30ce9f2079382a9a58fc9aaac	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhlogapp.so	elf	67672	f5d56c9f12e6a446e653b3b72a419a2c0e0b1e4f3f9e52354bc81f0b6e61c639	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhlogmgr.so	elf	68048	1c6c8b625420873bf2aa4c5cfcac324ed7897f41d47ba3e5943d12e550ee193a	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhmap.so	elf	67640	cd161076205ac6ac4afbe5b5fd2dabf88e3514d1ddcbf22aef9950e77a920af5	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhnoti.so	elf	67632	fe9d0919f80cdb53b72a73e2cac19d0a66f78e1ff638a5b00b46bd0847bebc43	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhresolv.so	elf	134336	951e6a438c6a0c8a7ad0afad3e1c981aa69bb960655c16f3d250716891f4a43e	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhsutool.so	elf	68456	7bd69b24d80bf25bb8c00680b8bf6826afc31de9b1509a1fe7ec88f306e5aace	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhsysmgr.so	elf	67864	eca119779227ef0e3606c96dd711980d4dcf8bdb24fb061a242f7ef534b23329	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhtimer.so	elf	67784	380cc3046f5a249ae3985cfef68e7ea5dda256edee7f5a0f7cf179bda18bed60	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libfhubus.so	elf	67400	2c267141b94fe4a156e202dff7db68560564ae200686e24c6836462b7285795e	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libgmp.so.10.4.1	elf	463608	06411023a4508ccee81763e21b30f09d7db159b0beb4ad58ae835860c2ea35d8	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libi2c_interface.so	elf	67960	d8348f5c41eca0c3c4a0e0d4f9ad700c5e8dbf7e2ed383f7f40acfffa338bf57	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libiconv.so.2.4.0	elf	1050448	3f0a4dbdb7a99b434bd6be8108c558ad6f1729a683dcaabddd051d2f7c17de15	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libigmp.so	elf	332512	f7cac40e8c63e0b31ca952460f9d8ba64bb07b22ae901a9a26cfba3fb3837d0f	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libigmpcfg.so	elf	201280	f73e8052c3bb09e0a044e2b28484c96e92974abddb277ae5efa04f02c05ef900	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libigmpcli.so	elf	138728	7c24b1012ed8f3b7c174943d2689ad763053f1c3e261cda116506d9968c6d91b	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libipi.so	elf	270192	43a8596e16d0ac4c05f72162c9df4db136e6c9976852fd7af3cbec16d4c20819	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libixml.so	elf	69336	4e1fdc79943377476a52ecbd0b22cb0d054f3b6c0aa8496c04137783a8ca12fd	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libjson-c.so.5.1.0	elf	67704	4f5202aeac5eca4b453fd388d9ab62cd81f0aa3d2b7ba3e33819932127d95898	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libjson.so	elf	67704	4f5202aeac5eca4b453fd388d9ab62cd81f0aa3d2b7ba3e33819932127d95898	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libled_interface.so	elf	68160	ecc2015dabde65de5ef78fe4138205f9606752a005f657b31efd468142e8d5f1	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/liblocal_agent.so	elf	69064	7cc300cadfa3a5ca4c2ead7085d9c75c6713ff72cf9de8ac993c7f7d37a13b6b	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libloop.so	elf	68312	af6a15905e24ef6a822a4aa20f97c8900a1a97c899af62d26a82c00ed37f156c	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libmapadapt.so	elf	201064	985cd3c4e00bf4d888aed0cd1cab7e8939fa9f1371cde063da7f4d0519eeed5d	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libmapdepend.so	elf	67568	8131804812bc87e531921769a31953440f77c0bf7291a8e232e50ea379c8339d	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libmapi5api.so	elf	67776	a48c865bd8735051a5979d815588065912c168681c44cc07a4944cbc2734ce29	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libmapieee1905.so	elf	804600	ea42753e64d884eefe3b7c2dceb306cd81902c810b0276cad3beee105efab5cb	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libmapmtkadapt.so	elf	400352	fdd473ef3950dcf9be47119bcdef224226736c86448b1f355d815d7a84dfa6e1	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libmapshared.so	elf	268168	6b8561afc0e5618fba7c5138e5a8c6993e298f6b956f73a8b365f4c2d9c3aed4	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libmc_hal.so	elf	347480	7e5ba4fa38aaffa24bbb97113b7f88adf6fc5f35640e7334b459636c25c97da9	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libmld.so	elf	266864	cca23c001df1e881dd16ca696800c3faacc6d650f0230829e5bd4184543c7e25	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libmnl.so.0.2.0	elf	67848	9df9af6e68d32c9e2ff386b8f29a1cb6ca3bef7974f8378893d22c0d497fde91	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libmulti_uplink.so	elf	68848	bc864236d0a70ffc0e929b3be492f226835c3f061b33b3883f409e42f36ca36f	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libpal.so	elf	139792	5659349e28ec525d44df877e4068f56cb3e63e7f7c17206f36dd5d89d2909cd8	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libpcap.so.1.10.3	elf	335576	8ab5afe7c0fa5c9e20ea8d190f7c1c55b24f35bedc96bb6d65b242bf46107d4e	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libsecurityfunc.so	elf	67328	e60e3a3d45d3ac8ef52c0bb404ff7dc69173d7da607ba1ff4b0d001299e9a9cc	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libsip_app.so	elf	147424	24f98f4744247659110a51ea3fd8b18aa4904fb8dc46b90c9557a2941675d908	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libsmart_router_service.so	elf	334512	22342ec333e61bc867c0bdf1b9ced66cfa499d5dfdc97d9be293e0c8bfebffe5	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libssl.so.1.1	elf	609520	e89a1131fd58619070ce37993d6de6f5e9263240688a188af5c121701dfbd53e	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libstrongswan.so.0.0.0	elf	544656	5fcafc9dbac17a412e58bcbd4876ba0dfb472f66bbc9fdb4debed55c2befeb37	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libthreadutil.so	elf	67776	e17d7ac704bbda21ed28136cba203ee6020aa50fa36ab11a2a0e64144a5c0f67	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libtr069_adapter.so	elf	200864	7ef2a9176ce04c8093f89533aa95870ae1bf3dd8368616b001061b1aa41706d6	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libuci.so	elf	68208	78b9c26348bff5518a9641295fa5c93de86d0dfc9b52a4bf7ee3da03df05a7cb	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libupnp.so	elf	201496	8c5dbac8a4fe49af45eb220d8e479d6a3a38915dbdd6c70894149a79fd178a8d	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libwebkey.so	elf	67664	f5af25e45e6da96560c9500578c61c4899d88cf64ca67d47ea3c738596a32831	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libwifi.so	elf	67808	d17ea11422d9854f7419c501f666f2cf0aa22f2ac82471b0f8ca16d2a5d5404e	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libwifi_dm.so	elf	135584	ba59d421719f2e08018af21d4d949544535d01549686d9f4c3b89c25092fed30	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libwifi_oal.so	elf	67720	40847ad3856a59ae045930686287e7a267b1e80bdde40cf12751699861398343	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libwifiadapter.so	elf	398800	616d919ad5fd1105e52202c36d775e55700e4898f1e0514b0266a397b37560be	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libwificli.so	elf	68840	89933a000329b2b8ebff8bf0c99d40133a69d84312c81d2a8a17101d29f3e1fb	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libwolfssl.so.35.3.0	elf	1126808	fb13ce9633a3395ac463e8fba39bfedf5804217447103e5d0fd2077045180374	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/libz.so.1.2.8	elf	133552	6f4dc5b2ade5e202c6276a93b1a900875e0282e22cb4c8d3460a69e38fe90c69	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/passwordcrypt.so	elf	67608	8dded557a2def6f8826bce6b76ce7653ab6a147bfbb9dbcf46be3423f22b9c30	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/pppol2tp.so	elf	68392	4968cee482d457a761b283ecbe60f25ce48c9fc9cc0da5e5604ca0304978a069	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/rp-pppoe.so	elf	68872	d3b4440da0da75cd8eb1b62704be694e3ce64943afa10cd5e02d4fcfc9d6f7ca	stock RP0103	B2	stock-rootfs	unverified	vendor userspace; replace with V5 source	no	-	no
+/fhrom/lib/xt_webstr.ko	ko	11144	ae94638ed22cead76dfe840543ee9608133977191338c7c9299f4fa54e70ee1c	stock RP0103	B1	stock-rootfs	unverified	vendor kernel module; replace with source-built module	no	-	no
+/usr/lib/libql_at.so	shared-library	67328	9a40b2544bb506ce7d9a6ae4d3929902062c36beb06885df40093d3ff7deb4da	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_atcmd.so	shared-library	199208	9def02aeeea47def02f8d4bbaa3d8c678d459152cdbade769591e2133913112a	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_audio.so	shared-library	67336	8d0cb0ec8b26015e61f05cb8f894acd0c1cd230e186694c208a1e96dcac1d9ea	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_comtools.so	shared-library	67328	bb5f1504f7abf1dbffda27f1cfba29eca93c547840ed1bd850e6ad85eeac426f	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_custom_key_handler.so	shared-library	67424	c1b288657ab7fbdab4423958ed6783185fc9ef65fcc2e613fed2d14d7d0e0ae7	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_lpa.so	shared-library	266608	ff3a0d0f3227dfe7e3bf377ac5ec301c81a0b1640af704c3ad2b9e21aa08349b	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_mipc.so	shared-library	67408	3e1e414c6c7ac3390e5fb9a1a73a442530a2a019f64922479b42f1ac13cfa505	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_peripheral.so	shared-library	71240	874509301b4d4015aff48aaeaf0909e1790235cea9cbc4427cc3aa96470ba765	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_qlog.so	shared-library	67328	da7a4c8168468534cd4c1ee40b0344d5f7fb9588ecb3863f83694777acb96979	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_sip.so	shared-library	67328	8d1b011abd51f79777d83e9c5394cfa4fcd44e754ed3f9637d26830688dd1df3	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_slic.so	shared-library	219960	448c2adcfbba72e1633a1b410febae3c50ee7be9362a7fea25814a5aa2a8f4c0	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_speed_monitor.so	shared-library	67328	d74a4641d36fb086ef68cdc259515bfd86fd681a2e84a83e530881e03a1830aa	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_uinf.so	shared-library	67416	bb33be9ef9db74b834bdee67e7bb3a2c5989fab76ac6792bbc59d2c2d6dd467f	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libql_wifi_api.so	shared-library	198488	a725cfccab2eb59dde4fe3a8bcb1a063007270dd73fa3d3642a753e77854d7ee	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libqlnet.so	shared-library	132968	aeac6aecb58856d29056319e23377ad05815d6fd36b1eabca148ea3490d92aa6	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libqlril.so	shared-library	132912	82870a96aab574c50fdbf2b072774764b63d54598a31a6e0267b835ab10a51cd	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libqlvoice.so	shared-library	67328	765586f9a577adae9502c85599c0532aea4baeb9fb539bc2c8004c845bbd64c7	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libmipc_msg.so	shared-library	67792	9c47689a97711a8e65ae109be9034fe29b8b3e854cb7f11656ed4b8e3cea1cf6	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libatopology.so.2	shared-library	134680	6c6c45ba04623021361741d3c0b541954c85610a2dc8fa38baa9125d0b53312f	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/lib/libatopology.so.2.0.0	shared-library	134680	6c6c45ba04623021361741d3c0b541954c85610a2dc8fa38baa9125d0b53312f	stock RP0103	B2	stock-rootfs	unverified	Quectel/vendor library; replace or reimplement	no	-	no
+/usr/bin/mipc_wan_cli	elf	134544	20f1357f0a8695c7a45e5ea7c1d2c75d149b6d8151526c285b3bc89e76f71838	stock RP0103	B2	stock-rootfs	unverified	modem/vendor userspace; G3 decides replace or quarantine	no	-	no
+/usr/bin/atcid	elf	137080	75163906c10f218e86a035d47a8b2e81d2e3208e5d37a307f4aa4745ce04bd08	stock RP0103	B2	stock-rootfs	unverified	modem/vendor userspace; G3 decides replace or quarantine	no	-	no
+/usr/bin/atci_service	elf	69184	cde754e3e690a56450b08d61e6cfb371d09a7f1b7be4f6f84bf4fbfb7dc2b4ef	stock RP0103	B2	stock-rootfs	unverified	modem/vendor userspace; G3 decides replace or quarantine	no	-	no
+/usr/bin/ql_ril_service	elf	332792	dc5564fe60c485d013d976d2cbe04d970e072f2ef55825f22a1d1cb388ea2478	stock RP0103	B2	stock-rootfs	unverified	modem/vendor userspace; G3 decides replace or quarantine	no	-	no
+/usr/bin/ccci_mdinit	elf	68080	5003d2600663a9c2f0cbcebb9d490ca9fd777d75b4373c8453777421d68beb3c	stock RP0103	B2	stock-rootfs	unverified	modem bootstrap/file/RPC; quarantine candidate until G3	candidate	/dev/ccci*,/dev/ttyCMIPC*	no
+/usr/bin/ccci_fsd	elf	147224	c1b6e095e56bc329717ee6a0829e718a22ecea20a62b5617566c8a4252808d98	stock RP0103	B2	stock-rootfs	unverified	modem bootstrap/file/RPC; quarantine candidate until G3	candidate	/dev/ccci*,/dev/ttyCMIPC*	no
+/usr/bin/ccci_rpcd_com	elf	67416	0ef3724245f0dc2f0d334ca3e0c81d36d83c26d19c3ff4692fa2815778ba1c65	stock RP0103	B2	stock-rootfs	unverified	modem bootstrap/file/RPC; quarantine candidate until G3	candidate	/dev/ccci*,/dev/ttyCMIPC*	no
+/lib/modules/5.15.134/connac_if.ko	ko	22536	fb5cd141757bdeaf5d514678670510a36a0124f29c438cf4a5c0956f5eb750f9	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/conninfra.ko	ko	461984	13a38736d0378b8047880ff4cb74d86261947fc2e02a68ba1a38af8a6af9bffe	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/hw_nat.ko	ko	403808	f9f9493f705675e48d443d444837b344cd03e6cbe9f9251051cd33d01022673f	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/mapfilter.ko	ko	85880	e08fe55ee1cd2c50c26347aa10ff5cce4bac575918b884a7251c8a734875bf40	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/mt7992.ko	ko	32056	724c9426bd282b357c0358c9255805fb4168ba7c822608cddba4fa64e12712e6	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/mt7992_dbg.ko	ko	94688	f85c1c0d1e2319f6208645933a927f12a5a76502452458ce10e6d7f2f5e71e91	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/mt_wifi.ko	ko	13551208	5712f83d2b0a282f8db88ba3f788fdaf9bdef3138e89f6e61a58e3243fbf053b	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/mt_wifi_cmn.ko	ko	17888	19a0b1cfb2874b460b2e0d9e5be590069fd4625800b9e96af171d41d26630ffa	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/mtk_hwifi.ko	ko	148312	83a530cbbb0c2a70ea4371f9d24e562517aab10394bf5e11bdbeb56827d6d3b7	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/mtk_pci.ko	ko	43168	d2357bc10a9d6ad1d5b101b616d311c748bcac62748d5a2d32a87d98073141bc	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/mtk_pcie_smt.ko	ko	82480	a7c30019167f9be87d50866729017ae2aab0c7ea2ba0f6b1cc838249fbc7b9c8	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/mtk_warp.ko	ko	738656	246dce7929ef15e33c21caed3d4fe43d695dfb574c0d4bd2e2363017b6ef8c37	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/mtk_wed.ko	ko	17536	1f1c08404418145bf8035f56ffa5553829b05a03b81724054e93e9fd837fde2f	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/modules/5.15.134/wifi_md_coex.ko	ko	34888	704484d1bd1db87a4d4fa6e6196809be8c1b380a2c2e0227ec646733b4670a57	stock RP0103	B1	stock-rootfs	unverified	vendor WiFi module; replace with mt76/mt7996e; vendor bundle is 1 R1 exception only if G2 fails	no	-	no
+/lib/firmware/MT7991_MT7976_EEPROM_BE5040_ePAeLNA.bin	firmware	7680	64584a83f6e1a730f8b628023a76f41f3f7ca10cab97de1475cbf656ab6ab137	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/MT7991_MT7976_EEPROM_BE5040_iPAiLNA.bin	firmware	966656	fdfc40aa3e940a157f8cc8d936ba6002d912efebbfb906df4825d1fa4a99e449	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/MT7992_EEPROM.bin	firmware	7680	5a9e3283e9135b728a215cc09760b328dd9cfb5968b7fa8b46f35eef6060ff4e	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/MT7992_MT7975_MT7977_EEPROM_BE7200_2i5e_sky_nonlinear.bin	firmware	7680	e7dedb96147eee8c7eab325cf2dd8992fe4974e1fb7d2494144d095c43cc51c6	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/MT7992_MT7975_MT7979_EEPROM_BE7200_iPAiLNA.bin	firmware	7680	e460f4daf364d5a5432ed31a90d7808f7139ca1c4daa5bd49d9735dd2478b018	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/MT7992_MT7976_MT7977_EEPROM_BE7200_ePAeLNA_midFEM.bin	firmware	7680	996af9ab600568a818dcd260a1e6a0355db68e4979f8ca628385fac225d9147e	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/MT7992_MT7978_MT7979_EEPROM_BE6500_iPAiLNA.bin	firmware	7680	e08f38e1bab2e538da4c2173090be9854ddcb89e111d58c00640feb484afafbe	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/WIFI_MT7992_PATCH_MCU_1_1_hdr.bin	firmware	20640	4c67fcff0b1232e58a704d6df82820b5f29b93daa36b412bef9ceb00e31e4909	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/WIFI_MT7992_PHY_RAM_CODE_1_1.bin	firmware	63536	f14cb7f6990456edd2e2c271dcf3fd01bff6f917270971cfa39f8adde55ab258	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/WIFI_MT7992_WACPU_RAM_CODE_1_1.bin	firmware	506800	7a5fe4a267934908757f19b6156c782df25deec9ba25423fe2c7336371aee011	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/WIFI_RAM_CODE_MT7992_1_1.bin	firmware	1652000	6c09e5b7259b95e27ed9187acf7b2cc6bd420e7125d100695291f74a4a6f65cc	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/lib/firmware/WIFI_RAM_CODE_MT7992_1_1_TESTMODE.bin	firmware	1691616	4d4a91153430aeabd96212a329a1de0c07f1d762a0a1a561b880469bd6e2d3c7	stock RP0103	B0	stock-rootfs	proprietary	WiFi firmware/EEPROM; retain, hash, do not redistribute	no	read-only	no
+/dev/mmcblk0p15	partition	83886080	6e574886e6a8434bc06ad29d88857f16f1c5df852ac1dab3b5c597a89d27c550	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p28	partition	83886080	6e574886e6a8434bc06ad29d88857f16f1c5df852ac1dab3b5c597a89d27c550	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p16	partition	10485760	83bb51c52edd7eebf289e45d4ac2f000a55710bd0f9307f8f41379e9618b479d	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p29	partition	10485760	83bb51c52edd7eebf289e45d4ac2f000a55710bd0f9307f8f41379e9618b479d	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p17	partition	1048576	00e8a609b341db5efac27ec6e4b4a7c9ab3bca3265097055674d5aced01b212a	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p30	partition	1048576	00e8a609b341db5efac27ec6e4b4a7c9ab3bca3265097055674d5aced01b212a	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p18	partition	1048576	549d7e4fa4be498df9873f2d3da661595baad99a4e12fb8f04c2e0b218e52549	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p31	partition	1048576	549d7e4fa4be498df9873f2d3da661595baad99a4e12fb8f04c2e0b218e52549	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p19	partition	1048576	428ee95a243d58a7c460260e30dea07995e3903509498876e4f685a5b83a73d7	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p32	partition	1048576	428ee95a243d58a7c460260e30dea07995e3903509498876e4f685a5b83a73d7	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p20	partition	1048576	2934811d0da8c1f613506ab82c2bf7044fa63ffad32cd5c979cbb85f9b29bbe7	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p33	partition	1048576	2934811d0da8c1f613506ab82c2bf7044fa63ffad32cd5c979cbb85f9b29bbe7	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p21	partition	1048576	0af743c54e611fefaefe6c1c8fafcfde119174ab80e9308c963ef0867d681f4a	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p34	partition	1048576	0af743c54e611fefaefe6c1c8fafcfde119174ab80e9308c963ef0867d681f4a	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p22	partition	1048576	ef58b83e24b5a42adf8978ca8b08fa6cfd5130ed0542c22d3b9fae00e3eb34ab	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p35	partition	1048576	ef58b83e24b5a42adf8978ca8b08fa6cfd5130ed0542c22d3b9fae00e3eb34ab	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p23	partition	1048576	5550839c536a822b32896b0f9297eaa7180447c3d76baf18bbd9ea41f7244717	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p36	partition	1048576	5550839c536a822b32896b0f9297eaa7180447c3d76baf18bbd9ea41f7244717	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p24	partition	1048576	6e0bff0cc6e3a9bc01db31bc2ed3996f6151daad73cd23f19687ffac3a0b9d72	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p37	partition	1048576	6e0bff0cc6e3a9bc01db31bc2ed3996f6151daad73cd23f19687ffac3a0b9d72	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p25	partition	33554432	50a0cea5de78a61c5aeb6bd6ae4e665fb820dd0e3d5d5e6931538492f7f02844	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p38	partition	33554432	50a0cea5de78a61c5aeb6bd6ae4e665fb820dd0e3d5d5e6931538492f7f02844	stock RP0103	B0	stock-partition	proprietary	immutable boot/modem/coprocessor firmware; never write	no	read-only	no
+/dev/mmcblk0p2	partition	20971520	-	stock RP0103	B3	stock-partition	proprietary	export/debug data; retain as data, read-only, hash before use	no	read-only	no
+/dev/mmcblk0p3	partition	1048576	-	stock RP0103	B3	stock-partition	proprietary	NVRAM config; retain as data, read-only, hash before use	no	read-only	no
+/dev/mmcblk0p4	partition	67108864	-	stock RP0103	B3	stock-partition	proprietary	NVRAM data; retain as data, read-only, hash before use	no	read-only	no
+/dev/mmcblk0p5	partition	8388608	-	stock RP0103	B3	stock-partition	proprietary	protected calibration; retain as data, read-only, hash before use	no	read-only	no
+/dev/mmcblk0p6	partition	8388608	-	stock RP0103	B3	stock-partition	proprietary	protected calibration; retain as data, read-only, hash before use	no	read-only	no
+/dev/mmcblk0p11	partition	524288	-	stock RP0103	B3	stock-partition	proprietary	security config; retain as data, read-only, hash before use	no	read-only	no
+/dev/mmcblk0p13	partition	41943040	-	stock RP0103	B3	stock-partition	proprietary	NVRAM; retain as data, read-only, hash before use	no	read-only	no
+kernel/ccci	source	0	-	OpenWrt MT6990 overlay	B4	sources.lock	GPL-2.0	CCCI/DPMAIF/CCMNI overlay; GPL-2.0; pin commit	no	-	no
+kernel/dpmaif	source	0	-	OpenWrt MT6990 overlay	B4	sources.lock	GPL-2.0	DPMAIF overlay; GPL-2.0; pin commit	no	-	no
+kernel/ccmni	source	0	-	OpenWrt MT6990 overlay	B4	sources.lock	GPL-2.0	CCMNI overlay; GPL-2.0; pin commit	no	-	no
+kernel/hnat	source	0	-	OpenWrt MT6990 overlay	B4	sources.lock	GPL-2.0	vendor HNAT source if used; review license and maintenance	no	-	no

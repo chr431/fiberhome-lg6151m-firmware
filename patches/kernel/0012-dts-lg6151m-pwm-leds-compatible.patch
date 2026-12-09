@@ -1,0 +1,40 @@
+From: V5 <v5@localhost>
+Subject: [PATCH] arm64: dts: mediatek: lg6151m: fix the pwmleds compatible
+
+The stock boot DTB named the PWM LED node "mediatek,pwm-leds". No driver
+in 6.18 matches that string: the generic leds-pwm driver
+(CONFIG_LEDS_PWM=y) matches "pwm-leds", so /sys/devices/platform/pwmleds
+never bound and the DT's lcd-backlight child stayed dark
+(docs/reference/hardware-driver-gaps.md section 2, the LED row).
+
+The one-word fix is to say what the driver understands. The node's only
+child is the LCD backlight, which this case does not carry; the change is
+still made so the node binds and the channel is measurable, instead of a
+node that silently never exists.
+
+The front-panel indicators are not on this node: they are GPIO LEDs in
+the gpio_leds node (the four stock 5g_evb_* children plus the seven
+physically verified lg6851f: channels, pio 191/194-199) and bind through
+CONFIG_LEDS_GPIO, which is enabled in the V5 hwmon fragment in the same
+change as this patch.
+
+Measured on the device on 2026-11-17 (boot-g15): /sys/class/leds holds
+lg6851f:wifi, lg6851f:4g-good/fair/bad, lg6851f:5g-bad/fair/good, the
+four 5g_evb_* LEDs and lcd-backlight; each brightness file writes and
+reads back. Evidence:
+_local/evidence/2026-11-17-driver-closeout/led-bringup.txt.
+
+arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts | 2 +-
+ 1 file changed, 1 insertions(+), 1 deletions(-)
+
+--- a/arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts
+@@ -212,7 +212,7 @@
+ 
+ 	/* stock boot DTB lines 77-86: pwmleds */
+ 	pwmleds {
+-		compatible = "mediatek,pwm-leds";
++		compatible = "pwm-leds";
+ 
+ 		backlight {
+ 			label = "lcd-backlight";

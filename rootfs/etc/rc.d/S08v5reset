@@ -1,0 +1,104 @@
+#!/bin/sh
+# S08v5reset - perform a requested reset before anything reads an operator document.
+#
+# Why a boot step and not a command (ADR-0043): "restore the defaults" is one
+# act in two halves. The Reset key, or an operator over SSH, only stages a
+# request (v5reset request: a marker under /data/v5/run); the removal happens
+# here, on the next boot, before S15netid reads macs.conf and before any
+# service opens an operator document. A running owner can therefore never
+# write a document back between the removal and the reboot.
+#
+# Order: after S05v5logd (the boot log exists) and before S15netid (the first
+# reader of an operator document). With no marker it costs one shell.
+#
+# Every outcome returns 0: a reset that cannot finish must not cost the boot.
+# v5reset keeps its marker when a path fails, so the next boot resumes where
+# this one stopped; its lines go to the boot log either way.
+#
+# V5_RESET is the host test's: tests/unit/test_v5reset_script.py runs this
+# script with the repository's v5reset against its own /data.
+set -u
+
+LOG=${V5_LOG:-/tmp/v5-boot.log}
+RESET=${V5_RESET:-/usr/sbin/v5reset}
+KEYD=${V5_KEYD:-/usr/sbin/v5keyd}
+V5SLOT=${V5_V5SLOT:-/usr/sbin/v5slot}
+CMDLINE=${V5_PROC_CMDLINE:-/proc/cmdline}
+LED_ROOT=${V5_LED_ROOT:-/sys/class/leds}
+LED_DELAY=${V5_LED_DELAY:-0.2}
+REBOOT=${V5_REBOOT:-/sbin/reboot}
+
+# Physical LED channels (5g-bad is orange and 5g-fair is red in the DT).
+LED_5G_GREEN=lg6851f:5g-good
+LED_5G_AMBER=lg6851f:5g-bad
+LED_5G_RED=lg6851f:5g-fair
+LED_4G_GREEN=lg6851f:4g-good
+LED_4G_AMBER=lg6851f:4g-fair
+LED_4G_RED=lg6851f:4g-bad
+LED_WIFI=lg6851f:wifi
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$LOG" 2>/dev/null || true; }
+
+led_set() {
+    if [ -w "$LED_ROOT/$1/brightness" ]; then
+        printf '%s' "$2" > "$LED_ROOT/$1/brightness" 2>/dev/null || true
+    fi
+}
+
+# Blink front-panel LEDs 3 times so the operator knows the >= 5 s hold succeeded
+# and can release the key before the reboot/boot continues.
+led_flash_ack() {
+    case "$1" in
+        wps) _chs="$LED_5G_GREEN $LED_4G_GREEN" ;;
+        reset) _chs="$LED_5G_RED $LED_4G_RED" ;;
+        *) return 0 ;;
+    esac
+    for _c in "$LED_5G_GREEN" "$LED_5G_AMBER" "$LED_5G_RED" "$LED_4G_GREEN" "$LED_4G_AMBER" "$LED_4G_RED" "$LED_WIFI"; do
+        led_set "$_c" 0
+    done
+    for _n in 1 2 3; do
+        for _c in $_chs; do
+            led_set "$_c" 1
+        done
+        sleep "$LED_DELAY" 2>/dev/null || true
+        for _c in $_chs; do
+            led_set "$_c" 0
+        done
+        sleep "$LED_DELAY" 2>/dev/null || true
+    done
+}
+
+# Early physical recovery keys (ADR-0050 P1): costs 0 ms when unpressed.
+#   Reset key (pio 110) held >= 5 s at boot -> stage & execute factory reset now.
+#   WPS key   (pio 1)   held >= 5 s at boot -> switch to peer slot & reboot.
+if [ -x "$KEYD" ]; then
+    rc=0
+    "$KEYD" --boot-check >/dev/null 2>&1 || rc=$?
+    if [ "$rc" = "10" ] && [ -x "$RESET" ]; then
+        log "reset: physical Reset key held >= 5s at boot; staging factory reset"
+        if "$RESET" request --yes --by boot-key >>"$LOG" 2>&1; then
+            led_flash_ack reset
+        fi
+    elif [ "$rc" = "11" ] && [ -x "$V5SLOT" ]; then
+        peer=""
+        case " $(cat "$CMDLINE" 2>/dev/null) " in
+            *" bootslot=a "*) peer=b ;;
+            *" bootslot=b "*) peer=a ;;
+        esac
+        if [ -n "$peer" ]; then
+            log "reset: physical WPS key held >= 5s at boot; switching to slot $peer"
+            if "$V5SLOT" switch "$peer" --yes >>"$LOG" 2>&1; then
+                led_flash_ack wps
+                sync
+                "$REBOOT" -f 2>/dev/null || reboot -f 2>/dev/null || true
+            fi
+        fi
+    fi
+fi
+
+if [ ! -x "$RESET" ]; then
+    log "reset: no $RESET in this image; nothing done"
+    exit 0
+fi
+out=$("$RESET" boot 2>&1)
+[ -z "$out" ] || printf '%s\n' "$out" >> "$LOG" 2>/dev/null
+exit 0

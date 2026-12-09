@@ -1,0 +1,51 @@
+# v5.reset.paths.v1 - what a reset removes under /data, and what it leaves.
+#
+# Owner: docs/adr/0043-reset-key.md (the decision). The list is this file:
+# v5reset reads it, tests/unit/test_reset_paths.py keeps it equal to the
+# set of persisted paths the image's own code names, and nothing else may
+# decide what a reset touches.
+#
+# Columns:
+#   action  remove | keep
+#   path    one path under /data, never /data itself
+#   mode    a directory that is removed: 0755 | 0700, the mode it is left
+#           with; "-" for a file and for every keep row
+#   owner   the component that reads or writes the path
+#   holds   what is in it
+#
+# A remove row that names a directory has its CONTENTS removed and is left in
+# place with `mode`, created when absent - so no owner has to know how to make
+# its own directory. A file row removes the file. The list is an allowlist of
+# removal: a path no row names survives, whatever a later component puts there.
+# The keep rows remove nothing; they are the other half of the inventory, and
+# the test fails when a path has neither.
+#
+# Removed: what the operator set, what was issued to them, and what records
+# their devices. Each owner regenerates its default when the file is absent -
+# the same path as a first boot.
+action	path	mode	owner	holds
+remove	v5/etc	0755	the control plane	every operator document: wifi, dhcp, qos, wan, modem, ports, uplink.conf, macs.conf, ssh.conf, network.conf, the modem's env and backups of the lot
+remove	v5/secrets	0700	the plane's owners	the WiFi passphrases, the GUI credential record and the GUI's key pair
+remove	v5/plugins	0700	v5uplink (ADR-0054)	the operator's plugin packages
+remove	v5/dropbear	0700	S40ssh	the SSH host keys; S40ssh makes new ones
+remove	v5/stats	0755	v5statsd	the per-device traffic history
+remove	v5/dnsmasq.leases	-	dnsmasq	the clients' leases
+# Kept: the partitions' state, the chain's own records, and the evidence.
+keep	v5/update	-	the update chain (ADR-0025)	the floor, a pending job, the staged bundle
+keep	v5/rollback	-	the update chain	the restore pair (storage class rollback)
+keep	v5/run	-	the image's services	pid files, this reset's own request marker, and a drill's boot-hang request (rcS)
+keep	v5/logs	-	v5logd	the system's evidence: the log sinks, the boot log, the kernel rings
+keep	v5/crash	-	S05v5logd	the kernel's own records: panic dumps and console tails (the pstore copies, a storage class of their own since 2026-12-02)
+keep	v5/incidents.tsv	-	v5health	the incident ledger
+keep	v5/dnsmasq.conf	-	v5dhcp, rendered by S35lan	the resolver's config, rendered from the model at every boot
+keep	v5/dnsmasq.d	-	v5modemd, S35lan	the upstream servers, rendered at boot and at every dial
+keep	v5/storage.pin	-	v5disk	the pin list (ADR-0017)
+keep	v5/cfg	-	v5cfg	the versioned document store's directory
+keep	v5/state	-	v5netd	the network plane's own state
+# Kept: staging from the bring-up generations, where a lab box keeps the
+# fallback implementations (V5_DAEMONS / V5_*_IMPL). Not operator documents.
+keep	v5/bin	-	the staged binaries	fallback executables
+keep	v5/stage	-	the staged binaries	fallback executables and their libraries
+keep	v5/modules	-	the staged binaries	fallback kernel modules
+keep	v5/modem	-	v5modem-up.sh	the modem's fallback file service and its records
+keep	v5/firmware	-	the staged binaries	fallback firmware files

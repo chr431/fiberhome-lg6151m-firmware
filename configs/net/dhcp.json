@@ -1,0 +1,99 @@
+{
+  "schema": "v5.dhcp.v1",
+  "domain": "lan",
+  "interfaces": [
+    "br-lan",
+    "br-guest"
+  ],
+  "bind_mode": "dynamic",
+  "pools": [
+    {
+      "name": "lan",
+      "interface": "br-lan",
+      "network": "192.168.9.0",
+      "prefix": 24,
+      "range_start": "192.168.9.100",
+      "range_end": "192.168.9.200",
+      "lease_time": "12h",
+      "gateway": "192.168.9.1",
+      "dns": [
+        "192.168.9.1"
+      ],
+      "domain": "lan"
+    },
+    {
+      "name": "guest",
+      "interface": "br-guest",
+      "network": "192.168.10.0",
+      "prefix": 24,
+      "range_start": "192.168.10.100",
+      "range_end": "192.168.10.200",
+      "lease_time": "2h",
+      "gateway": "192.168.10.1",
+      "dns": [
+        "192.168.10.1"
+      ],
+      "domain": "guest"
+    },
+    {
+      "name": "lan6",
+      "family": "ipv6",
+      "interface": "br-lan",
+      "network": "fd00:9::",
+      "prefix": 64,
+      "mode": "ra-stateless",
+      "lease_time": "12h",
+      "ra_lifetime": 1800,
+      "dns": [
+        "fd00:9::1"
+      ]
+    },
+    {
+      "name": "guest6",
+      "family": "ipv6",
+      "interface": "br-guest",
+      "network": "fd00:10::",
+      "prefix": 64,
+      "mode": "ra-stateless",
+      "lease_time": "2h",
+      "ra_lifetime": 1800,
+      "dns": [
+        "fd00:10::1"
+      ]
+    }
+  ],
+  "static_leases": [
+    {
+      "mac": "02-00-00-00-00-01",
+      "ip": "192.168.9.10",
+      "hostname": "pc-lab",
+      "pool": "lan"
+    },
+    {
+      "mac": "02-00-00-00-00-02",
+      "ip": "192.168.9.11",
+      "hostname": "nas"
+    }
+  ],
+  "upstream": [
+    {
+      "address": "223.5.5.5"
+    },
+    {
+      "address": "119.29.29.29"
+    }
+  ],
+  "options": {
+    "all_servers": true,
+    "authoritative": true,
+    "log_dhcp": true,
+    "cache_size": 2000,
+    "domain_needed": true,
+    "bogus_priv": true,
+    "no_resolv": true
+  },
+  "lease_file": "/data/v5/dnsmasq.leases",
+  "pid_file": "/data/v5/run/dnsmasq.pid",
+  "conf_dir": "/data/v5/dnsmasq.d",
+  "dnsmasq_path": "/usr/sbin/dnsmasq"
+}

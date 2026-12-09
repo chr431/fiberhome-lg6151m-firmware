@@ -1,0 +1,4 @@
+#!/bin/sh
+# V5 kernel init entry. The lab DTB uses init=/init; keep this shim so the
+# rootfs is independent of whether the bootloader passes /init or /etc/preinit.
+exec /sbin/init

@@ -1,0 +1,165 @@
+#!/bin/sh
+# S98v5boot - boot-success handshake: clear the active slot's TRY after a
+# completed boot (ADR-0014 for one slot, ADR-0050 for both).
+#
+# Why this exists: Preloader increments the active slot's TRY byte on every
+# boot of it (p1@2061 for A, p1@2066 for B) and gives the slot up at the
+# fourth, falling back to the peer. Measured on 2026-11-11: the byte was 0x04
+# at the start of a boot whose image was good, the slot was lost, and the
+# vendor side demoted A (0e 00 ... 0f 00 ...). Nothing in V5 cleared the
+# counter, so a handful of boots was enough to lose the slot. The incident and
+# the measurement are in docs/investigations/ab-slot-vendor-overwrite.md.
+#
+# What it does, from whichever slot the box booted (`bootslot=a|b` on the
+# command line):
+#   1. records an automatic fallback (the peer's TRY left at 4 or more by
+#      Preloader) in /run/v5/slot.fallback, for v5state / v5ctl / v5webd;
+#   2. buries a pending A/B job whose slot is not this one: its trial
+#      returned by itself - v5trial's deadline, the watchdog, the panic
+#      budget, the WPS key, Preloader's fourth TRY - and the file would block
+#      the next apply and tempt a commit for a version that is not running;
+#   3. clears the active slot's TRY byte and reads it back - unless this slot
+#      is still in an uncommitted trial, when the clear waits for
+#      `v5slot commit` / `v5update commit`.
+#
+# It is the last service in rcS, so reaching this line means our rootfs booted
+# through the whole service list; a rootfs that cannot boot never gets here
+# and Preloader still retries the slot.
+#
+# Gates, mirroring tools/devkit/p26_gate.py (the host-side verifier of the same
+# invariant):
+#   1. the rcS anchor exists            /etc/init.d/rcS
+#   2. toor exists in passwd and shadow
+#   3. the S98 entry exists             /etc/rc.d/S98v5boot
+#   4. the vendor done-marker is absent /etc/rc.d/S99zmtk_boot_done
+# plus: bootslot=a|b is on the command line (fail closed when neither is)
+# and /dev/mmcblk0p1 exists. Any failure logs and exits 0: a boot-control
+# fault must not take the management channel down.
+#
+# One fact, one place: the four conditions above are the device-side copy of
+# the gate in tools/devkit/p26_gate.py; changing one without the other is a
+# defect, and the unit test checks that both sets agree.
+set -u
+
+LOG=${V5_LOG:-/tmp/v5-boot.log}
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$LOG" 2>/dev/null || true; }
+
+# The late ring has the drivers that came up after S05 (WiFi, modem, USB).
+# Keep it separate from the early snapshot rather than overwriting it.
+if [ -d /data/v5/logs ]; then
+    klog=/data/v5/logs/dmesg.late.log
+    if [ -s "$klog" ]; then
+        for r in 4 3 2 1; do
+            [ -e "$klog.$r" ] && mv -f "$klog.$r" "$klog.$((r + 1))" 2>/dev/null || true
+        done
+        mv -f "$klog" "$klog.1" 2>/dev/null || true
+    fi
+    dmesg > "$klog" 2>/dev/null || true
+    size=$(wc -c < "$klog.1" 2>/dev/null || echo 0)
+    if [ "${size:-0}" -gt 524288 ] 2>/dev/null; then
+        tail -c 524288 "$klog.1" > "$klog.1.tmp" 2>/dev/null && mv -f "$klog.1.tmp" "$klog.1" || true
+    fi
+fi
+
+P1=/dev/mmcblk0p1
+TRIAL_FILE=/data/v5/update/trial
+PENDING_FILE=/data/v5/update/pending
+
+gate_fail() { log "bootdone: skip $*"; exit 0; }
+
+# --- the box's own reset ----------------------------------------------------
+# A completed boot is the only place that arms the kernel's panic-on-hang
+# policy, and the placement is the safety argument (ADR-0042): every boot that
+# does not reach this line spends one of Preloader's four retries, and after
+# four Preloader switches to the peer slot. Reaching S98 with the gates passed
+# means our rootfs completed rcS.
+arm_recovery() {
+    echo 120 > /proc/sys/kernel/hung_task_timeout_secs 2>/dev/null || true
+    echo 1 > /proc/sys/kernel/hung_task_panic 2>/dev/null || true
+    echo 1 > /proc/sys/kernel/softlockup_panic 2>/dev/null || true
+    echo 1 > /proc/sys/kernel/hardlockup_panic 2>/dev/null || true
+    log "bootdone: reset on hang armed (hung_task=120s soft/hard lockup)"
+}
+
+[ -f /etc/init.d/rcS ] || gate_fail "no rcS anchor"
+grep -q '^toor:' /etc/passwd 2>/dev/null || gate_fail "toor not in passwd"
+grep -q '^toor:' /etc/shadow 2>/dev/null || gate_fail "toor not in shadow"
+[ -e /etc/rc.d/S98v5boot ] || gate_fail "no S98 entry"
+[ -e /etc/rc.d/S99zmtk_boot_done ] && gate_fail "vendor done-marker present"
+SLOT=""
+case " $(cat /proc/cmdline 2>/dev/null) " in
+    *" bootslot=a "*) SLOT=a; PEER=b; TRY_OFFSET=2061; PEER_OFFSET=2066 ;;
+    *" bootslot=b "*) SLOT=b; PEER=a; TRY_OFFSET=2066; PEER_OFFSET=2061 ;;
+esac
+[ -n "$SLOT" ] || gate_fail "no bootslot=a|b in cmdline"
+[ -b "$P1" ] || gate_fail "$P1 missing"
+
+arm_recovery
+
+mkdir -p /run/v5 2>/dev/null || true
+printf '%s\n' "$SLOT" > /run/v5/slot.active 2>/dev/null || true
+
+# Detect automatic Preloader fallback: Preloader leaves the failed peer's TRY
+# byte >= 4 untouched when switching slots (ADR-0050). Preserve peer TRY so
+# Preloader's double-failure guard stays armed and publish the signal for
+# v5state / v5ctl / v5webd.
+peer_try=$(dd if="$P1" bs=1 skip="$PEER_OFFSET" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
+peer_dec=$(printf '%d' "0x${peer_try:-00}" 2>/dev/null || echo 0)
+if [ "${peer_dec:-0}" -ge 4 ] 2>/dev/null; then
+    printf '%s\n' "$PEER" > /run/v5/slot.fallback 2>/dev/null || true
+    log "bootdone: fallback from slot $PEER (peer_try=0x$peer_try)"
+else
+    printf 'none\n' > /run/v5/slot.fallback 2>/dev/null || true
+fi
+
+# Bury a pending A/B job whose slot is not this one. Its trial returned by
+# itself and left the file behind; the next apply would be refused on it, and
+# `v5update commit` off the job's slot would raise the floor for a version
+# that is not running (ADR-0050 audit, 2026-12-02). The job's trial file goes
+# with it; a legacy two-phase job carries no target_slot and is not ours.
+if [ -f "$PENDING_FILE" ]; then
+    job_slot=$(sed -n 's/^target_slot=//p' "$PENDING_FILE" 2>/dev/null | head -1)
+    if [ -n "$job_slot" ] && [ "$job_slot" != "$SLOT" ] \
+        && grep -q '^mode=ab-apply$' "$PENDING_FILE" 2>/dev/null; then
+        log "bootdone: pending job of slot $job_slot is not running; burying it"
+        if [ -f "$TRIAL_FILE" ] \
+            && [ "$(sed -n 's/^slot=//p' "$TRIAL_FILE" 2>/dev/null | head -1)" = "$job_slot" ]; then
+            rm -f "$TRIAL_FILE"
+        fi
+        rm -f "$PENDING_FILE"
+        sync
+    fi
+fi
+
+# Trial-or-Rollback hook (ADR-0050 Stage 2): if this slot is under an
+# uncommitted trial, do not clear TRY here; v5slot commit / v5update commit
+# clears TRY after operator verification.
+if [ -f "$TRIAL_FILE" ]; then
+    trial_slot=$(sed -n 's/^slot=//p' "$TRIAL_FILE" 2>/dev/null | head -1)
+    if [ "$trial_slot" = "$SLOT" ]; then
+        log "bootdone: slot $SLOT in trial; deferring TRY clear to commit"
+        exit 0
+    fi
+fi
+
+active_try=$(dd if="$P1" bs=1 skip="$TRY_OFFSET" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
+if [ "$active_try" = "00" ]; then
+    log "bootdone: TRY_$SLOT already clear"
+    exit 0
+fi
+
+# Clear ONLY the active slot's TRY byte (1 byte at 2061 for a, 2066 for b),
+# preserving both priorities and the peer slot's TRY byte (ADR-0050).
+printf '\000' > /run/v5/bootctrl-try.bin 2>/dev/null \
+    || gate_fail "cannot stage bootctrl byte"
+dd if=/run/v5/bootctrl-try.bin of="$P1" bs=1 seek="$TRY_OFFSET" count=1 conv=notrunc 2>/dev/null \
+    || gate_fail "bootctrl write failed"
+sync
+readback=$(dd if="$P1" bs=1 skip="$TRY_OFFSET" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
+if [ "$readback" != "00" ]; then
+    log "bootdone: FAIL readback TRY_$SLOT=$readback"
+    exit 0
+fi
+full=$(dd if="$P1" bs=1 skip=2060 count=10 2>/dev/null | hexdump -v -e '10/1 "%02x"')
+log "bootdone: TRY_$SLOT cleared (was $active_try), slot $SLOT, bootctrl=$full"
+exit 0

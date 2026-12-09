@@ -1,0 +1,37 @@
+#!/bin/sh
+# V5 shutdown action: init runs this for ::shutdown (inittab) when the box is
+# asked to stop, before anything is unmounted.
+#
+# It leaves a marker, then does what the table used to do itself. The boot
+# that follows reads the marker (S05v5logd) and knows the last one ended in
+# order; a boot that finds none, and no other word, was ended by a panic, a
+# reset, a power cut or a forced reboot - and says so, which nothing on the
+# box could before 2026-12-05. The update chain, the reset key, v5trial and
+# the panic budget reboot with -f, past init, so this never runs for them:
+# they leave their own word, and S05v5logd reads those too.
+#
+# Best effort, like everything rcS runs: a /data that cannot hold the marker
+# (not mounted, read-only, full) must not stop the unmount behind it. The
+# marker is written whole or not at all - a half one is no word at all.
+#
+# V5_* defaults are the box's paths; a host test points them at a venue
+# (tests/unit/test_shutdown_marker.py).
+set -u
+DATA_RUN=${V5_DATA_RUN:-/data/v5/run}
+MARKER=${V5_REBOOT_REQUESTED:-$DATA_RUN/reboot.requested}
+UMOUNT=${V5_UMOUNT:-/bin/umount}
+BOOT_ID_FILE=${V5_BOOT_ID:-/proc/sys/kernel/random/boot_id}
+UPTIME=${V5_UPTIME:-/proc/uptime}
+
+if mkdir -p "$DATA_RUN" 2>/dev/null; then
+    if printf 'boot_id=%s\nuptime_s=%s\n' \
+            "$(cat "$BOOT_ID_FILE" 2>/dev/null || echo unknown)" \
+            "$(cut -d. -f1 "$UPTIME" 2>/dev/null || echo 0)" \
+            > "$MARKER.tmp" 2>/dev/null; then
+        sync 2>/dev/null || true
+        mv -f "$MARKER.tmp" "$MARKER" 2>/dev/null || rm -f "$MARKER.tmp" 2>/dev/null
+    else
+        rm -f "$MARKER.tmp" 2>/dev/null
+    fi
+fi
+exec "$UMOUNT" -a -r

@@ -1,0 +1,3 @@
+#!/bin/sh
+# V5 kernel init entry compatible with the stock cmdline init=/etc/preinit.
+exec /sbin/init

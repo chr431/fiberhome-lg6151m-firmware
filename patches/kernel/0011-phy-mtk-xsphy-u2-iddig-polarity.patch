@@ -1,0 +1,50 @@
+From: V5 <v5@localhost>
+Subject: [PATCH] phy: mtk-xsphy: the U2 IDDIG polarity is inverted for the MT6990
+
+u2_phy_instance_set_mode() programmes XSP_U2PHYDTM1 for the port role, and on
+this silicon the RG_IDDIG bit means 1 = host and 0 = device. The vendor 5.15
+xsphy writes FORCE_IDDIG|~RG_IDDIG for PHY_MODE_USB_DEVICE and
+FORCE_IDDIG|RG_IDDIG for PHY_MODE_USB_HOST (read out of the vendor Image,
+mtk_phy_set_mode), and the vendor mtu3 ssusb_set_force_mode carries the same
+polarity for the IPPC-side U2 CTRL0 copy of the same two bits.
+
+The arms below had the two swapped, so a gadget-only boot calling
+phy_set_mode(PHY_MODE_USB_DEVICE) told the U2 PHY "host": the controller
+asserted soft-connect, the D+ pull-up never reached the connector, and no
+host on any cable enumerated anything - measured twice against a slot-B
+vendor control boot that enumerates the same port through the same cable
+(docs/investigations/usb-capability.md E13).
+
+ drivers/phy/mediatek/phy-mtk-xsphy.c | 18 ++++++++++++++----
+ 1 file changed, 14 insertions(+), 4 deletions(-)
+
+--- a/drivers/phy/mediatek/phy-mtk-xsphy.c
++++ b/drivers/phy/mediatek/phy-mtk-xsphy.c
+@@ -313,13 +313,24 @@
+ 
+ 	tmp = readl(inst->port_base + XSP_U2PHYDTM1);
+ 	switch (mode) {
++	/*
++	 * IDDIG polarity on this IP (measured, 2026-11-16): RG_IDDIG bit 1
++	 * reads 1 = host and 0 = device. The vendor 5.15 xsphy writes
++	 * FORCE_IDDIG|~RG_IDDIG for device and FORCE_IDDIG|RG_IDDIG for host
++	 * (read out of the vendor Image, mtk_phy_set_mode), and its mtu3
++	 * ssusb_set_force_mode carries the same polarity. The arms below had
++	 * the two swapped, so a gadget-only boot told the U2 PHY "host" and
++	 * the pull-up never reached the connector - measured: with the swap
++	 * the port enumerates on a host, without it the same cable and host
++	 * see nothing (docs/investigations/usb-capability.md E13).
++	 */
+ 	case PHY_MODE_USB_DEVICE:
+-		tmp |= P2D_FORCE_IDDIG | P2D_RG_IDDIG;
+-		break;
+-	case PHY_MODE_USB_HOST:
+ 		tmp |= P2D_FORCE_IDDIG;
+ 		tmp &= ~P2D_RG_IDDIG;
+ 		break;
++	case PHY_MODE_USB_HOST:
++		tmp |= P2D_FORCE_IDDIG | P2D_RG_IDDIG;
++		break;
+ 	case PHY_MODE_USB_OTG:
+ 		tmp &= ~(P2D_FORCE_IDDIG | P2D_RG_IDDIG);
+ 		break;

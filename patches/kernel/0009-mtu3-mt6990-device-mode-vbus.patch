@@ -1,0 +1,179 @@
+From: V5 <v5@localhost>
+Subject: [PATCH] usb: mtu3: program device mode in a gadget-only build
+
+mtu3_plat.c overrides dr_mode from the build config: with
+CONFIG_USB_MTU3_GADGET=y and CONFIG_USB_MTU3_HOST unset, the mode is
+USB_DR_MODE_PERIPHERAL whatever the DT says. Measured on this board - two
+builds, one whose node said "peripheral" and one whose node said "otg", both
+logged "dr_mode: 2" (USB_DR_MODE_PERIPHERAL) - so the DT property is inert
+here.
+
+The OTG case is what registers the role switch and calls
+switch_port_to_device(), which is the only place this board's device-mode
+requirements are programmed. With it compiled out, /sys/class/usb_role stays
+empty, ssusb_set_mode() returns before touching the controller, and the UDC
+sits at "not attached" while the gadget's pull-up goes nowhere (the alpha.22
+boot, docs/investigations/usb-capability.md E11).
+
+Those requirements are: every PHY in peripheral mode, and the controller told
+VBUS is present - the board has no usable VBUS-valid pin in device mode, which
+is what mediatek,force-vbus selects. Move them into
+ssusb_device_mode_program() in mtu3_core.c, the file a gadget-only build links
+(mtu3_dr.c is linked only for CONFIG_USB_MTU3_DUAL_ROLE; the first build of
+this patch failed with an undefined reference because it lived there), and call
+it from mtu3_device_enable(), which every device-mode start runs. The
+dual-role build keeps its own call in switch_port_to_device().
+
+The same patch records the mtu3 state alpha.22's p25 carried without a patch
+file: the MT6990 clk-mgr host-to-device sequence and the
+mediatek,original-qmu-gpd override. (The base tree already carries
+mtu3_device_enable() with external linkage, so no hunk is needed for that.)
+Its QMU GPD rationale is a hypothesis from that night, not a measurement, and
+no behaviour of it changes here.
+
+ drivers/usb/mtu3/mtu3.h      | 1 +
+ drivers/usb/mtu3/mtu3_dr.c   | 21 +--------------------
+ drivers/usb/mtu3/mtu3_core.c | 64 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 66 insertions(+), 20 deletions(-)
+
+--- a/drivers/usb/mtu3/mtu3.h
++++ b/drivers/usb/mtu3/mtu3.h
+@@ -415,6 +415,7 @@
+ }
+ 
+ int ssusb_check_clocks(struct ssusb_mtk *ssusb, u32 ex_clks);
++void ssusb_device_mode_program(struct ssusb_mtk *ssusb);
+ struct usb_request *mtu3_alloc_request(struct usb_ep *ep, gfp_t gfp_flags);
+ void mtu3_free_request(struct usb_ep *ep, struct usb_request *req);
+ void mtu3_req_complete(struct mtu3_ep *mep,
+--- a/drivers/usb/mtu3/mtu3_dr.c
++++ b/drivers/usb/mtu3/mtu3_dr.c
+@@ -89,8 +89,6 @@
+ static void switch_port_to_device(struct ssusb_mtk *ssusb)
+ {
+ 	u32 check_clk = 0;
+-	u32 value;
+-	unsigned int i;
+ 
+ 	dev_dbg(ssusb->dev, "%s\n", __func__);
+ 
+@@ -103,24 +101,7 @@
+ 
+ 	ssusb_check_clocks(ssusb, check_clk);
+ 
+-	/*
+-	 * The MT6990 board has no usable VBUS-valid pin in device mode.
+-	 * Match the vendor MTU3 sequence selected by mediatek,force-vbus:
+-	 * put every PHY into peripheral mode and make the device controller
+-	 * see VBUS before mtu3_start() asserts the gadget pull-up.
+-	 */
+-	for (i = 0; i < ssusb->num_phys; i++) {
+-		phy_set_mode(ssusb->phys[i], PHY_MODE_USB_DEVICE);
+-	}
+-
+-	if (device_property_read_bool(ssusb->dev, "mediatek,force-vbus")) {
+-		value = mtu3_readl(ssusb->ippc_base, SSUSB_U2_CTRL(0));
+-		value &= ~SSUSB_U2_PORT_OTG_SEL;
+-		mtu3_writel(ssusb->ippc_base, SSUSB_U2_CTRL(0), value);
+-
+-		mtu3_setbits(ssusb->mac_base, U3D_MISC_CTRL,
+-			      VBUS_FRC_EN | VBUS_ON);
+-	}
++	ssusb_device_mode_program(ssusb);
+ }
+ 
+ static void mt6990_clk_mgr_port_off(struct ssusb_mtk *ssusb)
+--- a/drivers/usb/mtu3/mtu3_core.c
++++ b/drivers/usb/mtu3/mtu3_core.c
+@@ -13,6 +13,7 @@
+ #include <linux/module.h>
+ #include <linux/of_address.h>
+ #include <linux/of_irq.h>
++#include <linux/phy/phy.h>
+ #include <linux/platform_device.h>
+ 
+ #include "mtu3.h"
+@@ -92,6 +93,50 @@
+ 	dev_dbg(mtu->dev, "SOFTCONN = %d\n", !!enable);
+ }
+ 
++/*
++ * Device-mode port setup the MT6990 board needs. The PHYs must be told they are
++ * in peripheral mode, and with no usable VBUS-valid pin the controller has to be
++ * told VBUS is present, which is what mediatek,force-vbus selects.
++ *
++ * This used to live in switch_port_to_device(), which a gadget-only build never
++ * reaches: mtu3_plat.c overrides dr_mode from the config, so the OTG case - and
++ * with it the role switch - is compiled out.
++ */
++void ssusb_device_mode_program(struct ssusb_mtk *ssusb)
++{
++	unsigned int i;
++	u32 value;
++
++	for (i = 0; i < ssusb->num_phys; i++)
++		phy_set_mode(ssusb->phys[i], PHY_MODE_USB_DEVICE);
++
++	/*
++	 * The board has no ID pin: the Type-C port controller never answers
++	 * (the HD3SS3220 at i2c-4 0x47 times out on the vendor kernel too,
++	 * usb-capability.md E12), so the U2 port's role must be forced or the
++	 * pull-up never reaches the connector. The vendor's switch to device
++	 * writes U2 CTRL0 with FORCE_IDDIG set and RG_IDDIG clear - the
++	 * opposite polarity of upstream's mtu3_dr.c - read out of the vendor
++	 * Image (ssusb_set_force_mode, 5.15.134). Measured 2026-11-16: a
++	 * slot-B vendor boot enumerates on a host through this port; the
++	 * gadget-only build without these bits shows nothing on the same
++	 * cable and the same host.
++	 */
++	value = mtu3_readl(ssusb->ippc_base, SSUSB_U2_CTRL(0));
++	value &= ~SSUSB_U2_PORT_RG_IDDIG;
++	value |= SSUSB_U2_PORT_FORCE_IDDIG;
++	mtu3_writel(ssusb->ippc_base, SSUSB_U2_CTRL(0), value);
++
++	if (device_property_read_bool(ssusb->dev, "mediatek,force-vbus")) {
++		value = mtu3_readl(ssusb->ippc_base, SSUSB_U2_CTRL(0));
++		value &= ~SSUSB_U2_PORT_OTG_SEL;
++		mtu3_writel(ssusb->ippc_base, SSUSB_U2_CTRL(0), value);
++
++		mtu3_setbits(ssusb->mac_base, U3D_MISC_CTRL,
++			     VBUS_FRC_EN | VBUS_ON);
++	}
++}
++
+ /* only port0 of U2/U3 supports device mode */
+ int mtu3_device_enable(struct mtu3 *mtu)
+ {
+@@ -117,6 +162,13 @@
+ 				     SSUSB_U3_PORT_DUAL_MODE);
+ 	}
+ 
++	/*
++	 * A gadget-only build never runs the OTG path, so program the board's
++	 * device-mode requirements (PHY mode, forced VBUS) here as well.
++	 */
++	if (mtu->ssusb->dr_mode != USB_DR_MODE_OTG)
++		ssusb_device_mode_program(mtu->ssusb);
++
+ 	return ssusb_check_clocks(mtu->ssusb, check_clk);
+ }
+ 
+@@ -359,6 +411,18 @@
+ 
+ 	mtu3_dev_power_on(mtu);
+ 	mtu3_csr_init(mtu);
++	/*
++	 * mtu3_csr_init() clears the forced-VBUS bits "vbus detected by HW",
++	 * and this board has no usable VBUS-valid pin in device mode, so the
++	 * MAC would sit without a session and never assert its pull-up. The
++	 * alpha.23 USB round measured exactly that: the register readback
++	 * showed the bits gone after every gadget start, and writing them
++	 * back by hand flipped the UDC from 'not attached' to 'configured'
++	 * with the host enumerating. Re-apply the device-mode programme
++	 * after csr_init, on every start.
++	 */
++	if (mtu->ssusb->dr_mode != USB_DR_MODE_OTG)
++		ssusb_device_mode_program(mtu->ssusb);
+ 	mtu3_set_speed(mtu, mtu->speed);
+ 
+ 	/* Initialize the default interrupts */

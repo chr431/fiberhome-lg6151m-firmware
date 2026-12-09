@@ -1,0 +1,43 @@
+From: V5 source-built WiFi <build@local>
+Subject: [PATCH] wifi: mt76: mt7996: drop global beacon_int_min_gcd on ADHOC combinations
+
+Linux 6.18.44 declares ADHOC/IBSS in if_limits_global and sets
+.beacon_int_min_gcd = 100 on both if_comb_global and
+if_comb_global_7992. cfg80211 rejects that combination in
+wiphy_verify_iface_combinations(), so wiphy registration returns -EINVAL.
+Delete only those two assignment lines. ADHOC limits and the per-radio
+AP/MESH/STA-only if_comb assignment remain unchanged.
+
+Provenance:
+- Linux 6.18.44 source:
+  https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/plain/drivers/net/wireless/mediatek/mt76/mt7996/init.c?h=v6.18.44
+- Current upstream source (two global assignments absent, if_comb present):
+  https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/drivers/net/wireless/mediatek/mt76/mt7996/init.c
+- cfg80211 rule:
+  https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=56271da29c52adb67a9e59117cfdc5a2c4902a07
+- Upstream mt7996 fix discussion:
+  https://lore.kernel.org/all/20260702071647.667539-1-jtornosm@redhat.com/
+  https://lore.kernel.org/all/20260702134259.1052418-1-jtornosm@redhat.com/
+- V5 boundary: docs/adr/0012-source-built-implementation-boundary.md
+
+This patch supersedes the older ADHOC-limit deletion proposal for 6.12.
+It is a source-only text patch; no module or vendor artifact is included.
+
+--- a/drivers/net/wireless/mediatek/mt76/mt7996/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7996/init.c
+@@ -34,7 +34,6 @@ static const struct ieee80211_iface_combination if_comb_global = {
+ 			       BIT(NL80211_CHAN_WIDTH_40) |
+ 			       BIT(NL80211_CHAN_WIDTH_80) |
+ 			       BIT(NL80211_CHAN_WIDTH_160),
+-	.beacon_int_min_gcd = 100,
+ };
+ 
+ static const struct ieee80211_iface_combination if_comb_global_7992 = {
+@@ -47,7 +46,6 @@ static const struct ieee80211_iface_combination if_comb_global_7992 = {
+ 			       BIT(NL80211_CHAN_WIDTH_40) |
+ 			       BIT(NL80211_CHAN_WIDTH_80) |
+ 			       BIT(NL80211_CHAN_WIDTH_160),
+-	.beacon_int_min_gcd = 100,
+ };
+ 
+ static const struct ieee80211_iface_limit if_limits[] = {

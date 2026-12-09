@@ -1,0 +1,55 @@
+# Recorded CCCI file-service exchanges, 37 of them.
+# source: _local/evidence/2026-11-13-ccci-daemons/a18-dev5-vendor-fsd.log
+# 5 record(s) the capture cut off, left out.
+# Request elements are s:<utf-16 text>, u:<word>, h:<hex> or P:<n>, a
+# pattern of n bytes standing in for content this repository may not
+# carry. 'expect' is count:lengths:words per reply frame, with ';' between
+# frames: a four-byte element contributes its signed word, and an eight-byte one
+# contributes both of them joined by '/'. That pair is a statement about the
+# service - the map of the steps that ran and the status beside it - and so is
+# the four-byte element that follows it, the modem's own cached timestamp
+# echoed back; the replayer compares both. Leaving the pair out is how a daemon
+# that echoed the request's step map on a *failed* read replayed clean four
+# times while the modem asserted on every boot. The nine rows whose reply has an
+# eight-byte element carry the pair the vendor's own bytes show: the request's
+# map and a zero status when the step ran (25/0, 29/0), 0/-9 when it failed, and
+# 53/0 for the one composite write (its request carries 0xb5, a bit the daemon
+# never echoes back). Replay it with fsd_replay.py --fixture --replay.
+op	request	expect
+0x1001	z1:Z:\nv_boot_trace u:66560	0xffff1001:1:4:1
+0x1001	z1:X:\nv_config u:1280	0xffff1001:1:4:-9
+0x1001	z1:X:\nv_mini_dump u:66560	0xffff1001:1:4:2
+0x1009	u:1	0xffff1009:2:4,4:0,1665503
+0x1002	u:1 u:0 u:2	0xffff1002:1:4:1665503
+0x1005	u:1	0xffff1005:1:4:0
+0x1009	u:2	0xffff1009:2:4,4:0,658507
+0x1002	u:2 u:0 u:2	0xffff1002:1:4:658507
+0x1004	u:2 P:74 u:74	0xffff1004:2:4,4:0,74
+0x1005	u:2	0xffff1005:1:4:0
+0x1001	z1:Z:\nv_boot_trace u:66560	0xffff1001:1:4:1
+0x1001	z1:Z:\FATF4890F93.log u:1280	0xffff1001:1:4:-9
+0x1001	z1:X:\nv_mini_dump u:66560	0xffff1001:1:4:2
+0x1009	u:1	0xffff1009:2:4,4:0,1666388
+0x1002	u:1 u:0 u:2	0xffff1002:1:4:1666388
+0x1004	u:1 P:412 u:412	0xffff1004:2:4,4:0,412
+0x1005	u:1	0xffff1005:1:4:0
+0x1009	u:2	0xffff1009:2:4,4:0,658581
+0x1002	u:2 u:0 u:2	0xffff1002:1:4:658581
+0x1004	u:2 P:157 u:157	0xffff1004:2:4,4:0,157
+0x1005	u:2	0xffff1005:1:4:0
+0x1001	z1:Z:\nv_boot_trace u:66560	0xffff1001:1:4:1
+0x1001	z1:Z:\NVRAM u:2304	0xffff1001:1:4:2
+0x1005	u:2	0xffff1005:1:4:0
+0x1022	z1:X:\DEV_INFO h:19000000000000000000000000070000e865332400000000000000004067332410000000ec653324	0xffff1022:4:8,4,4,16:25/0,607348200,16,-
+0x1022	z1:X:\MTBT_000 h:1d00000000000000000000000007000008653324a0000000000000001462cb272c0000000c653324	0xffff1022:4:8,4,4,44:29/0,607347976,44,-
+0x100c	z1:X:\MTBT_000 z1:Y:\MTBT_000 u:65537	0xffff100c:1:4:0
+0x1024	z1:X:\MTBT_000 h:b5000000000000000000000000000101a0000000000000001462cb272c000000ffffffff0465332408653324 h:150000000af0000001000000b5d131bfa35c527f649b7ada49bc7556c4e6bd0add24c667d4940e233cab9b48	0xffff1024:3:8,4,4:53/0,2,44
+0x100c	z1:X:\MTBT_000 z1:Y:\MTBT_000 u:65537	0xffff100c:1:4:0
+0x1022	z1:Z:\NVRAM\NVD_IMEI\NV0S_000 h:1d00000000000000000000000007000058643324a00000000000000084f7cc27900000005c643324	0xffff1022:4:8,4,4,144:29/0,607347800,144,-
+0x1022	z1:Z:\NVRAM\NVD_IMEI\NV01_000 h:1d000000000000000000000000070000f8643324a0000000000000001462cb2740000000fc643324	0xffff1022:4:8,4,4,64:29/0,607347960,64,-
+0x1001	z1:Z:\NVRAM\NVD_DATA\ u:2304	0xffff1001:1:4:2
+0x1005	u:2	0xffff1005:1:4:0
+0x1022	z1:Z:\NVRA56C1012.log h:190000000000000000000000000700000866332400000000000000003e673324020000000c663324	0xffff1022:4:8,4,4,0:0/-9,607348232,0,-
+0x1001	z1:X:\nv_mini_dump u:66560	0xffff1001:1:4:2
+0x1009	u:1	0xffff1009:2:4,4:0,1666800
+0x1002	u:1 u:0 u:2	0xffff1002:1:4:1666800

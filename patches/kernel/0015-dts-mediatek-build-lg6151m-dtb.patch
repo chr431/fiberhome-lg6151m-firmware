@@ -1,0 +1,26 @@
+From: V5 <v5@localhost>
+Subject: [PATCH] arm64: dts: mediatek: build the LG6151M board DTB
+
+The board DT lives in git (ADR-0023) and is installed into the tree
+before this series applies, but nothing in the repository said that its
+DTB was to be built: the line that makes `make dtbs` produce
+mt6990-fiberhome-lg6151m.dtb existed only in the lab's base tree,
+appended by a V4 script on 2026-11-01 and carried along with it. A tree
+derived from the pinned sources therefore builds no board DTB, and
+`kernel_build.sh` fails at the copy.
+
+The line is moved into the series, where every other kernel change is
+(ADR-0046). It is the same line in the same place: the comparison of
+2026-11-29 between the derived base and the lab tree found it as one of
+two differences, the other being a hand-edited copy of the DT itself.
+
+arch/arm64/boot/dts/mediatek/Makefile | 1 +
+ 1 file changed, 1 insertion(+)
+
+--- a/arch/arm64/boot/dts/mediatek/Makefile
++++ b/arch/arm64/boot/dts/mediatek/Makefile
+@@ -128,3 +128,4 @@
+ DTC_FLAGS_mt7988a-bananapi-bpi-r4 := -@
+ DTC_FLAGS_mt7988a-bananapi-bpi-r4-2g5 := -@
+ DTC_FLAGS_mt8395-radxa-nio-12l := -@
++dtb-$(CONFIG_ARCH_MEDIATEK) += mt6990-fiberhome-lg6151m.dtb

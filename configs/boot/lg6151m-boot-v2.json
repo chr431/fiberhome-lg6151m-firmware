@@ -1,0 +1,16 @@
+{
+  "name": "mt6990",
+  "cmdline": "bootopt=64S3,32N2,64N2 ",
+  "kernel_addr": 0,
+  "ramdisk_addr": 16777216,
+  "second_addr": 15728640,
+  "tags_addr": 0,
+  "page_size": 2048,
+  "header_version": 2,
+  "header_size": 1660,
+  "os_version": 131072,
+  "dtb_addr": 32505856,
+  "partition_size": 33554432,
+  "source": "LG6151M stock boot_b header (p25 == p38); Android boot v2 layout",
+  "notes": "kernel_addr=0, ramdisk/second unused; bootopt must match LK memory recipe"
+}

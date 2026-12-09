@@ -1,0 +1,22 @@
+# Rows whose recorded answer the replay cannot reproduce, and why.
+#
+# Read by tools/devkit/fsd_replay.py --explained. A row listed here is reported
+# as EXPLAINED instead of MISMATCH, and a row listed here that starts matching
+# is reported as STALE - an explanation is a claim, and it has to keep earning
+# its place.
+#
+# The four rows below have one cause, and it is the same one as in the dev5
+# capture. At exchange 5 the trace holds a seek request (0x1002) whose reply is
+# 0xffff1004 [0, 885]: the write that produced it was cut off by the wrapper,
+# and its reply is left standing in front of the next request. That is 885
+# bytes of Z:\nv_boot_trace the replay cannot perform, and every size the
+# vendor reports after it is exactly 885 larger than this daemon's answer -
+# 1,667,685 against 1,666,800, and 1,668,097 against 1,667,212.
+#
+# The rows are: 13 and 14 (the size and the seek that answers it), 35 and 36
+# (the same pair after the two 412-byte writes the trace does carry, which the
+# replay reproduces: 1,666,800 + 412 = 1,667,212).
+13	Z:\nv_boot_trace is 885 bytes shorter than the vendor's: the request that wrote them was cut off from the capture (its reply survives as 0xffff1004 [0, 885] in front of a seek)
+14	same 885-byte difference: the seek answers the file's end, and the file is 885 bytes short
+35	Z:\nv_boot_trace is 885 bytes shorter than the vendor's, for the same lost write
+36	same 885-byte difference: the seek answers the file's end, and the file is 885 bytes short

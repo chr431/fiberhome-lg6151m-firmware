@@ -1,0 +1,30 @@
+# v5probe - the two liveness claims that need a socket (2026-11-23).
+#
+# The health plane's judge does not probe: its loop may not stall on anything
+# but a local read (ADR-0018, and the wedge that a stopped loop caused). So
+# the two questions a process row cannot answer live here, in their own
+# process, on their own clock:
+#
+#   svc.dns_answers   the resolver at 127.0.0.1:53 answers an A query for
+#                     this box's own name - any rcode counts, because
+#                     NXDOMAIN is still an answer and a dead process sends
+#                     nothing (dnsmasq stopped answering at 02:37:38 on
+#                     2026-11-23 while its process row stayed green)
+#   svc.ssh_banner    a TCP connect to 127.0.0.1:22 yields an SSH-2.0 banner -
+#                     dropbear is started by S40ssh outside the supervisor,
+#                     so presence was all that could be judged before
+#
+# Both facts are published every 30 s, so the registry's 90 s staleness bound
+# is a real liveness bound. A probe failure is data, not an exit: the daemon
+# never dies because a service is down. required = 0 - with it down the box
+# is exactly what it was and the two claims read unknown.
+name = v5probe
+exec = /usr/sbin/v5probe
+args = --state-socket /run/v5/state.sock --log-socket /run/v5/log.sock --interval-ms 30000 --timeout-ms 2000
+respawn = always
+depends = v5state
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0

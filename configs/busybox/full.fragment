@@ -1,0 +1,70 @@
+# V5 P1 BusyBox full-function overlay
+# Base is BusyBox allyesconfig; this fragment pins the deliberate choices.
+CONFIG_STATIC=y
+# CONFIG_WERROR is not set
+# CONFIG_DEBUG_SANITIZE is not set
+# CONFIG_DEVFSD is not set
+# CONFIG_INETD is not set
+# CONFIG_TC is not set
+# CONFIG_EXTRA_COMPAT is not set
+# CONFIG_SELINUX is not set
+# CONFIG_PAM is not set
+# CONFIG_NOMMU is not set
+# CONFIG_PIE is not set
+# CONFIG_FEATURE_SUID is not set
+# CONFIG_FEATURE_SUID_CONFIG is not set
+# CONFIG_FEATURE_SUID_CONFIG_QUIET is not set
+# The `ip` applet is off on purpose (2026-11-18). The image ships iproute2
+# 6.18.0 (tools/build/iproute2_build.sh), and allyesconfig plus
+# CONFIG_FEATURE_PREFER_APPLETS meant every ash script ran the *applet* while
+# /sbin/ip was the real toolkit - two implementations of one fact. Measured on
+# alpha.29: /bin/ip -> busybox (applet), /sbin/ip (iproute2 6.18.0), and `ip`
+# inside a script resolved to the applet. The one-word IP* applets (iplink,
+# ipaddr, iproute, iprule, iptunnel, ipneigh) are separate symbols and are
+# still built: none of them carries a name iproute2 also answers and no script
+# in the image calls them (measured 2026-11-18: a grep for all six over rootfs/
+# and tools/ finds nothing), so they cannot shadow the toolkit. They are
+# conveniences, not a second `ip`.
+# CONFIG_IP is not set
+# CONFIG_FEATURE_MOUNT_NFS is not set
+CONFIG_FEATURE_INSTALLER=y
+CONFIG_INSTALL_APPLET_SYMLINKS=y
+CONFIG_ASH=y
+CONFIG_SH_IS_ASH=y
+# CONFIG_SH_IS_HUSH is not set
+# CONFIG_SH_IS_NONE is not set
+CONFIG_BASH_IS_ASH=y
+# CONFIG_BASH_IS_HUSH is not set
+# CONFIG_BASH_IS_NONE is not set
+CONFIG_ASH_BASH_COMPAT=y
+CONFIG_ASH_EXPAND_PRMT=y
+CONFIG_FEATURE_SH_MATH=y
+CONFIG_FEATURE_SH_MATH_64=y
+CONFIG_FEATURE_SH_EXTRA_QUIET=y
+CONFIG_FEATURE_EDITING=y
+CONFIG_FEATURE_TAB_COMPLETION=y
+# CONFIG_FEATURE_VI_REGEX_SEARCH is not set
+CONFIG_FEATURE_IPV6=y
+CONFIG_FEATURE_WGET_HTTPS=y
+CONFIG_FEATURE_WGET_OPENSSL=y
+CONFIG_FEATURE_WGET_LONG_OPTIONS=y
+CONFIG_FEATURE_TFTP_GET=y
+CONFIG_FEATURE_TFTP_PUT=y
+CONFIG_FEATURE_FANCY_TAIL=y
+CONFIG_FEATURE_FANCY_HEAD=y
+CONFIG_FEATURE_SYSLOGD_CFG=y
+CONFIG_LOGROTATE=y
+CONFIG_FEATURE_CROND_SPECIAL_TIMES=y
+CONFIG_FEATURE_MDEV_CONF=y
+CONFIG_FEATURE_MDEV_RENAME=y
+CONFIG_FEATURE_MDEV_EXEC=y
+CONFIG_FEATURE_UDHCPC_ARPING=y
+CONFIG_FEATURE_UDHCPC_SANITIZEOPT=y
+CONFIG_FEATURE_UDHCP_PORT=y
+CONFIG_FEATURE_UDHCPD_BASE_IP_ON_MAC=y
+CONFIG_FEATURE_NTPD_SERVER=y
+CONFIG_FEATURE_NTPD_CONF=y
+CONFIG_FEATURE_TELNETD_STANDALONE=y
+CONFIG_FEATURE_PREFER_APPLETS=y
+CONFIG_FEATURE_SH_STANDALONE=y
+CONFIG_FEATURE_SH_NOFORK=y

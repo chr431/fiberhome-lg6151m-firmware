@@ -1,0 +1,147 @@
+#!/bin/sh
+# S18usb - USB device mode: NCM (and ECM) over the MTU3 controller.
+#
+# alpha.22. Until this release the image carried every gadget function and no
+# controller to bind them to (CONFIG_USB_MTU3 was unset), so /sys/class/udc was
+# empty and nothing could be attached to a host. With the controller in the
+# kernel this script builds one configfs gadget and, once the interface exists,
+# gives it a point-to-point address.
+#
+# It is deliberately not a bridge member and not a forward: the link exists to
+# reach the box over the cable (ICMP and SSH - configs/net/nft.json, zone
+# "usb"), not to route it to the LAN or the bearer. Adding usb0 to br-lan is a
+# decision for the operator, not a default.
+#
+# Nothing here runs when there is no UDC, so an image whose kernel lacks the
+# controller boots exactly as before.
+#
+# docs/investigations/usb-capability.md, docs/adr/0016-usb-device-mode.md
+
+set -u
+
+LOG=${V5_USB_LOG:-/data/v5/logs/usb.log}
+CFG=${V5_CONFIGFS:-/sys/kernel/config}
+UDC_DIR=${V5_UDC:-/sys/class/udc}
+ADDR=${V5_USB_ADDR:-169.254.9.1/16}
+# NCM is the default since the alpha.23 USB round measured it on the lab
+# Windows host: the inbox UsbNcm driver binds unaided, while the upstream
+# f_rndis presents its control interface as USB Class_02/SubClass_06/Prot_00
+# and Windows leaves that instance without a driver (problem code 28); the
+# vendor gadget's RNDIS binds only because its MediaTek function carries
+# different descriptors (docs/investigations/usb-capability.md E13).
+FUNCS=${V5_USB_FUNCS:-ncm ecm}
+WAIT=${V5_USB_WAIT:-20}
+G=$CFG/usb_gadget/g1
+
+log() { printf '%s usb: %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo --)" "$*" >>"$LOG" 2>/dev/null || true; }
+[ -d "${LOG%/*}" ] || mkdir -p "${LOG%/*}" 2>/dev/null || true
+
+udc=
+for d in "$UDC_DIR"/*; do
+    [ -e "$d" ] || continue
+    udc=${d##*/}
+    break
+done
+if [ -z "$udc" ]; then
+    log "no UDC under $UDC_DIR - this kernel has no gadget controller, nothing to do"
+    exit 0
+fi
+log "UDC $udc"
+
+# configfs is where a gadget is built and nothing on this image mounts it, so
+# mount it here: the alpha.22 first boot measured a UDC, no configfs entry in
+# /proc/mounts, and this script exiting on a missing usb_gadget. Nothing else in
+# the boot chain uses configfs, so this script is the owner of that mount.
+if [ ! -d "$CFG/usb_gadget" ]; then
+    [ -d "$CFG" ] || mkdir -p "$CFG" 2>/dev/null || true
+    mount -t configfs none "$CFG" 2>/dev/null || log "mount configfs at $CFG failed"
+fi
+if [ ! -d "$CFG/usb_gadget" ]; then
+    log "FAIL $CFG/usb_gadget missing (configfs not mounted?)"
+    exit 0
+fi
+
+# --- 1. the gadget ----------------------------------------------------------
+[ -d "$G" ] || mkdir -p "$G" 2>/dev/null || { log "FAIL could not create $G"; exit 0; }
+
+# Identity: the SoC vendor id this hardware carries, and a product string that
+# says which side of the cable it is. A stable device MAC keeps Windows from
+# inventing a new network profile on every boot.
+printf '%s' 0x2c7c >"$G/idVendor" 2>/dev/null || true
+printf '%s' 0x7006 >"$G/idProduct" 2>/dev/null || true
+printf '%s' 0x0200 >"$G/bcdUSB" 2>/dev/null || true
+printf '%s' 0x0100 >"$G/bcdDevice" 2>/dev/null || true
+mkdir -p "$G/strings/0x409" 2>/dev/null || true
+lan_mac=$(cat /sys/class/net/br-lan/address 2>/dev/null || true)
+printf '%s' "${V5_USB_SERIAL:-${lan_mac:-V5USB0001}}" >"$G/strings/0x409/serialnumber" 2>/dev/null || true
+printf '%s' 'V5' >"$G/strings/0x409/manufacturer" 2>/dev/null || true
+printf '%s' 'V5 USB network' >"$G/strings/0x409/product" 2>/dev/null || true
+
+mkdir -p "$G/configs/c.1/strings/0x409" 2>/dev/null || true
+printf '%s' "V5 USB network ($FUNCS)" >"$G/configs/c.1/strings/0x409/configuration" 2>/dev/null || true
+printf '%s' 250 >"$G/configs/c.1/MaxPower" 2>/dev/null || true
+
+# Windows binds RNDIS only through the Microsoft OS descriptors. configfs
+# creates os_desc with the gadget; the mkdir is for the host test's plain tree
+# and is a no-op there (EEXIST).
+mkdir -p "$G/os_desc" 2>/dev/null || true
+printf '%s' 1 >"$G/os_desc/use" 2>/dev/null || true
+printf '%s' 0xcd >"$G/os_desc/b_vendor_code" 2>/dev/null || true
+printf '%s' 'MSFT100' >"$G/os_desc/qw_sign" 2>/dev/null || true
+[ -L "$G/os_desc/c.1" ] || ln -s "$G/configs/c.1" "$G/os_desc/c.1" 2>/dev/null || true
+
+for spec in $FUNCS; do
+    case "$spec" in
+        rndis) name=rndis.usb0 ;;
+        ecm)   name=ecm.usb0 ;;
+        ncm)   name=ncm.usb0 ;;
+        acm)   name=acm.gs0 ;;
+        *) log "FAIL unknown function $spec"; continue ;;
+    esac
+    mkdir -p "$G/functions/$name" 2>/dev/null || { log "FAIL could not create functions/$name"; continue; }
+    case "$spec" in
+        rndis|ecm|ncm)
+            # every network function carries the LAN identity, so the host
+            # does not invent a new profile when the function set changes
+            if [ -n "$lan_mac" ]; then
+                printf '%s' "$lan_mac" >"$G/functions/$name/dev_addr" 2>/dev/null || true
+            fi
+            ;;
+    esac
+    [ -L "$G/configs/c.1/$name" ] || ln -s "$G/functions/$name" "$G/configs/c.1/$name" 2>/dev/null || true
+    log "function $name"
+done
+
+# --- 2. bind ----------------------------------------------------------------
+bound=$(cat "$G/UDC" 2>/dev/null || true)
+if [ "$bound" = "$udc" ]; then
+    log "already bound to $udc"
+else
+    if printf '%s' "$udc" >"$G/UDC" 2>/dev/null; then
+        log "bound g1 to $udc"
+    else
+        log "FAIL could not bind $udc"
+    fi
+fi
+log "udc state $(cat "$UDC_DIR/$udc/state" 2>/dev/null || echo unknown) speed $(cat "$UDC_DIR/$udc/current_speed" 2>/dev/null || echo unknown)"
+
+# --- 3. the interface -------------------------------------------------------
+i=0
+while [ $i -lt "$WAIT" ]; do
+    [ -d /sys/class/net/usb0 ] && break
+    i=$((i + 1))
+    sleep 0.1 2>/dev/null || sleep 1
+done
+if [ -d /sys/class/net/usb0 ]; then
+    # `command -v` does not exist in this image's shell (measured on the alpha.22
+    # boot: `sh: command: not found`, exit 127), so probe the path - otherwise a
+    # present `ip` is skipped silently and usb0 never gets its address.
+    if [ -x /bin/ip ] || [ -x /sbin/ip ]; then
+        ip link set usb0 up 2>/dev/null || true
+        ip addr replace "$ADDR" dev usb0 2>/dev/null && log "usb0 $ADDR up" || log "FAIL could not address usb0"
+    fi
+    log "usb0 mac $(cat /sys/class/net/usb0/address 2>/dev/null) carrier $(cat /sys/class/net/usb0/carrier 2>/dev/null)"
+else
+    log "no usb0 yet: the gadget is bound, the host has not attached"
+fi
+exit 0

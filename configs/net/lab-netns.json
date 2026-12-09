@@ -1,0 +1,100 @@
+{
+  "schema": "v5.net.v1",
+  "name": "lab-netns",
+  "description": "Host netns verification model: no physical device, no external reachability.",
+  "ownership": {
+    "addresses": true,
+    "links": true
+  },
+  "reconcile_interval_ms": 5000,
+  "interfaces": [
+    {
+      "name": "lo",
+      "kind": "physical",
+      "up": true
+    },
+    {
+      "name": "v5lan0",
+      "kind": "bridge",
+      "up": true,
+      "mtu": 1500,
+      "addresses": [
+        {
+          "address": "192.168.77.1",
+          "prefix": 24
+        },
+        {
+          "address": "fd00:77::1",
+          "prefix": 64
+        }
+      ]
+    },
+    {
+      "name": "v5up0",
+      "kind": "dummy",
+      "up": true,
+      "addresses": [
+        {
+          "address": "10.77.0.1",
+          "prefix": 30
+        }
+      ]
+    },
+    {
+      "name": "v5a0",
+      "kind": "veth",
+      "peer": "v5b0",
+      "master": "v5lan0",
+      "up": true
+    },
+    {
+      "name": "v5b0",
+      "kind": "physical",
+      "up": true
+    },
+    {
+      "name": "v5vlan10",
+      "kind": "vlan",
+      "link": "v5up0",
+      "id": 10,
+      "up": true,
+      "addresses": [
+        {
+          "address": "10.77.10.1",
+          "prefix": 24
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "dst": "172.77.0.0/16",
+      "gateway": "10.77.0.2",
+      "device": "v5up0",
+      "table": 254,
+      "metric": 10
+    },
+    {
+      "dst": "192.168.78.0/24",
+      "device": "v5lan0",
+      "table": 254,
+      "metric": 0
+    }
+  ],
+  "rules": [
+    {
+      "priority": 1100,
+      "table": 100,
+      "fwmark": 256,
+      "fwmask": 4294967295
+    },
+    {
+      "priority": 1101,
+      "table": 101,
+      "family": "ipv6"
+    }
+  ],
+  "sysctls": {
+    "net.ipv4.ip_forward": 1
+  }
+}

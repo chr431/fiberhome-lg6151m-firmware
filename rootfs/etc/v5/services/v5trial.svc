@@ -1,0 +1,20 @@
+# V5 A/B trial-or-rollback watcher (ADR-0050).
+#
+# Watches /data/v5/update/trial against monotonic /proc/uptime. If a trial
+# boot is not committed before deadline_s, flips bootctrl back to the peer
+# slot via v5slot and forces a reboot.
+#
+# The unit is a script, and the roster judges a unit's cmdline against /proc
+# exactly (v5health): run by its shebang, the process is `/bin/sh
+# /usr/sbin/v5trial`, which an `exec = /usr/sbin/v5trial` never matched - the
+# row read down at every boot, and every deploy's audit with it (measured on
+# the box, 2026-12-02). The interpreter is named here, as /proc shows it.
+name = v5trial
+exec = /bin/sh
+args = /usr/sbin/v5trial
+respawn = always
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0

@@ -1,0 +1,24 @@
+# The gateway GUI (ADR-0026): HTTP on br-lan by default (ADR-0039 - the TLS plane
+# of ADR-0028 is still built in and is what --tls on selects), sessions, and
+# facts it did not invent. The mode is the binary's default, not an argument
+# here: one place decides what the LAN is served.
+#
+# The daemon refuses to bind TCP unless a credential record exists at
+# /data/v5/secrets/gui.passwd; a fresh image writes one from its default
+# password with must_change=1 (ADR-0027), so the first sign-in can set a real
+# password and nothing else. If that write fails, the unit publishes
+# web.state=unprovisioned and still answers the socket probe below.
+#
+# required = 0: the box is fully manageable over SSH and the serial console
+# without a GUI, so a missing web surface is a health row, not a boot failure.
+name = v5webd
+exec = /usr/sbin/v5webd
+args = --state-dir /run/v5 --socket /run/v5/webd.sock --www /usr/share/v5web
+respawn = always
+backoff_base_ms = 300
+backoff_max_ms = 5000
+stable_ms = 20000
+stop_timeout_ms = 3000
+probe = socket:/run/v5/webd.sock
+depends = v5state
+required = 0

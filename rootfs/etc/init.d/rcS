@@ -1,0 +1,212 @@
+#!/bin/sh
+# V5 rootfs init (BusyBox init). procd arrives in P2.
+#
+# This runs from a read-only squashfs. Never use 'set -e': a missing optional
+# mount or an unwritable /data must not abort the boot before /run and /data
+# exist. The first V5 boot failed exactly that way (mkdir /run/v5 on a
+# read-only root aborted rcS and nothing else ran).
+#
+# Ownership: this script does not configure WiFi, DHCP, DNS, NAT or cellular.
+# The WiFi agent owns AP/bridge/DHCP; the 5G agent owns ccmni/default/NAT.
+set -u
+
+# --- early mounts -----------------------------------------------------------
+mkdir -p /proc /sys /dev /run /tmp /data /mnt /lib 2>/dev/null || true
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+# Some kernels in this field do not register devtmpfs (the vendor 5.15 one does
+# not). Then /dev stays empty and everything below degrades silently: no
+# /dev/mmcblk0p46, so no /data, no PTY, no urandom, no SSH - the box boots and
+# looks dead. Measured 2026-11-13, when LK handed over a kernel without
+# devtmpfs: the console showed busybox init unable to open ttyS0 and v5super
+# respawning on a bind() that could not succeed. mdev reads /sys (mounted
+# above), so one wrong-kernel boot still reaches SSH instead of a black hole.
+if [ ! -c /dev/null ]; then
+    mdev -s 2>/dev/null || true
+fi
+mount -t tmpfs tmpfs /run 2>/dev/null || true
+mount -t tmpfs tmpfs /tmp 2>/dev/null || true
+# SSH sessions need a PTY; without devpts dropbear cannot allocate one.
+mkdir -p /dev/pts /run/v5 /run/lock 2>/dev/null || true
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+
+# --- boot under the dog (ADR-0050) -------------------------------------------
+# Nothing else in rcS has a net: until this script returns there is no
+# supervisor, no SSH and no v5wdog.svc, so one line that blocks in any rc.d
+# script is a box only the mains socket brings back. The boot stage of v5wdog
+# arms the hardware watchdog here - before /data, whose fsck can block too -
+# and kicks it while rcS runs. It lets go when this script exits or after its
+# budget, and leaves the dog armed: v5wdog.svc takes the device next, and a
+# hung rcS is reset, not waited for. It is this script's child on purpose:
+# its exit is the handover.
+if [ -x /usr/sbin/v5wdog ] && [ -c /dev/watchdog ]; then
+    /usr/sbin/v5wdog --boot-stage >/dev/null 2>&1 &
+fi
+
+# --- persistent data --------------------------------------------------------
+if [ -b /dev/mmcblk0p46 ]; then
+    if ! mount -t ext4 /dev/mmcblk0p46 /data 2>/dev/null; then
+        # Safe fsck-once recovery (ADR-0050 P1): repair cleanable ext4 errors
+        # without ever calling mkfs; if still unmountable, boot continues on
+        # read-only image defaults and tmpfs.
+        for fsck_bin in /sbin/e2fsck /usr/sbin/e2fsck; do
+            if [ -x "$fsck_bin" ]; then
+                "$fsck_bin" -p /dev/mmcblk0p46 >/dev/null 2>&1 || true
+                break
+            fi
+        done
+        mount -t ext4 /dev/mmcblk0p46 /data 2>/dev/null || true
+    fi
+fi
+mkdir -p /data/v5/logs 2>/dev/null || true
+
+if [ -d /data/v5/logs ] && [ -w /data/v5/logs ]; then
+    V5_LOG=/data/v5/logs/boot.log
+else
+    V5_LOG=/tmp/v5-boot.log
+fi
+export V5_LOG
+
+# Keep the boot log bounded with 5-boot rotation; a full /data must never stop the boot.
+if [ -f "$V5_LOG" ]; then
+    size=$(wc -c < "$V5_LOG" 2>/dev/null || echo 0)
+    if [ "${size:-0}" -gt 262144 ] 2>/dev/null; then
+        for r in 4 3 2 1; do
+            [ -e "$V5_LOG.$r" ] && mv -f "$V5_LOG.$r" "$V5_LOG.$((r + 1))" 2>/dev/null || true
+        done
+        mv -f "$V5_LOG" "$V5_LOG.1" 2>/dev/null || true
+    fi
+fi
+: >> "$V5_LOG" 2>/dev/null || V5_LOG=/tmp/v5-boot.log
+export V5_LOG
+
+log() {
+    printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$V5_LOG" 2>/dev/null || true
+}
+
+printf '\n=== v5 boot %s ===\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)" >> "$V5_LOG" 2>/dev/null || true
+log "rcS: profile $(cat /etc/v5/profile 2>/dev/null || echo unknown) kernel $(uname -r 2>/dev/null || echo unknown)"
+log "rcS: data=$([ -d /data/v5 ] && echo mounted || echo absent) log=$V5_LOG dev=$([ -c /dev/null ] && echo ok || echo empty)"
+
+# --- identity ---------------------------------------------------------------
+hostname -F /etc/hostname 2>/dev/null || hostname v5-lg6151m 2>/dev/null || true
+
+# --- base LAN ---------------------------------------------------------------
+ip link set lo up 2>/dev/null || true
+
+# The management address is a fallback only: if any interface already holds it
+# (the /data config, or the WiFi AP bridge later), leave it alone so two
+# interfaces never fight over the same address - alpha.10 had 192.168.9.1/24 on
+# both wired ports and answered ARP/ICMP out whichever route came first, which
+# was regularly the port without a cable (measured 2026-11-11).
+#
+# Which port: the one that is actually carrying. The bench cable moves between
+# the two jacks and a hard-coded interface put the address on the dead one.
+#
+# The image's S35lan owns the bridge, its address and DHCP, so this fallback is
+# skipped when that script is present: an address on a bridge member port adds
+# a competing connected route for 192.168.9.0/24 (the alpha.10 defect, where
+# replies left through the port without a cable).
+if [ -x /etc/rc.d/S35lan ]; then
+    log "rcS: LAN address owned by S35lan, fallback skipped"
+elif ! ip -4 addr show 2>/dev/null | grep -q 'inet 192[.]168[.]9[.]1/'; then
+    lan=""
+    tries=0
+    while [ "$tries" -lt 10 ]; do
+        for d in eth0 eth1; do
+            [ -d "/sys/class/net/$d" ] || continue
+            ip link set "$d" up 2>/dev/null || true
+            if [ "$(cat "/sys/class/net/$d/carrier" 2>/dev/null)" = "1" ]; then
+                lan="$d"
+                break
+            fi
+        done
+        [ -n "$lan" ] && break
+        sleep 1
+        tries=$((tries + 1))
+    done
+    [ -n "$lan" ] || lan=eth0
+    if [ -d "/sys/class/net/$lan" ]; then
+        log "rcS: claiming 192.168.9.1/24 on $lan"
+        ip addr add 192.168.9.1/24 dev "$lan" 2>/dev/null || true
+    fi
+fi
+
+printf 'v5 p1 rootfs %s\n' "$(cat /etc/v5/profile 2>/dev/null || echo unknown)" > /run/v5/boot.marker 2>/dev/null || true
+printf 'V5_ROOTFS_READY\n' > /dev/console 2>/dev/null || true
+
+# --- a hang on request (how the net above is drilled) -----------------------
+# The net above is real only once it has been seen to work, and a hung boot
+# cannot be staged on a read-only rootfs: this is the one place that can make
+# one. A developer writes a number of boots (1..3) to /data/v5/run/boot-hang
+# and reboots; each such boot spends one of them, says so in this log, and
+# blocks for up to five minutes - past the dog's budget and timeout, so the
+# dog resets it first and Preloader counts the attempt in the slot's TRY.
+# Three is the most a slot has: Preloader counts TRY before it judges it, so
+# 1, 2 and 3 boot and the fourth attempt goes to the peer (measured on the
+# box, 2026-12-02, with a request of four: the fourth boot was the peer's).
+# The bound is what a dog that does not reset costs: delayed boots, and three
+# of them at most. A boot that cannot prove the peer slot is under its TRY
+# limit drops the request instead: the slot Preloader falls back to must
+# always come up. The procedure is in the recovery runbook.
+HANG=${V5_BOOT_HANG:-/data/v5/run/boot-hang}
+if [ -f "$HANG" ]; then
+    P1=${V5_P1:-/dev/mmcblk0p1}
+    hangs=$(head -1 "$HANG" 2>/dev/null)
+    case "$hangs" in
+        ''|*[!0-9]*) hangs=0 ;;
+    esac
+    [ "$hangs" -gt 3 ] && hangs=3
+    peer_off=""
+    case " $(cat "${V5_CMDLINE:-/proc/cmdline}" 2>/dev/null) " in
+        *" bootslot=a "*) peer_off=2066 ;;
+        *" bootslot=b "*) peer_off=2061 ;;
+    esac
+    peer_under_limit=0
+    if [ -n "$peer_off" ]; then
+        ptry=$(dd if="$P1" bs=1 skip="$peer_off" count=1 2>/dev/null \
+            | od -An -tx1 -v | tr -d ' \n')
+        pdec=$(printf '%d' "0x${ptry:-04}" 2>/dev/null || echo 4)
+        [ "${pdec:-4}" -lt 4 ] && peer_under_limit=1
+    fi
+    if [ "$hangs" -eq 0 ]; then
+        log "rcS: boot-hang holds no number of boots; dropped"
+        rm -f "$HANG"
+    elif [ "$peer_under_limit" = "0" ]; then
+        log "rcS: boot-hang dropped: the peer slot is at its TRY limit or unknown; this boot must come up"
+        rm -f "$HANG"
+    else
+        hangs=$((hangs - 1))
+        if [ "$hangs" -gt 0 ]; then
+            printf '%d\n' "$hangs" > "$HANG"
+        else
+            rm -f "$HANG"
+        fi
+        sync
+        log "rcS: hanging on request, $hangs more after this one; the dog resets this boot"
+        sleep 300
+        log "rcS: the requested hang ended without a reset"
+    fi
+fi
+
+# --- service scripts --------------------------------------------------------
+# /etc/rc.d is the V5 (non-procd) ordering: S10network, S20wifi, S30modem,
+# S35lan, S40ssh, S98v5boot. Each script is idempotent and must never abort the
+# boot. S35lan runs after the modem so its NAT zone names a bearer that exists,
+# and before SSH so the address it owns is the one SSH binds.
+for s in /etc/rc.d/S*; do
+    [ -e "$s" ] || continue
+    case "$s" in
+        *.disabled|*.off) log "rcS: skip ${s##*/}"; continue ;;
+    esac
+    log "rcS: start ${s##*/}"
+    if [ -x "$s" ]; then
+        "$s" >> "$V5_LOG" 2>&1 || log "rcS: ${s##*/} exited $?"
+    else
+        /bin/sh "$s" >> "$V5_LOG" 2>&1 || log "rcS: ${s##*/} (sh) exited $?"
+    fi
+done
+
+log "rcS: done"
+exit 0

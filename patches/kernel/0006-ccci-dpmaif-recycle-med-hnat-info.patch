@@ -1,0 +1,63 @@
+From: V5 source-built modem <build@local>
+Subject: [PATCH] ccci: recycle the MEDMCU HNAT_INFO_HOST record when no PPE hook exists
+
+The MT6990 downlink runs through the MEDMCU (SCP/RV33) data path.  For every
+downlink packet the MEDMCU writes one HNAT flow record into the host ring
+HNAT_INFO_HOST (MEDHW DST_RB0, 46,240 B = 5,780 records) and expects the host
+to give it back with a single MEDHW_SSR1_DST_RB0_DEC write.
+
+Who gives it back depends on the build:
+
+  CONFIG_HW_NAT=y                        -> the PPE hook consumes the record,
+  CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD -> ccmni_set_ppe_rx_info(),
+  CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT      -> ccmni_recycle_med_hnat_info().
+
+This image sets CONFIG_HW_NAT=y but ships no MediaTek HW NAT module, so
+ppe_hook_rx_modem stays NULL.  Patch 0004 made the driver deliver those frames
+to the stack itself, which fixed "transmits and never receives", but nothing
+returns the HNAT record: the ring fills after ~5.7k packets and the MEDMCU then
+stops writing downlink data at all.  Measured on 2026-11-11: wwan0 rx frozen at
+5,749 packets, the dpmaif PIT ring drained and fully released, the modem
+registered on N41, and the MEDMCU log reporting hnat_info_host(med_w:5749 r:0).
+Only a reboot cleared it; a fresh data call on the same modem did not.
+
+Recycle the record on both paths that skip the PPE (delivery and drop) when no
+hook is registered.  With a PPE hook present nothing changes.
+
+--- a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
++++ b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
+@@ -2226,6 +2226,9 @@
+ #if defined(_DPMAIF_MED_SUPPORT_)
+ #if defined(CONFIG_HW_NAT)
+ extern int (*ppe_hook_rx_modem)(struct sk_buff *skb, u8 drop, u8 channel);
++#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
++extern void ccmni_recycle_med_hnat_info(void);
++#endif
+ #elif defined(CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD)
+ extern void ccmni_set_ppe_rx_info(struct sk_buff *skb, u8 drop, u8 channel);
+ #elif defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
+@@ -2270,6 +2273,11 @@
+ #if defined(CONFIG_HW_NAT)
+ 		if (ppe_hook_rx_modem) {
+ 			ppe_hook_rx_modem(new_skb, 1, 255);
++		} else {
++#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
++			/* no PPE hook: hand the HNAT_INFO_HOST record back */
++			ccmni_recycle_med_hnat_info();
++#endif
+ 		}
+ #elif defined(CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD)
+ 		ccmni_set_ppe_rx_info(new_skb, 1, 255);
+@@ -2299,7 +2307,12 @@
+ 	} else {
+ 		/* No PPE is registered (this image ships no HW NAT module),
+ 		 * so nothing will consume the frame: deliver it to the stack.
++		 * Return its MEDMCU HNAT_INFO_HOST record as well, or that
++		 * ring fills and the downlink stops after ~5.7k packets.
+ 		 */
++#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
++		ccmni_recycle_med_hnat_info();
++#endif
+ 		ppe_result = 1;
+ 	}
+ #elif defined(CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD)

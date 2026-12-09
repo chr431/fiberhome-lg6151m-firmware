@@ -1,0 +1,22 @@
+# configs/kernel/base-derivation.tsv - every difference between the base that
+# tools/build/kernel_base.py derives and the lab tree of 2026-11-01
+# (/root/v5-kernel, made by V4 prep_tree.sh), attributed.
+#
+# Owner: docs/reference/kernel-build-governance.md section 9.2. Checked by
+# `kernel_base.py register`: every difference in the compare report gets
+# exactly one row, and every row matches a difference (a stale row refuses).
+# pattern is matched against the path, shell-style.
+#
+# kind: leftover       something the V4 lab steps added
+#       patch-failure  a patch the V4 run did not apply, or applies today and did not then
+#       environment    a different patch or tar writing different bytes
+#
+# The comparison of 2026-11-29 (evidence
+# _local/evidence/2026-11-29-g20-managed-generation/base-compare.json): 97,847
+# entries against 97,848, two differences, both leftovers, no patch failure
+# and no environmental difference. The fork's 535 patches applied as they
+# always did: 16 hunks in 10 patches with fuzz, 189 with an offset
+# (base-derive.json beside it).
+kind	pattern	note
+leftover	arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts	The lab board DT edited by hand on 2026-11-08, before ADR-0023 brought the DT into git; the derived base has none, and prepare installs the tracked one
+leftover	arch/arm64/boot/dts/mediatek/Makefile	The one line prep_tree.sh appended, dtb-$(CONFIG_ARCH_MEDIATEK) += mt6990-fiberhome-lg6151m.dtb; since ADR-0046 it is patches/kernel/0015, the next member of the series

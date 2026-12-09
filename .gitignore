@@ -1,0 +1,22 @@
+_local/
+out/
+# the onboarding baseline: the manifest and hashes are text and tracked; the
+# redistributable binaries beside them are not
+/releases/baseline/*/files/
+build/out/
+dist/
+*.img
+*.squashfs
+*.ko
+*.so
+*.bin
+*.log
+*.tmp
+*.swp
+*.pyc
+__pycache__/
+.venv/
+.DS_Store
+Thumbs.db
+.zcode/
+/$PWD/

@@ -1,0 +1,21 @@
+# V5 log sink. Supervised by v5super (ADR-0005).
+#
+# Parser limit: a manifest value must stay under V5_PATH_MAX (128). Paths and
+# sockets use the daemon defaults; rotation and the watermark are explicit.
+#
+# --kmsg hands the sink the kernel ring to follow (until 2026-12-05 nothing
+# wrote the ring after boot, and its 128 KiB held about twelve minutes); the
+# cursor it keeps lets it take over from S05v5logd's bootstrap sink in the same
+# boot without a gap or a repeat. --intake is the incident ledger's intake,
+# for the kernel crash signatures the ring carries (v5health reads it).
+name = v5logd
+exec = /usr/sbin/v5logd
+args = --min-free 64M --max-bytes 2M --keep 6 --kmsg /dev/kmsg --intake /run/v5/incidents.intake
+respawn = always
+# No depends = v5state: the sink must start while the bus is down. Its only
+# use of the bus is publishing health.logd_* facts, which retry every second.
+backoff_base_ms = 200
+backoff_max_ms = 5000
+stable_ms = 20000
+stop_timeout_ms = 3000
+required = 1

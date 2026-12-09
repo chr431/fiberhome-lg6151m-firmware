@@ -1,0 +1,13 @@
+# Storage budget enforcement, oneshot (ADR-0017).
+#
+# respawn = never: this is a pass, not a daemon. The schedule is "every boot,
+# plus a claim before every large write" - see docs/reference/storage-budget.md
+# for who looks and how often. required = 0 because a storage fault must not
+# take the management channel down: v5disk exits non-zero when it cannot reach
+# the budget, and v5health already reports the free-space fact.
+name = v5disk
+exec = /usr/sbin/v5disk
+args = enforce
+respawn = never
+stop_timeout_ms = 5000
+required = 0

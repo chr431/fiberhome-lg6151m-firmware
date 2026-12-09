@@ -1,0 +1,24 @@
+# The egress shaping owner (capability-inventory row 39, ADR-0031).
+#
+# The kernel has carried HTB and fq_codel since the first V5 build and tc has
+# been in the image since alpha.29, but nothing read a limit, nothing rendered
+# one, and nothing noticed when the kernel stopped agreeing with it - the same
+# blind spot port-surface.md F4 found on the firewall. This service is the
+# schedule: every 15 s it asks tc what the kernel says about each device in
+# /etc/v5/net/qos.json, publishes net.qos_ok / net.qos, and repairs a drift
+# behind a budget so a device that cannot be shaped never becomes a tc loop.
+#
+# required = 0: with the daemon down the queueing is exactly what the kernel
+# left, which is what the box does when shaping is off - a health row, not a
+# boot dependency. --min-reapply-ms keeps two repairs apart; the per-hour
+# ceiling is the thing that cannot become a loop.
+name = v5qos
+exec = /usr/sbin/v5qos
+args = run --config /etc/v5/net/qos.json --tc /sbin/tc --state-socket /run/v5/state.sock
+respawn = always
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+depends = v5state
+required = 0

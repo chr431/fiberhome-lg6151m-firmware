@@ -1,0 +1,68 @@
+#!/bin/sh
+# S20wifi - load the mt76/mt7996 module stack, then report PHY state.
+#
+# Ownership: the WiFi agent owns hostapd, the SSID, the bridge and DHCP. This
+# script never configures an SSID, a bridge, an address or a DHCP server. It
+# only makes the kernel modules available, and it skips modules that are
+# already loaded so it cannot fight the WiFi agent's own loader.
+set -u
+LOG=${V5_LOG:-/tmp/v5-boot.log}
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$LOG" 2>/dev/null || true; }
+
+KREL=$(uname -r 2>/dev/null || echo none)
+MODROOT=/lib/modules/$KREL
+
+loaded() {
+    grep -q "^$1 " /proc/modules 2>/dev/null
+}
+
+load() {
+    rel=$1
+    mod="$MODROOT/$rel"
+    name=$(basename "$rel" .ko)
+    if [ ! -f "$mod" ]; then
+        log "wifi: $rel not packaged"
+        return 0
+    fi
+    if loaded "$name"; then
+        log "wifi: $name already loaded"
+        return 0
+    fi
+    if insmod "$mod" >>"$LOG" 2>&1; then
+        log "wifi: loaded $name"
+    else
+        log "wifi: insmod $name FAILED (see log)"
+    fi
+}
+
+if [ -d "$MODROOT" ]; then
+    # Dependency order taken from modules.dep: cfg80211 -> mac80211 -> mt76
+    # -> mt76-connac-lib -> mt7996e.
+    load kernel/net/wireless/cfg80211.ko
+    load kernel/net/mac80211/mac80211.ko
+    load kernel/drivers/net/wireless/mediatek/mt76/mt76.ko
+    load kernel/drivers/net/wireless/mediatek/mt76/mt76-connac-lib.ko
+    # mt7996e load deferred to P4 runtime probe (firmware_class.path)
+else
+    log "wifi: no /lib/modules/$KREL, nothing to load"
+fi
+
+for p in /sys/class/ieee80211/*; do
+    [ -e "$p" ] || continue
+    log "wifi: phy ${p##*/} present"
+done
+for n in /sys/class/net/*; do
+    [ -e "$n" ] || continue
+    case "${n##*/}" in wlan*|ra*) log "wifi: net ${n##*/} present" ;; esac
+done
+# AP bring-up is not ours. A persistent AP needs an explicit, executable hook
+# installed by the WiFi agent; it is bounded by timeout so a bad script cannot
+# hold the boot.
+HOOK=/data/v5/etc/wifi.up
+if [ -f "$HOOK" ] && [ -x "$HOOK" ]; then
+    log "wifi: running explicit hook $HOOK"
+    timeout 45 "$HOOK" >>"$LOG" 2>&1 || log "wifi: hook exited $?"
+else
+    log "wifi: no $HOOK (AP start is opt-in; WiFi agent owns hostapd/DHCP)"
+fi
+exit 0

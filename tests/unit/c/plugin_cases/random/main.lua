@@ -1,0 +1,5 @@
+v5.log("n=" .. #v5.random(16) .. #v5.random(0))
+local ok, why = pcall(v5.random, 65)
+v5.log("big=" .. tostring(ok) .. " " .. tostring(why))
+local ok2, why2 = pcall(v5.random, -1)
+v5.log("neg=" .. tostring(ok2) .. " " .. tostring(why2))

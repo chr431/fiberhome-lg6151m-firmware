@@ -1,0 +1,19 @@
+# Rows whose recorded answer the replay cannot reproduce, and why.
+#
+# Read by tools/devkit/fsd_replay.py --explained. A row listed here is reported
+# as EXPLAINED instead of MISMATCH, and a row listed here that starts matching
+# is reported as STALE - an explanation is a claim, and it has to keep earning
+# its place.
+#
+# All four rows below have one cause. The capture lost five records when the
+# wrapper died mid-line, and one of them was a write of 885 bytes into
+# Z:\nv_boot_trace. The trace proves the size itself: the reply
+# 0xffff1004:2:4,4:0,885 stands in the log with no request in front of it, and
+# every size the vendor reports after that point is exactly 885 bytes larger
+# than the replay's. A replay cannot invent bytes whose request was never
+# recorded, so the four answers that depend on the file's length are 885 short -
+# and the writes the replay does perform reproduce their own growth exactly.
+13	Z:\nv_boot_trace is 885 bytes shorter than the vendor's: the request that wrote them was lost by the capture (its reply survives as 0xffff1004:4,4:0,885)
+14	same 885-byte difference: the seek answers the file's end, and the file is 885 bytes short
+35	Z:\nv_boot_trace is 885 bytes shorter than the vendor's, for the same lost write
+36	same 885-byte difference: the seek answers the file's end, and the file is 885 bytes short

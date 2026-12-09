@@ -1,0 +1,38 @@
+name	path	bytes	sha256	origin	redistributable	notes
+md1img_a	/dev/mmcblk0p15	83886080	6e574886e6a8434bc06ad29d88857f16f1c5df852ac1dab3b5c597a89d27c550	stock RP0103	no	B0 modem image; A/B identical
+md1img_b	/dev/mmcblk0p28	83886080	6e574886e6a8434bc06ad29d88857f16f1c5df852ac1dab3b5c597a89d27c550	stock RP0103	no	B0 modem image; A/B identical
+md1dsp_a	/dev/mmcblk0p16	10485760	83bb51c52edd7eebf289e45d4ac2f000a55710bd0f9307f8f41379e9618b479d	stock RP0103	no	B0 modem DSP; A/B identical
+md1dsp_b	/dev/mmcblk0p29	10485760	83bb51c52edd7eebf289e45d4ac2f000a55710bd0f9307f8f41379e9618b479d	stock RP0103	no	B0 modem DSP; A/B identical
+spmfw_a	/dev/mmcblk0p17	1048576	00e8a609b341db5efac27ec6e4b4a7c9ab3bca3265097055674d5aced01b212a	stock RP0103	no	B0 coprocessor firmware
+spmfw_b	/dev/mmcblk0p30	1048576	00e8a609b341db5efac27ec6e4b4a7c9ab3bca3265097055674d5aced01b212a	stock RP0103	no	B0 coprocessor firmware
+pi_img_a	/dev/mmcblk0p18	1048576	549d7e4fa4be498df9873f2d3da661595baad99a4e12fb8f04c2e0b218e52549	stock RP0103	no	B0 coprocessor firmware
+pi_img_b	/dev/mmcblk0p31	1048576	549d7e4fa4be498df9873f2d3da661595baad99a4e12fb8f04c2e0b218e52549	stock RP0103	no	B0 coprocessor firmware
+dpm_a	/dev/mmcblk0p19	1048576	428ee95a243d58a7c460260e30dea07995e3903509498876e4f685a5b83a73d7	stock RP0103	no	B0 coprocessor firmware
+dpm_b	/dev/mmcblk0p32	1048576	428ee95a243d58a7c460260e30dea07995e3903509498876e4f685a5b83a73d7	stock RP0103	no	B0 coprocessor firmware
+medmcu_a	/dev/mmcblk0p20	1048576	2934811d0da8c1f613506ab82c2bf7044fa63ffad32cd5c979cbb85f9b29bbe7	stock RP0103	no	B0 coprocessor firmware
+medmcu_b	/dev/mmcblk0p33	1048576	2934811d0da8c1f613506ab82c2bf7044fa63ffad32cd5c979cbb85f9b29bbe7	stock RP0103	no	B0 coprocessor firmware
+sspm_a	/dev/mmcblk0p21	1048576	0af743c54e611fefaefe6c1c8fafcfde119174ab80e9308c963ef0867d681f4a	stock RP0103	no	B0 coprocessor firmware
+sspm_b	/dev/mmcblk0p34	1048576	0af743c54e611fefaefe6c1c8fafcfde119174ab80e9308c963ef0867d681f4a	stock RP0103	no	B0 coprocessor firmware
+mcupm_a	/dev/mmcblk0p22	1048576	ef58b83e24b5a42adf8978ca8b08fa6cfd5130ed0542c22d3b9fae00e3eb34ab	stock RP0103	no	B0 coprocessor firmware
+mcupm_b	/dev/mmcblk0p35	1048576	ef58b83e24b5a42adf8978ca8b08fa6cfd5130ed0542c22d3b9fae00e3eb34ab	stock RP0103	no	B0 coprocessor firmware
+lk_a	/dev/mmcblk0p23	1048576	5550839c536a822b32896b0f9297eaa7180447c3d76baf18bbd9ea41f7244717	stock RP0103	no	B0 bootloader; A/B identical
+lk_b	/dev/mmcblk0p36	1048576	5550839c536a822b32896b0f9297eaa7180447c3d76baf18bbd9ea41f7244717	stock RP0103	no	B0 bootloader; A/B identical
+tee_a	/dev/mmcblk0p24	1048576	6e0bff0cc6e3a9bc01db31bc2ed3996f6151daad73cd23f19687ffac3a0b9d72	stock RP0103	no	B0 TEE; A/B identical
+tee_b	/dev/mmcblk0p37	1048576	6e0bff0cc6e3a9bc01db31bc2ed3996f6151daad73cd23f19687ffac3a0b9d72	stock RP0103	no	B0 TEE; A/B identical
+boot_a	/dev/mmcblk0p25	33554432	50a0cea5de78a61c5aeb6bd6ae4e665fb820dd0e3d5d5e6931538492f7f02844	stock RP0103	no	stock boot image; V4 did not replace it; A/B identical
+boot_b	/dev/mmcblk0p38	33554432	50a0cea5de78a61c5aeb6bd6ae4e665fb820dd0e3d5d5e6931538492f7f02844	stock RP0103	no	official B-slot boot; A/B identical
+rootfs_stock	/dev/mmcblk0p39	134217728	f07559293a0d208c143ff0b3d418795b0ddc158ada13998c79479ad0feaa93e2	stock RP0103	no	stock rootfs as a whole 128 MiB partition (the squashfs extent followed by zeros); what a stock p26 or p39 hashes as; the return target of ADR-0051
+rootfs_stock_extent	/dev/mmcblk0p39	48607232	10bf6b6d0beb3ffee4861fa53731204b8423d816cc49f4ef656d75c75880e9bb	stock RP0103	no	stock rootfs squashfs extent (bytes_used rounded up to 4 KiB); the bytes an archive holds and v5slot verifies
+WIFI_MT7992_PATCH_MCU_1_1_hdr	/lib/firmware/WIFI_MT7992_PATCH_MCU_1_1_hdr.bin	20640	4c67fcff0b1232e58a704d6df82820b5f29b93daa36b412bef9ceb00e31e4909	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+WIFI_MT7992_PHY_RAM_CODE_1_1	/lib/firmware/WIFI_MT7992_PHY_RAM_CODE_1_1.bin	63536	f14cb7f6990456edd2e2c271dcf3fd01bff6f917270971cfa39f8adde55ab258	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+WIFI_MT7992_WACPU_RAM_CODE_1_1	/lib/firmware/WIFI_MT7992_WACPU_RAM_CODE_1_1.bin	506800	7a5fe4a267934908757f19b6156c782df25deec9ba25423fe2c7336371aee011	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+WIFI_RAM_CODE_MT7992_1_1	/lib/firmware/WIFI_RAM_CODE_MT7992_1_1.bin	1652000	6c09e5b7259b95e27ed9187acf7b2cc6bd420e7125d100695291f74a4a6f65cc	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+WIFI_RAM_CODE_MT7992_1_1_TESTMODE	/lib/firmware/WIFI_RAM_CODE_MT7992_1_1_TESTMODE.bin	1691616	4d4a91153430aeabd96212a329a1de0c07f1d762a0a1a561b880469bd6e2d3c7	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+MT7992_EEPROM	/lib/firmware/MT7992_EEPROM.bin	7680	5a9e3283e9135b728a215cc09760b328dd9cfb5968b7fa8b46f35eef6060ff4e	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+MT7992_MT7975_MT7977_EEPROM_BE7200_2i5e_sky_nonlinear	/lib/firmware/MT7992_MT7975_MT7977_EEPROM_BE7200_2i5e_sky_nonlinear.bin	7680	e7dedb96147eee8c7eab325cf2dd8992fe4974e1fb7d2494144d095c43cc51c6	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+MT7992_MT7975_MT7979_EEPROM_BE7200_iPAiLNA	/lib/firmware/MT7992_MT7975_MT7979_EEPROM_BE7200_iPAiLNA.bin	7680	e460f4daf364d5a5432ed31a90d7808f7139ca1c4daa5bd49d9735dd2478b018	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+MT7992_MT7976_MT7977_EEPROM_BE7200_ePAeLNA_midFEM	/lib/firmware/MT7992_MT7976_MT7977_EEPROM_BE7200_ePAeLNA_midFEM.bin	7680	996af9ab600568a818dcd260a1e6a0355db68e4979f8ca628385fac225d9147e	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+MT7992_MT7978_MT7979_EEPROM_BE6500_iPAiLNA	/lib/firmware/MT7992_MT7978_MT7979_EEPROM_BE6500_iPAiLNA.bin	7680	e08f38e1bab2e538da4c2173090be9854ddcb89e111d58c00640feb484afafbe	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+MT7991_MT7976_EEPROM_BE5040_ePAeLNA	/lib/firmware/MT7991_MT7976_EEPROM_BE5040_ePAeLNA.bin	7680	64584a83f6e1a730f8b628023a76f41f3f7ca10cab97de1475cbf656ab6ab137	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+MT7991_MT7976_EEPROM_BE5040_iPAiLNA	/lib/firmware/MT7991_MT7976_EEPROM_BE5040_iPAiLNA.bin	966656	fdfc40aa3e940a157f8cc8d936ba6002d912efebbfb906df4825d1fa4a99e449	stock RP0103	no	B0 WiFi firmware/EEPROM; device-local, do not redistribute
+vendor_md_sq	/data/v5/firmware/vendor-md.sq	49152	c51ebafd7e36d07974e755404d5c6d94a27b5820359115e6ff318bdc5ab5f708	stock RP0103	no	Decoupled /vendor/etc/md operator data (768 files from stock p39, ADR-0050); device-local, do not redistribute

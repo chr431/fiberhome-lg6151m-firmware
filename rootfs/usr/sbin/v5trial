@@ -1,0 +1,89 @@
+#!/bin/sh
+# v5trial - Commit-or-Rollback monotonic timer for A/B slot trials (ADR-0050).
+#
+# When `v5slot switch <peer> --trial <sec>` (or `v5update apply`) switches to
+# a candidate slot, it writes /data/v5/update/trial with:
+#   slot=<a|b>
+#   peer=<b|a>
+#   deadline_s=<seconds>
+#
+# S98v5boot defers clearing TRY while trial matches the active slot. This
+# supervised daemon watches /proc/uptime (monotonic, immune to NTP clock
+# jumps). If the operator does not run `v5slot commit` / `v5update commit`
+# before uptime >= deadline_s, v5trial verifies the peer slot via `v5slot
+# switch <peer> --yes`, clears the trial marker, and calls `reboot -f`.
+#
+# If the box already fell back to `peer` (e.g. Preloader hit TRY=4), v5trial
+# clears the stale trial marker without rebooting so future updates are not
+# blocked.
+set -u
+
+TRIAL_FILE=${V5_TRIAL_FILE:-/data/v5/update/trial}
+UPTIME_FILE=${V5_UPTIME:-/proc/uptime}
+CMDLINE_FILE=${V5_CMDLINE:-/proc/cmdline}
+V5SLOT=${V5_V5SLOT:-/usr/sbin/v5slot}
+REBOOT_BIN=${V5_REBOOT:-/sbin/reboot}
+POLL_S=${V5_POLL_S:-5}
+ONCE=${V5_ONCE:-0}
+
+log() { printf 'v5trial: %s\n' "$*" >&2; }
+
+active_slot() {
+    case " $(cat "$CMDLINE_FILE" 2>/dev/null) " in
+        *" bootslot=a "*) echo a ;;
+        *" bootslot=b "*) echo b ;;
+        *) echo "" ;;
+    esac
+}
+
+uptime_secs() {
+    awk '{ split($1, a, "."); print a[1] + 0; exit }' "$UPTIME_FILE" 2>/dev/null || echo 0
+}
+
+check_once() {
+    [ -f "$TRIAL_FILE" ] || return 0
+    local cur t_slot t_peer t_dead up
+    cur=$(active_slot)
+    [ -n "$cur" ] || return 0
+    t_slot=$(sed -n 's/^slot=//p' "$TRIAL_FILE" 2>/dev/null | head -1)
+    t_peer=$(sed -n 's/^peer=//p' "$TRIAL_FILE" 2>/dev/null | head -1)
+    t_dead=$(sed -n 's/^deadline_s=//p' "$TRIAL_FILE" 2>/dev/null | head -1)
+    case "$t_dead" in ''|*[!0-9]*) t_dead=600 ;; esac
+    [ "$t_dead" -ge 60 ] || t_dead=60
+
+    if [ -n "$t_slot" ] && [ "$t_slot" != "$cur" ]; then
+        log "active slot $cur differs from trial slot $t_slot (fallback occurred); clearing stale trial"
+        rm -f "$TRIAL_FILE"
+        sync
+        return 0
+    fi
+    if [ -z "$t_peer" ]; then
+        if [ "$cur" = "a" ]; then t_peer=b; else t_peer=a; fi
+    fi
+
+    up=$(uptime_secs)
+    if [ "${up:-0}" -ge "$t_dead" ]; then
+        log "trial on slot $cur expired (uptime ${up}s >= ${t_dead}s); rolling back to slot $t_peer"
+        if "$V5SLOT" switch "$t_peer" --yes; then
+            rm -f "$TRIAL_FILE"
+            sync
+            log "bootctrl flipped to $t_peer; forcing reboot"
+            # The image's reboot is /bin/reboot (a BusyBox link): /sbin/reboot
+            # is not there, and the timer named it and then stayed up - with
+            # the peer slot already next in line (measured 2026-12-02).
+            "$REBOOT_BIN" -f 2>/dev/null || reboot -f 2>/dev/null || true
+            return 0
+        else
+            log "FAIL: v5slot switch $t_peer refused; leaving trial active for retry"
+            return 1
+        fi
+    fi
+    return 0
+}
+
+while :; do
+    check_once || true
+    [ "$ONCE" = "1" ] && break
+    sleep "$POLL_S"
+done
+exit 0

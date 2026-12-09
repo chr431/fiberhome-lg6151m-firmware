@@ -1,0 +1,141 @@
+From: V5 <build@local>
+Subject: [PATCH] net: ethernet: mtk_soc_eth: MT6990 TX IRQ pairing and timeout recovery
+
+Three separate stalls were observed on MT6990 (eth0 on 2026-11-28, eth1 on
+2026-11-28, eth0 on 2026-11-29) with the same signature: a single TX descriptor
+remains unreclaimed (free=2045 of 2046), DQL holds inflight > limit (54 > 0) so
+the subqueue stays stopped, ctx==dtx and crx==drx, int=0x0, and NETDEV WATCHDOG
+fires every 5 s forever because mtk_tx_timeout() returns early when
+mtk_hw_reset_check() sees no MTK_INT_STATUS2 error bit.  Only a full DMA
+stop/restart (down+up of both netdevs) cleared it.
+
+Three fixes scoped to MTK_SOC_MT6990:
+1. In mtk_handle_irq_tx(), move disable_irq_nosync(irq) inside
+   napi_schedule_prep(&eth->tx_napi) so every disable is paired 1:1 with the
+   enable_irq() in mtk_napi_tx()'s napi_complete_done() path.
+2. In mtk_tx_timeout(), log queue/DQL/status2 state; if HW pointers show
+   unpolled descriptors (ctx != dtx || crx != drx), schedule one balanced TX
+   NAPI poll; otherwise (drained rings with an orphaned descriptor / DQL stall)
+   fall through to schedule eth->pending_work.
+3. In mtk_pending_work(), run the proven clean DMA stop/restart cycle
+   (mtk_stop all running netdevs -> mtk_open all) under rtnl_lock() without
+   reading WDMA/PPE dump registers or warm-resetting ETHSYS.
+---
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -3761,7 +3761,18 @@
+ 	 */
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
+ 		struct mtk_tx_ring *ring = &eth->tx_ring;
+-
++		struct netdev_queue *txq = netdev_get_tx_queue(dev, txqueue);
++		u32 ctx = mtk_r32(eth, eth->soc->reg_map->qdma.ctx_ptr);
++		u32 dtx = mtk_r32(eth, eth->soc->reg_map->qdma.dtx_ptr);
++		u32 crx = mtk_r32(eth, eth->soc->reg_map->qdma.crx_ptr);
++		u32 drx = mtk_r32(eth, eth->soc->reg_map->qdma.drx_ptr);
++		unsigned int inflight = 0, limit = 0;
++
++#ifdef CONFIG_BQL
++		inflight = READ_ONCE(txq->dql.num_queued) -
++			   READ_ONCE(txq->dql.num_completed);
++		limit = READ_ONCE(txq->dql.limit);
++#endif
+ 		netdev_err(dev,
+ 			   "MT6990 TX state: free=%d size=%u thresh=%u next=%td last=%td last_ptr=%#x ctx=%#x dtx=%#x crx=%#x drx=%#x int=%#x mask=%#x\n",
+ 			   atomic_read(&ring->free_count), ring->dma_size,
+@@ -3769,19 +3780,37 @@
+ 			   (char *)ring->next_free - (char *)ring->dma,
+ 			   (char *)ring->last_free - (char *)ring->dma,
+ 			   ring->last_free_ptr,
+-			   mtk_r32(eth, eth->soc->reg_map->qdma.ctx_ptr),
+-			   mtk_r32(eth, eth->soc->reg_map->qdma.dtx_ptr),
+-			   mtk_r32(eth, eth->soc->reg_map->qdma.crx_ptr),
+-			   mtk_r32(eth, eth->soc->reg_map->qdma.drx_ptr),
++			   ctx, dtx, crx, drx,
+ 			   mtk_r32(eth, eth->soc->reg_map->tx_irq_status),
+ 			   mtk_r32(eth, eth->soc->reg_map->tx_irq_mask));
+-	}
+-
+-	if (test_bit(MTK_RESETTING, &eth->state))
+-		return;
++		netdev_err(dev,
++			   "MT6990 TX timeout: q=%u stopped=%d inflight=%u limit=%u status2=%#x\n",
++			   txqueue, netif_xmit_stopped(txq),
++			   inflight, limit, mtk_r32(eth, MTK_INT_STATUS2));
++
++		if (test_bit(MTK_RESETTING, &eth->state))
++			return;
++
++		/* If HW rings still have unpolled descriptors, try one balanced
++		 * TX NAPI poll first.  When ctx==dtx and crx==drx (the observed
++		 * orphaned-descriptor / DQL stall), polling cannot recover it:
++		 * fall through to schedule pending_work for a clean DMA restart.
++		 */
++		if (!mtk_hw_reset_check(eth) && (ctx != dtx || crx != drx)) {
++			if (napi_schedule_prep(&eth->tx_napi)) {
++				disable_irq_nosync(eth->irq[MTK_MT6990_FE_IRQ_TX]);
++				mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
++				__napi_schedule(&eth->tx_napi);
++				return;
++			}
++		}
++	} else {
++		if (test_bit(MTK_RESETTING, &eth->state))
++			return;
+ 
+-	if (!mtk_hw_reset_check(eth))
+-		return;
++		if (!mtk_hw_reset_check(eth))
++			return;
++	}
+ 
+ 	eth->netdev[mac->id]->stats.tx_errors++;
+ 	netif_err(eth, tx_err, dev, "transmit timed out\n");
+@@ -3881,10 +3910,9 @@
+ 	struct mtk_eth *eth = _eth;
+ 
+ 	eth->tx_events++;
+-	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990))
+-		disable_irq_nosync(irq);
+-
+ 	if (likely(napi_schedule_prep(&eth->tx_napi))) {
++		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990))
++			disable_irq_nosync(irq);
+ 		mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
+ 		__napi_schedule(&eth->tx_napi);
+ 	}
+@@ -5022,6 +5050,33 @@
+ 	rtnl_lock();
+ 	set_bit(MTK_RESETTING, &eth->state);
+ 
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
++		for (i = 0; i < MTK_MAX_DEVS; i++) {
++			if (!eth->netdev[i] || !netif_running(eth->netdev[i]))
++				continue;
++
++			mtk_stop(eth->netdev[i]);
++			__set_bit(i, &restart);
++		}
++
++		usleep_range(15000, 16000);
++
++		for (i = 0; i < MTK_MAX_DEVS; i++) {
++			if (!eth->netdev[i] || !test_bit(i, &restart))
++				continue;
++
++			if (mtk_open(eth->netdev[i])) {
++				netif_alert(eth, ifup, eth->netdev[i],
++					    "Driver up/down cycle failed\n");
++				dev_close(eth->netdev[i]);
++			}
++		}
++
++		clear_bit(MTK_RESETTING, &eth->state);
++		rtnl_unlock();
++		return;
++	}
++
+ 	mtk_hw_dump(eth);
+ 
+ 	mtk_prepare_for_reset(eth);

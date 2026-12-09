@@ -1,0 +1,21 @@
+# The firewall control's schedule (port-surface.md F4).
+#
+# S35lan applies the ruleset once at boot; nothing looked at it again, so a box
+# whose `v5nft apply` failed read `ok` everywhere while its wildcard-bound SSH
+# and DHCP sat open on the WAN. This daemon is the schedule: every 10 s it runs
+# the same `v5nft status` an operator runs, publishes fw.ruleset_ok, and
+# re-applies a drifted set behind a budget (120 s gap, 3/hour) so a model that
+# cannot converge never becomes a reload loop.
+#
+# required = 0: losing the daemon is the fw.ruleset row going stale (unknown),
+# not a boot failure - a missing check must not take the box down with it.
+name = v5fw
+exec = /usr/sbin/v5fw
+args =
+respawn = always
+depends = v5state
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0

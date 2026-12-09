@@ -1,0 +1,322 @@
+# v5.health.checks.v1 - the registry of checks the health plane judges.
+#
+# Owner: docs/reference/health-plane.md (the thresholds and the row inventory);
+# the decision: docs/adr/0018-health-plane.md. tools/check/healthcheck.py
+# fails the build when a .svc manifest has no row here, when a verb names a
+# service that does not exist, or when a row breaks a closed set - and it
+# emits the R4.1 coverage table from this file.
+#
+# A "#default" line sets a column default so most rows stay short; "-" in a
+# column means "the default". Columns:
+#   id            stable <area>.<subject>[.<facet>]; also the state key
+#   kind          process | resource | claim
+#   level         L1 | L2 | L3 (R2.6)
+#   expect        present | absent | ok | eq:<value> | lt:<number>
+#   observe       fact:<key> | proc:<unit> | argv0:<token> | statvfs:<path>
+#                 | age:<path> | delta:<fact>:<window_ms> | event:<netlink|uevent|inotify>
+#                 proc: names a .svc unit and judges the exact cmdline its
+#                 manifest declares (exec + args); argv0: is the weaker
+#                 first-token identity, only for a launcher that builds its own
+#                 cmdline. healthcheck.py refuses proc: for a unit with no
+#                 manifest and argv0: for anything a manifest already declares.
+#                 age: is the mtime of a liveness marker, read once per touch
+#                 and aged on the monotonic clock: the box boots at the epoch
+#                 and NTP steps the clock, and a step must not read as a
+#                 producer that stopped (ADR-0018, amended 2026-11-23).
+#   producer      the component that publishes the fact; "-" = a local
+#                 observation. A fact with no producer is not a check.
+#   cadence        "event" or the polling period in ms
+#   max_detect_ms  the latency this check promises a consumer (R2.2);
+#                 default = cadence + dwell_ms, because a committed value
+#                 must hold the dwell before the plane shows it - a promise
+#                 that ignored the dwell would quote a latency the plane
+#                 never displays. An event row declares single-digit ms.
+#   staleness_ms   snapshot age at which a fact becomes unknown;
+#                 default = 3 x cadence; 0 = no bound (a local observation,
+#                 or a producer that publishes only on transition)
+#   dwell_ms       how long a new value must hold before it is recorded
+#   coalesce_ms    identical transitions inside this window count, not append
+#   sev           SEV1 | SEV2 | SEV3 of entering down (R1.2)
+#   verb          none | restart:<service> | withdraw:<set>
+#   verb_budget   <n>/<window_s>; the plane stops acting when it is spent
+#   excludes      "upstream" when a down here exempts service outages (R3.4)
+#default expect ok
+#default producer -
+#default cadence 1000
+#default dwell_ms 2000
+#default coalesce_ms 60000
+#default verb none
+#default verb_budget 2/3600
+#default excludes -
+#rate_rows_per_min 12
+id	kind	level	expect	observe	producer	cadence	max_detect_ms	staleness_ms	dwell_ms	coalesce_ms	sev	verb	verb_budget	excludes
+# --- the service plane -------------------------------------------------
+# One row per .svc manifest (healthcheck.py refuses a manifest without one).
+# v5state is the single state source (R2.1): down is SEV1. v5health never
+# restarts itself - its verb is none; its neighbours judge it (ADR-0018
+# rule 8). v5disk is a oneshot (respawn = never): healthy is absent.
+service.v5state	process	L1	present	proc:v5state	-	-	-	-	-	-	SEV1	restart:v5state	-	-
+service.v5logd	process	L1	present	proc:v5logd	-	-	-	-	-	-	SEV2	restart:v5logd	-	-
+service.v5health	process	L1	present	proc:v5health	-	-	-	-	-	-	SEV1	none	-	-
+service.v5disk	process	L3	absent	proc:v5disk	-	10000	-	-	-	-	SEV3	none	-	-
+# --- the bus and the disk ----------------------------------------------
+# bus.snapshot: v5state republishes on its 5 s heartbeat, so a snapshot that
+# is 15 s old means the bus itself stopped. staleness 0: this is a local
+# stat, and the observed number IS the age. data.free: the reserve from
+# configs/storage/classes.tsv as a used-bytes ceiling (partition_bytes -
+# reserve_bytes); healthcheck.py cross-checks the number against that table
+# so it has one owner. logd.disk: v5logd publishes on transition only, so
+# staleness 0 - the process row carries a dead producer.
+# table.rejected: the fact table refuses a write past its cap with an ERR no
+# producer reads, so the loss used to be invisible (2026-11-18: two producers
+# lost their facts and the clock stuck at 1970). v5state now publishes its own
+# rejected count and last error in state.json, and a refusal bumps generation
+# so this row's snapshot is re-read. L2/SEV2: data loss in the control plane,
+# not a data-path outage; verb none because a restart throws away the facts.
+table.rejected	claim	L2	eq:0	stats:rejected	-	1000	-	0	0	60000	SEV2	none	-	-
+bus.snapshot	resource	L1	lt:15000	age:/run/v5/state.json	v5state	-	-	0	-	-	SEV2	none	-	-
+data.free	resource	L1	lt:2471952384	statvfs:/data	-	5000	-	0	-	-	SEV2	none	-	-
+logd.disk	claim	L3	eq:ok	fact:health.logd_disk	v5logd	30000	-	0	-	-	SEV3	none	-	-
+# --- the modem chain ----------------------------------------------------
+# v5modemd --keep is the bearer's resident fact producer: supervised, L2
+# (its death costs the facts, not the data path), and marker-gated so the
+# boot chain's dial never contends with it. The other three are started by
+# S30modem with no manifest: v5mdboot holds /dev/ccci_monitor (single-opener;
+# its death stops the modem), so all three are L1 presences with no restart
+# verb - the boot chain owns their recovery.
+service.v5modemd	process	L2	present	proc:v5modemd	-	5000	-	-	-	-	SEV2	restart:v5modemd	-	-
+service.netagent	process	L3	present	proc:netagent	-	5000	-	-	-	-	SEV3	restart:netagent	-	-
+# The three below have no manifest: S30modem starts them with a cmdline the
+# script builds (an optional argument list, per-run MDFS arguments), so their
+# one stable token is argv[0]. A unit with a manifest is never judged this way
+# - that is how a status client read as a second instance (2026-11-17).
+modem.bootstrap	process	L1	present	argv0:v5mdboot	-	5000	-	-	-	-	SEV2	none	-	-
+modem.rpcd	process	L1	present	argv0:v5rpcd	-	5000	-	-	-	-	SEV2	none	-	-
+modem.filesrv	process	L1	present	argv0:v5mdfs	-	5000	-	-	-	-	SEV2	none	-	-
+# --- the bearer (ADR-0018 consequences) --------------------------------
+# bearer.control: md1:4 as a fact from the resident producer (the channel
+# holder is v5rpcd's single-opener property; the plane never opens it).
+# bearer.registration: the SIM has no event on this board (no hot-plug
+# driver, no URC - ADR-0018 rule 5), so the promise is the 30 s poll; the
+# keep loop refreshes the registration reports every 5 s (+C5GREG on NR SA,
+# +CEREG and +CREG on the other RATs: CEREG and CREG answer 0,0 on an NR
+# bearer, measured 2026-11-16, while +C5GREG answers 0,1, measured
+# 2026-12-03 - until then the fact was COPS-based). modem.registered is 1
+# for home and for roaming: the claim is "registered", and roaming is
+# registered. Its down withdraws the bearer's claim and exempts upstream
+# outages: the address and the route are derived from the fact, not
+# installed once. The ADR named v5rpcd as
+# the target producer; the resident query channel turned out to be
+# v5modemd's, so the facts land there (health-plane.md owns the assignment).
+# bearer.path: never one ping - a bearer takes about ninety seconds to start
+# forwarding (boot-check-window), so the window is 120 s and the dwell 30 s.
+# It is a pair: traffic offered with nothing returned inside the window is
+# down; an idle path - nothing was asked of it - is unknown; the producer
+# reads the netdev's own counters, and with no bearer there is no fact.
+# The producer publishes the pair only while the kernel would pick the bearer
+# (modem_default_route_is): under ethernet_preferred a standby default sits
+# at metric 1000 beside the wire's 100, and a rule that asked only whether a
+# default existed on wwan0 judged that idle standby - 19 false downs in the
+# 24 h soak on alpha.38 (soak24-alpha38, finding B; fixed 2026-11-26).
+bearer.control	claim	L1	eq:4	fact:modem.md1	v5modemd	5000	-	-	-	-	SEV1	none	-	-
+bearer.registration	claim	L2	eq:1	fact:modem.registered	v5modemd	30000	-	90000	5000	-	SEV2	withdraw:bearer	-	upstream
+bearer.path	claim	L3	ok	delta:modem.bearer_rx:modem.bearer_tx:120000	v5modemd	5000	-	-	30000	300000	SEV3	none	-	-
+# --- the network writer (2026-11-17) -----------------------------------
+# v5netd is the only netlink writer (ADR-0007): S16netd applies the model once
+# at boot, this daemon keeps it converged and publishes the facts.
+# network.converged is the claim and it is also the liveness judge: the fact
+# rides the 15 s reconcile tick and is republished every tick on purpose - a
+# fact published only on change goes stale on an idle, healthy box and the
+# plane would read unknown where the truth is "nothing to do". A persistent
+# false means something outside the daemon is rewriting links, addresses,
+# routes or sysctls; the verb is none because a restart would only re-apply a
+# model that is already loaded (v5super respawns the process itself).
+# The process row's verb is `none`, and that is a measured decision: the
+# judge's process observation matches argv[0] exactly, and this daemon's
+# management CLI is the same binary, so an operator's `v5netd status` reads as a
+# second instance and the row goes ok->down for one dwell. On the first boot of
+# alpha.27.dev.2 (2026-11-17) its restart verb therefore killed the reconciler
+# twice, then exhausted its budget
+# (_local/evidence/2026-11-17-alpha27dev2-flash/). A false restart costs more
+# than a missed one here: v5super respawns an exited process, network.converged
+# below catches a hung one, and the follow-up is a manifest-exact observation
+# (v5_proc_scan over the manifest's exec+args) that names the running instance
+# instead of the binary. The class is wider than this row - `v5modemd --once` is
+# a documented diagnostic with the same collision.
+service.v5netd	process	L2	present	proc:v5netd	-	5000	-	-	-	-	SEV2	none	-	-
+# dnsmasq serves both families from the config S35lan renders; a restart is
+# cheap and re-reads the lease file, so unlike v5netd's row this one acts.
+# It forks one process per TCP query, and a fork keeps the unit's argv: the
+# roster counts those as the unit's workers, not as instances
+# (v5_proc_classify, 2026-11-26). Counted, they filed SEV2 twice in the 24 h
+# soak and each restart cost the LAN its resolver for up to 150 s.
+service.dnsmasq	process	L2	present	proc:dnsmasq	-	5000	-	-	-	-	SEV2	restart:dnsmasq	-	-
+network.converged	claim	L2	eq:true	fact:network.converged	v5netd	15000	-	60000	30000	300000	SEV2	none	-	-
+# --- the firewall control (port-surface.md F4) --------------------------
+# fw.ruleset is the one row that looks at what S35lan installed. v5fw runs the
+# same `v5nft status --config ... --nft ...` an operator runs, every 10 s, and
+# publishes fact:fw.ruleset_ok - 1 only when the running set IS the model.
+# L2/SEV2: a drifted or missing table can leave wildcard-bound SSH and DHCP
+# reachable from the WAN, which is a control failure, not an inconvenience.
+# staleness 30000 = three publishes; after that the row reads unknown, and a
+# dead v5fw is the service.v5fw row's business, not this one's. dwell 0: a
+# re-apply flips this fact inside one tick and the panel should show the
+# repaired truth at once rather than 2 s later.
+fw.ruleset	claim	L2	eq:1	fact:fw.ruleset_ok	v5fw	10000	-	30000	0	-	SEV2	none	-	-
+# --- the egress shaping owner (2026-11-20, ADR-0031, capability row 39) ---
+# v5qos renders v5.qos.v1 into tc commands and then asks tc what the kernel
+# actually holds: net.qos_ok is 1 only when every device in the document says
+# what the document says - a device with no limit must carry no v5 root qdisc
+# (handle 1:), and one with a limit must carry that htb root, its fq_codel leaf
+# and the rate. L3/SEV3: a wrong queue costs throughput and latency, not the
+# LAN, and the row carries no verb - nothing on this plane should delete a
+# queue discipline without a person asking. staleness 45000 is three publishes
+# of the daemon's 15 s cadence; dwell 0 for the same reason fw.ruleset has it:
+# a repair lands inside one tick and the panel should show the repaired truth
+# at once. A device the document names but the box does not have (a WAN port
+# the modem has not made yet) reads not-ok, and net.qos names it - the limit an
+# operator asked for is not in force, and that is the truth, not a font issue.
+net.qos	claim	L3	eq:1	fact:net.qos_ok	v5qos	15000	-	45000	0	-	SEV3	none	-	-
+service.v5qos	process	L3	present	proc:v5qos	-	10000	-	-	-	-	SEV3	restart:v5qos	-	-
+# The statistics reader (ADR-0035 phase 2). The process row is the manifest's
+# own; stats.reader is the liveness that matters to a chart: the daemon touches
+# /run/v5/stats.beat on every sample, so 180 s means three intervals missed and
+# the GUI's numbers are stale. L1 - a missing history is a page that says
+# unknown, not a box in trouble.
+service.v5statsd	process	L3	present	proc:v5statsd	-	10000	-	-	-	-	SEV3	restart:v5statsd	3/300	-
+stats.reader	resource	L1	lt:180000	age:/run/v5/stats.beat	v5statsd	-	-	0	-	-	SEV2	none	-	-
+# uplink.wire is the arbiter's own observation (ADR-0021): the wire's first
+# hop answers. It is published whenever the wire has an address to probe from -
+# one the operator's login installed - so a box that is not using the wire
+# reads unknown here, never down: no address means nothing to measure, and a
+# fact nobody published is not evidence. L3 because the bearer still carries
+# the box while this is red; by the time the plane shows it the arbiter has
+# already demoted the path, which is the point of the row. cadence and
+# staleness follow the daemon's 15 s publish (three publishes before a stopped
+# daemon reads unknown); the 30 s dwell keeps the 2 s probe cadence from
+# flicking the panel. The word unknown is the plane's own and is taken at its
+# word (the reserved-word rule in docs/reference/health-plane.md); before
+# 2026-11-18 eq: compared strings and read this row down, which is half of the
+# flap recorded in docs/investigations/health-verdict-flap.md.
+uplink.wire	claim	L3	eq:up	fact:network.wire_probe	v5netd	15000	-	45000	30000	300000	SEV3	none	-	-
+# The uplink plugin's supervisor (2026-11-17). The process row's verb is none
+# for the same reason v5netd's is: `v5uplink status` is the same binary, so an
+# operator's query reads as a second instance for one dwell. uplink.login is
+# the fact the login publishes - "the last round authenticated" - and it is L3:
+# the bearer still carries the box, so a failed login costs the wired path, not
+# the WAN. It is published on every round, but staleness 0 because a box with
+# no login publishes nothing and the plane must read unknown there,
+# never down. v5uplink publishes failed (never absent) for a configured plugin it
+# cannot resolve, so absent only ever means "there is nothing to run" and a real
+# round failure is no claim.
+service.v5uplink	process	L2	present	proc:v5uplink	-	5000	-	-	-	-	SEV2	none	-	-
+uplink.login	claim	L3	eq:ok	fact:uplink.wan.state	v5uplink	60000	-	0	120000	600000	SEV3	none	-	-
+# --- the hardware surface (2026-11-17) ----------------------------------
+# Three display/telemetry services join the manifest, so each needs its row.
+# The facts they publish are published only when the hardware exists: no
+# thermal zone read or no tach answer means no fact, and the plane reads
+# unknown - never a fake zero. time.sync follows the logd.disk pattern: the
+# producer publishes on transition only (staleness 0), so a boot before the
+# first NTP answer is unknown, not down, and the process row carries a dead
+# producer. hw.thermal: the producer owns the band (v5hwmon_core, 90 C
+# degraded / 105 C critical, thresholds recorded in health-plane.md) and the
+# plane judges the eq:1 fact; the kernel's own trips stay where the governor
+# put them. hw.fan: pwm commanded with no tach (>=300 rpm) is the fault; the
+# tach-less second fan is not judged at all. led.readback: a brightness that
+# will not read back for 30 s is a wiring fact, SEV3 - the panel is a
+# display, not a control.
+service.v5led	process	L2	present	proc:v5led	-	5000	-	-	-	-	SEV2	restart:v5led	-	-
+service.v5hwmon	process	L2	present	proc:v5hwmon	-	5000	-	-	-	-	SEV2	restart:v5hwmon	-	-
+service.v5timed	process	L3	present	proc:v5timed	-	30000	-	-	-	-	SEV3	restart:v5timed	-	-
+service.v5fw	process	L2	present	proc:v5fw	-	10000	-	-	-	-	SEV2	restart:v5fw	-	-
+# --- the OpenWrt compatibility plane (2026-11-18) ------------------------
+# ubusd is the ADR-0024 bus. The manifest is required = 0 (nothing that boots
+# the box waits for it), but every application admitted to the plane talks to
+# it, so a missing process is SEV2 and the row's verb is the supervisor's
+# restart. Measured on the device drill: stop -> down, verb restart -> ok in
+# 7 s (2026-11-18, _local/evidence/2026-11-18-openwrt-plane-drill/).
+service.ubusd	process	L2	present	proc:ubusd	-	5000	-	-	-	-	SEV2	restart:ubusd	-	-
+# --- the first admitted application (P6.13, 2026-11-18) -------------------
+# urngd is the first program from the OpenWrt tree that is not part of the
+# plane itself, so its row is the demonstration of ADR-0024 rule 5(c): the
+# unit's exact cmdline (exec /usr/sbin/urngd, no args) in /proc, cadence 5 s so
+# a dead daemon reads down inside the 10 s promise, and the supervisor's own
+# restart as the verb. It publishes no fact of its own - entropy is the
+# kernel's, and a row that invented a number here would be the fake-zero defect
+# the plane exists to prevent.
+service.urngd	process	L2	present	proc:urngd	-	5000	-	-	-	-	SEV2	restart:urngd	-	-
+hw.thermal	claim	L2	eq:1	fact:hw.temp_ok	v5hwmon	5000	-	-	30000	300000	SEV2	none	-	-
+hw.fan	resource	L3	eq:1	fact:hw.fan_ok	v5hwmon	5000	-	-	30000	300000	SEV3	none	-	-
+# v5fan (2026-12-03) is the fan's only writer: the device tree keeps pwm-fan
+# out of the thermal governor and the vendor's userspace curve is not carried,
+# so the ladder is this daemon's (fan_core; its thresholds are in
+# health-plane.md). service.v5fan: a dead writer leaves the fan at its last
+# duty, so the supervisor's restart is the verb. fan.beat: the V4 lesson
+# (fan_mgr v1.4) - a cooling part must not stall silently - the beat is
+# stamped every pass (5 s), so 30 s without one is a daemon that is alive and
+# not turning. fan.writeback: a duty that will not read back for three passes
+# (led.readback's shape) is a fact about the wiring, SEV3; hw.fan stays the
+# fault about the fan itself.
+service.v5fan	process	L2	present	proc:v5fan	-	5000	-	-	-	-	SEV2	restart:v5fan	-	-
+fan.beat	resource	L2	lt:30000	age:/run/v5/fan.beat	v5fan	-	-	0	-	-	SEV2	restart:v5fan	-	-
+fan.writeback	claim	L3	eq:1	fact:fan.write_ok	v5fan	5000	-	-	30000	300000	SEV3	none	-	-
+led.readback	claim	L3	eq:0	fact:led.errors	v5led	5000	-	-	30000	300000	SEV3	none	-	-
+time.sync	claim	L3	eq:1	fact:time.synced	v5timed	60000	-	0	120000	600000	SEV3	none	-	-
+# The Reset key (ADR-0043). v5keyd is the one place that decides what a press
+# means: ten seconds ask v5reset for the defaults, a shorter press only
+# acknowledges itself. key.stuck is the rule that makes a jammed key safe - a
+# key that is down when the daemon starts is ignored until it is seen up,
+# because nothing can tell a hand on the key from a pad wired to ground - and
+# this row is how an operator learns of it. The fact moves only on
+# transition, so it has no staleness bound. L3: the key is a convenience, and
+# a box without it loses nothing but the gesture.
+service.v5keyd	process	L3	present	proc:v5keyd	-	5000	-	-	-	-	SEV3	restart:v5keyd	-	-
+key.stuck	claim	L3	eq:0	fact:key.stuck	v5keyd	5000	-	0	-	-	SEV3	none	-	-
+# The slots (ADR-0050). Preloader gives a slot up at its fourth TRY and falls
+# back to the peer, leaving the failed slot's TRY where it is; S98v5boot reads
+# that byte on every boot and writes /run/v5/slot.fallback, which v5hwmon
+# publishes as system.fallback_from. So the row reads down for exactly as long
+# as the box runs on one slot with the other marked failed - until a deploy
+# rewrites that slot and switches to it. L3/SEV3: this box is serving. Verb
+# none: there is nothing to restart here; the other slot is what is wrong.
+# v5hwmon republishes on its 5 s pass, so the default staleness applies.
+slot.fallback	claim	L3	eq:none	fact:system.fallback_from	v5hwmon	5000	-	-	-	-	SEV3	none	-	-
+# The GUI (ADR-0026). A process row plus one claim: the process being up is not
+# the same statement as the listener serving, and the claim is what the daemon
+# publishes for itself each tick. required = 0 in the manifest, so this is a
+# health row and never a boot dependency.
+service.v5webd	process	L2	present	proc:v5webd	-	5000	-	-	-	-	SEV2	restart:v5webd	3/300	-
+web.serving	claim	L3	eq:1	fact:web.serving	v5webd	5000	-	-	0	60000	SEV3	none	-	-
+# web.serve: the GUI's poll loop touches /run/v5/web.serve at most every 5 s
+# (ADR-0034), so 15 s means the loop stopped turning - a liveness web.serving
+# cannot express, because its fact is latched while the daemon lives. This is
+# the only row that can see a hung loop, so it is the row that asks for the
+# restart: on 2026-11-23 the loop stopped at 10:36:56, this row said down at
+# 10:37:13, and nothing acted for two and a half hours (the process row was
+# green the whole time). The default budget, 2 per hour.
+web.serve	resource	L1	lt:15000	age:/run/v5/web.serve	v5webd	-	-	0	-	-	SEV2	restart:v5webd	-	-
+# The prober (v5probe, 2026-11-23). Two listeners the process rows cannot
+# judge: "present" is not "answering". dnsmasq stopped answering at 02:37:38
+# on 2026-11-23 and no row said so (wedge-2026-11-23, open item 3), and
+# dropbear is now supervised by dropbear.svc so both service.dropbear and
+# ssh.banner can trigger a bounded restart via v5super. The probe is its own
+# process because the judge's loop must not stall on a socket; both facts are
+# republished every 30 s, so the 90 s staleness bound is a real liveness bound
+# - a dead prober reads unknown here and is service.v5probe's business.
+service.dropbear	process	L1	present	proc:dropbear	-	5000	-	-	-	-	SEV1	restart:dropbear	-	-
+service.v5trial	process	L2	present	proc:v5trial	-	10000	-	-	-	-	SEV2	restart:v5trial	-	-
+service.v5wdog	process	L1	present	proc:v5wdog	-	5000	-	-	-	-	SEV1	restart:v5wdog	-	-
+service.v5probe	process	L2	present	proc:v5probe	-	5000	-	-	-	-	SEV2	restart:v5probe	-	-
+dns.answers	claim	L2	eq:1	fact:svc.dns_answers	v5probe	30000	-	90000	0	-	SEV2	none	-	-
+ssh.banner	claim	L2	eq:1	fact:svc.ssh_banner	v5probe	30000	-	90000	0	-	SEV2	restart:dropbear	-	-
+
+# --- the access surfaces (2026-11-25) -----------------------------------
+# Two surfaces had no row at all: the AP (two hostapd processes S20wifi
+# builds itself, outside the supervisor) and the USB gadget. On 2026-11-25 the
+# box ran the dual-BSS fallback while /data said WIFI_MLO=1 - the MLD attempt
+# had failed at boot - and every row stayed green. wifi.clients, wifi.mlo and
+# usb.link are published as data and have no row: zero clients is normal on a
+# quiet night, and no cable is the normal state of this box.
+wifi.ap	claim	L2	eq:1	fact:svc.wifi_ap	v5probe	30000	-	90000	0	-	SEV2	none	-	-
+usb.gadget	claim	L3	eq:1	fact:usb.gadget	v5probe	30000	-	90000	0	-	SEV3	none	-	-
+

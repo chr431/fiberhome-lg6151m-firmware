@@ -1,0 +1,8 @@
+name	version	source	sha256	notes
+ubuntu	24.04.5 LTS	WSL2 Ubuntu-24.04	-	host build environment
+gcc-aarch64-linux-gnu	aarch64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0	Ubuntu 24.04 package	-	cross compiler (13.3.0), used since lab v3.1; the version is the first line of --version, compared by tools/build/kernel_identity.py before every kernel build and hashed into the recipe (ADR-0046)
+binutils-aarch64-linux-gnu	GNU ld (GNU Binutils for Ubuntu) 2.42	Ubuntu 24.04 package	-	cross linker; the same first-line rule and the same hash
+aarch64-linux-musl-cross	GCC 11.2.1 20211120	https://musl.cc/aarch64-linux-musl-cross.tgz	c909817856d6ceda86aa510894fa3527eac7989f0ef6e87b5721c58737a06c38	musl static cross toolchain; tools/build/fetch_inputs.py --toolchain downloads the pinned tarball into _local/toolchains/aarch64-linux-musl-cross; override path via CROSS_BIN
+python-mtk-sign	3.10.14	built on this workstation from the official source tarball	cefea32d3be89c02436711c95a45c7f8e880105514b78680c14fe76f5709a0f6	MTK signing tools are not compatible with Python 3.12: their library is .pyc of 3.10 (magic 6f0d0d0a). sha256 is of Python-3.10.14.tgz from www.python.org; built 2026-11-29 into /root/lab-kernel/cpython-3.10.14 when uv python-build-standalone's release assets would not download; see docs/reference/boot-image-signing.md
+zig	0.13.0	_local/toolchains/zig-linux.tar.xz	-	optional helper; pin in P1
+python-host-tests	3.12	Ubuntu 24.04 package; actions/setup-python in CI	-	the proving venue: CI's runner and the WSL mirror run the same minor (ADR-0045)

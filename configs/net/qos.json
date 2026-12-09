@@ -1,0 +1,21 @@
+{
+  "schema": "v5.qos.v1",
+  "enabled": false,
+  "mode": "aggregate",
+  "uplink": "auto",
+  "stage": "ifb0",
+  "upload_kbit": 0,
+  "download_kbit": 0,
+  "wan_devices": [
+    "wwan0",
+    "eth1"
+  ],
+  "aqm": {
+    "kind": "fq_codel",
+    "limit": 1024,
+    "target_ms": 5,
+    "interval_ms": 100
+  },
+  "burst_ms": 10,
+  "note": "Off by default: the image ships the kernel's own queueing until an operator sets a limit (docs/reference/qos-shaping.md). mode aggregate puts ONE queue on the uplink path instead of one per port: upload_kbit shapes the egress of the device carrying the default route, and download_kbit is enforced on ifb0, fed by an ingress redirect from that same device, so every LAN port and every client shares the limit. uplink auto follows /proc/net/route, and wan_devices names every device the uplink may be on - a default route through any other device reads no-uplink rather than silently unshaped. The per-device shape (mode per-device, with lan_devices naming bridge member ports) is still available for a document that wants a rate per port."
+}

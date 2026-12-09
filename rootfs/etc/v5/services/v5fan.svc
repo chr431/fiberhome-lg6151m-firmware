@@ -1,0 +1,21 @@
+# V5 fan ladder - the fan's only writer (2026-12-03).
+#
+# The device tree keeps pwm-fan out of the thermal governor (the vendor drove
+# it from a userspace controller that is not carried), so the kernel boots the
+# fan at one duty and nothing else changes it. v5fan reads soc_max every 5 s
+# and puts the fan on the ladder's level (a plain write - measured on this
+# kernel, the fan needs no stop in between); no reading goes to the top
+# level, every duty is read back, and a clean stop leaves the kernel's boot
+# speed. The mode is /data/v5/etc/fan.conf
+# (mode=performance|silent), read every pass. required = 0: a board without
+# the tach fan is not a boot failure - the daemon says so and leaves.
+name = v5fan
+exec = /usr/sbin/v5fan
+args =
+respawn = always
+depends = v5state
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 5000
+required = 0

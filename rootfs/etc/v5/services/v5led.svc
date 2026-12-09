@@ -1,0 +1,17 @@
+# V5 front-panel LED policy - the health plane's first consumer (R2.4).
+#
+# Rewrites absolute levels every 2 s and reads each one back: V4's first LED
+# manager wrote only on change and went five hours without one write
+# (CLM-LED-WRITE). It displays, it never judges - health.overall owns the
+# verdict, the modem facts own the signal columns. required = 0: a dark
+# panel must not take the management channel down.
+name = v5led
+exec = /usr/sbin/v5led
+args =
+respawn = always
+depends = v5state
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0

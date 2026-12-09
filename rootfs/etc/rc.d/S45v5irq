@@ -1,0 +1,6 @@
+#!/bin/sh
+# Pin GICv3 peripheral IRQs off CPU 0 so mt7996e (pinned to CPU 0 by MTK3-PCI-MSI)
+# does not contend with ethernet/modem/eMMC interrupts.
+set -eu
+[ -x /usr/sbin/v5irq ] && /usr/sbin/v5irq || true
+exit 0

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" data-color-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V5 gateway</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-left">
+    <button id="nav-toggle" type="button" class="nav-toggle" aria-expanded="false" aria-controls="sidebar" data-i18n-label="nav.menu">
+      <svg viewBox="0 0 16 16" aria-hidden="true" width="16" height="16">
+        <path d="M2 3.5h12M2 8h12M2 12.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+      </svg>
+    </button>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 24 24" aria-hidden="true" width="20" height="20">
+        <path d="M3 12h4l2-6 4 12 2-6h6" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round"></path>
+      </svg>
+      <span data-i18n="app.brand">V5 gateway</span>
+      <span id="top-ver" class="ver-pill"></span>
+    </div>
+  </div>
+  <div class="top-right">
+    <div id="status" class="status" aria-live="polite"></div>
+    <button id="theme-pick" type="button" class="theme-btn" data-i18n-label="nav.theme"></button>
+    <div class="lang"><select id="lang-pick" data-i18n-label="nav.lang"></select></div>
+  </div>
+</header>
+<div id="shell" class="shell">
+  <div id="nav-backdrop" class="nav-backdrop hidden" aria-hidden="true"></div>
+  <aside id="sidebar" class="sidebar">
+    <nav id="nav" data-i18n-label="nav.pages"></nav>
+  </aside>
+  <div class="workspace">
+    <main id="app" tabindex="-1"></main>
+    <footer class="foot">
+      <span id="foot-line">v5webd</span>
+    </footer>
+  </div>
+</div>
+<section id="login" class="login hidden">
+  <form id="login-form" class="card login-card">
+    <h1 data-i18n="login.title">Sign in</h1>
+    <p class="muted" data-i18n="login.help"></p>
+    <p id="login-transport" class="flash flash-warn hidden" data-i18n="login.cleartext"></p>
+    <label for="password" data-i18n="login.password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password"
+           spellcheck="false" required>
+    <button type="submit" class="primary" data-i18n="login.submit">Sign in</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+</section>
+<section id="change" class="login hidden">
+  <form id="change-form" class="card login-card">
+    <h1 data-i18n="change.title">Set your password</h1>
+    <p class="muted" data-i18n="change.help"></p>
+    <label for="cur" data-i18n="change.current">Current password</label>
+    <input id="cur" name="cur" type="password" autocomplete="current-password" required>
+    <label for="new" data-i18n="change.new">New password</label>
+    <input id="new" name="new" type="password" autocomplete="new-password" minlength="10"
+           maxlength="128" required>
+    <label for="again" data-i18n="change.again">Repeat the new password</label>
+    <input id="again" name="again" type="password" autocomplete="new-password" minlength="10"
+           maxlength="128" required>
+    <button type="submit" class="primary" data-i18n="change.submit">Set password</button>
+    <p id="change-error" class="error" role="alert"></p>
+  </form>
+</section>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

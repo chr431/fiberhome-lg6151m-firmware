@@ -1,0 +1,25 @@
+# V5 uplink supervisor - the resident half of the link's login (ADR-0054).
+#
+# S36wan runs the login once per boot; this keeps it alive. Same binary,
+# `supervise`: it continues the boot run's cadence (it reads the state file's
+# age, so a restart does not log in twice within a second), renews a session
+# plan at half its ttl, runs at once when the link comes back or changes its
+# address, backs off after a failure, and stays quiet while the link has no
+# login - one withdrawal when the login goes, then nothing.
+#
+# A plan it writes is applied without a signal: v5netd watches the plan files.
+# Before that (measured 2026-11-17) a plan written after boot sat unapplied
+# until someone sent kill -HUP, which a timer cannot do.
+#
+# required = 0: with the supervisor down the boot login still stands, and the
+# health row carries the fact.
+name = v5uplink
+exec = /usr/sbin/v5uplink
+args = supervise
+respawn = always
+backoff_base_ms = 1000
+backoff_max_ms = 60000
+stable_ms = 300000
+stop_timeout_ms = 3000
+depends = v5netd, v5state
+required = 0

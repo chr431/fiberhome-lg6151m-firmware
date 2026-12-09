@@ -1,0 +1,12 @@
+# V5 modem netagent daemon (ADR-0047): handles MD1 EIF, IMS PDN and port
+# reservations on ttyCMIPC3 without touching V5's own wan.map bearer.
+name = netagent
+exec = /usr/sbin/v5modemd
+args = netagent
+respawn = always
+depends = v5state
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0

@@ -1,0 +1,431 @@
+From: V5 <build@local>
+Subject: [PATCH] net: ethernet: mtk_soc_eth: MT6990 TX poll finds a lost completion itself; the reclaim also looks at the anchor
+
+On the box (2026-12-01) the guard of 0018 stood down 262,144 times in
+1,037,769 frames of a packet-socket flood - a walk to dtx_ptr met a
+buffer there in a quarter of the frames or more - while the kernel
+without the guard sent 33 million frames under the same floods without
+one stall (one, three and paced senders; one sender from 9.7 to 58 us
+a frame). The meeting is common and next to never harmful, and a flood
+does not say which of them is. The three stalls' dumps say free=2045,
+one descriptor short, where a buffer freed while it was being filled
+leaves the count whole: the cause as read in 0018 is not the whole of
+it. What is missing is the ring's own word at the moment a completion
+is lost, not five seconds later at the watchdog.
+
+1. mtk_poll_tx_qdma(): the guard counts what a walk to dtx_ptr would
+   have freed there - a buffer the xmit path had committed, one it was
+   still filling (ctx_ptr still at that descriptor), or nothing because
+   the release anchor itself was in flight - and says so at 1, 2, 4 ...
+2. mtk_poll_tx(): at most once a jiffy, with the pass's completions
+   counted and the xmit path locked out: a queue the stack counts bytes
+   for, and no buffer left between the release anchor and the allocation
+   pointer, is a completion no poll will ever deliver. It is logged -
+   the queues, every buffer and where it stands, the four pointers -
+   and the reclaim is scheduled at once, instead of the watchdog's DMA
+   restart of both ports seconds later.
+3. mtk_tx_reclaim_work(): the free stretch's walk ends at the anchor
+   and looks at the anchor too: a buffer the xmit path attached to the
+   descriptor a poll had just stood on is there. And a queue that still
+   counts bytes and holds no buffer anywhere in the ring has lost one
+   with nothing left to return: under the xmit path's lock order (the
+   queue's lock, then the page lock) its count is started again.
+4. tx_orphan_once, a module parameter, off unless written: 1 or 2 makes
+   the next such meeting lose a completion on purpose - the buffer left
+   attached behind the anchor, or dropped with no pointer left - so that
+   the detector and the reclaim are run on the box, and not first at the
+   next stall.
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -1391,6 +1391,13 @@
+  * @tx_bytes:		Net DIM TX byte counter
+  * @tx_unfetched_holds:	Times the TX poll stood down from a descriptor
+ 				the engine had not fetched (MT6990)
++ * @tx_unfetched_committed:	Of those, the meetings with a buffer the xmit
++ * @tx_unfetched_building:	path had committed; with one it was still
++ * @tx_unfetched_anchor_busy:	filling; with the release anchor in flight
++				(MT6990)
++ * @tx_lost_found:	Times the poll found a completion no poll can
++				deliver (MT6990)
++ * @tx_lost_next:	When the poll may look for one again (MT6990)
+  * @tx_dim:		Net DIM TX context
+  * @scratch_ring:	Newer SoCs need memory for a second HW managed TX ring
+  * @phy_scratch_ring:	physical address of scratch_ring
+@@ -1454,6 +1461,11 @@
+ 	u32				tx_packets;
+ 	u32				tx_bytes;
+ 	atomic_t			tx_unfetched_holds;
++	atomic_t			tx_unfetched_committed;
++	atomic_t			tx_unfetched_building;
++	atomic_t			tx_unfetched_anchor_busy;
++	atomic_t			tx_lost_found;
++	unsigned long			tx_lost_next;
+ 	struct dim			tx_dim;
+ 
+ 	int				ip_align;
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -41,6 +41,20 @@
+ static int mtk_msg_level = -1;
+ module_param_named(msg_level, mtk_msg_level, int, 0);
+ MODULE_PARM_DESC(msg_level, "Message level (-1=defaults,0=none,...,16=all)");
++
++/* Fault injection, for the detector's and the reclaim's test on the box
++ * (patch 0019): 1, the next TX poll that meets a buffer at dtx_ptr with
++ * the release anchor done stands on that descriptor as the loop before
++ * patch 0018 did, and the buffer stays attached behind the anchor; 2,
++ * the same, and the buffer is dropped first, with no completion and
++ * no pointer left. Either way one completion is lost on purpose: the
++ * poll is to find it and the reclaim to return it. Off unless written;
++ * /sys/module/mtk_eth_soc/parameters/tx_orphan_once.
++ */
++static uint tx_orphan_once;
++module_param(tx_orphan_once, uint, 0600);
++MODULE_PARM_DESC(tx_orphan_once,
++		 "1 or 2: lose the next TX completion on purpose, once");
+ 
+ #define MTK_ETHTOOL_STAT(x) { #x, \
+ 			      offsetof(struct mtk_hw_stats, x) / sizeof(u64) }
+@@ -2852,6 +2866,8 @@
+ 
+ 		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
+ 			struct mtk_tx_dma *next;
++			void *data;
++			u32 ctx;
+ 
+ 			/* dtx_ptr names the first descriptor the engine has not
+ 			 * taken. Nothing at it or beyond it is the poll's. The
+@@ -2868,9 +2884,15 @@
+ 			if (next_cpu == dma) {
+ 				next = mtk_qdma_phys_to_virt(ring, next_cpu);
+ 
+-				if (READ_ONCE(mtk_desc_to_tx_buf(ring, next,
+-							 eth->soc->tx.desc_shift)->data)) {
++				ctx = mtk_r32(eth, reg_map->qdma.ctx_ptr);
++				data = READ_ONCE(mtk_desc_to_tx_buf(ring, next,
++								    eth->soc->tx.desc_shift)->data);
++				if (data) {
++					bool anchor_done;
+ 					u32 holds = atomic_inc_return(&eth->tx_unfetched_holds);
++					u32 mode = 0;
++					atomic_t *kind;
++					const char *what;
+ 
+ 					/* 1, 2, 4, 8 ...: each of the first times, then
+ 					 * exponentially rarely.
+@@ -2881,6 +2903,60 @@
+ 							 "descriptor %#x, which already carries a "
+ 							 "buffer (%u times)\n",
+ 							 next_cpu, holds);
++
++					/* What a walk to dtx_ptr would have freed there.
++					 * ctx_ptr is read first: the xmit path writes it
++					 * after the buffer, so a buffer still marked as being
++					 * filled, with ctx_ptr at this very descriptor, is one
++					 * the xmit path is filling now, and nothing else.
++					 */
++					anchor_done = READ_ONCE(desc->txd3) & TX_DMA_OWNER_CPU;
++					if (!anchor_done) {
++						kind = &eth->tx_unfetched_anchor_busy;
++						what = "its release anchor is still in flight";
++					} else if (data != (void *)MTK_DMA_DUMMY_DESC ||
++						   ctx != dma) {
++						kind = &eth->tx_unfetched_committed;
++						what = "the xmit path has committed it";
++					} else {
++						kind = &eth->tx_unfetched_building;
++						what = "the xmit path is still filling it";
++					}
++					holds = atomic_inc_return(kind);
++					if (!(holds & (holds - 1)))
++						dev_info(eth->dev,
++							 "TX poll stood down from the unfetched "
++							 "descriptor %#x: %s (%u times)\n",
++							 next_cpu, what, holds);
++
++					/* The detector's and the reclaim's test on the box
++					 * (tx_orphan_once): a meeting like that, with the
++					 * anchor done, is taken as the loop before 0018 took
++					 * it - once, on purpose.
++					 */
++					if (anchor_done)
++						mode = xchg(&tx_orphan_once, 0);
++					if (mode) {
++						struct mtk_tx_buf *tx_buf =
++							mtk_desc_to_tx_buf(ring, next,
++									   eth->soc->tx.desc_shift);
++
++						dev_info(eth->dev,
++							 "TX poll: fault injection, mode %u: the "
++							 "descriptor %#x is taken as the loop before "
++							 "patch 0018 took it (%s)\n",
++							 mode, next_cpu, what);
++						if (mode == 2) {
++							/* A microsecond: the xmit path has
++							 * attached its buffer by now.
++							 */
++							udelay(1);
++							mtk_tx_unmap(eth, tx_buf, &bq, true);
++						}
++						ring->last_free = next;
++						atomic_inc(&ring->free_count);
++						cpu = next_cpu;
++					}
+ 				}
+ 				break;
+ 			}
+@@ -2959,6 +3035,8 @@
+ 	return budget;
+ }
+ 
++static bool mtk_tx_lost_completion(struct mtk_eth *eth);
++
+ static int mtk_poll_tx(struct mtk_eth *eth, int budget)
+ {
+ 	struct mtk_tx_ring *ring = &eth->tx_ring;
+@@ -2972,6 +3050,20 @@
+ 
+ 	if (state.txq)
+ 		netdev_tx_completed_queue(state.txq, state.done, state.bytes);
++
++	/* At most once a jiffy, with this pass's completions counted:
++	 * a queue the stack still counts bytes for, and no buffer left
++	 * a poll can reach, has lost a completion - give it back now,
++	 * not at the watchdog.
++	 */
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) &&
++	    !test_bit(MTK_TX_RECLAIMING, &eth->state) &&
++	    time_after_eq(jiffies, READ_ONCE(eth->tx_lost_next)) &&
++	    mtk_tx_lost_completion(eth) &&
++	    !test_and_set_bit(MTK_TX_RECLAIMING, &eth->state)) {
++		WRITE_ONCE(eth->tx_lost_next, jiffies + HZ);
++		schedule_work(&eth->tx_reclaim_work);
++	}
+ 
+ 	dim_update_sample(eth->tx_events, eth->tx_packets, eth->tx_bytes,
+ 			  &dim_sample);
+@@ -3898,6 +3990,159 @@
+ 		 with_buf, shown);
+ }
+ 
++/* Bytes the stack counts as in flight, over the queues of the ports that
++ * are up.
++ */
++static unsigned int mtk_tx_inflight(struct mtk_eth *eth)
++{
++	unsigned int inflight = 0;
++	int i, q;
++
++#ifdef CONFIG_BQL
++	for (i = 0; i < MTK_MAX_DEVS; i++) {
++		struct net_device *dev = eth->netdev[i];
++
++		if (!dev || !netif_running(dev))
++			continue;
++		for (q = 0; q < dev->num_tx_queues; q++) {
++			struct netdev_queue *txq = netdev_get_tx_queue(dev, q);
++
++			inflight += READ_ONCE(txq->dql.num_queued) -
++				    READ_ONCE(txq->dql.num_completed);
++		}
++	}
++#endif
++	return inflight;
++}
++
++/* A queue the stack counts bytes for, and no buffer left where a poll can
++ * reach it: a completion was lost. Nothing will ever complete it, and the
++ * queue stops for good once DQL's limit has fallen under what it holds.
++ * Found by the next pass, it is seconds before the watchdog would say so,
++ * and the reclaim runs from here instead. The xmit path attaches a buffer
++ * before it counts its frame and lets go of the count only with the
++ * descriptor, so under the page lock the count and the ring agree.
++ */
++static bool mtk_tx_lost_completion(struct mtk_eth *eth)
++{
++	struct mtk_tx_ring *ring = &eth->tx_ring;
++	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
++	const u32 step = TX_DESC_OFS(eth, 1);
++	const u32 span = (u32)ring->dma_size * step;
++	const u32 base = (u32)ring->phys;
++	unsigned int inflight, found;
++	u32 crx, nf, nf_off;
++	int i, behind = 0;
++
++	WRITE_ONCE(eth->tx_lost_next, jiffies + 1);
++	inflight = mtk_tx_inflight(eth);
++	if (!inflight)
++		return false;
++
++	spin_lock(&eth->page_lock);
++	crx = ring->last_free_ptr;
++	nf = (u32)(ring->phys + ((char *)ring->next_free - (char *)ring->dma));
++	nf_off = (nf - crx + span) % span / step;
++	for (i = 0; i < ring->dma_size; i++) {
++		u32 off;
++
++		if (!READ_ONCE(ring->buf[i].data))
++			continue;
++		off = (base + i * step - crx + span) % span / step;
++		/* The pending stretch runs from the release anchor, exclusive,
++		 * to the allocation pointer, inclusive: the allocation pointer
++		 * itself is a descriptor being filled.
++		 */
++		if (off && off <= nf_off)
++			goto reachable;
++		behind++;
++	}
++	spin_unlock(&eth->page_lock);
++
++	/* 1, 2, 4, 8 ...: the reclaim runs at the first of these; any later
++	 * one means it found nothing to give back.
++	 */
++	found = atomic_inc_return(&eth->tx_lost_found);
++	if (!(found & (found - 1))) {
++		dev_info(eth->dev,
++			 "TX poll: %u byte(s) in flight by the stack's count, and no buffer left between the release anchor %#x and the allocation pointer %#x: a completion was lost (%d behind the anchor, free=%d, %u times)\n",
++			 inflight, crx, nf, behind,
++			 atomic_read(&ring->free_count), found);
++		dev_info(eth->dev, "TX poll: ctx=%#x dtx=%#x crx=%#x drx=%#x\n",
++			 mtk_r32(eth, reg_map->qdma.ctx_ptr),
++			 mtk_r32(eth, reg_map->qdma.dtx_ptr),
++			 mtk_r32(eth, reg_map->qdma.crx_ptr),
++			 mtk_r32(eth, reg_map->qdma.drx_ptr));
++		mtk_tx_dump_queues(eth, "TX poll");
++		mtk_tx_dump_buffers(eth);
++	}
++	return true;
++
++reachable:
++	spin_unlock(&eth->page_lock);
++	return false;
++}
++
++/* Queues that still count bytes in flight and hold no buffer anywhere in
++ * the ring: nothing is left to return for them, and no frame of theirs is
++ * in the engine, so their count is started again. The xmit path's lock
++ * order - the queue's lock, then the page lock - and under the two, its
++ * count and the ring agree. With the poll stopped. Returns how many.
++ */
++static int mtk_tx_reset_lost_queues(struct mtk_eth *eth)
++{
++	struct mtk_tx_ring *ring = &eth->tx_ring;
++	int i, q, reset = 0;
++
++#ifdef CONFIG_BQL
++	for (i = 0; i < MTK_MAX_DEVS; i++) {
++		struct net_device *dev = eth->netdev[i];
++
++		if (!dev || !netif_running(dev))
++			continue;
++		for (q = 0; q < dev->num_tx_queues; q++) {
++			struct netdev_queue *txq = netdev_get_tx_queue(dev, q);
++			int inflight, n;
++
++			inflight = READ_ONCE(txq->dql.num_queued) -
++				   READ_ONCE(txq->dql.num_completed);
++			if (inflight <= 0)
++				continue;
++
++			__netif_tx_lock(txq, raw_smp_processor_id());
++			spin_lock(&eth->page_lock);
++			inflight = READ_ONCE(txq->dql.num_queued) -
++				   READ_ONCE(txq->dql.num_completed);
++			for (n = 0; inflight > 0 && n < ring->dma_size; n++) {
++				struct sk_buff *skb = READ_ONCE(ring->buf[n].data);
++
++				if (!skb || skb == (void *)MTK_DMA_DUMMY_DESC ||
++				    ring->buf[n].type != MTK_TYPE_SKB ||
++				    ring->buf[n].mac_id != i ||
++				    skb_get_queue_mapping(skb) != q)
++					continue;
++				inflight = 0;
++			}
++			if (inflight > 0) {
++				bool xoff = test_bit(__QUEUE_STATE_STACK_XOFF,
++						     &txq->state);
++
++				dev_info(eth->dev,
++					 "TX reclaim: %s tx-%d counts %d byte(s) in flight and holds no buffer in the ring: its count is started again\n",
++					 netdev_name(dev), q, inflight);
++				netdev_tx_reset_queue(txq);
++				if (xoff)
++					netif_schedule_queue(txq);
++				reset++;
++			}
++			spin_unlock(&eth->page_lock);
++			__netif_tx_unlock(txq);
++		}
++	}
++#endif
++	return reset;
++}
++
+ /* Give one buffer back to the stack by its own count. With the xmit path and
+  * the poll standing aside, a buffer here is one the engine released and no
+  * poll took, or one a poll returned early.
+@@ -3949,7 +4194,7 @@
+ 	const u32 span = (u32)ring->dma_size * step;
+ 	u32 mask = mtk_tx_done_mask(eth);
+ 	u32 ctx, dtx, crx, drx, cpu, next, nf;
+-	int unpolled = 0, early = 0, pending, expected, i;
++	int unpolled = 0, early = 0, reset = 0, pending, expected, i;
+ 	bool restart;
+ 
+ 	rtnl_lock();
+@@ -4014,6 +4259,19 @@
+ 		}
+ 		next = READ_ONCE(desc->txd2) & ~(step - 1);
+ 	}
++	/*    The anchor itself is one of them when the xmit path attached
++	 *     its buffer to the descriptor a poll had just stood on.
++	 */
++	{
++		struct mtk_tx_dma *desc = mtk_qdma_phys_to_virt(ring, cpu);
++		struct mtk_tx_buf *tx_buf = mtk_desc_to_tx_buf(ring, desc, shift);
++
++		if (READ_ONCE(tx_buf->data)) {
++			mtk_tx_release_buffer(eth, tx_buf,
++						"attached to the release anchor after a poll stood on it");
++			early++;
++		}
++	}
+ 
+ 	/* 3. The count says what the ring says. */
+ 	pending = (int)((nf - cpu + span) % span / step);
+@@ -4027,6 +4285,11 @@
+ 	}
+ 
+ 	spin_unlock_bh(&eth->page_lock);
++	/* 4. A queue that still counts bytes and holds no buffer anywhere
++	 *    in the ring has lost one with nothing left to return: its
++	 *    count is the stack's to start again.
++	 */
++	reset = mtk_tx_reset_lost_queues(eth);
+ 	napi_enable(&eth->tx_napi);
+ 	mtk_tx_irq_enable(eth, mask);
+ 	if (mtk_r32(eth, reg_map->tx_irq_status) & mask) {
+@@ -4042,8 +4305,8 @@
+ 
+ 	restart = mtk_tx_stack_stopped(eth);
+ 	dev_info(eth->dev,
+-		 "TX reclaim: %d released unpolled, %d returned early, free=%d: %s\n",
+-		 unpolled, early, atomic_read(&ring->free_count),
++		 "TX reclaim: %d released unpolled, %d returned early, %d counts started again, free=%d: %s\n",
++		 unpolled, early, reset, atomic_read(&ring->free_count),
+ 		 restart ? "a queue is still stopped, DMA restart" : "done");
+ 
+ 	clear_bit(MTK_TX_RECLAIMING, &eth->state);
+@@ -6333,6 +6596,11 @@
+ 	INIT_WORK(&eth->pending_work, mtk_pending_work);
+ 	INIT_WORK(&eth->tx_reclaim_work, mtk_tx_reclaim_work);
+ 	atomic_set(&eth->tx_unfetched_holds, 0);
++	atomic_set(&eth->tx_unfetched_committed, 0);
++	atomic_set(&eth->tx_unfetched_building, 0);
++	atomic_set(&eth->tx_unfetched_anchor_busy, 0);
++	atomic_set(&eth->tx_lost_found, 0);
++	eth->tx_lost_next = jiffies;
+ 
+ 	err = mtk_hw_init(eth, false);
+ 	if (err)

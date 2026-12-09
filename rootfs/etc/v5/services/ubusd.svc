@@ -1,0 +1,27 @@
+# The ADR-0024 compatibility bus.
+#
+# Shipped since 2026-11-18: the image carries ubusd and its libraries from
+# the fork-pinned commits (tools/build/openwrt_plane_build.sh), and the
+# matching `service.ubusd` row lives in configs/health/checks.tsv. The device
+# drill booted 28/28 rows ok; a stop turned the row down and its own verb
+# restarted the daemon in 7 s. ADR-0024 admits no netifd, procd or LuCI.
+#
+# Socket: /run/v5/ubus.sock is the V5-owned path (state and wan sockets live
+# under /run/v5 as well). The plane build patches ubus's compile-time default
+# (UBUS_UNIX_SOCKET) to the same path: ubusd's mkdir_sockdir() creates the
+# default's directory even when -s names another one, and this image has no
+# /var. Clients built from the plane tree therefore connect here with no
+# environment variable; a prebuilt client (which ADR-0024 does not admit)
+# would still look for /var/run/ubus/ubus.sock.
+#
+# required = 0: nothing that boots the box depends on the compatibility bus;
+# the plane is judged by its own health row.
+name = ubusd
+exec = /usr/sbin/ubusd
+args = -s /run/v5/ubus.sock
+respawn = always
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0

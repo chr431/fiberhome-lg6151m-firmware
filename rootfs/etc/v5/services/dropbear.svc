@@ -1,0 +1,20 @@
+# V5 SSH server - Dropbear, supervised by v5super.
+#
+# S40ssh prepares the host keys under /data/v5/dropbear (falling back to
+# /tmp/dropbear if /data is unavailable) and links them into /run/v5/ so
+# this manifest carries one stable argv. Listening on 0.0.0.0:22 reaches
+# both br-lan (192.168.9.1) and the USB OOB link (usb0, 169.254.9.1).
+#
+# kill_group = 0: Dropbear forks one child per SSH session; restarting the
+# listener must not terminate an active operator session. v5_proc_classify
+# treats those forked children as workers of the master, not duplicates.
+name = dropbear
+exec = /usr/sbin/dropbear
+args = -F -E -p 0.0.0.0:22 -P /run/dropbear.pid -r /run/v5/dropbear_ed25519_host_key -r /run/v5/dropbear_rsa_host_key
+respawn = always
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0
+kill_group = 0

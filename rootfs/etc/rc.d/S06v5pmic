@@ -1,0 +1,58 @@
+#!/bin/sh
+# S06v5pmic - load the SPMI controller and the POWER key's driver (ADR-0044).
+#
+# The case's POWER key is the MT6361 PMIC's PWRKEY pin. Its driver reaches the
+# PMIC through the SPMI controller, which this kernel builds as modules, so
+# the key needs four of them loaded before v5keyd looks for it:
+#   spmi -> spmi-devres -> spmi-mtk-pmif -> mt6361-pwrkey
+# (spmi-devres carries devm_spmi_controller_alloc, which the controller calls).
+#
+# Order: after S05v5logd (the boot log exists). v5keyd is started by the
+# supervisor from inittab, before any rc.d script runs, and waits for the
+# key's input device for its --power-wait-ms; this script has to finish inside
+# that window.
+#
+# The driver only reads one PMIC register; nothing here writes one. With no
+# module packaged (an image without the pmic-modules stage) the POWER key
+# stays without a function and the Reset key is untouched.
+#
+# Every outcome returns 0: a POWER key that cannot be read must not cost the
+# boot. V5_INSMOD and V5_MODULES are the host test's.
+set -u
+
+LOG=${V5_LOG:-/tmp/v5-boot.log}
+INSMOD=${V5_INSMOD:-insmod}
+MODROOT=${V5_MODULES:-/lib/modules/$(uname -r 2>/dev/null || echo none)}
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$LOG" 2>/dev/null || true; }
+
+loaded() {
+    grep -q "^$1 " /proc/modules 2>/dev/null
+}
+
+load() {
+    rel=$1
+    mod="$MODROOT/$rel"
+    name=$(basename "$rel" .ko)
+    if loaded "$name"; then
+        log "pmic: $name already loaded"
+        return 0
+    fi
+    if [ ! -f "$mod" ]; then
+        log "pmic: $rel not packaged"
+        return 1
+    fi
+    if "$INSMOD" "$mod" >>"$LOG" 2>&1; then
+        log "pmic: loaded $name"
+        return 0
+    fi
+    log "pmic: insmod $name FAILED (see log)"
+    return 1
+}
+
+if load kernel/drivers/spmi/spmi.ko && load kernel/drivers/spmi/spmi-devres.ko \
+   && load kernel/drivers/spmi/spmi-mtk-pmif.ko && load kernel/drivers/input/misc/mt6361-pwrkey.ko; then
+    log "pmic: the POWER key is read by v5keyd"
+else
+    log "pmic: the POWER key is not read on this boot"
+fi
+exit 0

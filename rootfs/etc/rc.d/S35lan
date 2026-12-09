@@ -1,0 +1,342 @@
+#!/bin/sh
+# S35lan - the LAN side of the V5 5G gateway.
+#
+# What this script owns: the DHCP server and the nftables ruleset that
+# masquerades the LAN onto the uplink, plus - as a boot-only emergency - the
+# assert-and-repair pass over the bridge facts the model owns. The WiFi side
+# (AP netdevs, MLO, guest BSS) is /usr/sbin/v5wifi-bringup.sh, split out so
+# a band or topology change re-runs that and not this script's repairs
+# (ADR-0035 rule 3).
+#
+# What it *checks*, and repairs only when the check fails: the br-lan bridge
+# over the bottom 1G wire port (eth0), the bridge's MAC, its membership and the
+# LAN address on it. Those are written by S16netd -> v5netd, the one netlink
+# writer (ADR-0007). A repair here is logged as "(fallback)" and turns the
+# verdict's netd= into "no", because a repair means the writer that owns the
+# fact did not deliver it - which is the one thing a second writer must never
+# hide.
+#
+# What it does not own: the modem (S30modem), the top 2.5G wire port (S36wan),
+# SSH (S40ssh), and any address on a member port - a member port holding the
+# LAN address is exactly the alpha.10 defect where replies left through the
+# port without a cable.
+#
+# eth1 is the WAN port and must never join this bridge. Until alpha.16 both
+# ports were members, so the segment the top port reached was flooded
+# into the LAN (measured 2026-11-13: 19 foreign MACs learned on that port and
+# forwarded to the bottom port and to the access point).
+#
+# It runs after S30modem so the bearer the NAT zone names already exists, and
+# before S40ssh so SSH finds the address. Every wait is bounded and every
+# failure is logged instead of aborting the boot: a LAN fault must not cost the
+# management channel.
+#
+# Resources are all in the image (2026-11-11): /usr/sbin/hostapd and
+# /usr/sbin/hostapd.mlo (the OpenWrt ap-mld build, 2026-11-13), /usr/sbin/nft,
+# /usr/sbin/v5nft, /etc/v5/wifi/hostapd-*.conf, /etc/v5/net/nft.json and the
+# firmware under /lib/firmware. The only writable state is /data/v5 (secret,
+# logs) and /run/v5 (runtime config, leases, pidfiles).
+set -u
+
+LOG=${V5_LOG:-/tmp/v5-boot.log}
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo '-')" "$*" >> "$LOG" 2>/dev/null || true; }
+
+BR=br-lan
+LAN_ADDR=192.168.9.1/24
+# LAN ports. eth1 is the WAN port (S36wan) and is deliberately absent: a
+# bridge member floods whatever segment it reaches into every other member.
+PORTS="eth0"
+WAN=wwan0
+RUN=/run/v5
+# /run is tmpfs; /data/v5/run holds the nft ruleset v5nft writes before it
+# installs it, and hostapd's control socket.
+mkdir -p "$RUN" /data/v5/run /data/v5/logs 2>/dev/null || true
+# ADR-0035 rule 2: every kernel-network write below (the repair fallbacks
+# and the AP netdev lifecycle) holds the same lock v5netd's apply holds, so
+# a re-run of this script and the resident reconcile cannot interleave. The
+# lock is only held around write bursts, never across the waits.
+NETLOCK=$RUN/net.lock
+
+# --- 1. the bridge: verify what netd wrote, repair only a deviation ---------
+# Every fact below is read from the kernel, never from netd's own report: a
+# writer grading itself is not a witness. Five things are asserted - the bridge
+# exists, its MAC is the netid identity, the member port is enslaved, the
+# member port holds no address, and the LAN address is on the bridge. Each one
+# is repaired if it is wrong, and each repair is logged, named and carried
+# into the verdict.
+netd_ok=yes
+v_br=ok
+v_mac=ok
+v_member=ok
+v_portaddr=ok
+v_addr=ok
+netid_mac=$(sed -n 's/^LAN_MAC=//p' "$RUN/netid.env" 2>/dev/null | head -1)
+
+# 1a. The bridge itself, before hostapd, DHCP and the NAT zone need it.
+if [ ! -d "/sys/class/net/$BR" ]; then
+    v_br=missing
+    netd_ok=no
+    log "lan: FAIL $BR is missing (fallback)"
+    if flock "$NETLOCK" brctl addbr "$BR" 2>/dev/null; then
+        log "lan: created $BR"
+    else
+        log "lan: FAIL could not create $BR"
+        exit 0
+    fi
+fi
+
+# 1b. Identity. The bridge MAC must be the MAC the wired peer cached for the
+# LAN address. Without one the kernel takes the lowest member port's address,
+# so br-lan changed identity on every boot (measured 2026-11-13), which stalls
+# a client's cached ARP and breaks anything registered to the MAC. S15netid
+# derives it from the eMMC serial into /run/v5/netid.env and the model resolves
+# the same key, so both writers want one value and this only checks they got
+# it. A missing key is not repaired here: inventing a MAC is a *new* identity,
+# which is the defect itself.
+br_mac=$(cat "/sys/class/net/$BR/address" 2>/dev/null)
+if [ -z "$netid_mac" ]; then
+    v_mac=missing
+    netd_ok=no
+    log "lan: FAIL $RUN/netid.env carries no LAN_MAC; bridge mac stays ${br_mac:-?}"
+elif [ "$br_mac" = "$netid_mac" ]; then
+    log "lan: bridge mac $br_mac (as written)"
+else
+    v_mac=wrong
+    netd_ok=no
+    log "lan: FAIL bridge mac ${br_mac:-?} is not the netid identity (fallback)"
+    # A MAC write needs the link down: the kernel answers EBUSY while it is up
+    # (measured 2026-11-13). Down and address are one lock window: a reconcile
+    # that lands between them would see a downed bridge and "repair" it.
+    if flock "$NETLOCK" sh -c 'ip link set "$1" down 2>/dev/null
+        ip link set "$1" address "$2" 2>/dev/null' sh "$BR" "$netid_mac"; then
+        log "lan: set bridge mac $netid_mac"
+    else
+        log "lan: FAIL could not set bridge mac $netid_mac"
+    fi
+fi
+
+# 1c. The member port: enslaved, up, and holding no address.
+for p in $PORTS; do
+    if [ ! -d "/sys/class/net/$p" ]; then
+        v_member=missing
+        netd_ok=no
+        log "lan: FAIL member port $p is missing from the kernel"
+        continue
+    fi
+    # A member port must never hold an address: its connected route would
+    # shadow the bridge's own (alpha.10: replies left through the dead port).
+    if ip -4 addr show "$p" 2>/dev/null | grep -q '^ *inet '; then
+        v_portaddr=wrong
+        netd_ok=no
+        log "lan: FAIL $p holds an address (fallback)"
+        flock "$NETLOCK" ip addr flush dev "$p" 2>/dev/null || true
+    fi
+    # sysfs answers membership without parsing brctl: BusyBox prints the first
+    # member on the bridge's own line, so a word count is not a member count.
+    if [ ! -e "/sys/class/net/$BR/brif/$p" ]; then
+        v_member=wrong
+        netd_ok=no
+        log "lan: FAIL $p is not a member of $BR (fallback)"
+        flock "$NETLOCK" brctl addif "$BR" "$p" 2>/dev/null && log "lan: bridged $p"
+    fi
+    flock "$NETLOCK" ip link set "$p" up 2>/dev/null || true
+done
+
+# 1c-bis. The wire's carrier after an unclean reset. Measured 2026-11-25: the
+# panic drill's reset left eth0 admin-up with NO-CARRIER, and the box was
+# unreachable on the LAN until one down/up (the same shape as the one boot in
+# hardware-driver-gaps row 18). The PHY keeps state across a warm reset, so the
+# driver's probe alone does not renegotiate. Bounded: wait up to 10 s, then one
+# reset, then say what happened. A LAN fault still must not abort the boot.
+carrier_now() { cat /sys/class/net/eth0/carrier 2>/dev/null || echo 0; }
+if [ -d /sys/class/net/eth0 ]; then
+    i=0
+    while [ "$i" -lt 10 ] && [ "$(carrier_now)" != "1" ]; do
+        sleep 1
+        i=$((i + 1))
+    done
+    if [ "$(carrier_now)" != "1" ]; then
+        log "lan: eth0 carrier 0 after ${i}s; one reset (fallback)"
+        flock "$NETLOCK" sh -c 'ip link set eth0 down 2>/dev/null; sleep 1; ip link set eth0 up 2>/dev/null' || true
+        sleep 3
+        log "lan: eth0 carrier $(carrier_now) after reset"
+        [ "$(carrier_now)" = "1" ] || log "lan: FAIL eth0 still has no carrier"
+    fi
+fi
+
+# 1d. The LAN address. The bridge comes up first: DHCP binds it below, and an
+# address replaced on a downed bridge is kept but useless.
+flock "$NETLOCK" ip link set "$BR" up 2>/dev/null || true
+br_addr=$(ip -4 addr show "$BR" 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\/[0-9]*\) .*/\1/p' | head -1)
+if [ "$br_addr" = "$LAN_ADDR" ]; then
+    log "lan: $LAN_ADDR on $BR (as written)"
+else
+    v_addr=wrong
+    netd_ok=no
+    log "lan: FAIL $BR carries ${br_addr:-no address}, not $LAN_ADDR (fallback)"
+    flock "$NETLOCK" ip addr replace "$LAN_ADDR" dev "$BR" 2>/dev/null && log "lan: $LAN_ADDR on $BR"
+fi
+# One line, two words: "verified" means the writer held every fact and there is
+# nothing to read further; "deviations" means at least one did not and the
+# "FAIL ... (fallback)" lines above name which. An operator greps for the word.
+if [ "$netd_ok" = yes ]; then
+    log "lan: verified br-lan=$v_br mac=$v_mac member=$v_member portaddr=$v_portaddr addr=$v_addr netd=yes"
+else
+    log "lan: deviations br-lan=$v_br mac=$v_mac member=$v_member portaddr=$v_portaddr addr=$v_addr netd=no"
+fi
+
+# --- 2. forwarding ----------------------------------------------------------
+echo 1 | flock "$NETLOCK" tee /proc/sys/net/ipv4/ip_forward >/dev/null 2>&1 || true
+log "lan: ip_forward=$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null || echo unknown)"
+
+# --- 3. WiFi -------------------------------------------------------------
+# The AP netdevs, the MLO composition and the guest BSS are the WiFi
+# bring-up's own script now (ADR-0035 rule 3): a band or topology change
+# re-runs that and not this script's bridge repairs. The same env, the
+# same key files, the same verdict lines in the boot log.
+if [ -x /usr/sbin/v5wifi-bringup.sh ]; then
+    /usr/sbin/v5wifi-bringup.sh
+else
+    log "lan: FAIL /usr/sbin/v5wifi-bringup.sh is missing; the AP stays down"
+fi
+
+# --- 4. DHCP ----------------------------------------------------------------
+# The pool is rendered here because the operator DNS differs per dial.
+#
+# Leases go to /data when it can hold them: /run is tmpfs, so a lease issued
+# before a reboot was forgotten and a client could later be handed an address
+# another client still held.
+dns=$(grep -o 'dns=[0-9.]*' /data/v5/logs/modem-up.log 2>/dev/null | tail -1 | sed 's/dns=//')
+[ -n "$dns" ] || dns=$(awk '/^nameserver[ \t]/{print $2; exit}' /etc/resolv.conf 2>/dev/null)
+[ -n "$dns" ] || dns=223.5.5.5
+# Two servers: the bearer's resolver first (it follows the carrier), a public
+# resolver second so a LAN client keeps resolving when the bearer is down.
+case " $dns " in
+    *" 223.5.5.5 "*) dns_list="$dns" ;;
+    *) dns_list="$dns 223.5.5.5" ;;
+esac
+LEASE_DIR=$RUN
+if mkdir -p /data/v5/run 2>/dev/null && [ -w /data/v5/run ]; then
+    LEASE_DIR=/data/v5/run
+else
+    log "lan: /data not writable, leases stay in $RUN"
+fi
+# One server for both families (ADR-0007's single-writer rule applies to DHCP
+# too): the v4 pool and the LAN's ULA - RA, SLAAC and DHCPv6 - are one dnsmasq
+# config rendered from /etc/v5/net/dhcp.json by v5dhcp, and the daemon itself is
+# the supervised service dnsmasq.svc (v5super starts it once rcS returns).
+#
+# Two things cannot live in the model: which resolver the carrier handed out
+# (per dial) and where leases go when /data is unavailable. The first is an
+# include in dnsmasq's own conf-dir, the second is a field of the model that the
+# image ships. A render or a syntax check that fails takes the whole thing down
+# to the old BusyBox udhcpd path instead of serving half a config: a DHCP server
+# that answers with the wrong pool is worse than one that answers nothing.
+mkdir -p /data/v5/dnsmasq.d 2>/dev/null
+# The operator's DHCP document (ADR-0030) wins over the image's: one overlay
+# path, the same rule the portmap already follows, and v5dhcp is still the only
+# renderer.
+DHCP_CONF=/etc/v5/net/dhcp.json
+if [ -r /data/v5/etc/dhcp.json ]; then
+    DHCP_CONF=/data/v5/etc/dhcp.json
+    log "lan: dhcp model is $DHCP_CONF (operator document)"
+fi
+dhcp_ok=no
+if [ -x /usr/sbin/v5dhcp ] && [ -x /usr/sbin/dnsmasq ]; then
+    for try_conf in "$DHCP_CONF" /etc/v5/net/dhcp.json; do
+        [ -r "$try_conf" ] || continue
+        rm -f /data/v5/dnsmasq.conf
+        if /usr/sbin/v5dhcp apply --config "$try_conf" \
+                --out /data/v5/dnsmasq.conf >>"$LOG" 2>&1; then
+            {
+                printf '# written by S35lan: the carrier resolver moves with the dial\n'
+                for s in $dns_list; do printf 'server=%s\n' "$s"; done
+            } > /data/v5/dnsmasq.d/upstream.conf
+            if /usr/sbin/v5dhcp test --config "$try_conf" \
+                    --out /data/v5/dnsmasq.conf 2>/dev/null | grep -q '"conformant":true'; then
+                dhcp_ok=yes
+                log "lan: dhcp+dns v4+v6 rendered ($try_conf), dnsmasq --test ok, leases $LEASE_DIR"
+                break
+            else
+                log "lan: FAIL dnsmasq --test rejected config from $try_conf"
+            fi
+        else
+            log "lan: FAIL v5dhcp apply ($try_conf)"
+        fi
+        [ "$try_conf" = "/etc/v5/net/dhcp.json" ] && break
+        log "lan: operator dhcp overlay failed; falling back to /etc/v5/net/dhcp.json"
+    done
+else
+    log "lan: FAIL v5dhcp or dnsmasq missing from the image"
+fi
+if [ "$dhcp_ok" = no ]; then
+    # Fallback: the pre-alpha.27 path - BusyBox udhcpd, IPv4 only, no RA. It
+    # must not run beside dnsmasq: two DHCPv4 servers on one segment hand out
+    # overlapping leases from two lease files.
+    cat > "$RUN/udhcpd.conf" <<EOF
+# generated by S35lan (dnsmasq fallback) - not tracked
+start 192.168.9.100
+end 192.168.9.200
+interface $BR
+option subnet 255.255.255.0
+option router 192.168.9.1
+option dns $dns_list
+option lease 43200
+lease_file $LEASE_DIR/udhcpd.leases
+EOF
+    if [ -s "$RUN/udhcpd.pid" ]; then
+        old=$(cat "$RUN/udhcpd.pid" 2>/dev/null)
+        if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
+            kill "$old" 2>/dev/null
+            sleep 1
+        fi
+    fi
+    udhcpd -f "$RUN/udhcpd.conf" >>"$LOG" 2>&1 &
+    udhcpd_pid=$!
+    printf '%s\n' "$udhcpd_pid" > "$RUN/udhcpd.pid"
+    sleep 1
+    if kill -0 "$udhcpd_pid" 2>/dev/null; then
+        log "lan: dhcp fallback udhcpd on $BR, dns $dns_list (pid $udhcpd_pid), ipv6 off"
+    else
+        log "lan: FAIL udhcpd did not stay up"
+    fi
+fi
+
+# --- 5. NAT -----------------------------------------------------------------
+# One writer, one atomic transaction: v5nft renders /etc/v5/net/nft.json and
+# installs it with nft(8). The default-drop input policy keeps the WAN side
+# closed while the lan zone allows dhcp/dns/ssh/http/icmp.
+if [ -x /usr/sbin/v5nft ] && [ -x /usr/sbin/nft ]; then
+    if /usr/sbin/v5nft apply --config /etc/v5/net/nft.json --nft /usr/sbin/nft >>"$LOG" 2>&1; then
+        log "lan: nft applied (lan -> $WAN masquerade)"
+    elif /usr/sbin/v5nft apply --config /etc/v5/net/nft.json --nft /usr/sbin/nft \
+            --portmap "" >>"$LOG" 2>&1; then
+        # The operator's overlay (/data/v5/etc/portmap.json) did not survive
+        # v5nft's judgement - a hand edit, since the GUI refuses to write one.
+        # A failed apply installs nothing at all, and an absent table is an
+        # *open* box, so boot with the tracked model and say what was dropped:
+        # fw.ruleset_ok then reads not-ok and the page still shows the file.
+        log "lan: FAIL operator overlay refused; applied the tracked model without it"
+    else
+        log "lan: FAIL v5nft apply"
+    fi
+else
+    log "lan: FAIL v5nft or nft missing from the image"
+fi
+
+if [ -x /usr/sbin/v5usb-apply.sh ]; then
+    /usr/sbin/v5usb-apply.sh >>"$LOG" 2>&1 || log "lan: FAIL v5usb-apply.sh rc=$?"
+fi
+
+# --- 6. verdict -------------------------------------------------------------
+state=''
+for p in $PORTS; do
+    [ -d "/sys/class/net/$p" ] || continue
+    state="$state $p:carrier=$(cat /sys/class/net/$p/carrier 2>/dev/null || echo '?')"
+done
+# netd=yes means every fact section 1 asserts was already what the model says;
+# netd=no means at least one had to be repaired (or could not be), and the
+# "FAIL ... (fallback)" lines above name which. A boot log is read for this one
+# word when the wired side is suspected.
+log "lan: done$state br=$BR netd=$netd_ok (ap verdict: wifi: done)"
+exit 0

@@ -1,0 +1,28 @@
+# P6.13: the first application admitted under ADR-0024's five rules.
+#
+# urngd is OpenWrt's jitter-entropy daemon. It is the first non-plane program
+# in the image that comes from the OpenWrt tree and is judged against all five
+# admission rules (docs/adr/0024-openwrt-package-source.md section 5):
+#   (a) source-built from a pin in sources.lock - urngd-2025.10.03, the fork's
+#       own PKG_SOURCE_VERSION/PKG_MIRROR_HASH, built by
+#       tools/build/openwrt_app_build.sh;
+#   (b) started through this manifest, not a procd assumption - upstream ships
+#       an /etc/init.d/urngd procd script and the image ships none of procd;
+#   (c) judged by the health plane - the matching `service.urngd` row lives in
+#       configs/health/checks.tsv and reads the unit's exact cmdline;
+#   (d) inside the /data budget - it writes nothing at all (no device, no
+#       state file; entropy goes to /dev/urandom through the kernel);
+#   (e) inside the port surface - it opens no socket, TCP or UDP, and the
+#       audit that proves it is docs/reference/port-surface.md.
+#
+# required = 0: the box boots without entropy help from user space; the kernel
+# has its own CRNG. The row is how a stopped or missing urngd becomes visible
+# instead of silent.
+name = urngd
+exec = /usr/sbin/urngd
+respawn = always
+backoff_base_ms = 500
+backoff_max_ms = 10000
+stable_ms = 30000
+stop_timeout_ms = 3000
+required = 0
