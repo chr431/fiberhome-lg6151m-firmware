@@ -522,6 +522,12 @@ class V5TripTests(unittest.TestCase):
         self.assertEqual(rep_sw["trigger_mode"], "switch-uncommitted")
         self.assertIn("v5slot switch b --uncommitted --allow-vendor-forensics --yes", ssh_cmds)
         self.assertFalse(any("boot-hang" in c and "printf" in c for c in ssh_cmds))
+        sw_idx = next(i for i, c in enumerate(ssh_cmds) if "v5slot switch " in c)
+        rm_idx = next(i for i, c in enumerate(ssh_cmds) if c.startswith("rm -rf "))
+        self.assertLess(sw_idx, rm_idx, "clean-v5-data must run after v5slot switch")
+
+        with mock.patch("socket.gethostbyname_ex", return_value=("h", [], ["10.192.53.120", "169.254.162.221"])):
+            self.assertEqual(v5trip.detect_pc_ip("192.168.9.1"), "169.254.162.221")
 
         boot = self.write("boot.img", boot_image())
         rootfs = self.write("rootfs.squashfs", rootfs_image())

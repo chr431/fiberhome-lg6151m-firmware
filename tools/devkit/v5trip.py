@@ -330,15 +330,33 @@ def read_ssh_pubkey(pubkey_path: Path | None, key_path: Path | None) -> str | No
     return "\n".join(lines) + "\n"
 
 
+def clear_known_host(host: str) -> None:
+    """Remove a stale host-key entry when /data/v5/etc/dropbear was freshly provisioned or wiped."""
+    kh = Path(__file__).resolve().parents[2] / "_local" / "known_hosts"
+    if not kh.is_file():
+        return
+    subprocess.run(
+        ["ssh-keygen", "-R", host, "-f", str(kh)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def detect_pc_ip(host: str) -> str | None:
     """The PC's own address on the wire to the box."""
+    try:
+        local = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        local = []
     parts = host.split(".")
+    prefixes = []
     if len(parts) == 4 and parts[:2] != ["169", "254"]:
-        try:
-            local = socket.gethostbyname_ex(socket.gethostname())[2]
-        except OSError:
-            local = []
-        same = [ip for ip in local if ip.split(".")[:3] == parts[:3] and len(ip.split(".")) == 4]
+        prefixes.append(tuple(parts[:3]))
+    for pfx in (("192", "168", "8"), ("192", "168", "9"), ("192", "168", "1"), ("169", "254")):
+        if pfx not in prefixes:
+            prefixes.append(pfx)
+    for pfx in prefixes:
+        same = [ip for ip in local if tuple(ip.split(".")[:len(pfx)]) == pfx and len(ip.split(".")) == 4]
         if same:
             return sorted(same)[0]
     for probe in (host, "169.254.9.1"):
@@ -683,7 +701,16 @@ def depot_stage(a, raw: rawshell.Raw, images: dict, want: dict, log_dir: Path, r
     shutil.copyfile(images["boot"], staging / "boot.img")
     shutil.copyfile(images["rootfs"], staging / "rootfs.squashfs")
     server = depot.Depot(staging, host=pc_ip, port=getattr(a, "depot_port", 0) or 0)
-    port = server.start()
+    try:
+        port = server.start()
+    except (RuntimeError, OSError):
+        fallback_ip = detect_pc_ip(a.host)
+        if not fallback_ip or fallback_ip == pc_ip:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        pc_ip = fallback_ip
+        server = depot.Depot(staging, host=pc_ip, port=getattr(a, "depot_port", 0) or 0)
+        port = server.start()
     try:
         net = rawshell.network_up(raw, pc_ip)
         report["depot_network"] = {"pc_ip": pc_ip, "port": port, "interface": list(net) if net else None}
@@ -1092,6 +1119,8 @@ def cmd_to_v5(a, report: dict) -> int:
     src = phase_serial(a, images, rows, report)
     if report.get("box_needs_hand"):
         raise Refused("raw-shell session ended with the box stranded (%s)" % report["hop1"], exit_code=7)
+    if report.get("ssh_pubkey_staged"):
+        clear_known_host(a.host)
     if a.rehearse:
         print("rehearsal written to active slot; waiting for V5 over SSH", flush=True)
         report["state_final"] = wait_ssh(a, a.ssh_wait)
@@ -1225,24 +1254,26 @@ def _to_stock_trigger(a, rows: dict, report: dict) -> int:
             raise Refused("--clean-v5-data in standalone trigger needs --backup verified first", exit_code=2)
         if a.backup and tripbackup.verify(a.backup) != 0:
             raise Refused("--backup failed verification; refusing --clean-v5-data", exit_code=5)
-        extra = (" " + HANG_FILE) if use_switch else ""
-        ssh(a, "rm -rf %s%s && sync" % (" ".join(V5_DATA_CLEAN_TARGETS), extra))
-        report["cleaned_v5_data"] = True
-        print("cleaned /data/v5 user state (--clean-v5-data)%s"
-              % ("" if use_switch else ", keeping %s for boot hang" % HANG_FILE), flush=True)
     if use_switch:
         report["trigger_mode"] = "switch-uncommitted"
         out = ssh(a, "%s switch %s --uncommitted --allow-vendor-forensics --yes" % (v5slot_cmd, peer))
         if out.strip():
             print(out.strip(), flush=True)
-        ssh(a, "sync; (sleep 3; reboot) >/dev/null 2>&1 &")
         print("switch requested: slot %s uncommitted (single reboot); waiting up to %.0f s" % (peer, a.wait),
               flush=True)
     else:
         report["trigger_mode"] = "boot-hang"
         print(ssh(a, hang_request()).strip(), flush=True)
-        ssh(a, "sync; (sleep 3; reboot) >/dev/null 2>&1 &")
         print("hang requested: 3 hung boots (~12 min), then stock slot; waiting up to %.0f s" % a.wait, flush=True)
+    if a.clean_v5_data:
+        extra = (" " + HANG_FILE) if use_switch else ""
+        ssh(a, "rm -rf %s%s && sync; (sleep 3; reboot) >/dev/null 2>&1 &" % (" ".join(V5_DATA_CLEAN_TARGETS), extra))
+        clear_known_host(a.host)
+        report["cleaned_v5_data"] = True
+        print("cleaned /data/v5 user state (--clean-v5-data)%s"
+              % ("" if use_switch else ", keeping %s for boot hang" % HANG_FILE), flush=True)
+    else:
+        ssh(a, "sync; (sleep 3; reboot) >/dev/null 2>&1 &")
     report["trigger"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     report["stage"] = "wait"
     return 0 if wait_for_stock(a, report) == "stock" else 6

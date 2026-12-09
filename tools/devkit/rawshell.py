@@ -460,18 +460,27 @@ def warm_rootfs(raw: Raw, wait: float = 600.0) -> int | None:
 
 
 # ---------------------------------------------------------------- network + depot
-def network_up(raw: Raw, pc_ip: str, ifaces=("eth0", "eth1"), wait: float = 6.0) -> tuple[str, str] | None:
-    """Give the box an address on the PC's subnet; return (interface, address) when one has a carrier."""
+def network_up(raw: Raw, pc_ip: str, ifaces=("eth0", "eth1"), wait: float = 15.0) -> tuple[str, str] | None:
+    """Give the box an address on the PC's subnet; return (interface, address) when one reaches pc_ip."""
     dev_ip = device_ip_for(pc_ip)
     mask = netmask_for(pc_ip)
+    raw.sh("ifconfig lo 127.0.0.1 up")
     for ifc in ifaces:
-        v = raw.val("ifconfig %s down; ifconfig %s up; sleep 3; ifconfig %s | grep -c RUNNING"
-                    % (ifc, ifc, ifc), wait=wait + 4)
-        if v != "1":
-            continue
-        out, code = raw.sh("ifconfig %s %s netmask %s up" % (ifc, dev_ip, mask))
-        if code == 0:
-            return ifc, dev_ip
+        raw.sh("ifconfig %s up" % ifc)
+    deadline = time.time() + max(1.0, float(wait))
+    while time.time() < deadline:
+        for ifc in ifaces:
+            v = raw.val("cat /sys/class/net/%s/carrier 2>/dev/null || echo 0" % ifc, wait=4.0)
+            if v != "1":
+                continue
+            out, code = raw.sh("ifconfig %s %s netmask %s up" % (ifc, dev_ip, mask))
+            if code != 0:
+                continue
+            _, ping_rc = raw.sh("ping -c 1 -W 1 %s >/dev/null 2>&1" % pc_ip, wait=4.0)
+            if ping_rc == 0:
+                return ifc, dev_ip
+            raw.sh("ifconfig %s 0.0.0.0" % ifc)
+        time.sleep(1.0)
     return None
 
 
@@ -546,9 +555,9 @@ def blast_upload(con, local: Path, remote: str, hasher: str, chunk: int = 512 * 
         for attempt in range(1, 7):
             link.write(b"\x03")
             pump(0.2)
-            marked("rm -f %s %s" % (stage, stage_b64), 3.0)
+            marked("rm -f %s %s; %s" % (stage, stage_b64, say), 5.0)
             link.write(("cat > %s" % stage_b64).encode() + b"\r")
-            pump(0.15)
+            pump(0.4)
             view = memoryview(blob)
             for i in range(0, len(blob), 4096):
                 link.write(bytes(view[i:i + 4096]))
