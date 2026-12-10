@@ -55,6 +55,10 @@ OPENWRT_LOCK_NAME = "openwrt-mt6990"
 SOURCES_LOCK = ROOT / "sources.lock"
 DEFAULT_OUT = ROOT / "_local" / "build" / "source-built-wifi" / "hostapd-mlo"
 IMAGE_PATH = "usr/sbin/hostapd.mlo"
+# The workstation's static libnl prefix (docs/runbooks/image-build.md builds
+# against it). A convenience default, not a precondition: the recipe's inputs
+# are the pins, so a host without this prefix is not a broken host.
+WORKSTATION_LIBNL = "/root/wifi-src/libnl-inst"
 
 # The drop rule of 2026-11-13: these patch families never applied to the
 # 2026-08 snapshot. mbedtls backend (we build against internal TLS),
@@ -116,6 +120,33 @@ def sha256(path: Path) -> str:
 def pin() -> tuple[int, str]:
     size, digest = wifi_overlay.BINARIES[IMAGE_PATH][1:]
     return size, digest
+
+
+def dir_exists(path: Path | str) -> bool:
+    """Path.is_dir(), except that a path this user may not read is "no".
+
+    A hosted runner has a /root it can stat and not read: the first push's
+    check job (2026-12-09) died there with PermissionError, before argparse
+    had run. Probing a convenience default is not a precondition, so the
+    probe answers "absent" instead of raising.
+    """
+    try:
+        return Path(path).is_dir()
+    except OSError:
+        return False
+
+
+def default_libnl() -> str:
+    """--libnl's default: the local build prefix, else the workstation's.
+
+    libnl_build.sh writes _local/build/libnl; where that exists it wins, and
+    the workstation prefix only stands in where it does not. Absent both, the
+    local prefix is the answer - build() then says which prefix it wanted.
+    """
+    local = str(ROOT / "_local" / "build" / "libnl")
+    if dir_exists(local):
+        return local
+    return WORKSTATION_LIBNL if dir_exists(WORKSTATION_LIBNL) else local
 
 
 def read_lock_row(name: str) -> dict[str, str]:
@@ -282,10 +313,7 @@ def main() -> int:
     ap.add_argument("--extras", type=Path, help="OpenWrt package src/ extras directory")
     ap.add_argument("--openwrt-tarball", type=Path,
                     help=f"pinned {OPENWRT_LOCK_NAME} tarball; extracts patches/extras")
-    default_libnl = str(ROOT / "_local" / "build" / "libnl")
-    if not Path(default_libnl).is_dir() and Path("/root/wifi-src/libnl-inst").is_dir():
-        default_libnl = "/root/wifi-src/libnl-inst"
-    ap.add_argument("--libnl", default=default_libnl,
+    ap.add_argument("--libnl", default=default_libnl(),
                     help="static libnl-3/libnl-genl-3 prefix")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--cc", default="aarch64-linux-musl-gcc")

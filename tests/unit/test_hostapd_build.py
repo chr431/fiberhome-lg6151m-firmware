@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "build"))
@@ -89,6 +90,35 @@ class ConfigTests(unittest.TestCase):
         text = (ROOT / "tools/build/hostapd_build.py").read_text(encoding="utf-8")
         self.assertIn("WPA2-PSK", text)
         self.assertIn("openssl-class backend", text)
+
+
+class DefaultInputTests(unittest.TestCase):
+    """--libnl's default is a convenience: a host that cannot look still plans."""
+
+    def test_an_unreadable_workstation_prefix_is_not_a_candidate(self):
+        # The first push (2026-12-09) died here: a hosted runner can stat /root
+        # and not read it, so the probe raised before argparse had run. The
+        # venue is that host: no local build prefix, a workstation prefix that
+        # answers EACCES.
+        local = Path(ROOT / "_local" / "build" / "libnl")
+        real_is_dir = Path.is_dir
+
+        def probe(self):
+            if self.as_posix() == local.as_posix():
+                return False
+            if self.as_posix() == hostapd_build.WORKSTATION_LIBNL:
+                raise PermissionError(13, "Permission denied", str(self))
+            return real_is_dir(self)
+
+        with mock.patch.object(Path, "is_dir", probe):
+            self.assertEqual(hostapd_build.default_libnl(), str(local))
+
+    def test_a_readable_workstation_prefix_stands_in_for_a_missing_local_one(self):
+        def probe(path):
+            return str(path) == hostapd_build.WORKSTATION_LIBNL
+
+        with mock.patch.object(hostapd_build, "dir_exists", probe):
+            self.assertEqual(hostapd_build.default_libnl(), hostapd_build.WORKSTATION_LIBNL)
 
 
 class PlanTests(unittest.TestCase):
