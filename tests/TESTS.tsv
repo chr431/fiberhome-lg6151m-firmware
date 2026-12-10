@@ -15,7 +15,7 @@ test_board_io_registry	gate	-	2	docs	The case register: names and positions pinn
 test_boot_audit	loop	-	2	docs	-
 test_boot_order	gate	-	2	docs	The boot order is a contract: pin the script set, the order and the one start path.
 test_bootimg	loop	-	2	-	-
-test_mtk_sign	loop	-	2	-	The independent MTK signer: shape refusals and a synthetic sign/verify roundtrip.
+test_mtk_sign	loop	cryptography	2	-	The independent MTK signer: shape refusals and a synthetic sign/verify roundtrip.
 test_stage_inputs	loop	-	2	-	The pinned build-input stager: missing rows, wrong hashes and multi-root archives are refused.
 test_ca_certificates_build	loop	-	2	-	Host-side contract for the ca-certificates bundle build (ADR-0024, P6.11).
 test_capcheck	gate	-	2	docs	Unit tests for tools/check/capcheck.py (the capability inventory gate).

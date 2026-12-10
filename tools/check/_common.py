@@ -95,8 +95,8 @@ def fail(msg: str) -> None:
 # What a test module may name under `needs` in tests/TESTS.tsv, and the probe
 # that says whether this venue meets one (ADR-0045). A module skips only on a
 # need it names, and only when the venue does not meet it.
-NEEDS = ("sh", "cc", "pty", "git", "patch", "squashfs", "pillow", "cross",
-         "wsl-build", "local-install", "local-hostapd", "local-fsd-captures",
+NEEDS = ("sh", "cc", "pty", "git", "patch", "squashfs", "pillow", "cryptography",
+         "cross", "wsl-build", "local-install", "local-hostapd", "local-fsd-captures",
          "shellcheck", "afalg", "zstd", "sandbox", "lua", "openssl", "asan")
 
 # A workstation's own artifacts, under _local/, each a need of its own: what
@@ -243,6 +243,7 @@ def venue_needs(root: Path = ROOT) -> dict[str, bool]:
         "squashfs": shutil.which("unsquashfs") is not None
         and shutil.which("mksquashfs") is not None,
         "pillow": importlib.util.find_spec("PIL") is not None,
+        "cryptography": importlib.util.find_spec("cryptography") is not None,
         "cross": os.environ.get("V5_CROSS_CC", "") != "",
         "wsl-build": os.environ.get("V5_RUN_WSL_BUILDS") == "1",
         **{need: all((root / "_local" / rel).exists() for rel in rels)
