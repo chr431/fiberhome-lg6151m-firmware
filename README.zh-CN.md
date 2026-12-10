@@ -1,4 +1,4 @@
-# fiberhome-lg6151m-v5
+# fiberhome-lg6151m-firmware
 
 [English](README.md) | 简体中文
 

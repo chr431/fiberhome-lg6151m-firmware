@@ -46,8 +46,8 @@ def main() -> int:
     doc = {
         "spdxVersion": "SPDX-2.3",
         "dataLicense": "CC0-1.0",
-        "name": "fiberhome-lg6151m-v5",
-        "documentNamespace": "https://example.invalid/spdx/fiberhome-lg6151m-v5-" + created.replace(":", "").replace("-", ""),
+        "name": "fiberhome-lg6151m-firmware",
+        "documentNamespace": "https://example.invalid/spdx/fiberhome-lg6151m-firmware-" + created.replace(":", "").replace("-", ""),
         "creationInfo": {"created": created, "creators": ["Tool: tools/build/sbom.py"]},
         "packages": packages,
     }
