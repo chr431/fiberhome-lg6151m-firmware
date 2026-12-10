@@ -46,7 +46,7 @@ jobs:
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Is this pull request docs-only?
@@ -69,10 +69,10 @@ jobs:
       # The leak gate scans history for rotated private terms and key
       # material (audit W5); a shallow checkout would make that half prove
       # nothing, so leak_check fails closed on one.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install shellcheck
@@ -95,14 +95,21 @@ jobs:
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install shellcheck, OpenSSL and Lua headers
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck libssl-dev liblua5.4-dev squashfs-tools
+      - name: Install the host package the signer's tests need
+        # test_mtk_sign skips where the host has no python cryptography - its
+        # row in tests/TESTS.tsv names that need - so this job provides it and
+        # the four tests run here instead of skipping by declaration. Pinned to
+        # the version the workstation proved them against, and a wheel rather
+        # than a source build, so a missing platform fails here and not in make.
+        run: "python3 -m pip install --quiet --disable-pip-version-check --only-binary=:all: cryptography==48.0.1"
       - name: Materialize optional private leak terms
         env:
           LEAK_TERMS: ${{ secrets.LEAK_TERMS }}
@@ -128,8 +135,8 @@ jobs:
       # (V5_BUDGET), and only a failed contract is red.
       V5_CONTRACT_BAND: '3'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install a host C compiler's headers
