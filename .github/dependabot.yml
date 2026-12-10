@@ -1,0 +1,16 @@
+# Dependabot keeps the workflow's actions current: an action major that ages
+# out is exactly how the first push's check job ended up carrying "Node.js 20
+# is deprecated" on every run (fixed by hand in #2). One grouped pull request
+# a week, landed like any other change - the `main` ruleset requires the pull
+# request and the three checks.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns: ["*"]
