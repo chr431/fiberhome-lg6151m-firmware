@@ -149,6 +149,20 @@ def module_timeout(explicit: float, budget_s: float | None, reported: bool = Fal
     return max(30.0, 6 * budget_s)
 
 
+def as_text(value: str | bytes | None) -> str:
+    """What a killed process said, whatever shape the exception kept it in.
+
+    TimeoutExpired carries what the child wrote before the deadline as bytes
+    or as text - depending on how run() was called - and either half may be
+    None or empty. Concatenating the halves before normalizing them is the
+    crash: a module that overran its deadline took the whole run down with a
+    TypeError instead of a TIMEOUT line (2026-12-10).
+    """
+    if value is None:
+        return ""
+    return value.decode("utf-8", "replace") if isinstance(value, bytes) else value
+
+
 def run_one(root: pathlib.Path, name: str, timeout: float) -> dict:
     t0 = time.time()
     try:
@@ -160,9 +174,7 @@ def run_one(root: pathlib.Path, name: str, timeout: float) -> dict:
         out = proc.stdout + proc.stderr
         rc = proc.returncode
     except subprocess.TimeoutExpired as exc:
-        out = (exc.stdout or b"") + (exc.stderr or b"")
-        if isinstance(out, bytes):
-            out = out.decode("utf-8", "replace")
+        out = as_text(exc.stdout) + as_text(exc.stderr)
         out += "\nTIMEOUT after %gs\n" % timeout
         rc = 124
     ran = RAN.search(out)

@@ -170,3 +170,4 @@ test_fetch_inputs	loop	-	2	-	tools/build/fetch_inputs.py - a matching baseline i
 test_baseline_publish	loop	-	2	-	tools/build/baseline_publish.py - a missing base or boot image stops the package with exit 2 before a manifest is written.
 test_verify_repro	loop	-	2	-	tools/build/verify_repro.py - bit-for-bit reproducibility comparison across two build directories.
 test_md_data_build	loop	-	2	-	tools/build/md_data_build.py - deterministic open-source /vendor/etc/md generation, credential stripping, and DER cert output.
+test_unit_run	loop	-	2	-	tools/check/unit_run.py - a module that overruns its deadline is reported, not raised.
