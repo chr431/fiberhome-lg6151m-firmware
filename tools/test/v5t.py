@@ -193,6 +193,7 @@ def sync_plan(src: Path) -> Path:
         except ValueError:
             previous = {}  # another run is advancing it right now: read everything again
     changed = [n for n, size_time in manifest.items() if previous.get(n) != size_time]
+    (src / "out").mkdir(exist_ok=True)  # a fresh clone has no out/: it is gitignored
     plan = src / "out" / ("v5t-sync.%d.plan.json" % os.getpid())
     plan.write_text(json.dumps({"head": git(src, "rev-parse", "HEAD").decode().strip(),
                                 "changed": changed, "manifest": manifest}),
