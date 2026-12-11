@@ -9,3 +9,7 @@
 /toolchain.lock @chr431
 /board/ @chr431
 /configs/ @chr431
+/openwrt/ @chr431
+/src/ @chr431
+/tests/ @chr431
+/patches/ @chr431
