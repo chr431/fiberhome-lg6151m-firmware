@@ -77,13 +77,27 @@ jobs:
           python-version: '3.12'
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
-      - name: Materialize optional private leak terms
+      # The private terms are a repository secret. Where they are expected - a
+      # push, or a pull request whose head is this repository - their absence
+      # is a refusal, and LEAK_REQUIRE_TERMS makes `make leak` say so rather
+      # than pass on the generic patterns alone. A fork's pull request cannot
+      # see the secret (GitHub withholds it by design), so that run says once,
+      # loudly, what it did not scan.
+      - name: Materialize the private leak terms, or say what is missing
         env:
           LEAK_TERMS: ${{ secrets.LEAK_TERMS }}
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
         run: |
           if [ -n "$LEAK_TERMS" ]; then
             mkdir -p _local
             printf '%s\n' "$LEAK_TERMS" > _local/leak_terms.txt
+          fi
+          if [ "$EVENT" = "push" ] || [ -z "$HEAD_REPO" ] || [ "$HEAD_REPO" = "$THIS_REPO" ]; then
+            echo "LEAK_REQUIRE_TERMS=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning title=Private-term scan skipped::This pull request comes from a fork, so the repository secret LEAK_TERMS is not available; only the generic and public-structure rules were scanned and private terms were not. A maintainer runs the full scan locally with 'make leak' and _local/leak_terms.txt before merging - CONTRIBUTING.md, Pull requests from forks."
           fi
       - name: Document gates, then the modules that join a document to the tree
         run: |
@@ -110,13 +124,27 @@ jobs:
         # the version the workstation proved them against, and a wheel rather
         # than a source build, so a missing platform fails here and not in make.
         run: "python3 -m pip install --quiet --disable-pip-version-check --only-binary=:all: cryptography==48.0.1"
-      - name: Materialize optional private leak terms
+      # The private terms are a repository secret. Where they are expected - a
+      # push, or a pull request whose head is this repository - their absence
+      # is a refusal, and LEAK_REQUIRE_TERMS makes `make leak` say so rather
+      # than pass on the generic patterns alone. A fork's pull request cannot
+      # see the secret (GitHub withholds it by design), so that run says once,
+      # loudly, what it did not scan.
+      - name: Materialize the private leak terms, or say what is missing
         env:
           LEAK_TERMS: ${{ secrets.LEAK_TERMS }}
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
         run: |
           if [ -n "$LEAK_TERMS" ]; then
             mkdir -p _local
             printf '%s\n' "$LEAK_TERMS" > _local/leak_terms.txt
+          fi
+          if [ "$EVENT" = "push" ] || [ -z "$HEAD_REPO" ] || [ "$HEAD_REPO" = "$THIS_REPO" ]; then
+            echo "LEAK_REQUIRE_TERMS=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning title=Private-term scan skipped::This pull request comes from a fork, so the repository secret LEAK_TERMS is not available; only the generic and public-structure rules were scanned and private terms were not. A maintainer runs the full scan locally with 'make leak' and _local/leak_terms.txt before merging - CONTRIBUTING.md, Pull requests from forks."
           fi
       - name: Run checks
         # Wall times are printed, never judged (V5_BUDGET=report, set for

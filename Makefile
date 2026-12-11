@@ -3,6 +3,11 @@ LEAK_TERMS_FILE ?= _local/leak_terms.txt
 # Optional extra terms file for local maintainer checks; generic and public
 # structure rules always run in CI and clean checkouts.
 LEAK_ARGS ?=
+# Set to 1 by the workflow where the private terms are expected - a push, or a
+# pull request from this repository. There the terms' absence is a refusal, not
+# a quiet generic-pattern-only pass. A workstation leaves it unset, so a fresh
+# public clone can still run `make check`.
+LEAK_REQUIRE_TERMS ?=
 
 .PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze v6_pin_check compile capcheck linkcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck keycheck-strict cvecheck cve-refresh leak checklist wheelcheck p1check hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views health-coverage drill deploy image image-plan
 
@@ -98,9 +103,10 @@ health-coverage:
 # The worktree scan is the generic-shape gate; --history adds the one thing
 # the worktree cannot see - a rotated private term or a key header already in
 # a commit (audit W5). It fails closed on a shallow clone, so CI fetches the
-# full history.
+# full history. Where the terms are expected, LEAK_REQUIRE_TERMS turns their
+# absence into a refusal (leak_check --require-terms).
 leak:
-	$(PYTHON) tools/check/leak_check.py --terms-file $(LEAK_TERMS_FILE) $(LEAK_ARGS) --history
+	$(PYTHON) tools/check/leak_check.py --terms-file $(LEAK_TERMS_FILE) $(if $(filter 1,$(LEAK_REQUIRE_TERMS)),--require-terms) $(LEAK_ARGS) --history
 
 # One process per module, modules in flight: the critical path is the slowest
 # module, not the sum. The set is tests/TESTS.tsv: every module of tier `loop`
