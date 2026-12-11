@@ -4,9 +4,19 @@
 
 | Version | Supported |
 |---|---|
-| `5.0.0-beta.1` and later | Yes |
+| `6.0.0-alpha.1` (V6, in development on `main`) | Not released: no released version to report against |
+| `5.0.x` (`release/5.0`) | Security fixes only, through the later of six months after V6 GA and 2027-06-30 |
 | `5.0.0-alpha.*` | No (pre-beta development milestones) |
 | V4.x | No (retired 2026-12-03) |
+
+`5.0.x` covers every V5 release from `5.0.0-beta.1` onward. **V5 is frozen:**
+only three classes of change are accepted on `release/5.0` - a reproducible
+defect reported by a user, a CVE rated High or above that affects a shipped
+component, and breakage of the build or signing chain that prevents shipping a
+security fix. A Critical CVE gets a conclusion within 14 days. The
+authoritative copy of the policy - the flow, the forward-port rule and the end
+of support - is `docs/reference/v5-maintenance.md` on branch `release/5.0`; it
+is not on this branch.
 
 ## Reporting a vulnerability
 
