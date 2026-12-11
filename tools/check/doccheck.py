@@ -22,6 +22,7 @@ DIR_NAME_RULES = {
 }
 NAME_EXEMPT = {
     ("reference", "V5_PARITY_MATRIX.md"),
+    ("reference", "V6_PARITY_MATRIX.md"),
 }
 
 

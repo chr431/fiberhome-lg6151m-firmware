@@ -158,6 +158,7 @@ Start here:
 - [V4 to V5 migration ledger](reference/v4-migration.md)
 - [V5 Parity Matrix (frozen baseline, 75 rows)](reference/V5_PARITY_MATRIX.md)
 - [V5 Reliability Contract](reference/reliability.md)
+- [V6 Parity Matrix (version 0, derived from the V5 baseline)](reference/V6_PARITY_MATRIX.md)
 - [Vendor components and their replacement state](reference/vendor-components.md)
 - [What the gates can prove, and what they cannot](reference/gate-semantics.md)
 
