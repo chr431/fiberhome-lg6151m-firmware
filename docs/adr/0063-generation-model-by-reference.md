@@ -36,17 +36,17 @@ them.
    layer, and the governance that covers both (docs, `tools/`, `tests/`).
    `release/5.0` carries V5 as a self-contained full snapshot: userspace,
    tools, tests and docs together, so that a checkout of that ref builds and
-   documents V5 without anything from `main`. Release tags (`v5.0.0`,
-   `v5.0.1`, ...) are immutable freeze points; a defect in a shipped tag is
-   fixed by a later tag, never by moving one.
+   documents V5 without anything from `main`. Release tags are immutable
+   freeze points; a defect in a shipped tag is fixed by a later tag, never by
+   moving one.
 
 2. **After the freeze there is zero automatic flow between the two refs.** A
    V5 fix is developed on `release/5.0`; V5's maintenance policy and its
    end-of-life belong to that ref, not to `main`. A defect that also exists on
-   `main` gets a separate forward-port PR written against `main`'s code, and
-   the two changes reference each other. No cherry-pick and no merge carries a
-   change across, because the trees no longer share the userspace a fix is
-   written against.
+   `main` gets a separate forward-port PR against `main`'s tree, and the two
+   changes reference each other. Nothing carries a change across on its own:
+   a cherry-pick may be where a forward port starts, but it lands as its own
+   PR and is proved on `main`.
 
 3. **"Shared platform layer" means lineage, not parallel maintenance.** The
    platform sources on `main` descend from the code V5 proved and evolve for
@@ -98,9 +98,9 @@ them.
   contains both systems. A V5 maintainer works from `release/5.0`, and each
   ref's docs are about the generation that ref carries.
 - **The cost is forward-porting.** A defect present in both generations is two
-  changes, and the `main` one cannot be a cherry-pick: it must be re-expressed
-  against V6's userspace and re-proved there. A fix with no V6 expression is
-  recorded on `release/5.0` alone, with a note saying so.
+  changes: the `main` one is its own PR, expressed against `main`'s tree and
+  proved there, even where it starts from the V5 commit. A fix with no V6
+  expression is recorded on `release/5.0` alone, with a note saying so.
 - **The separation is not instantaneous.** Until the V5-only slices have left,
   `main` still carries them and their gates; the contract above is the target
   each removal moves toward, and a removal that arrives early would delete

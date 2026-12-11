@@ -45,7 +45,6 @@ fiberhome-lg6151m-firmware/
   CHANGELOG.md
   COMPATIBILITY.md
   Makefile
-  openwrt/                 # V6 overlay sources and feed only (ADR-0063)
   docs/
     README.md              # Document index (generated/validated by docindex.py)
     charter.md             # This file
@@ -209,7 +208,7 @@ Hard-checked rules (`tools/check/toollint.py`):
 
 - Annotated SSH-signed tags (`v5.0.0-beta.1`, `v5.0.0-rc.1`, `v5.0.0`); tag message includes `manifest sha256 <digest>`.
 - `releases/<version>/` holds `manifest.json`, `manifest.json.sig`, `SHA256SUMS`, `sbom.spdx.json` only (binaries go to release attachments/local, never git).
-- Release workflow: freeze scope & update `CHANGELOG.md` -> `make check` / build / test / `sbom` -> cut `release.py` directory + PR -> merge commit -> `--tag-only` signed tag -> `v5check --release`.
+- Release workflow: freeze scope & update `CHANGELOG.md` -> `make check` / build / test / `sbom` -> cut `release.py` directory + PR -> squash commit -> `--tag-only` signed tag -> `v5check --release`.
 - An untagged build is a build, never a release.
 - Enforcement boundaries: pre-charter (`alpha.7`–`alpha.35`) and pre-manifest (`alpha.36`–`alpha.41`) rules apply to the private archive history; the public repository enforces full signed manifest + tag verification from `5.0.0-beta.1` onward ([ADR-0058](adr/0058-release-signing.md), [release.md](runbooks/release.md)).
 
