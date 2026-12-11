@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.1] - 2026-12-12
+
+- **Closeout release (`5.0.1`) over the `5.0.0-beta.1` payload.**
+  - No change under `src/`, `rootfs/`, `board/`, `patches/` or `configs/`
+    since `5.0.0-beta.1`: `git diff --stat v5.0.0-beta.1..HEAD -- src/ rootfs/
+    board/ patches/ configs/` is empty. The artifacts differ only in version
+    identity; the per-file comparison and its acceptance rule are in
+    [the release notes](docs/releases/v5.0.1.md).
+
 ## [5.0.0] - 2026-12-11
 
 - **GA release (`5.0.0`)**, promoted from `5.0.0-beta.1` after 24 h soak verification.
