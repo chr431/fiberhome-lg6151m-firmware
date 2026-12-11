@@ -10,7 +10,7 @@
 # (src/v5health/snapshot.h, ADR-0018 rule 4 as amended 2026-11-23). It has no
 # single opener and belongs to no component; without the option nothing is read.
 #
-# --intake is the ledger's intake (docs/reference/health-plane.md): the rows
+# --intake is the ledger's intake (docs/archive/reference/health-plane.md): the rows
 # other components leave for the ledger - a crash of a daemon (v5super), a
 # kernel crash (v5logd), a panic or an unclean boot (S05v5logd). Without the
 # option nothing is read from it.

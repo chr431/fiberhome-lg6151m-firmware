@@ -2,7 +2,7 @@
  *
  * Pure logic: parsing, validation and the wire encodings the AT/MIPC layer
  * sends. No I/O, so the host tests exercise the same decisions the daemon
- * makes (ADR-0032; docs/reference/cellular-control.md owns the contract).
+ * makes (ADR-0032; docs/archive/reference/cellular-control.md owns the contract).
  *
  * The document is one JSON object. Every field is optional; an absent one
  * means "leave it as the modem has it":

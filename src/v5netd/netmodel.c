@@ -1701,7 +1701,7 @@ static int plan_wan(const struct nm_model *m, const struct nl_state *st, struct 
      *    model touches a route it does not own - and the mode document is the
      *    operator's instruction to. The boot script installs it again when the
      *    mode stops asking (the control's applier re-runs S36wan for exactly
-     *    that reason; see docs/reference/wan-modes.md). */
+     *    that reason; see docs/archive/reference/wan-modes.md). */
     if (m->wan_suppress_wire && m->wire_dev[0] != '\0' &&
         plan_suppress_dev(p, st, m->wire_dev) != 0) {
         return -1;

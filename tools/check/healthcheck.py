@@ -36,7 +36,7 @@ With --coverage the same parse emits the R4.1 supervision coverage table as
 a build artifact (every manifest service, every init-respawned daemon, every
 process row), instead of a claim.
 
-Owner: docs/reference/health-plane.md; the decision: ADR-0018.
+Owner: docs/archive/reference/health-plane.md; the decision: ADR-0018.
 """
 from __future__ import annotations
 

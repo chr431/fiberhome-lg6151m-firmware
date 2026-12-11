@@ -15,7 +15,7 @@
  *
  * The values are the ones /usr/include/elf.h defines; nothing in the kernel
  * is changed by this header, and a tree whose modpost.c has no ARM32 code
- * does not need it. docs/runbooks/p1-build.md section 2 owns the recipe.
+ * does not need it. docs/archive/runbooks/p1-build.md section 2 owns the recipe.
  */
 #ifndef V5_HOST_ELF_RELOCS_H
 #define V5_HOST_ELF_RELOCS_H

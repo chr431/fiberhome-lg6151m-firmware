@@ -151,4 +151,4 @@ Rules that keep these safe (learned the hard way):
   /dev/mmcblk0p25` must equal the local file before any reboot;
 * `p39` is read-only; only `sha256sum`/`cmp` style reads are allowed there;
 * build ethernet kernels with the **release** config profile, not the lab
-  instrument one (see `docs/runbooks/p1-build.md` section 10.1).
+  instrument one (see `docs/archive/runbooks/p1-build.md` section 10.1).

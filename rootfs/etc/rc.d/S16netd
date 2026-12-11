@@ -13,7 +13,7 @@
 # model converged from there; this one-shot is the boot path's guarantee.
 #
 # Why S35lan still looks at the same facts: promoting a writer is a matrix
-# experiment (docs/reference/substitution-protocol.md), one domain at a time.
+# experiment (docs/archive/reference/substitution-protocol.md), one domain at a time.
 # S35lan no longer writes them - it asserts five of them (the bridge, its MAC,
 # the member port, the port's addresses, the LAN address) and repairs a
 # deviation out loud, because a boot that loses its LAN before the management

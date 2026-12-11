@@ -145,7 +145,7 @@ Use only the existing device, eMMC, A/B partitions, `COM6` serial @921600, wired
 
 ### P2 Base System and Service Plane (W10–W13, 41–57 days)
 
-- **P2.1–P2.10**: package baseline + SBOM, supervisor/service manifest, `v5state`, `v5logd`, `v5health` (L1/L2/L3, three judgment laws, restart budgets), `v5cfg`, `v5ctl`, >= 10 fault injections, frozen `V5_PARITY_MATRIX.md`, `docs/V5_SERVICE.md`.
+- **P2.1–P2.10**: package baseline + SBOM, supervisor/service manifest, `v5state`, `v5logd`, `v5health` (L1/L2/L3, three judgment laws, restart budgets), `v5cfg`, `v5ctl`, >= 10 fault injections, frozen `V5_PARITY_MATRIX.md`, `docs/archive/V5_SERVICE.md`.
 - **M2 Criteria**: core service restart <= 5 s; detect <= 1 s / publish <= 1 s / render <= 1 s / end-to-end <= 3 s; `lag_audit` p50/p99; disk-full alert within 2 s; `v5ctl` does not rely on `pgrep`; parity matrix frozen.
 
 ### P3 Network Data Plane (W14–W17, 46–60 days)

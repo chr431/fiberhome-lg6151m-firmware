@@ -2,7 +2,7 @@
 """Hold one substitution cell and record whether it keeps holding.
 
 The third part of a proof is "it holds in situ, and keeps holding"
-(docs/reference/substitution-protocol.md section 2), and that part had no
+(docs/archive/reference/substitution-protocol.md section 2), and that part had no
 instrument: the RPC cell was held by hand, 20 samples 60 s apart, and the only
 record of it is prose. This tool takes the samples and writes the record: one
 row per sample - the modem state, the daemons that are alive and the failure

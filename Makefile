@@ -152,7 +152,7 @@ p1-services:
 	bash tools/build/build_services.sh
 
 p1-kernel:
-	@echo 'use tools/build/kernel_build.sh with a disposable SRC/BUILD; see docs/runbooks/p1-build.md'
+	@echo 'use tools/build/kernel_build.sh with a disposable SRC/BUILD; see docs/archive/runbooks/p1-build.md'
 
 p1-rootfs:
 	$(PYTHON) tools/build/rootfs.py --busybox _local/build/busybox-p1 --applet-list _local/build/busybox-p1.links --v5state _local/build/p1/bin/v5state --v5logd _local/build/p1/bin/v5logd --out _local/build/rootfs-dev --force

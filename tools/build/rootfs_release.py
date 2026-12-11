@@ -207,7 +207,7 @@ def overlay_files(out: Path, repo: Path, profile: str = "dev") -> list[str]:
         copy_file(src, out / "etc/v5/storage" / src.name, 0o644)
         copied.append(str(src.relative_to(repo)))
     # The health check registry: v5health reads it, healthcheck.py validates
-    # it, and docs/reference/health-plane.md owns the thresholds (ADR-0018).
+    # it, and docs/archive/reference/health-plane.md owns the thresholds (ADR-0018).
     for src in sorted((repo / "configs/health").glob("*.tsv")):
         copy_file(src, out / "etc/v5/health" / src.name, 0o644)
     # The time service's server list (configs/time/servers.conf is the owner;

@@ -14,8 +14,8 @@ catalog that owns it. Adding a language is then two edits, and forgetting one
 of them is a red gate rather than a raw identifier on an operator's screen.
 
 Where the numbers come from: docs/reference/gui-plane.md (the locale
-contract), docs/adr/0026-gui-plane.md (no external assets, textContent-only
-rendering), and docs/adr/0057-gui-primer-design-system.md (384 KiB bundle
+contract), docs/archive/adr/0026-gui-plane.md (no external assets, textContent-only
+rendering), and docs/archive/adr/0057-gui-primer-design-system.md (384 KiB bundle
 ceiling for the Primer shell, dual-theme tokens, and primitives).
 """
 from __future__ import annotations

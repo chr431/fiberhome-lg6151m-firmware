@@ -51,7 +51,7 @@ log_say() {
 }
 
 # One row for the incident ledger's intake, read by v5health --intake: six
-# tab-separated fields (docs/reference/health-plane.md).
+# tab-separated fields (docs/archive/reference/health-plane.md).
 ledger_note() {
     printf '%s\t%s\t%s\t0\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "$INTAKE" 2>/dev/null || true
 }

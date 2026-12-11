@@ -5,7 +5,7 @@ The stock boot DTB named the PWM LED node "mediatek,pwm-leds". No driver
 in 6.18 matches that string: the generic leds-pwm driver
 (CONFIG_LEDS_PWM=y) matches "pwm-leds", so /sys/devices/platform/pwmleds
 never bound and the DT's lcd-backlight child stayed dark
-(docs/reference/hardware-driver-gaps.md section 2, the LED row).
+(docs/archive/reference/hardware-driver-gaps.md section 2, the LED row).
 
 The one-word fix is to say what the driver understands. The node's only
 child is the LCD backlight, which this case does not carry; the change is

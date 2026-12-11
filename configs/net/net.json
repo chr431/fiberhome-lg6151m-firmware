@@ -34,7 +34,7 @@
       "name": "ifb0",
       "kind": "physical",
       "up": true,
-      "note": "the kernel's intermediate functional block: with CONFIG_IFB=y, ifb_init_module() creates ifb0 and ifb1 at boot, and this model only holds ifb0 administratively up. v5qos puts the aggregate download queue on it (docs/reference/qos-shaping.md); it holds no address, joins no bridge, and carries nothing except what v5qos mirrors into it, so the cost of a box that shapes nothing is one idle netdev"
+      "note": "the kernel's intermediate functional block: with CONFIG_IFB=y, ifb_init_module() creates ifb0 and ifb1 at boot, and this model only holds ifb0 administratively up. v5qos puts the aggregate download queue on it (docs/archive/reference/qos-shaping.md); it holds no address, joins no bridge, and carries nothing except what v5qos mirrors into it, so the cost of a box that shapes nothing is one idle netdev"
     },
     {
       "name": "br-lan",

@@ -1,7 +1,7 @@
 #!/bin/sh
 # v5wan-apply - install an egress-mode document and prove the box took it.
 # (ADR-0032; the document format and the five modes are owned by
-# docs/reference/wan-modes.md.)
+# docs/archive/reference/wan-modes.md.)
 #
 # The document is /data/v5/etc/wan.policy, key=value, 0600. This script is what
 # the control plane runs after it has saved one:

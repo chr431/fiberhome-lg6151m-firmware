@@ -220,7 +220,7 @@ every bundle. Both are corrected in the same change as this page.
 Also incomplete for a rebuild: `tools/build/wifi_module_build.py` builds three of
 the five modules the overlay pins; `cfg80211.ko` and `mac80211.ko` are produced by
 hand. And `tools/build/kernel_build.sh` does not pass the `HOSTCFLAGS` shim
-`p1-build.md` section 2.1 says every build on this tree needs - the current tree
+`docs/archive/runbooks/p1-build.md` section 2.1 says every build on this tree needs - the current tree
 compiles `modpost` without it, so that section has aged; the script and the
 runbook disagree either way.
 

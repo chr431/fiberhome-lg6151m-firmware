@@ -241,7 +241,7 @@ int main(int argc, char **argv)
             long long tmax = v5_hwmon_max_temp(temps, zones);
             /* The band is the producer's judgement (the plane judges the
              * eq:1 fact): 90 C degraded, 105 C critical, both owned here and
-             * recorded in docs/reference/health-plane.md. */
+             * recorded in docs/archive/reference/health-plane.md. */
             int band = v5_hwmon_temp_band(tmax, 90000, 105000);
             snprintf(text, sizeof(text), "%lld", tmax);
             (void)v5_state_push(state_socket, "hw.temp_max", text, 400);

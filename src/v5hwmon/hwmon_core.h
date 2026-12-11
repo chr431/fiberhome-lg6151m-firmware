@@ -3,7 +3,7 @@
  * The kernel half is live (thirteen thermal zones, two pwm-fan nodes); these
  * functions decide what "healthy" means above it, so the host tests can hold
  * the policy without hardware. The thresholds they name are owned by
- * docs/reference/health-plane.md. Driving the fan is v5fan's (fan_core).
+ * docs/archive/reference/health-plane.md. Driving the fan is v5fan's (fan_core).
  */
 #ifndef HWMON_CORE_H
 #define HWMON_CORE_H

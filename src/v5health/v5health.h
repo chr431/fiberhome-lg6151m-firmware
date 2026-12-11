@@ -82,7 +82,7 @@ struct v5_health_check {
     char level[4];                /* L1 | L2 | L3 */
     char expect[V5_HEALTH_FIELD_MAX];   /* present|absent|ok|eq:<v>|lt:<n> */
     /* proc:<unit> is the unit manifest's exact cmdline; argv0:<token> is a
-     * launcher-built cmdline's first token; see docs/reference/health-plane.md */
+     * launcher-built cmdline's first token; see docs/archive/reference/health-plane.md */
     char observe[V5_HEALTH_FIELD_MAX];  /* fact:k|proc:unit|argv0:tok|statvfs:p|age:p|delta:k:ms|event:src */
     char producer[40];            /* component that publishes the fact; "-" = local */
     unsigned long long cadence_ms;      /* 0 = event-declared */

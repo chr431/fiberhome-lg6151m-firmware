@@ -763,7 +763,7 @@ Open:
   build-id notes (9.2 and 9.3).
 - Where pinned tarballs live: `_local/sources/` since 2026-11-29 holds the
   two inputs and the registered archive; the older copies are history.
-- Whether `p1-build.md` section 2.1's `HOSTCFLAGS` shim is still needed:
+- Whether `docs/archive/runbooks/p1-build.md` section 2.1's `HOSTCFLAGS` shim is still needed:
   `kernel_build.sh` does not pass it and the tree builds.
 - The update kernel's initramfs is already deterministic; whether its
   busybox and usign inputs need the same identity treatment is a separate

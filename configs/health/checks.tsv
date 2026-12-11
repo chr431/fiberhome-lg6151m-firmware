@@ -1,6 +1,6 @@
 # v5.health.checks.v1 - the registry of checks the health plane judges.
 #
-# Owner: docs/reference/health-plane.md (the thresholds and the row inventory);
+# Owner: docs/archive/reference/health-plane.md (the thresholds and the row inventory);
 # the decision: docs/adr/0018-health-plane.md. tools/check/healthcheck.py
 # fails the build when a .svc manifest has no row here, when a verb names a
 # service that does not exist, or when a row breaks a closed set - and it
@@ -107,7 +107,7 @@ modem.filesrv	process	L1	present	argv0:v5mdfs	-	5000	-	-	-	-	SEV2	none	-	-
 # outages: the address and the route are derived from the fact, not
 # installed once. The ADR named v5rpcd as
 # the target producer; the resident query channel turned out to be
-# v5modemd's, so the facts land there (health-plane.md owns the assignment).
+# v5modemd's, so the facts land there (docs/archive/reference/health-plane.md owns the assignment).
 # bearer.path: never one ping - a bearer takes about ninety seconds to start
 # forwarding (boot-check-window), so the window is 120 s and the dwell 30 s.
 # It is a pair: traffic offered with nothing returned inside the window is
@@ -195,7 +195,7 @@ stats.reader	resource	L1	lt:180000	age:/run/v5/stats.beat	v5statsd	-	-	0	-	-	SEV
 # staleness follow the daemon's 15 s publish (three publishes before a stopped
 # daemon reads unknown); the 30 s dwell keeps the 2 s probe cadence from
 # flicking the panel. The word unknown is the plane's own and is taken at its
-# word (the reserved-word rule in docs/reference/health-plane.md); before
+# word (the reserved-word rule in docs/archive/reference/health-plane.md); before
 # 2026-11-18 eq: compared strings and read this row down, which is half of the
 # flap recorded in docs/investigations/health-verdict-flap.md.
 uplink.wire	claim	L3	eq:up	fact:network.wire_probe	v5netd	15000	-	45000	30000	300000	SEV3	none	-	-
@@ -219,7 +219,7 @@ uplink.login	claim	L3	eq:ok	fact:uplink.wan.state	v5uplink	60000	-	0	120000	6000
 # producer publishes on transition only (staleness 0), so a boot before the
 # first NTP answer is unknown, not down, and the process row carries a dead
 # producer. hw.thermal: the producer owns the band (v5hwmon_core, 90 C
-# degraded / 105 C critical, thresholds recorded in health-plane.md) and the
+# degraded / 105 C critical, thresholds recorded in docs/archive/reference/health-plane.md) and the
 # plane judges the eq:1 fact; the kernel's own trips stay where the governor
 # put them. hw.fan: pwm commanded with no tach (>=300 rpm) is the fault; the
 # tach-less second fan is not judged at all. led.readback: a brightness that
@@ -250,7 +250,7 @@ hw.fan	resource	L3	eq:1	fact:hw.fan_ok	v5hwmon	5000	-	-	30000	300000	SEV3	none	-
 # v5fan (2026-12-03) is the fan's only writer: the device tree keeps pwm-fan
 # out of the thermal governor and the vendor's userspace curve is not carried,
 # so the ladder is this daemon's (fan_core; its thresholds are in
-# health-plane.md). service.v5fan: a dead writer leaves the fan at its last
+# docs/archive/reference/health-plane.md). service.v5fan: a dead writer leaves the fan at its last
 # duty, so the supervisor's restart is the verb. fan.beat: the V4 lesson
 # (fan_mgr v1.4) - a cooling part must not stall silently - the beat is
 # stamped every pass (5 s), so 30 s without one is a daemon that is alive and
