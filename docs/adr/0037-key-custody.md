@@ -2,6 +2,8 @@
 
 Status: **accepted 2026-11-21** (Lead; closes audit W12's custody half).
 
+> V6 applicability: holds for V6 unchanged - ADR-0060 decision 4 carries the repository governance, key custody included, over.
+
 ## Context
 
 Audit W12 found the update chain's trust root - `_local/keys/v5-update/update.key`,

@@ -11,6 +11,8 @@ Status: **accepted 2026-11-27**
 > **Accepted 2026-11-27 by the Lead** in the working session: the gesture
 > and its scope as proposed, and the device tree as the way to reach the key.
 
+> V6 applicability: revised for V6 by ADR-0060 - `v5keyd` carries over as a feed daemon (decision 2), while the reset action (`v5reset` and its default path list) is V5 userspace.
+
 ## Context
 
 The product has a Reset hole on its bottom label - the vendor's own web text
@@ -90,7 +92,7 @@ a press: that this unit's hole is on pio 110 is one probe away. Evidence:
 - **An unauthenticated physical act deletes credentials.** That is what a
   reset key is on every CPE, and the ten-second hold is the only guard. After
   a reset the GUI stands on its published default again, so "whoever signs in
-  first owns the GUI" ([ADR-0027](0027-gui-password.md)) applies a second
+  first owns the GUI" ([ADR-0027](../archive/adr/0027-gui-password.md)) applies a second
   time; `must_change` forces the change at that first sign-in.
 - **On this lab unit a reset costs:** the uplink plugin and its configuration
   (reinstalled by hand), the WiFi passphrases (new random ones; the phone

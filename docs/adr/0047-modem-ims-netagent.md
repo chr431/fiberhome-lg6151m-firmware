@@ -37,6 +37,8 @@ Status: **accepted 2026-11-30**
 > ([modem-ims-netagent](../investigations/modem-ims-netagent.md), the last
 > section).
 
+> V6 applicability: revised for V6 by ADR-0060 - the MIPC library and netagent carry over as a feed package, decoupled from `v5state`/`v5logd` (decision 2).
+
 ## Context
 
 MD1 runs its own IP stacks (IMS, emergency, XCAP) on PDNs it activates
@@ -83,7 +85,7 @@ mode to do without IMS sacrifices 5G NR SA.
    - only interfaces MD1 names are written, and only with their own
      addresses, rules and routes in table `NETAGENT_TABLE_IMS` (1000):
      `wwan0`, the main table and V5's own bearer stay v5netd's and
-     `v5modem-up.sh`'s ([ADR-0007](0007-network-single-writer.md),
+     `v5modem-up.sh`'s ([ADR-0007](../archive/adr/0007-network-single-writer.md),
      [ADR-0020](0020-default-path-arbitration.md)). While the dial chain's
      marker (`/run/v5/modem.keep`) is absent - `v5modem-up.sh` removes it
      when it starts and writes it back once the route is in - the netagent

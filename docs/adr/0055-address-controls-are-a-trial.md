@@ -5,16 +5,18 @@
 > the same day); the box's own address is the next candidate. The mechanics
 > are in [the link design](../reference/uplink-links-design.md), section 8.
 
+> V6 applicability: V5 userspace only - historical for V6; the trial engine and its `/data` pending records live in `v5webd`/`v5uplink`.
+
 ## Context
 
-[ADR-0030](0030-control-plane.md) gave every control one engine: the
+[ADR-0030](../archive/adr/0030-control-plane.md) gave every control one engine: the
 document is staged, checked by its owner, applied, and verified - and a
 verify that disagrees restores the previous document before the answer is
 sent. One control was left out on purpose: "the box's own address, its
 netmask, the WAN static quad - a wrong value strands the LAN the operator is
 reading the page through; it needs a session-survival design of its own".
 The GUI roadmap kept it as the first candidate for the round after this one
-([section 12](../reference/gui-usability-roadmap.md)).
+([section 12](../archive/reference/gui-usability-roadmap.md)).
 
 ADR-0054 puts the wired uplink's address beside its login on one page, so
 the design is owed now. Four facts shape it:
@@ -34,7 +36,7 @@ the design is owed now. Four facts shape it:
    An unconfirmed change must not outlive a reboot - and whatever was
    rendered from the trial document must not outlive it either.
 4. **The engine runs in forked jobs, and the serve loop is the liveness**
-   ([ADR-0034](0034-deferred-control-jobs.md)). An undo that ran inside the
+   ([ADR-0034](../archive/adr/0034-deferred-control-jobs.md)). An undo that ran inside the
    serve loop, or at start before the loop turned, would be stopped by the
    `web.serve` row as soon as it passed 15 s.
 

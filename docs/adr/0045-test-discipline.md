@@ -6,6 +6,8 @@
 > contracts stay in the required gate behind a guard band; and a tool's host
 > test is capped at its refusal path.
 
+> V6 applicability: holds for V6 unchanged - ADR-0060 decision 4 carries the repository governance, the test discipline included, over.
+
 ## Context
 
 The suite was 20 days old and had grown in one direction: 39,239 lines,

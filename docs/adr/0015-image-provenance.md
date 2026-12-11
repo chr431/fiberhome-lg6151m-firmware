@@ -2,6 +2,8 @@
 
 Status: **accepted 2026-11-15**
 
+> V6 applicability: holds for V6 unchanged - ADR-0060 decisions 2 and 4 carry `tools/devkit/` and the provenance rule over.
+
 ## Context
 
 The 2026-11-12 slot-B control boot exposed three image-management failures

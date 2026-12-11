@@ -4,6 +4,8 @@ Status: **accepted 2026-11-09** (Lead signature). Signed off after host
 verification and the P2 device-acceptance plan; device results are recorded in
 [the P2 investigation](../investigations/p2-service-plane.md).
 
+> V6 applicability: V5 userspace only - historical for V6; `v5super` exists because V5 has no procd, and V6's lifecycle owner is procd.
+
 ## Context
 
 [The architecture](../architecture.md) names procd as the process-lifecycle

@@ -8,6 +8,8 @@ Status: **accepted 2026-11-08**
 > read-only `p39` rule below no longer describes normal operation. The full-disk
 > restore exception is unchanged.
 
+> V6 applicability: holds for V6 unchanged - ADR-0060 decision 4 carries the A/B write boundaries over.
+
 ## Context
 
 `p39` is the official B-slot rootfs and the rollback floor. The V4 full-disk restore image writes every partition, including p39. Treating that image as a normal V5 recovery path would contradict the read-only rule.

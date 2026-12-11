@@ -2,6 +2,8 @@
 
 Status: **accepted 2026-11-30**
 
+> V6 applicability: revised for V6 by ADR-0060 - `v5mdfs` and the modem stack carry over (decision 2), but the mount lives in `v5modem-up.sh`, which V6 replaces.
+
 ## Context
 
 MD1 keeps its operator and network configuration in two partitions of its

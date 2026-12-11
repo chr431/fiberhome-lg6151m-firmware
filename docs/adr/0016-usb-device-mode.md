@@ -2,6 +2,8 @@
 
 Status: **accepted 2026-11-16**
 
+> V6 applicability: V5 userspace only - historical for V6; the configfs gadget and `S18usb`/`v5usb-apply.sh` do not exist on V6, where OpenWrt owns USB configuration.
+
 ## Context
 
 The board has one USB-C receptacle behind a SuperSpeed mux and a port

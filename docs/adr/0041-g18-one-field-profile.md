@@ -2,6 +2,8 @@
 
 Status: **accepted 2026-11-25**
 
+> V6 applicability: V6 decision pending - ADR-0065 settles the V6 kernel profile that replaces g18.
+
 ## Context
 
 The kernel was rebuilt sixteen times, fifteen of them to turn on three options

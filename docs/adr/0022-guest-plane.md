@@ -4,6 +4,8 @@
 > 41 (guest BSS). It replaces the "blocked on the missing switch" reason that
 > stood in both rows with a mechanism this board can actually run.
 
+> V6 applicability: V5 userspace only - historical for V6; `br-guest`, `net.json` and `hostapd-guest.conf` are the V5 network plane, which V6 replaces with netifd/fw4.
+
 ## Context
 
 A guest network on this box has to answer one question: *can a visitor reach
@@ -16,7 +18,7 @@ guest VLAN. The 2026-11-16 read-only probe killed that plan - the board has no
 Ethernet switch at all (empty `mdio-bus`, `gsw@0` never binds, a 27-address
 scan times out, `br-lan` has always been two MACs;
 [dsa-an8855.md](../investigations/dsa-an8855.md) E10) - and
-[hardware-driver-gaps.md](../reference/hardware-driver-gaps.md) already names
+[hardware-driver-gaps.md](../archive/reference/hardware-driver-gaps.md) already names
 the replacement: a VLAN on the one LAN port, or a guest BSS.
 
 There is no VLAN to build either: the wired side is one jack, so the only
@@ -32,7 +34,7 @@ not services for it.**
    (`configs/net/net.json`) with `192.168.10.1/24` and `fd00:10::1/64`, its
    own derived MAC (`netid:GUEST_MAC`, so a guest segment never presents the
    LAN's identity). The model's author is the netlink writer
-   ([ADR-0007](0007-network-single-writer.md)); the bridge exists from boot.
+   ([ADR-0007](../archive/adr/0007-network-single-writer.md)); the bridge exists from boot.
 2. **The guest BSS is its own hostapd process**, on one more AP interface of
    the 2.4 GHz radio (`ap-guest`), rendered from
    `configs/wifi/hostapd-guest.conf` with its own secret

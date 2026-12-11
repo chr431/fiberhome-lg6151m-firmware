@@ -3,6 +3,8 @@
 > Status: **accepted 2026-11-27** by the Lead in the working session: the four-second
 > threshold, and no LED effect for a first version.
 
+> V6 applicability: holds for V6 unchanged - ADR-0060 decision 2 carries `v5keyd` and the PMIC key module over as platform assets.
+
 ## Context
 
 The case has a `POWER` key on its back panel, and V5 gave it no function: no

@@ -8,6 +8,8 @@ Status: **accepted 2026-11-11**
 > and peer `TRY` (recording `fallback_from` if peer `TRY >= 4`), and defers
 > clearing when `/data/v5/update/trial` is active (`v5trial` / `v5update commit`).
 
+> V6 applicability: holds for V6 unchanged - ADR-0060 decision 4 carries the A/B write boundaries over.
+
 ## Context
 
 LK keeps a ten-byte boot-control block at p1 offset 2060. Byte 1 is slot A's

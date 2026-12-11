@@ -19,6 +19,8 @@
 > is superseded, and [uplink-plugin](../archive/reference/uplink-plugin.md) and [the
 > socket contract](../archive/reference/uplink-socket.md) are historical records.
 
+> V6 applicability: V6 decision pending - ADR-0067 settles the V6 uplink authentication plugin model.
+
 ## Context
 
 ADR-0019 drew the boundary and it held. The plugin may say one thing - a
@@ -75,7 +77,7 @@ as far as one plan.**
    the runner's deadline.
 5. **The plan does not change.** `v5.uplink.plan.v1` is validated as today
    and applied by `v5netd` only
-   ([ADR-0007](0007-network-single-writer.md)). A plugin cannot describe a
+   ([ADR-0007](../archive/adr/0007-network-single-writer.md)). A plugin cannot describe a
    firewall rule, a table, a second interface or a MAC - nor write one into
    a frame: it hands `eap` an EAPOL body, and the runner adds the Ethernet
    header, with the link's own address.
@@ -95,7 +97,7 @@ as far as one plan.**
    from every word the plugin says - before the word is cut to its length,
    and in the encodings a portal asks for.
 10. **The browser gets the form and the status, and still never the code.**
-    This amends [ADR-0026](0026-gui-plane.md) decision 8 in one respect: the
+    This amends [ADR-0026](../archive/adr/0026-gui-plane.md) decision 8 in one respect: the
     page renders a plugin's declared settings and reads its state. No script
     of the plugin reaches the browser, and installing one stays an SSH
     action.
@@ -174,7 +176,7 @@ address change is kept from locking the operator out - is
   `v5uplink` dynamically and ship the libraries once (a second loader story
   for one daemon); refuse `https` in the broker (a portal behind TLS could
   not be logged in to); delegate TLS to `openssl s_client`, as BusyBox's
-  `wget` does ([ADR-0040](0040-wget-https.md)) - which cannot bind the
+  `wget` does ([ADR-0040](../archive/adr/0040-wget-https.md)) - which cannot bind the
   link's device, and a request that may leave by another exit is the thing
   the broker exists to prevent. The second copy is chosen; its size is
   measured in the broker's round.

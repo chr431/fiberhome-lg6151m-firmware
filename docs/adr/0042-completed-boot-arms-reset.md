@@ -2,6 +2,8 @@
 
 Status: **accepted 2026-11-25**
 
+> V6 applicability: V5 userspace only - historical for V6; the arming chain is `S98v5boot`/`S05v5logd`/`S35lan`, which V6's procd-based boot does not carry.
+
 ## Context
 
 On 2026-11-23 the box stopped answering management for two and a half

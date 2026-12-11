@@ -2,6 +2,8 @@
 
 Status: **accepted 2026-11-16**
 
+> V6 applicability: V5 userspace only - historical for V6; `v5health` and `configs/health/checks.tsv` are V5 userspace.
+
 ## Context
 
 Three supervision roles exist and each already has an owner: `v5super` keeps
@@ -242,13 +244,13 @@ rather than dating itself `1970-01-01`, which made the retention audit count
 those rows as the oldest in the file. For a mixed ledger the band is
 undecidable; the audit says so instead of guessing an age.
 
-> **Amendment (2026-12-06, [ADR-0056](0056-crash-retention-and-log-plane.md)):**
+> **Amendment (2026-12-06, [ADR-0056](../archive/adr/0056-crash-retention-and-log-plane.md)):**
 > crash events outside check transitions (`v5super` signal deaths and
 > self-restarts, `v5logd` kernel crash signatures, and `S05v5logd` panics and
 > unclean boots) now enter the ledger through `/run/v5/incidents.intake`, read
 > only from the `--intake PATH` explicitly granted in the manifest (preserving
 > rule 4), claimed atomically by rename and rate-limited per component
-> ([health-plane.md](../reference/health-plane.md)).
+> ([health-plane.md](../archive/reference/health-plane.md)).
 
 ### 8. A component never judges itself
 
@@ -261,7 +263,7 @@ inside the observation - made structural.
 
 *(2026-11-21: "the age of state.json" is now judged as the state plane
 answering a `DUMP` per tick, and `bus.snapshot` keeps watching the file's
-heartbeat - [ADR-0033](0033-generation-gated-snapshot.md). An unchanged state
+heartbeat - [ADR-0033](../archive/adr/0033-generation-gated-snapshot.md). An unchanged state
 is not an unstale one.)*
 
 ### 9. Coverage is a gate, not a promise
@@ -304,7 +306,7 @@ bouncing input.
   > carries the fold; a row with no lamp of its own is read in `health.json`
   > and the ledger. The panel still judges nothing: it reads one more fact,
   > `health.check.wifi.ap`
-  > ([health-plane](../reference/health-plane.md), the panel policy).
+  > ([health-plane](../archive/reference/health-plane.md), the panel policy).
 - **The registry is reviewed like code.** A new subsystem adds a row and a
   producer, and the gate fails if it forgets; a threshold change is a reviewed
   diff in a table rather than a rebuild.
