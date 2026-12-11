@@ -1,6 +1,6 @@
 # ADR-0009: Shrink P5 to control-plane read-only for alpha.7
 
-Status: **superseded by [ADR-0010](../../adr/0010-attended-vendor-first.md) for the attended vendor-first window; originally accepted 2026-11-09 (Lead-signed P5.8 exception)**.
+Status: **superseded by [ADR-0010](0010-attended-vendor-first.md) for the attended vendor-first window; originally accepted 2026-11-09 (Lead-signed P5.8 exception)**.
 
 ## Context
 
