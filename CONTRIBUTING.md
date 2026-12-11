@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for contributing to `fiberhome-lg6151m-v5`.
+Thank you for contributing to `fiberhome-lg6151m-firmware`.
 
 ## Workflow and rules
 
