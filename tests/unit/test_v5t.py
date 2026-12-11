@@ -8,10 +8,12 @@ said where the run says so (CI judges no wall time), and the mirror takes its
 modes from git and never writes to the source repository. The Windows stage's
 hand-off to WSL is judged on any OS: it reads a talkative stderr while it
 reads stdout, keeps every line but the launcher's notice, and lets the
-mirror's git speak only when a step fails.
+mirror's git speak only when a step fails. The plan that hand-off carries is
+written into `out/`, which a fresh clone does not have.
 """
 import contextlib
 import io
+import json
 import os
 import pathlib
 import shutil
@@ -190,6 +192,46 @@ class MirrorTests(unittest.TestCase):
         self.assertNotEqual(git("rev-parse", "HEAD"), head)
         self.assertEqual(git("status", "--porcelain").split(None, 1), ["M", "run.sh"],
                          "the source was written to")
+
+
+class SyncPlanTests(unittest.TestCase):
+    """The Windows stage's sync plan, written before the hand-off to WSL."""
+
+    def test_a_tree_with_no_out_directory_gets_its_plan_where_the_mirror_reads_it(self):
+        """A fresh clone has no out/ (it is gitignored), and the first command
+        on Windows writes the plan before WSL runs (2026-12-12: `v5t doctor`
+        on a fresh clone died with FileNotFoundError on
+        out/v5t-sync.<pid>.plan.json). The plan lands under out/ and the
+        mirror consumes it."""
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="v5t-plan-"))
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        src, dst = tmp / "src", tmp / "mirror"
+        src.mkdir()
+        write(src / ".gitignore", "out/\n")
+        write(src / "a.txt", "a\n")
+
+        def git(*args: str) -> str:
+            return subprocess.check_output(["git", "-C", str(src), *args], text=True,
+                                           encoding="utf-8").strip()
+
+        git("init", "-q")
+        git("config", "user.email", "v5t@test")
+        git("config", "user.name", "v5t")
+        git("config", "core.autocrlf", "false")
+        git("add", ".gitignore", "a.txt")
+        git("commit", "-q", "-m", "one tree")
+        self.assertFalse((src / "out").exists(), "the venue already had out/")
+
+        plan = v5t.sync_plan(src)  # the call that raised on a fresh clone
+        self.assertEqual(plan.parent, src / "out")
+        spec = json.loads(plan.read_text(encoding="utf-8"))  # what the WSL stage reads
+        self.assertEqual(spec["head"], git("rev-parse", "HEAD"))
+        self.assertEqual(sorted(spec["manifest"]), [".gitignore", "a.txt"])
+        self.assertEqual(sorted(spec["changed"]), [".gitignore", "a.txt"])
+
+        v5t.sync(src, dst, spec)
+        self.assertEqual((dst / "a.txt").read_text(encoding="utf-8"), "a\n")
+        self.assertEqual(git("status", "--porcelain"), "", "the source was written to")
 
 
 class HandOffTests(unittest.TestCase):
