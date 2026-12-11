@@ -35,6 +35,20 @@ it produces three things in `out/release/`:
 `make image-plan` is the same plan with every command printed and every input
 checked, and it writes nothing. Use it first on a new workstation.
 
+The Makefile's `image` target requires `BASE` and passes `--base-image`, so it
+cannot run a from-zero build; call the tool directly for one:
+
+```bash
+python3 tools/build/image_build.py --version <version> --out out/<version> \
+  --from-zero --profile prod --hostap-src <hostap.git checkout>
+```
+
+`--from-zero` selects every stage that builds the rootfs (`sbom` through
+`rootfs`) and puts its scratch directory under `/tmp` when the repository is on
+a 9p mount. The base-overlay call above remains the dev-image path; the
+from-zero inputs that are still not self-contained are
+[build-inputs.md](../reference/build-inputs.md) section 4.
+
 ## 2. The stages, and who owns each
 
 | stage | runs | needs | output |
@@ -44,20 +58,30 @@ checked, and it writes nothing. Use it first on a new workstation.
 | `kernel` | `config_merge.py` + `kernel_build.sh` | a generation tree (`kernel_generation.py prepare`) and `--gen` | `Image`, board DTB, `kernel-<profile>.config`, `kernel-build.json` |
 | `wifi-modules` | `wifi_module_build.py` | the `kernel` stage's tree and `--kbuild` | the five `.ko` the overlay ships |
 | `pmic-modules` | [`pmic_overlay.py`](../../tools/build/pmic_overlay.py) | the `kernel` stage's `--kbuild` and `--gen`: a build directory that built the generation's `Image` | `<out>/pmic-overlay`: the SPMI controller and the POWER key's driver |
-| `services` | `build_services.sh`, `build_net.sh`, `build_modem.sh` | the musl cross toolchain, the OpenSSL sysroot | `<out>/bin` |
-| `wifi-overlay` | `wifi_overlay.py` | the pinned hostapd/nft/modules/firmware/regdb under `_local/build` | `<out>/wifi-overlay` |
-| `rootfs` | `rootfs_release.py` | a base squashfs or tree, the two directories above | the p26 image and its report |
+| `services` | `build_services.sh`, `build_net.sh`, `build_modem.sh` | the musl cross toolchain; an OpenSSL sysroot (the `openssl` stage builds it in a `--from-zero` run) | `<out>/bin` |
+| `wifi-overlay` | `wifi_overlay.py` | the five `.ko` (from `wifi-modules`, or the `--wifi-modules-out` directory), hostapd/nft (built in a `--from-zero` run, pinned otherwise), and the verified firmware/regdb | `<out>/wifi-overlay` |
+| `rootfs` | `rootfs_release.py` | a base squashfs or tree, or `--from-zero`; `bin/` and the overlay above | the p26 image and its report |
 | `boot` | `bootimg.py` | the `kernel` stage's Image and DTB | `boot-<gen>-unsigned.img` |
 | `update-kernel` | [`tools/build/update_image_build.sh`](../../tools/build/update_image_build.sh) | the same Image, DTB and merged config, plus the initramfs inputs | `out/release/update-image/boot-update-unsigned.img` + `update-image.json` (which config, which DTB, which generation) |
-| `bundle` | `update_bundle.py create` | the **signed** p25 and update-kernel images, the p26 image | `update-<version>.v5u` |
+| `bundle` | `update_bundle.py create` | `--format v2`: the **signed** p25 and the p26 image; `v1` adds the signed update kernel | `update-<version>.v5u` |
 
-Only the four default stages run unless named:
+The four default stages run unless named; `--from-zero` replaces them with the
+rootfs set, and the kernel stages are always named. Every selected stage's
+input is checked before any stage runs, so a stage that consumes another
+stage's output cannot share the call that produces it: name `kernel` first,
+then the stages that read its outputs.
 
 ```bash
-make image VERSION=... BASE=... \
-  ARGS='--stages sbom,services,wifi-overlay,rootfs,kernel,wifi-modules,boot,update-kernel \
-        --kernel-src /root/v5/kernel/g20 --kbuild /root/v5/kbuild/g20 --gen g20'
+python3 tools/build/image_build.py --version ... --out out/release \
+  --stages kernel --kernel-src /root/v5/kernel/g20 --kbuild /root/v5/kbuild/g20 --gen g20
+python3 tools/build/image_build.py --version ... --out out/release \
+  --stages boot,update-kernel --kernel-src /root/v5/kernel/g20 \
+  --kbuild /root/v5/kbuild/g20 --gen g20
 ```
+
+A single call naming `kernel,boot` into a fresh `--out` is refused with
+`missing input(s): boot: kernel Image; boot: DTB`, because the pre-flight runs
+before the kernel stage writes those files.
 
 **`--gen` is an input, never a default.** Until 2026-11-25 it defaulted to
 `g17`, so a g18 kernel came out labelled `boot-g17` - and the label is what
@@ -71,9 +95,11 @@ tree's recipe. A new generation is `prepare`, `kernel_build.sh --gen`,
 `register`, then this tool; the order and the refusals are
 [kernel-build-governance.md](../reference/kernel-build-governance.md).
 
-**Phase 1 and phase 2 are built together, from one kernel.** `update-kernel`
-consumes the `kernel` stage's `Image`, DTB and merged config and adds only the
-update initramfs, so the two halves of a bundle cannot be two generations.
+**In a `v1` bundle, phase 1 and phase 2 are built together, from one kernel.**
+`update-kernel` consumes the `kernel` stage's `Image`, DTB and merged config
+and adds only the update initramfs, so the two images of one `v1` bundle cannot
+be two generations. A `v2` bundle carries the p25 image only and does not build
+an update kernel.
 `image_build.py` also refuses a stage whose declared output is missing - the
 kernel stage's outputs are flat in `out/release/kernel/` because
 `kernel_build.sh` writes them flat, not under a `kernel-v5/` subdirectory.
@@ -100,27 +126,30 @@ that next step when `boot` finishes.
 
 ```bash
 python3 tools/build/update_bundle.py create \
-  --version 5.0.0-alpha.36.dev.6 \
-  --boot out/release/boot-g18-signed.img \
-  --boot-update out/release/boot-update-signed.img \
-  --rootfs out/release/rootfs-5.0.0-alpha.36.dev.6.squashfs \
-  --out out/release/update-5.0.0-alpha.36.dev.6.v5u
+  --format v2 \
+  --version <version> \
+  --boot out/release/boot-g26.img \
+  --rootfs out/release/rootfs-<version>.squashfs \
+  --key _local/keys/v5-update/update.key \
+  --mtk-cert _local/mtk/boot_cert1.der \
+  --out out/release/update-<version>.v5u
 ```
 
-or the same through `--stages bundle --signed-boot ... --signed-boot-update ...`.
-`update_bundle.py` refuses to create without the certificate bytes in both
-boot images (or an explicit `--no-mtk-cert`), so an unsigned pair cannot be
-shipped by accident. It also refuses a pair whose two images carry **different
-DTBs** - one bundle is one generation (`boot_dtb()` reads the table out of the
+`--format` defaults to `v1`, the legacy three-image bundle that also needs
+`--boot-update`; the symmetric A/B chain on the box is `v2` (`boot` and
+`rootfs` only), so a `create` without `--format v2` builds the wrong bundle.
+`update_bundle.py` refuses to create without the certificate bytes in the boot
+image (or an explicit `--no-mtk-cert`), so an unsigned image cannot be shipped
+by accident. A `v1` pair whose two images carry **different** DTBs is refused
+too - one bundle is one generation (`boot_dtb()` reads the table out of the
 v2 header, past the gzip(kernel) pages; a signature is appended after it, so
 the end of the file is not the DTB).
 
-The update kernel is signed exactly like a p25 image, and padded the same way:
-copy `out/release/update-image/boot-update-unsigned.img` into the signing directory as
-`boot.img`, run the recipe in
+Only `v1` carries an update kernel, signed exactly like a p25 image and padded
+the same way: copy `out/release/update-image/boot-update-unsigned.img` into the
+signing directory as `boot.img`, run the recipe in
 [boot-image-signing.md](../reference/boot-image-signing.md), then pad the
-verified image to 32 MiB as `out/release/update-image/boot-update.img`. That file is
-`deploy.py`'s default `--boot-update`.
+verified image to 32 MiB as `out/release/update-image/boot-update.img`.
 
 Checked, not assumed: `update-image.json` next to it records the generation,
 the kernel release, the config, DTB and Image hashes, and `kernel + initramfs`
@@ -161,8 +190,8 @@ how that is checked:
 - `rootfs_release.py` pins every inode time to the epoch (`-all-time`) and
   `mksquashfs` runs with sorted names, so the squashfs bytes do not move.
 - The `sbom` stage stamps `created` with the **commit time** (`git show -s
-  --format=%ct`), not "now", so its digest - recorded in `/etc/v5-release` -
-  is stable across runs of the same commit.
+  --format=%ct`), or the time `--created` names, not "now", so its digest -
+  recorded in `/etc/v5-release` - is stable across runs of the same commit.
 - `image-build-<version>.json` carries each output's SHA-256, so the next
   build is compared by hash, not by memory.
 
@@ -173,10 +202,12 @@ clean commit, and `rootfs_release.py` records the short sha it was given.
 
 - No device write, no network, no source download. The external trees and the
   toolchain stay where `sources.lock` and `toolchain.lock` put them.
-- No base image. The base squashfs is the previous image (`dev.N` from the
-  same line); creating a base from scratch is still the P1 recipe in
-  [p1-build.md](p1-build.md).
+- No base image is required. A `--from-zero` build assembles the root from an
+  empty tree; the base-overlay path takes the previous image (`dev.N` from the
+  same line) as its base. Creating a base from scratch is still the P1 recipe
+  in [p1-build.md](p1-build.md); the from-zero gaps are
+  [build-inputs.md](../reference/build-inputs.md) section 4.
 - No signature and no key handling. The bundle stage only consumes images that
   are already signed.
-- No release. Cutting `alpha.N` remains the Lead's act: VERSION bump, clean
-  commit, then `make image`, sign, bundle, `make deploy`.
+- No release. Cutting a version remains the Lead's act: `VERSION` bump, clean
+  commit, then the build, sign, bundle and `make deploy`.

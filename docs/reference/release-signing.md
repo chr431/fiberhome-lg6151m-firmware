@@ -129,9 +129,19 @@ releases):
 
 `deploy_artifacts[].path` is the artifact's release name (basename), not a
 workstation path. The local build path stays in `VERSIONS.tsv` and is not
-published. `redistributable` is copied from `firmware.lock` or
-`packages/p4-firmware-inventory.tsv`; a `no` row is a release error, not a
-warning.
+published. `release.py` copies `redistributable` from the `VERSIONS.tsv` row;
+that ledger has no such column today, so every row it takes from the ledger is
+recorded `"unknown"`, and the `"yes"` on a row added with `--boot`, `--rootfs`
+or `--bundle` is the tool's own value. There is no check against
+`firmware.lock` or the firmware inventory: the distribution boundary is still a
+person's reading of
+[firmware.lock](../../firmware.lock) and [section 10](#10-distribution-boundary),
+not a gate.
+
+`sbom.spdx.json` is written by `tools/build/sbom.py`; `release.py --sbom` passes
+`SOURCE_DATE_EPOCH` when it is set and the wall clock otherwise, so export the
+build commit's time to publish the same document the image records
+([build-inputs.md](build-inputs.md) section 6).
 
 ## 6. Signing
 
@@ -153,10 +163,11 @@ ssh-keygen -Y verify -f docs/reference/release_allowed_signers \
 ```
 
 `release.py` does the same in code: it reads the public key, writes the
-fingerprint into the manifest, signs, verifies, and fails closed. The existing
-`--signing-key` option names the private half; its default is
-`_local/keys/release_ed25519`. The signature file is written next to the
-manifest and committed with it.
+fingerprint into the manifest, signs, verifies, and fails closed. The
+`--signing-key` option names the **public** half; its default is
+`_local/keys/release_ed25519.pub`, and `ssh-keygen -Y sign -f <public key>`
+takes the private key beside it, or the one an `ssh-agent` holds. The
+signature file is written next to the manifest and committed with it.
 
 The tag uses the same key:
 
@@ -343,8 +354,10 @@ Recorded at the 2026-12-08 ceremony: `v5-release-2026`,
    public image.
 
 As of 2026-12-08 the tooling (step 3), the key ceremony (step 2) and the
-prod keyless image (step 5) are done; step 4 (re-cut `5.0.0-beta.1` with the
-new key) is next. The fingerprint table above carries the generated identity.
+prod keyless image (step 5) are done, and step 4 is done: `v5.0.0-beta.1`,
+released 2026-12-09, is the first release whose manifest and tag are signed
+with `release_ed25519`. The fingerprint table above carries the generated
+identity.
 
 ## 14. References
 

@@ -16,7 +16,8 @@
   audited, and **the operator accepted it**
   ([AGENTS](../../AGENTS.md) section 5: a release number is for an image a
   human confirmed stable).
-- A clean tree on a short `release/<version>` branch off `main`.
+- A clean tree on a short `release/<version>` branch off `release/5.0` (V5
+  releases are cut there; `main` carries V6).
 - The release key is present: `_local/keys/release_ed25519` beside its `.pub`
   ([release-signing.md](../reference/release-signing.md)); git signs with the
   private half and names the public one. The pre-beta tag key
@@ -24,29 +25,46 @@
 - The release's artifacts are on this workstation where
   [VERSIONS.tsv](../../VERSIONS.tsv) names them, if `--device-image` is used.
 
-## 2. The cut
+## 2. The build commit
 
-One commit carries `VERSION`, the `## [<version>] - <date>` heading of
+A release is two pull requests on `release/5.0`, not one: a squash merge
+creates a new commit, and the build has to name a commit that stays on the
+branch. The first is the build commit.
+
+It carries `VERSION`, the `## [<version>] - <date>` heading of
 `CHANGELOG.md`, the release notes `docs/releases/v<version>.md` from
 [the template](../templates/release.md) - changes, risks, rollback, known
-issues, verification - the VERSIONS.tsv rows of the artifacts, and the index
-(`python3 tools/check/docindex.py --write`). Charter 5.2: all of it in the
-same change.
+issues, verification - and the index (`python3 tools/check/docindex.py
+--write`). It does not carry the `VERSIONS.tsv` rows: those name the
+artifacts' hashes, which do not exist until the build has run.
 
-Before the manifest: `make check`. Before a release also the nightly tier
-(`python3 tools/test/v5t.py nightly`,
+Before the build, and before the manifest: `make check`. Before a release also
+the nightly tier (`python3 tools/test/v5t.py nightly`,
 [test-discipline](../reference/test-discipline.md)) and
 `make keycheck-strict` ([ADR-0037](../adr/0037-key-custody.md)).
 
-## 3. The directory
+Squash-merge it, then build from that commit on `release/5.0` with a clean
+tree. The image records that commit's short sha in `/etc/v5-release`;
+`release.py --commit` records the full one in the manifest.
+
+## 3. The release commit
+
+The second pull request is the release commit: the `VERSIONS.tsv` rows and
+`releases/<version>/`, made after the build. `release.py` refuses a dirty
+tree and reads the rows for `--device-image`, so on the unmerged branch:
+commit the rows, run the tool on the clean tree, then fold the directory
+into that commit.
 
 ```bash
+git add VERSIONS.tsv && git commit -m "release(<version>): manifest, checksums and SBOM"
 python3 tools/build/release.py --version <version> --kind "<one line>" \
-    --notes "<one line>" --commit <the commit the image was built from> \
+    --notes "<one line>" --commit <the build commit> \
     --device-image <the release's rootfs, as VERSIONS.tsv names it> --sbom
-git add releases/<version>
-git commit -m "release(<version>): manifest, checksums and SBOM"
+git add releases/<version> && git commit --amend --no-edit
 ```
+
+The amend is safe because the branch is not merged yet; the pull request
+stays one commit, and its squash merge is the release commit.
 
 `release.py` refuses a version that is not the tree's, a dirty tree, a missing
 artifact, and - with `--device-image` - an image that is not registered for
@@ -59,6 +77,12 @@ manifest's `commit` is the commit the image was built from, which is not the
 commit that holds the manifest: a manifest cannot contain the hash of a commit
 that contains it.
 
+`--sbom` writes the SBOM the release publishes:
+`tools/build/sbom.py --created` takes `SOURCE_DATE_EPOCH` when it is set, so
+export it as the build commit's time to publish the same document the image
+records (`git show -s --format=%ct <build commit>`). Without it the stamp is
+the wall clock and the released SBOM differs from the image's digest.
+
 The four files go into the pull request. `v5check --release` reads them from
 the tag's tree, so a manifest or its signature left uncommitted is a release
 without one.
@@ -66,7 +90,7 @@ without one.
 ## 4. The tag
 
 Squash-merge the pull request (one commit on a linear history, charter 5.4),
-then on `main` at that commit:
+then on `release/5.0` at that commit:
 
 ```bash
 python3 tools/build/release.py --version <version> --tag-only
@@ -77,7 +101,9 @@ python3 tools/check/v5check.py --tag-audit
 
 `--tag-only` needs a clean tree, an existing manifest and its valid signature;
 it makes the annotated, SSH-signed tag with `manifest sha256 <digest>` in its
-message. The tag sits on `main`'s squash commit. Verify it with
+message, and it puts the tag on `HEAD`. So run it at the release commit: the
+tag sits on `release/5.0`'s squash commit, not on the build commit. Verify it
+with
 `git -c gpg.ssh.allowedSignersFile=docs/reference/release_allowed_signers tag -v
 v<version>`.
 
@@ -96,9 +122,16 @@ pre-charter nor pre-manifest has:
 - for beta and later, a manifest signature that verifies against
   `docs/reference/release_allowed_signers` (ADR-0058).
 
+It compares `HEAD` with the tags (`git tag --points-at HEAD`); it does not
+compare the manifest's `commit` field with `HEAD`. The tag names the release
+commit, the manifest names the build commit, and both are right.
+
 ## Abort conditions
 
-- `release.py` exits 2: nothing was written - fix what it named and rerun.
+- `release.py` exits 2: on a missing or wrong input nothing is written. A
+  failed signature comes after `SHA256SUMS`, `manifest.json` and
+  `sbom.spdx.json` were written, so it leaves `releases/<version>/` without
+  `manifest.json.sig`. Fix what it named and rerun; the rerun overwrites them.
 - `v5check --release` fails after the tag was pushed: the tag names a commit
   that is not a release. Do not move it silently; a moved ref is a rewritten
   release (the tag audit's argument). Cut the next version instead, and
