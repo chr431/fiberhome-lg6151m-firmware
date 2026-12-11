@@ -137,6 +137,7 @@ All `.md` files across `docs/` and the repository root are hard-checked by `docc
 
 - When a doc is superseded or retired, move it to `docs/archive/<category>/` (preserving filename; add `> Superseded by [...]` under `# Title` and update incoming links).
 - Never delete a doc silently without archiving first; `docindex.py` automatically excludes `docs/archive/`.
+- **`docs/archive/` is frozen**: nothing under it changes except in the pull request that regenerates the manifest [`archive_freeze`](../tools/check/archive_freeze.py) checks it against (`--update`), so the changed hashes are in that pull request's diff.
 - Large logs/images never enter `docs/`; keep them in `_local/evidence/` or release assets, and record only SHA-256 and conclusions in `docs/`.
 
 ---
@@ -232,8 +233,8 @@ Hard-checked rules (`tools/check/toollint.py`):
 ### 6.1 Required Checks (Every PR and Push to `main`)
 
 CI ([ci.yml](../.github/workflows/ci.yml)) runs on `pull_request`, `push` to `main`, and manual `workflow_dispatch` with three required jobs (`[GitHub repo setting]`):
-- `docs` (runs on every PR; docs-only PRs stop here): `docindex`, `doccheck`, `linkcheck`, `checklist`, `capcheck`, `v5check`, `toollint --strict`, `leak`, plus `scope=docs` unit tests.
-- `check` (`make check`, when not docs-only and on `main`): all 17 loop+gate checks (`docindex`, `doccheck`, `compile`, `capcheck`, `webcheck`, `toollint --strict`, `v5check`, `netwriter`, `storagecheck`, `healthcheck`, `keycheck`, `cvecheck`, `checklist`, `p1check`, `testlint`, `wheelcheck`, `hygiene`, `linkcheck`, `leak`) plus `unit` (`loop` + `gate` tiers).
+- `docs` (runs on every PR; docs-only PRs stop here): `docindex`, `doccheck`, `archive_freeze`, `linkcheck`, `checklist`, `capcheck`, `v5check`, `toollint --strict`, `leak`, plus `scope=docs` unit tests.
+- `check` (`make check`, when not docs-only and on `main`): every loop and gate check (`archive_freeze`, `docindex`, `doccheck`, `compile`, `capcheck`, `webcheck`, `toollint --strict`, `v5check`, `netwriter`, `storagecheck`, `healthcheck`, `keycheck`, `cvecheck`, `checklist`, `p1check`, `testlint`, `wheelcheck`, `hygiene`, `linkcheck`, `leak`) plus `unit` (`loop` + `gate` tiers).
 - `contracts` (when not docs-only and on `main`): real-time contracts (`python3 tools/test/v5t.py contracts`).
 - Four test tiers ([test-discipline.md](reference/test-discipline.md), ADR-0045): `loop`, `gate` (`make check`), `contracts` (independent required job), and `nightly` (on-demand workstation tier; all 5 `nightly` modules require `_local/` or cross-toolchain inputs absent on hosted runners, so CI runs no cron schedule).
 - Single proving venue: Linux native filesystem + `toolchain.lock`-pinned Python (`python3 tools/test/v5t.py`).

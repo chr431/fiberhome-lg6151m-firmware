@@ -87,7 +87,7 @@ jobs:
           fi
       - name: Document gates, then the modules that join a document to the tree
         run: |
-          make docindex doccheck linkcheck checklist capcheck v5check toollint leak
+          make docindex doccheck archive_freeze linkcheck checklist capcheck v5check toollint leak
           python3 tools/check/unit_run.py --scope docs
 
   check:

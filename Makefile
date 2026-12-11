@@ -4,12 +4,12 @@ LEAK_TERMS_FILE ?= _local/leak_terms.txt
 # structure rules always run in CI and clean checkouts.
 LEAK_ARGS ?=
 
-.PHONY: check check-fast gates-loop gates-gate docindex doccheck compile capcheck linkcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck keycheck-strict cvecheck cve-refresh leak checklist wheelcheck p1check hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views health-coverage drill deploy image image-plan
+.PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze compile capcheck linkcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck keycheck-strict cvecheck cve-refresh leak checklist wheelcheck p1check hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views health-coverage drill deploy image image-plan
 
 # The tiers are owned by docs/reference/test-discipline.md (ADR-0045). The
 # loop gates are cheap and run on every iteration; the gate's two scans read
 # the whole tree and the history, and run before a merge and in CI.
-GATES_LOOP = docindex doccheck compile capcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck cvecheck checklist p1check testlint wheelcheck hygiene
+GATES_LOOP = docindex doccheck archive_freeze compile capcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck cvecheck checklist p1check testlint wheelcheck hygiene
 GATES_GATE = linkcheck leak
 
 # The gate: CI runs this, and a change is done when it is green.
@@ -30,6 +30,12 @@ docindex:
 
 doccheck:
 	$(PYTHON) tools/check/doccheck.py
+
+# docs/archive/ is frozen (charter 3.5): the manifest pins every file there to
+# the SHA-256 of its content, and --update prints the manifest diff a pull
+# request that changes the archive must carry.
+archive_freeze:
+	$(PYTHON) tools/check/archive_freeze.py
 
 # Audit W1: the gate judged Python artefacts while 14 of the 79 C files were
 # compiled nowhere. Compiles every src/**/*.c on the host cc; the image build
