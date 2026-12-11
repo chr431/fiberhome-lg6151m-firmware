@@ -111,6 +111,7 @@ test_usb_gadget	loop	sh	2	-	S18usb - USB device mode, and the boundary it must n
 test_usign_build	nightly	wsl-build	2	-	tools/build/usign_build.sh - the pin, the selftest and the staging shape.
 test_v5check_tags	gate	-	2	docs	Charter 5.3 needs to see both signature shapes, and only one was read.
 test_release	gate	-	8	-	Charter 5.3 end to end in a throwaway repository: the manifest directory, the refusals, and a signed tag both halves of the gate accept.
+test_refcheck	loop	-	6	docs	tools/check/refcheck.py - a path named outside docs/ that is gone is refused with file and line, the two release/5.0 exceptions are not judged, and a tree git cannot list is refused.
 test_v5disk_c	loop	cc	4	-	Host unit test for v5disk: the /data budget policy.
 test_v5fw_c	loop	cc	3	-	Host unit test for v5fw: the firewall control's judgement.
 test_v5hostapd	loop	sh	2	-	Host tests for the hostapd -> v5logd wrapper.
