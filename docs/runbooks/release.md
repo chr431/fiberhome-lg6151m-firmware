@@ -59,9 +59,15 @@ into that commit.
 git add VERSIONS.tsv && git commit -m "release(<version>): manifest, checksums and SBOM"
 python3 tools/build/release.py --version <version> --kind "<one line>" \
     --notes "<one line>" --commit <the build commit> \
-    --device-image <the release's rootfs, as VERSIONS.tsv names it> --sbom
+    --device-image <the release's rootfs, as VERSIONS.tsv names it> \
+    --boot-unsigned <the unsigned boot payload> --flashable --sbom
 git add releases/<version> && git commit --amend --no-edit
 ```
+
+`--flashable` and `--boot-unsigned` are required when the release publishes a
+signed boot image and its unsigned counterpart: the manifest then records
+both, and without them it says `flashable: false` and carries no
+`boot_unsigned_sha256`.
 
 The amend is safe because the branch is not merged yet; the pull request
 stays one commit, and its squash merge is the release commit.
