@@ -1,0 +1,115 @@
+# The V6 OpenWrt overlay: one pin, one registry, one entry point
+
+> **Conclusion.** The V6 base tree is a pinned vendor tree plus the rows of
+> [`target/overlay.tsv`](target/overlay.tsv). `scripts/v6_prepare_tree.sh` is
+> the only thing that creates or changes it; a manual edit to a prepared tree
+> is a defect, not a shortcut ([ADR-0066](../docs/adr/0066-base-tree-pin-and-declarative-overlay.md)).
+
+## What is pinned, and where
+
+| What | Owner |
+|---|---|
+| The base tree: one commit, its digest and its git tree id | the `openwrt-mt6990` row of [`sources.lock`](../sources.lock) |
+| The three upstream feeds, each at a full commit | [`feeds.lock`](feeds.lock) |
+| Every change the overlay makes to the base tree | [`target/overlay.tsv`](target/overlay.tsv) |
+| The board DT | [`board/lg6151m/mt6990-fiberhome-lg6151m.dts`](../board/lg6151m/mt6990-fiberhome-lg6151m.dts) |
+| The board kernel patches | [`patches/kernel/`](../patches/kernel/) |
+| The sysupgrade platform hooks | [`target/base-files/lib/upgrade/platform.sh`](target/base-files/lib/upgrade/platform.sh) |
+| The kernel config fragment | [`target/config-6.18-lg6151m.fragment`](target/config-6.18-lg6151m.fragment) |
+| The device definition block | [`target/mt6990-device.mk`](target/mt6990-device.mk) |
+| The consolidated MT6990 TX patch | [`target/patches-6.18/989-net-ethernet-mtk_soc_eth-mt6990-tx-fixes.patch`](target/patches-6.18/989-net-ethernet-mtk_soc_eth-mt6990-tx-fixes.patch) |
+| The build seed | [`configs/lg6151m-v6.defconfig`](configs/lg6151m-v6.defconfig) |
+| The pinned LuCI theme | the `luci-theme-argon-3.2.1` row of [`sources.lock`](../sources.lock) |
+
+`openwrt/VERSION` and `openwrt/target/dts/` are not tracked: the first is a
+generated value, and the second was a copy of the board DT this repository
+already holds. The only file under `openwrt/target/patches-6.18/` is the
+consolidated 989 patch, which has no other home. `tools/check/v6_single_source_check.py`
+refuses a file under `openwrt/target/` that no registry row names.
+
+## The commands
+
+```sh
+# What --from-zero would do, from the lock rows and the registry; writes nothing.
+bash openwrt/scripts/v6_prepare_tree.sh --plan
+
+# Fetch, verify, unpack into a new directory, apply every registry row,
+# generate feeds.conf, install the feeds and run make defconfig.
+bash openwrt/scripts/v6_prepare_tree.sh --from-zero --dest <dir>
+
+# Recompute everything --from-zero derived and refuse a difference.
+bash openwrt/scripts/v6_prepare_tree.sh --verify --dest <dir>
+```
+
+`--from-zero` refuses a destination that already exists; it never patches a
+tree. `--archive <tarball>` uses a local copy instead of downloading the pin.
+`--feed <dir>` mounts a local feed as `src-link lg6151m <dir>`; without it the
+tree holds the base and the upstream feeds only, and the script says so and
+`--verify` records it.
+
+## What each check proves
+
+- **The custodied archive** is checked by its sha256 against the lock row,
+  and by the commit identity below.
+- **A downloaded archive** is checked by the pinned commit's identity: the
+  pax `comment` header must equal the pinned commit, and a git tree hash of
+  the unpacked directory must equal the `tree=<sha>` note in the lock row.
+  The script prints which check it used.
+- **The overlay** is checked by `v6_single_source_check` before a change
+  lands: every row names a real source and a reason, and every tracked file
+  under `openwrt/target/` is the registry or a source a row names.
+- **`--verify`** recomputes `version` from the pin, `feeds.conf` from the
+  feed lock, every copied or appended file from its source, the feed
+  checkouts at their pinned commits, the installed packages, the target
+  selection the seed asks for, and the absence of the exclusion list. It does
+  not compare `.config` as a whole: `make defconfig` is the tree's own build
+  configuration, not an input. A manual edit to a base-tree file the overlay
+  does not touch is caught by preparing again and comparing manifests, not by
+  `--verify`.
+
+The exclusion list is `lg6851f_sign_tool/`, `private-key.pem`,
+`public-key.pem`, and any directory whose name contains `成功包`. The
+vendor sign-tool subtree carries private test keys and a signed reference
+image; none of it is a build input ([ADR-0066](../docs/adr/0066-base-tree-pin-and-declarative-overlay.md),
+sources.lock's `vendor-sign-tool` row).
+
+## The registry
+
+One row per change, with four columns: `path` in the tree, `kind`, `source`
+and `reason`. A source is a tracked path (`file:`), a lock row (`lock:`), a
+derived value (`derived:`), or a removal pattern (`pattern:`). The eleven
+mutations of the old script become the rows in the order the script applies
+them: remove the foreign `lg6851f` files, replace `platform.sh`, copy the
+board DT, copy the board patches, rewrite the mt76 patch, append the kernel
+config lines, append the device definition, unpack the pinned theme, write
+`version`, write `feeds.conf`, and install the feeds. The seed and the
+`make defconfig` that follows are two more rows, not mutations of the base
+tree's content.
+
+Where a copy was byte-identical to a single source, the row names that source
+and the name the tree gives it: the board DT comes from `board/` and the
+twelve board patches from `patches/kernel/`. The consolidated 989 patch is not
+byte-identical to any one source, so it is tracked under
+`target/patches-6.18/` and its row names it; the mt76 patch is the
+path-rewritten form of `patches/kernel/0001`, and its row names that source
+and the rewrite.
+
+## Deliberately not here yet
+
+- **The local feed.** The five LG6151M packages are a later phase; they
+  are not tracked under `openwrt/`. `--feed <dir>` mounts a feed from a
+  checkout that already has it, and without it `make defconfig` loses those
+  five packages and the LuCI application menu they install.
+- **The build driver.** `v6_build_fast.sh`, the image assembly, the boot
+  image and signing are not part of this change. A prepared tree is an input
+  to them, not an image.
+- **A public mirror of the base tarball.** The row's digest is the custodied
+  copy's; a mirror needs the legal review ADR-0066 decision 2 describes.
+
+## What a prepared tree is not
+
+It is not a git tree and it never enters this repository. `make defconfig`
+writes `.config`, `tmp/` and `logs/`; a build writes `build_dir/`,
+`staging_dir/` and `bin/`. Those are build products, and a comparison of two
+preparations excludes them together with the feed clones' `.git` metadata and
+their `*.tmp` update directories.

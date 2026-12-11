@@ -234,7 +234,7 @@ Hard-checked rules (`tools/check/toollint.py`):
 
 CI ([ci.yml](../.github/workflows/ci.yml)) runs on `pull_request`, `push` to `main`, and manual `workflow_dispatch` with three required jobs (`[GitHub repo setting]`):
 - `docs` (runs on every PR; docs-only PRs stop here): `docindex`, `doccheck`, `archive_freeze`, `linkcheck`, `refcheck`, `checklist`, `capcheck`, `v5check`, `toollint --strict`, `leak`, plus `scope=docs` unit tests.
-- `check` (`make check`, when not docs-only and on `main`): every loop and gate check (`archive_freeze`, `refcheck`, `v6_pin_check`, `docindex`, `doccheck`, `compile`, `capcheck`, `webcheck`, `toollint --strict`, `v5check`, `netwriter`, `storagecheck`, `healthcheck`, `keycheck`, `cvecheck`, `checklist`, `p1check`, `testlint`, `wheelcheck`, `hygiene`, `linkcheck`, `leak`) plus `unit` (`loop` + `gate` tiers).
+- `check` (`make check`, when not docs-only and on `main`): every loop and gate check (`archive_freeze`, `refcheck`, `v6_pin_check`, `v6_single_source_check`, `docindex`, `doccheck`, `compile`, `capcheck`, `webcheck`, `toollint --strict`, `v5check`, `netwriter`, `storagecheck`, `healthcheck`, `keycheck`, `cvecheck`, `checklist`, `p1check`, `testlint`, `wheelcheck`, `hygiene`, `linkcheck`, `leak`) plus `unit` (`loop` + `gate` tiers).
 - `contracts` (when not docs-only and on `main`): real-time contracts (`python3 tools/test/v5t.py contracts`).
 - Four test tiers ([test-discipline.md](reference/test-discipline.md), ADR-0045): `loop`, `gate` (`make check`), `contracts` (independent required job), and `nightly` (on-demand workstation tier; all 5 `nightly` modules require `_local/` or cross-toolchain inputs absent on hosted runners, so CI runs no cron schedule).
 - Single proving venue: Linux native filesystem + `toolchain.lock`-pinned Python (`python3 tools/test/v5t.py`).
@@ -245,7 +245,7 @@ CI ([ci.yml](../.github/workflows/ci.yml)) runs on `pull_request`, `push` to `ma
 
 ### 6.3 Makefile Entrypoints
 
-- `make check`: required PR gate (`docindex`, `doccheck`, `archive_freeze`, `refcheck`, `compile`, `capcheck`, `webcheck`, `toollint`, `v5check`, `netwriter`, `storagecheck`, `healthcheck`, `keycheck`, `cvecheck`, `checklist`, `p1check`, `testlint`, `wheelcheck`, `v6_pin_check`, `hygiene`, `linkcheck`, `leak`, `unit`).
+- `make check`: required PR gate (`docindex`, `doccheck`, `archive_freeze`, `refcheck`, `compile`, `capcheck`, `webcheck`, `toollint`, `v5check`, `netwriter`, `storagecheck`, `healthcheck`, `keycheck`, `cvecheck`, `checklist`, `p1check`, `testlint`, `wheelcheck`, `v6_pin_check`, `v6_single_source_check`, `hygiene`, `linkcheck`, `leak`, `unit`).
 - `make test`: dev loop (`python3 tools/test/v5t.py`).
 - `make p1-busybox` / `make p1-services` / `make p1-kernel` / `make p1-rootfs` / `make p1-bootimg`: stage build entrypoints.
 - `make unit` / `make contracts`: unit suite (`loop`+`gate`) and real-time contracts per `tests/TESTS.tsv`.

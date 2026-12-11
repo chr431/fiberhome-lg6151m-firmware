@@ -10,6 +10,7 @@ Start here:
 - [Recovery runbook](runbooks/recovery.md) - night-only P0.2 drill.
 - [Performance baseline](runbooks/performance-baseline.md) - night-only P0.1b.
 - [What `docs/archive/` means](archive/README.md) - documents retired on `main`, and where their authoritative copies are.
+- [The V6 OpenWrt overlay](../openwrt/README.md) - the base pin, the overlay registry, and the prepare commands.
 
 ## Catalog
 
