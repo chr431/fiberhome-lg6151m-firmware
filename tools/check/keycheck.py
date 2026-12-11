@@ -43,7 +43,7 @@ from pathlib import Path
 # by path from rootfs_release.py; the shim keeps from _common working in
 # all three.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import ROOT, tracked_files as git_tracked_files
+from _common import ROOT, TrackedSetRefused, tracked_files_or_refuse as git_tracked_files
 IMAGE = ROOT / "rootfs"
 USIGN_PUB = IMAGE / "etc/v5/keys/update.pub"
 AUTHORIZED = (IMAGE / "etc/dropbear/authorized_keys", IMAGE / "root/.ssh/authorized_keys")
@@ -166,6 +166,8 @@ def private_material(paths: list[Path]) -> list[str]:
 
 
 def tracked_files() -> list[Path]:
+    # The tier-1 scan names the set it judged; an unreadable or empty tracked
+    # set is a refusal, not "zero files carry no private material".
     return [ROOT / name for name in git_tracked_files()]
 
 
@@ -289,7 +291,7 @@ def main() -> int:
     args = ap.parse_args()
     try:
         report = {"tier1": bake_report(), "tier2": local_report(args.strict, args.usign)}
-    except CheckError as exc:
+    except (CheckError, TrackedSetRefused) as exc:
         print(f"keycheck: FAIL {exc}")
         return 1
     if args.json:

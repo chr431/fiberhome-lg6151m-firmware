@@ -45,6 +45,24 @@ class TrackedFilesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as plain:
             self.assertEqual(_common.tracked_files(Path(plain)), [])
 
+    def test_the_strict_variant_refuses_both_kinds_of_absence(self):
+        """The gates ask strictly: a tree git cannot read and a repository that
+        tracks nothing are different causes, both refused, and the message says
+        which one happened."""
+        with self.subTest(case="a tree git cannot read"):
+            with tempfile.TemporaryDirectory() as plain:
+                with self.assertRaises(_common.TrackedSetRefused) as ctx:
+                    _common.tracked_files_or_refuse(Path(plain))
+                self.assertIn("git cannot list the tracked files", str(ctx.exception))
+        with self.subTest(case="a repository that tracks nothing"):
+            with tempfile.TemporaryDirectory() as empty:
+                git(Path(empty), "init", "-q")
+                with self.assertRaises(_common.TrackedSetRefused) as ctx:
+                    _common.tracked_files_or_refuse(Path(empty))
+                self.assertIn("no tracked files", str(ctx.exception))
+        with self.subTest(case="a repository with files is returned"):
+            self.assertEqual(_common.tracked_files_or_refuse(self.repo), ["tracked.txt"])
+
 
 class ReadTsvRowsTests(unittest.TestCase):
     def write(self, text):

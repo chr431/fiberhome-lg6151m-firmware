@@ -7,7 +7,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from _common import BIN_EXT, ROOT, tracked_files
+from _common import BIN_EXT, ROOT, TrackedSetRefused, tracked_files_or_refuse
 
 
 def git(args: list[str]) -> str:
@@ -21,7 +21,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     args = ap.parse_args()
-    tracked = tracked_files()
+    try:
+        tracked = tracked_files_or_refuse()
+    except TrackedSetRefused as exc:
+        print(f"hygiene: FAIL {exc}")
+        return 1
     large = []
     binary = []
     for rel in tracked:

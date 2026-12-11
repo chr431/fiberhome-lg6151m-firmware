@@ -22,15 +22,54 @@ FM_RE = re.compile(r"^---\r?\n.*?\r?\n---\r?\n", re.S)
 TITLE_RE = re.compile(r"^#\s+(.+)$", re.M)
 
 
-def tracked_files(root: Path = ROOT) -> list[str]:
-    """Repository-relative paths git tracks, in git's order; [] when git cannot tell."""
+def _ls_files(root: Path) -> tuple[list[str] | None, str]:
+    """git's tracked set and, when it cannot answer, the reason it gave."""
     try:
         out = subprocess.check_output(
-            ["git", "-C", str(root), "ls-files", "-z"], stderr=subprocess.DEVNULL
+            ["git", "-C", str(root), "ls-files", "-z"], stderr=subprocess.PIPE
         )
-    except (OSError, subprocess.CalledProcessError):
-        return []
-    return [name.decode("utf-8", "replace") for name in out.split(b"\0") if name]
+    except FileNotFoundError:
+        return None, "git is not installed"
+    except subprocess.CalledProcessError as exc:
+        detail = exc.stderr.decode("utf-8", "replace").strip().splitlines()
+        return None, detail[-1] if detail else "git ls-files exited %d" % exc.returncode
+    except OSError as exc:
+        return None, str(exc)
+    return [name.decode("utf-8", "replace") for name in out.split(b"\0") if name], ""
+
+
+class TrackedSetRefused(RuntimeError):
+    """Git cannot name the files, so a gate that judges them has nothing to say.
+
+    A gate must not report a pass over an empty set: zero files scanned is the
+    absence of a judgement, not a clean one (the shape toollint took in #10).
+    """
+
+
+def tracked_files(root: Path = ROOT) -> list[str]:
+    """Repository-relative paths git tracks, in git's order; [] when git cannot tell."""
+    files, _why = _ls_files(root)
+    return files or []
+
+
+def tracked_files_or_refuse(root: Path = ROOT) -> list[str]:
+    """The tracked set, or TrackedSetRefused when there is none to judge.
+
+    Two different absences, two messages: a tree git cannot read (no git, not a
+    repository, a failing `git ls-files`) and a repository that tracks nothing.
+    Both are refused - a gate that scans tracked files has nothing to judge in
+    either - but the message names which one happened. Callers that tolerate
+    "no git" keep tracked_files(); the gates use this.
+    """
+    files, why = _ls_files(root)
+    if files is None:
+        raise TrackedSetRefused("git cannot list the tracked files under %s: %s"
+                                % (root, why))
+    if not files:
+        raise TrackedSetRefused("git lists no tracked files under %s: "
+                                "a gate that scans tracked files has nothing to judge"
+                                % root)
+    return files
 
 
 def read_tsv_rows(path: Path, header: tuple[str, ...] | None = None) -> list[list[str]]:
