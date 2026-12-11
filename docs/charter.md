@@ -1,7 +1,7 @@
 # V5 Repository Charter: Documentation, Tooling, and Release Discipline
 
 > **ACTIVE** (effective 2026-11-08; documentation rules consolidated 2026-12-09).
-> Applies to `fiberhome-lg6151m-v5`.
+> Applies to `fiberhome-lg6151m-firmware`.
 > Purpose: keep V5 readable, auditable, reproducible, and releasable across months of development without doc drift, tool sprawl, or version drift.
 
 ---
@@ -38,7 +38,7 @@
 ## 2. Repository Layout
 
 ```text
-fiberhome-lg6151m-v5/
+fiberhome-lg6151m-firmware/
   README.md
   VERSION
   CHANGELOG.md
