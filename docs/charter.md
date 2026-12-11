@@ -1,6 +1,7 @@
 # V5 Repository Charter: Documentation, Tooling, and Release Discipline
 
-> **ACTIVE** (effective 2026-11-08; documentation rules consolidated 2026-12-09).
+> **ACTIVE** (effective 2026-11-08; documentation rules consolidated 2026-12-09;
+> generation model per [ADR-0063](adr/0063-generation-model-by-reference.md)).
 > Applies to `fiberhome-lg6151m-firmware`.
 > Purpose: keep V5 readable, auditable, reproducible, and releasable across months of development without doc drift, tool sprawl, or version drift.
 
@@ -15,7 +16,7 @@
 5. **Separate evidence from docs**: raw logs/images/large captures never enter `docs/`; `docs/` holds conclusions, methods, and pointers.
 6. **Automate first**: anything CI can enforce is enforced in CI, not written as "please remember".
 7. **Archive before deleting**: superseded or retired docs move to `docs/archive/`, never deleted silently.
-8. **Small, revertible steps**: short branches, small PRs, merge commits; each PR is independently revertible.
+8. **Small, revertible steps**: short branches, small PRs, one squash commit per PR on a linear history; each PR is independently revertible.
 
 ---
 
@@ -207,16 +208,16 @@ Hard-checked rules (`tools/check/toollint.py`):
 
 - Annotated SSH-signed tags (`v5.0.0-beta.1`, `v5.0.0-rc.1`, `v5.0.0`); tag message includes `manifest sha256 <digest>`.
 - `releases/<version>/` holds `manifest.json`, `manifest.json.sig`, `SHA256SUMS`, `sbom.spdx.json` only (binaries go to release attachments/local, never git).
-- Release workflow: freeze scope & update `CHANGELOG.md` -> `make check` / build / test / `sbom` -> cut `release.py` directory + PR -> merge commit -> `--tag-only` signed tag -> `v5check --release`.
+- Release workflow: freeze scope & update `CHANGELOG.md` -> `make check` / build / test / `sbom` -> cut `release.py` directory + PR -> squash commit -> `--tag-only` signed tag -> `v5check --release`.
 - An untagged build is a build, never a release.
 - Enforcement boundaries: pre-charter (`alpha.7`–`alpha.35`) and pre-manifest (`alpha.36`–`alpha.41`) rules apply to the private archive history; the public repository enforces full signed manifest + tag verification from `5.0.0-beta.1` onward ([ADR-0058](adr/0058-release-signing.md), [release.md](runbooks/release.md)).
 
 ### 5.4 Branching Model
 
-- `[GitHub repo setting]` `main` is protected; PRs only; **merge commits only** (reaffirmed 2026-12-03 from #214 onward).
+- `[GitHub repo setting]` `main` is protected; PRs only; **squash merge only on a linear history, no merge commits** ([ADR-0063](adr/0063-generation-model-by-reference.md)).
 - Short-lived branches: `feat/`, `fix/`, `docs/`, `chore/`, `release/`.
-- `release/5.x` is for stabilization only; fixes cherry-pick from `main`.
-- Conventional-commit PR titles; one concern per PR; `CODEOWNERS` covers `docs/`, `tools/`, `VERSION`, `CHANGELOG.md`, `board/`, `configs/`.
+- `release/5.0` is the frozen full V5 snapshot: a V5 fix is developed there, and nothing flows to `main` automatically. A defect that also exists on `main` gets its own forward-port PR, and the two changes reference each other ([ADR-0063](adr/0063-generation-model-by-reference.md)).
+- Conventional-commit PR titles; one concern per PR; `CODEOWNERS` covers `docs/`, `tools/`, `VERSION`, `CHANGELOG.md`, `board/`, `configs/`, `openwrt/`, `src/`, `tests/`, `patches/`.
 
 ### 5.5 Compatibility and Deprecation
 
@@ -303,7 +304,7 @@ Eight non-negotiable items:
 3. `VERSION` + `CHANGELOG.md` + `VERSIONS.tsv` + signed tag match 1:1;
 4. `sources.lock` / `firmware.lock` / `toolchain.lock`;
 5. PRs + required CI (`docs`, `check`, `contracts`);
-6. `CODEOWNERS` + short branches + merge commits;
+6. `CODEOWNERS` + short branches + squash merges on a linear history;
 7. `make check` (including `hygiene`) + pre-release `make keycheck-strict` + `make release-check`;
 8. Releases carry signed tag + signed `manifest.json` + `SHA256SUMS` + `sbom.spdx.json` + release notes.
 
