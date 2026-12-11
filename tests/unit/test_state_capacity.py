@@ -131,7 +131,7 @@ class SaturationSymptomTest(unittest.TestCase):
     No host venue can fill the table - that needs the daemons that write it -
     so the claim held here is the one the operator reads: a refused SET names
     the key it refused, in the field the snapshot publishes as `error`.
-    docs/reference/health-plane.md's `table.rejected` row is that consumer: it
+    docs/archive/reference/health-plane.md's `table.rejected` row is that consumer: it
     reads `state.json`'s `error` as `full:<key>` and the refused count from
     `stats:rejected` (2026-11-18: two producers lost their facts and the clock
     stuck at 1970 with nothing to read).

@@ -20,7 +20,7 @@
 
 The early-boot row is the boot-stage watchdog: `rcS` arms the dog at its top,
 and a boot that hangs anywhere before the supervisor starts is reset about
-31 s after the stage's 180 s budget ([health-plane](../reference/health-plane.md)).
+31 s after the stage's 180 s budget ([health-plane](../archive/reference/health-plane.md)).
 The rootfs is read-only, so a hang cannot be staged from outside the image;
 `rcS` has one request it honours for exactly that drill. Under the device
 lock, from SSH:

@@ -40,9 +40,9 @@ L0  firmware     LK, modem md1img/md1dsp, WiFi firmware/EEPROM, coprocessor (B0)
 | `v5webd` | HTTPS (TLS 1.2+), auth, API, static UI | the GUI's certificate and key under `/data/v5/secrets`; no domain state | reads `v5state`, calls service APIs |
 | `v5ctl` | operator CLI | no domain state | reads state/logs; calls service APIs |
 | `v5super` | supervision: manifest spawn/respawn, backoff, the rcS-to-init handover | children, `/run/v5/super.sock` | manifests; `v5ctl status` | ([ADR-0005](adr/0005-service-supervisor.md))
-| `v5qos` | queue disciplines (shaping) | tc qdiscs, `/run/v5/qos.json` | v5netd's routes ([ADR-0031](adr/0031-egress-shaping.md)) |
+| `v5qos` | queue disciplines (shaping) | tc qdiscs, `/run/v5/qos.json` | v5netd's routes ([ADR-0031](archive/adr/0031-egress-shaping.md)) |
 | `v5fw` | firewall drift repair on a budget | nftables via `v5nft` | `v5nft status` |
-| `v5statsd` | traffic accounting: the egress and per-client byte counters folded into hourly history, and the one query the GUI asks | `/data/v5/stats/*.tsv`, `/run/v5/stats.beat` | sysfs counters, `nft -j list table inet v5` (read only), the DHCP lease file ([traffic-stats](reference/traffic-stats.md)) |
+| `v5statsd` | traffic accounting: the egress and per-client byte counters folded into hourly history, and the one query the GUI asks | `/data/v5/stats/*.tsv`, `/run/v5/stats.beat` | sysfs counters, `nft -j list table inet v5` (read only), the DHCP lease file ([traffic-stats](archive/reference/traffic-stats.md)) |
 | `v5timed` | time service: step/offset tracking, NTP era | `/run/v5` facts | state bus |
 | `v5nft` | nftables encoder/status tool | nftables ruleset | netmodel (netjson) |
 | `v5dhcp` | dnsmasq config render | dnsmasq config, SIGHUP | LAN model |
@@ -51,7 +51,7 @@ L0  firmware     LK, modem md1img/md1dsp, WiFi firmware/EEPROM, coprocessor (B0)
 | `v5disk` | `/data` storage budget, journal, open-handle scan | `/data/v5/disk` journal | storage classes table |
 | `v5led` | panel policy and drive | LED device | state bus facts |
 | `v5hwmon` | telemetry reader (fans, temps) | facts | hwmon sysfs |
-| `v5fan` | the fan ladder: the fan's only writer | the fitted fan's `pwm1` duty, `fan.*` facts, `/run/v5/fan.beat` | `soc_max`'s temperature; `mode` from `/data/v5/etc/fan.conf` ([health-plane](reference/health-plane.md)) |
+| `v5fan` | the fan ladder: the fan's only writer | the fitted fan's `pwm1` duty, `fan.*` facts, `/run/v5/fan.beat` | `soc_max`'s temperature; `mode` from `/data/v5/etc/fan.conf` ([health-plane](archive/reference/health-plane.md)) |
 | `v5keyd` | the Reset key's gesture: ten seconds ask for the image's defaults, a shorter press only acknowledges itself | `key.*` facts; a reset *request* through `v5reset` - never a removal | the key's input events ([ADR-0043](adr/0043-reset-key.md)) |
 | `v5reset` (with `S08v5reset`) | restore the image's defaults: a staged request, performed once at the next boot before anything reads an operator document | the `remove` rows of `/etc/v5/reset/paths.tsv`, and nothing else | `/data/v5/run/v5reset.requested` ([ADR-0043](adr/0043-reset-key.md)) |
 | `v5sha` | AF_ALG sha256 for the update chain (not a daemon) | stdout digest | ADR-0025 apply path |
@@ -65,7 +65,7 @@ Rules:
 - `v5modemd` owns `/dev/ttyCMIPC*` and `ccmni*`; `v5netd` consumes ccmni link facts but does not open MIPC.
 - `v5wifi` owns hostapd and WiFi netdev; `v5netd` owns the bridge and firewall rules.
 - `v5webd` never shells out to `iptables`, `ip`, or `uci`.
-- The OpenWrt plane ([ADR-0024](adr/0024-openwrt-package-source.md)) is a
+- The OpenWrt plane ([ADR-0024](archive/adr/0024-openwrt-package-source.md)) is a
   source and a compatibility layer, not a base: libubox/libubus/libuci are
   libraries, `ubusd` is a supervised service like any other, and no OpenWrt
   component (netifd, procd, rpcd) owns a V5 domain. An OpenWrt application
@@ -94,7 +94,7 @@ Rules:
 
 - Kernel: CCCI/DPMAIF/CCMNI from the MT6990 source overlay (B4).
 - Userspace: `v5modemd` owns MIPC framing, ports, timeouts, retries, and logging. `v5mdboot`, `v5rpcd` and `v5mdfs` replaced `ccci_mdinit`, `ccci_rpcd_com` and `ccci_fsd`, so **B2 is 0** ([ADR-0053](adr/0053-modem-vendor-exception-ends.md)).
-- The modem's own data stays on the device: `mcf1`/`mcf2` are mounted read-only ([ADR-0048](adr/0048-modem-configuration-databases.md)), and the operator tree under `/vendor/etc/md` is served from the device's `vendor-md.sq` archive ([ADR-0049](adr/0049-modem-operator-data.md)).
+- The modem's own data stays on the device: `mcf1`/`mcf2` are mounted read-only ([ADR-0048](adr/0048-modem-configuration-databases.md)), and the operator tree under `/vendor/etc/md` is served from the device's `vendor-md.sq` archive ([ADR-0049](archive/adr/0049-modem-operator-data.md)).
 - Vendor WiFi is a separate R1 exception, not B2 ([ADR-0004](adr/0004-vendor-wifi-exception.md)).
 
 ## 7. WiFi
@@ -139,10 +139,10 @@ SC-1..SC-6 and the B2 budget are defined in [source-control.md](reference/source
 5. SSH key-only migration and ADB dev/prod profile.
 6. ~~GUI plane for rows 66-68: standalone `v5webd` vs a V5-published
    netifd-compatible ubus adapter.~~ **Closed 2026-11-19 by
-   [ADR-0026](adr/0026-gui-plane.md)**: one in-tree `v5webd` owns TCP 443 on
+   [ADR-0026](archive/adr/0026-gui-plane.md)**: one in-tree `v5webd` owns TCP 443 on
    `br-lan`, speaks TLS 1.2+ with a certificate it mints for itself
-   ([ADR-0028](adr/0028-gui-tls.md)), authenticates one `admin` password
-   ([ADR-0027](adr/0027-gui-password.md)), renders producer documents and writes
+   ([ADR-0028](archive/adr/0028-gui-tls.md)), authenticates one `admin` password
+   ([ADR-0027](archive/adr/0027-gui-password.md)), renders producer documents and writes
    no domain fact;
    [the contract](reference/gui-plane.md). The former L2 question - OpenWrt as
    the base - is closed: ADR-0002 is superseded by ADR-0024.

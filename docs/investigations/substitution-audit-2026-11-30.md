@@ -272,7 +272,7 @@ run on the box as it stood (`alpha.41.dev.2`). The raw record is
 `5.0.0-alpha.41.dev.4` carries both halves of finding 1: the five path
 queries as the vendor serves them (`src/v5mdfs/fs_serve.c`, walked by
 `tests/unit/c/test_v5mdfs.c`), and the operator data bound read-only from p39
-([ADR-0049](../adr/0049-modem-operator-data.md)). It carries nothing of
+([ADR-0049](../archive/adr/0049-modem-operator-data.md)). It carries nothing of
 findings 2 to 6. For finding 2 the stock contract is now read off the binary,
 for whoever writes the push receiver: indication `0x4603` carries the store
 flag in `0x0100` and the message index in `0x0101` (`ql_ril_service@004359d0`);

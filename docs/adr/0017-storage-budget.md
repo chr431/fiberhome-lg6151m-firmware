@@ -2,6 +2,8 @@
 
 Status: **accepted 2026-11-16**
 
+> V6 applicability: V5 userspace only - historical for V6; `v5disk`, `configs/storage/classes.tsv` and `storagecheck` are V5 userspace.
+
 ## Context
 
 On 2026-11-16 the `/data` partition reported **0 bytes available** to a normal

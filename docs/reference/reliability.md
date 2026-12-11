@@ -48,7 +48,7 @@
 > fault beacon). Therefore R2.7's "LED changes within 3 s" applies only to the
 > LED owning the injected change: bearer -> 4G/5G LED, uplink -> WAN LED, AP ->
 > WiFi LED; changes without a dedicated LED (e.g., killing `v5webd`, disk full)
-> are judged by the GUI and incident ledger. See [health-plane](health-plane.md)
+> are judged by the GUI and incident ledger. See [health-plane](../archive/reference/health-plane.md)
 > panel policy and [hw-surface-bringup](../investigations/hw-surface-bringup.md)
 > report 5.
 

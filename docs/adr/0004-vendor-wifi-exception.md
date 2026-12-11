@@ -2,6 +2,8 @@
 
 Status: **draft 2026-11-08**
 
+> V6 applicability: V5 userspace only - historical for V6; the R1 vendor-WiFi bundle is a V5 fallback, and V6's WiFi is the OpenWrt base's own.
+
 ## Context
 
 V5 defaults to mt76/mt7996e. If G2 cannot map the stock MT7992 firmware/EEPROM or cannot bring up a stable AP, the only fallback is the vendor WiFi stack. That stack is much larger than the B2 modem budget of three items.

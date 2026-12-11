@@ -7,6 +7,8 @@
 > [ADR-0025](0025-update-chain.md)'s version order; nothing else in that ADR
 > changes.
 
+> V6 applicability: V6 decision pending - ADR-0061 settles the V6 version and update chain that replaces this grammar.
+
 ## Context
 
 The charter (5.1) has named four stages since it was written:

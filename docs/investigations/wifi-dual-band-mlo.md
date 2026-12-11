@@ -159,7 +159,7 @@ and more than one MLD client. `hostapd_cli` and `iw` are absent from the image,
 so the per-link station table is not readable on the box; `wifi.mlo` says
 which mode the AP is in, `wifi.clients` counts associated stations, and the
 `wifi.ap` row turns red if the mode it chose stops beaconing
-([health-plane](../reference/health-plane.md)).
+([health-plane](../archive/reference/health-plane.md)).
 
 ## Evidence
 

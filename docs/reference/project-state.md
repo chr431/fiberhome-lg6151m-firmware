@@ -31,7 +31,7 @@
     `nftables` SW `flowtable` offload, `v5statsd` `ctnetlink` accounting,
     confined Lua uplink plugins ([ADR-0054](../adr/0054-uplink-plugin-is-a-script-on-a-link.md)),
     `v5webd` Primer GUI with OpenSSL `PKCS5_PBKDF2_HMAC` authentication, and
-    severity-banded crash/log retention ([ADR-0056](../adr/0056-crash-retention-and-log-plane.md)).
+    severity-banded crash/log retention ([ADR-0056](../archive/adr/0056-crash-retention-and-log-plane.md)).
 
 - **Capability status:** 54 of 75 rows done (72.0%), weighted 81.6%,
   9 partial, 5 todo, 9 must rows open (1 blocked). Regenerate before

@@ -20,7 +20,7 @@ one place, checked against the device rather than against memory.
 | Userspace vendor components: role and **replacement status** | **this file** |
 | Identity of any binary that ships in the stock rootfs | [binary-inventory.tsv](binary-inventory.tsv) |
 | Partition images and firmware blobs (modem, WiFi, LK, TEE, ...) | [firmware.lock](../../firmware.lock) |
-| Why a component may be used at all | [ADR-0010](../adr/0010-attended-vendor-first.md) |
+| Why a component may be used at all | [ADR-0010](../archive/adr/0010-attended-vendor-first.md) |
 | What "source-built" forbids | [ADR-0012](../adr/0012-source-built-implementation-boundary.md) |
 
 Where the two inventories overlap - the daemons and the client are in both -
@@ -37,7 +37,7 @@ with a firmware blob, the blob's row lives in `firmware.lock`.
 All userspace components below come from one place on the device:
 `/data/v5/p5bundle`, installed to `/data/v5/modem`. The bundle describes
 itself as `not_for_shipping` and is the attended vendor-first set of
-[ADR-0010](../adr/0010-attended-vendor-first.md). It is **not** part of any
+[ADR-0010](../archive/adr/0010-attended-vendor-first.md). It is **not** part of any
 release image, and no row here grants permission to ship it.
 
 Its own manifest is the source of the rows below; the device carries
@@ -92,7 +92,7 @@ not resident in normal operation - a round trip
 ([ADR-0051](../adr/0051-stock-v5-round-trip.md)) writes it into a slot and back
 again. Its one boot-path read is the modem's operator data: `/vendor/etc/md` is
 served from `/data/v5/firmware/vendor-md.sq`, and `p39` is mounted only when
-that archive is absent ([ADR-0049](../adr/0049-modem-operator-data.md), amended
+that archive is absent ([ADR-0049](../archive/adr/0049-modem-operator-data.md), amended
 by ADR-0050 section 2). It is **not** a retirement target.
 
 ## What "retired" means
@@ -146,7 +146,7 @@ and cost a wrong conclusion about which RPC daemon was being tested.
     and that hold.
 - **Instrument (1):** `ccci_fsd`'s counterpart `v5mdfs` serves the whole measured
   file-service contract and its replay is green, but part three of
-  [the protocol](../reference/substitution-protocol.md) is **open**: a cold boot
+  [the protocol](../archive/reference/substitution-protocol.md) is **open**: a cold boot
   with it never reaches `md1:4`. Two vendor control boots from one restored state
   agree for **206 reply ops** with 0 shape differences, and round forty-eight
   measured the last comparison that was missing - the modem's **request** stream -

@@ -1006,7 +1006,7 @@ static int render_impl(const struct nft_model *m, char *out, size_t outsz, int b
     }
     /* A forwarded packet arrives with destination = the LAN host, so it enters
      * this chain with no conntrack state and the shipped drop policy would eat
-     * it: the dnat would look installed and do nothing (port-forwards.md
+     * it: the dnat would look installed and do nothing (docs/archive/reference/port-forwards.md
      * decision 5). One accept per wan interface that actually carries a row. */
     for (size_t i = 0; i < m->nzones; i++) {
         const struct nft_zone *z = &m->zones[i];

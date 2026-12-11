@@ -3,10 +3,12 @@
 > Status: **accepted 2026-12-03** by the Lead. The beta gate counts
 > [checklist](../reference/checklist-state.tsv) row 54 (Modem: B2 quarantine)
 > among its functional must rows, and the row could not close while
-> [ADR-0010](0010-attended-vendor-first.md) said "the modem vendor bundle is a
+> [ADR-0010](../archive/adr/0010-attended-vendor-first.md) said "the modem vendor bundle is a
 > temporary B2 exception; B2 <= 3 is not claimed". The Lead accepted this ADR
 > on the evidence below. It closes the modem half of that window; the window's
 > WiFi half (ADR-0004's R1 exception) is not touched here.
+
+> V6 applicability: holds for V6 unchanged - ADR-0060 decision 2 carries the source-first modem stack over as a feed package.
 
 ## Context
 
@@ -17,7 +19,7 @@ quarantine <= 3 modem items" - the three being `ccci_mdinit`, `ccci_fsd` and
 ADR-0010 opened an attended window and declined the claim.
 
 Since then each vendor daemon was replaced in the boot path, one at a time
-under the [substitution protocol](../reference/substitution-protocol.md):
+under the [substitution protocol](../archive/reference/substitution-protocol.md):
 `nvram_daemon` by `v5modem-nvram`, `mipc_wan_cli` by `v5modemd`,
 `ccci_mdinit` by `v5mdboot`, `ccci_rpcd_com` by `v5rpcd` and `ccci_fsd` by
 `v5mdfs`. The registry is
@@ -71,6 +73,6 @@ So B2 is 0 - below the quarantine of three, and below what the row asked.
 - [source-control.md](../reference/source-control.md)'s acceptance line ("M6
   cannot pass with ... B2 > 3") is met with margin, and SC-6 (the isolation
   of quarantine binaries) has nothing to isolate in the image.
-- [binary-inventory.md](../reference/binary-inventory.md)'s section on the
+- [binary-inventory.md](../archive/reference/binary-inventory.md)'s section on the
   quarantine budget, which still read "candidate", is corrected in the same
   change.

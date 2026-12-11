@@ -77,7 +77,7 @@ that stops refreshing loses the address it once asked for.
 1. `v5netd` merges the plan as `--uplink-plan /run/v5/uplink-plan.json`: one
    address on `eth1` and a default route in the main table, through
    `nm_merge_uplink_plan()`. It is the only route writer
-   ([ADR-0007](../../adr/0007-network-single-writer.md)).
+   ([ADR-0007](../adr/0007-network-single-writer.md)).
    The fragment also names `interfaces: ["eth1"]` - the interface the plan
    *owns*, whether or not it fills it. That is what lets a later round take the
    address away again: the model reaps the addresses of an interface it owns but
@@ -98,7 +98,7 @@ uplink) and `v5netd` then owns the bearer's default route: its metric is 1000
 while the plan carries an address and 0 when it does not, its gateway is taken
 from the kernel dump, and any other default on that device is reaped so a
 demotion replaces the incumbent instead of racing it. The policy is watched like
-a plan file since [ADR-0021](../../adr/0021-uplink-probe.md), so a live edit lands
+a plan file since [ADR-0021](../adr/0021-uplink-probe.md), so a live edit lands
 on the next reconcile instead of the next boot.
 
 **The plan is not a forwarding test.** A port that is carriered, authenticated

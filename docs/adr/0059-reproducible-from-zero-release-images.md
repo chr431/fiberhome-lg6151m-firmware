@@ -2,6 +2,8 @@
 
 > Status: **accepted 2026-12-09**. Architectural decision for full-image binary releases, dependency minimization, and bit-for-bit reproducible from-zero builds. The companion engineering specification is [reproducible-full-image-release-design.md](../reference/reproducible-full-image-release-design.md). Note: the remaining stock-rootfs extract (`/data/v5/firmware/vendor-md.sq`) has been replaced by build-time open-source generation in `tools/build/md_data_build.py`.
 
+> V6 applicability: V6 decision pending - ADR-0066 settles the V6 release supply chain, reproducibility included.
+
 ## Context
 
 V5 has reached Beta feature completeness as a source-first system, with zero vendor userspace in the boot path (`B2=0`, [ADR-0053](0053-modem-vendor-exception-ends.md)), symmetric dual-V5 A/B slots ([ADR-0050](0050-dual-v5-ab-slots.md)), and release manifest/tag signing ([ADR-0058](0058-release-signing.md)). However, three gaps block publishing complete, independently verifiable release images:
@@ -10,7 +12,7 @@ V5 has reached Beta feature completeness as a source-first system, with zero ven
 2. **No bit-for-bit reproducibility.** Even when built from source, userspace builds lack `-ffile-prefix-map`, `SOURCE_DATE_EPOCH`, and `--build-id` normalization; `rootfs_release.py` embeds host paths into `/etc/v5/build.json`; kernel builds vary with `O=` directory paths (`tools/build/kernel_repro.py`); and host toolchain packages are not hermetic (`toolchain.lock`).
 3. **Release packaging and stock dependency boundaries.** `tools/build/release.py` hardcodes `"flashable": False` and publishes text manifests only. Meanwhile, runtime and build dependencies split into two distinct classes:
    - **Irreducible hardware/silicon floor:** B0 partitions in [firmware.lock](../../firmware.lock), per-unit factory WiFi RF calibration (`/fhdata/wlan/e2p` on `fh_data`, proven in [p4-wifi.md](../investigations/p4-wifi.md) section E16 to carry 45 bytes of per-board RF trim plus the unit's unique MAC over the stock `/etc/e2p` template), modem NVRAM/DRDI (`qraw`), and read-only `mcf1`/`mcf2` partitions.
-   - **Avoidable stock-rootfs extract:** `/data/v5/firmware/vendor-md.sq` (48 KiB, 768 operator files from stock `p39:/vendor/etc/md`, [ADR-0049](0049-modem-operator-data.md)), which is currently the only artifact requiring manual extraction from a stock rootfs before overwriting both A/B slots.
+   - **Avoidable stock-rootfs extract:** `/data/v5/firmware/vendor-md.sq` (48 KiB, 768 operator files from stock `p39:/vendor/etc/md`, [ADR-0049](../archive/adr/0049-modem-operator-data.md)), which is currently the only artifact requiring manual extraction from a stock rootfs before overwriting both A/B slots.
 
 ## Decision
 

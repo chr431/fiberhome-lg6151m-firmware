@@ -4,10 +4,12 @@
 > automatic choice - probing both paths and switching on a verdict - stays open
 > and is that row's remaining half.
 >
-> **Partly superseded the same day by [ADR-0021](0021-uplink-probe.md):** the
+> **Partly superseded the same day by [ADR-0021](../archive/adr/0021-uplink-probe.md):** the
 > probe is the wire's, not both paths', and rule 1's "read on load, not
 > watched" is no longer true - the policy is watched like a plan file. The rest
 > of this decision stands.
+
+> V6 applicability: V5 userspace only - historical for V6; the arbiter lives in `v5netd`, and V6's network plane is netifd.
 
 ## Context
 

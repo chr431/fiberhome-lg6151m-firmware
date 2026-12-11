@@ -15,6 +15,8 @@ Accepted 2026-11-19. Closes roadmap P6.4 and parity rows 61/62
 is [docs/runbooks/update.md](../runbooks/update.md) and the measured runs are
 (local workstation capture).
 
+> V6 applicability: V6 decision pending - ADR-0061 settles the V6 upgrade chain, its signing, persistence and trial.
+
 ## Context
 
 Until this decision every p25/p26 write came from the workstation: `make drill`

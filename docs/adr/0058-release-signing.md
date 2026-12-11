@@ -6,6 +6,8 @@
 > device-side update signature is [ADR-0025](0025-update-chain.md) and is not
 > changed here. Key custody remains [ADR-0037](0037-key-custody.md).
 
+> V6 applicability: holds for V6 unchanged - ADR-0060 decision 4 carries the repository governance, release signing included, over.
+
 ## Context
 
 The beta release is the first one the project intends to publish. Until now

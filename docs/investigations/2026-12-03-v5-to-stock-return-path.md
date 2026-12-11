@@ -29,7 +29,7 @@ What is the shortest path from V5 back to pure stock, assuming the user holds a 
 ## Method
 
 Read-only analysis on 2026-12-03 (`8b55f13`, no device login):
-- **Records**: [ADR-0050](../adr/0050-dual-v5-ab-slots.md), [ADR-0003](../adr/0003-p39-disaster-restore.md), [ab-slot-vendor-overwrite](ab-slot-vendor-overwrite.md), [baseline-v4](../reference/baseline-v4.md), [b0-hashes.tsv](../reference/b0-hashes.tsv), [firmware.lock](../../firmware.lock), [gpt-layout.tsv](../reference/gpt-layout.tsv), and `vendor-slot-operations`, `lk-raw-shell`, `recovery`.
+- **Records**: [ADR-0050](../adr/0050-dual-v5-ab-slots.md), [ADR-0003](../adr/0003-p39-disaster-restore.md), [ab-slot-vendor-overwrite](ab-slot-vendor-overwrite.md), [baseline-v4](../archive/reference/baseline-v4.md), [b0-hashes.tsv](../reference/b0-hashes.tsv), [firmware.lock](../../firmware.lock), [gpt-layout.tsv](../reference/gpt-layout.tsv), and `vendor-slot-operations`, `lk-raw-shell`, `recovery`.
 - **State & Scripts**: 2026-12-02 23:52 read-only capture, `zmtk_boot_done`, `bootctrl.sh`, `0mount_all`, `1restore`, plus tracked `v5slot`, `v5update`, `rcS`, `S05v5logd`, `S08v5reset`, `v5trial`, `v5modem-up.sh`, `lk_flash.py`, `lk_bootctrl.py`.
 
 ## Evidence
@@ -57,7 +57,7 @@ Tracked block-device writes target only `p25`, `p26`, `p38`, `p39`, and `p1` (10
 |---|---|---|---|
 | Stock `boot` (identical A/B) | 33,554,432 | `50a0cea5...f7f02844` | [firmware.lock](../../firmware.lock) (`boot_a`, `boot_b`) |
 | Stock `rootfs` (raw squashfs) | 48,607,232 | `10bf6b6d...75880e9bb` | [ADR-0050](../adr/0050-dual-v5-ab-slots.md) |
-| Stock `rootfs` (zero-padded to full partition) | 134,217,728 | `f0755929...0feaa93e2` | [baseline-v4](../reference/baseline-v4.md), [lk-raw-shell](../runbooks/lk-raw-shell.md) |
+| Stock `rootfs` (zero-padded to full partition) | 134,217,728 | `f0755929...0feaa93e2` | [baseline-v4](../archive/reference/baseline-v4.md), [lk-raw-shell](../runbooks/lk-raw-shell.md) |
 
 Per stock `0mount_all`, per-unit data lives in `nvcfg`, `nvdata`, `protect1/2`, `fh_conf`, `fh_data`, and `/data`; `boot` and `rootfs` are model/version-wide images. The local full-disk image cannot be used here because it is RP0102 (`rootfs_b.bin` squashfs length 48,520,137 vs RP0103's 48,605,539), carries unit identity, requires raw-disk writes (refused by V5 tools), and [ADR-0003](../adr/0003-p39-disaster-restore.md) reserves full-disk restore for disaster exceptions.
 

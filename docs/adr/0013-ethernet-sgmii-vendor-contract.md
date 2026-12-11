@@ -2,6 +2,8 @@
 
 Status: **accepted 2026-11-11**
 
+> V6 applicability: holds for V6 unchanged - ADR-0060 decision 2 keeps the DTS and the tracked kernel patches as shared platform assets.
+
 ## Context
 
 Every earlier V5 DTB inherited the stock vendor DTB, which declares
@@ -44,7 +46,7 @@ analog SerDes table is chosen by the **resolved link rate**: `mtk_sgmii_phy_gen1
 * A 1G link on either port now runs the 1.25G analog table; a 2.5G link runs the
   3.125G table. Mixing them was the second half of the "link up, no traffic" bug.
 * The kernel must be built from the released configuration only
-  ([p1-build runbook](../runbooks/p1-build.md) section 10).
+  ([p1-build runbook](../archive/runbooks/p1-build.md) section 10).
 * PHY reset GPIOs (51 / 53) are described by the vendor overlays but are not yet
   wired into the V5 DTB; the PHYs come up because the bootloader leaves them out
   of reset. Adding them is a separate, testable change.

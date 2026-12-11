@@ -428,7 +428,7 @@ loop, a prose plan, an oversize plan, a package that stops validating - each
 ending in the state and the reason word this page names; one redaction in
 `uplink.log`; and, last, the operator's private plugin logging in on the
 real wire, which is the replacement proof the
-[substitution protocol](substitution-protocol.md) asks for: the new runner
+[substitution protocol](../archive/reference/substitution-protocol.md) asks for: the new runner
 against the baseline that was the old hook logging in.
 
 ## 16. Open items

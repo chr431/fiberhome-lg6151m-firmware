@@ -52,7 +52,7 @@ that made it and its exit status.
 - **The stock slot B archive is intact.** ADR-0050 calls `f0755929...` the
   hash of the "48,607,232 B squashfs extent". It is not: the archived file
   hashes to `10bf6b6d...`. The baseline recorded since 2026-11-08
-  ([baseline-v4](../reference/baseline-v4.md)) is the hash of the whole
+  ([baseline-v4](../archive/reference/baseline-v4.md)) is the hash of the whole
   128 MiB partition, and the archived 48,607,232 bytes followed by zeros to
   134,217,728 reproduce it exactly (`01-stock-slot-b-backup.txt`). `p38`
   (`50a0cea5...`) and `vendor-md.sq` match their records too. The archive is
@@ -103,7 +103,7 @@ one change.
 **The records say it was done.** Row 59 of
 [the checklist](../reference/checklist-state.tsv) credits `v5wdog`
 "alongside rcS early boot arming".
-[health-plane.md](../reference/health-plane.md) carries both stories: its
+[health-plane.md](../archive/reference/health-plane.md) carries both stories: its
 row says `v5wdog` opens the dog after `S98v5boot`, and its paragraph says
 the watchdog is "deliberately dark", opt-in, and "not this watchdog" that
 resets the box.
@@ -303,7 +303,7 @@ every file); the conclusions are here.
 
 | Finding | PR | What changed |
 |---|---|---|
-| 1 HIGH, the boot-stage feeder was not built | #200 | `rcS` starts `v5wdog --boot-stage` before `/data`: it arms the dog (31 s) and kicks it every 5 s while `rcS` runs, lets go after 180 s without the magic close, and hands the device to `v5wdog.svc` when `rcS` returns ([health-plane](../reference/health-plane.md)) |
+| 1 HIGH, the boot-stage feeder was not built | #200 | `rcS` starts `v5wdog --boot-stage` before `/data`: it arms the dog (31 s) and kicks it every 5 s while `rcS` runs, lets go after 180 s without the magic close, and hands the device to `v5wdog.svc` when `rcS` returns ([health-plane](../archive/reference/health-plane.md)) |
 | 2 HIGH, no run on record | the drill | below |
 | 3 MEDIUM, `commit` off its slot | #202 | `commit` refuses off the job's slot and version; `S98v5boot` buries a returned job's `pending` |
 | 4 MEDIUM, no script test of the v2 path | #202 | `apply`, `rollback`, `commit` and `S98v5boot`'s trial branch are tested as the `v1` path is |

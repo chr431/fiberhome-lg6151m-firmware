@@ -2,6 +2,8 @@
 
 Status: **accepted 2026-11-09**
 
+> V6 applicability: revised for V6 by ADR-0060 - the WiFi boundary becomes the OpenWrt base's hostapd/mac80211 (decision 3), while the modem stack carries over as a feed (decision 2).
+
 ## Context
 
 ADR-0010 authorized a temporary attended vendor-first bring-up window.

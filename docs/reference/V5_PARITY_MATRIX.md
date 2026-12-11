@@ -12,8 +12,8 @@
 > the inventory and the checklist win, and this table keeps its value as the
 > frozen baseline.
 >
-> V4 facts come only from [the baseline snapshot](baseline-v4.md),
-> [the binary inventory](binary-inventory.md) and [the config matrix](config-matrix.md).
+> V4 facts come only from [the baseline snapshot](../archive/reference/baseline-v4.md),
+> [the binary inventory](../archive/reference/binary-inventory.md) and [the config matrix](config-matrix.md).
 > V5 facts come only from the night-window investigations linked below. Nothing
 > here claims M6 completion: `must` coverage is not yet 100% and weighted
 > should/nice is not yet >=90%. Alpha.7 freezes the 72-row inventory with
@@ -36,7 +36,7 @@
 > since the alpha.7 freeze: they are V5 *extension* capabilities with no
 > vendor counterpart (the vendor firmware runs no OpenWrt applications
 > either), added by Lead direction under
-> [ADR-0024](../adr/0024-openwrt-package-source.md) and were signed at the
+> [ADR-0024](../archive/adr/0024-openwrt-package-source.md) and were signed at the
 > v5.0.0-alpha.29 release review (2026-11-18). Rows 1..72 are untouched.
 
 > **Inventory extension 2026-12-03.** Row 75 is the second addition since the
@@ -146,15 +146,15 @@
 | 63 | Security: SSH key-only | password dropbear | key-only + host key pin | must | 1 | X02 | access.md | no password path anywhere since 2026-11-18, push.py included |
 | 64 | Security: port surface | vendor | X01 allowlist | must | 1 | X01 | roadmap.md | audited 2026-11-18: 19 sockets, 2 owners, no WAN bind (port-surface.md) |
 | 65 | Security: SBOM/licence | none | SBOM + CVE scan | must | 1 | X05 | legal-review.md | sbom.py exists |
-| 66 | GUI: basic pages | vendor web | v5webd SPA | must | 1 | G01 | adr/0026-gui-plane.md | 2026-11-19: v5webd + SPA live on the box (overview/WAN/LAN/forwards-read/facts/doc/settings/logs/system) over https://192.168.9.1/ (ADR-0028), signed in with the admin password (row 67); image drill green 2026-11-19 on alpha.33.dev.1 (33/33 health rows), forwards edit waits on row 25 |
-| 67 | GUI: API auth | vendor | unauthenticated denied | must | 1 | G02 | adr/0027-gui-password.md | 2026-11-19: one admin password (PBKDF2 record) + memory Secure session + CSRF over TLS 1.2+ with a self-signed leaf the box mints (ADR-0028; cleartext on 443 answers no HTTP); the image default opens only the change form (403 password_change_required) and dies at the first write; no provisionable credential = no listener; 401/403/421/429 proved (87 core + 42 credential + 27 TLS + 63 socket checks, and the box), and the image's own first run was proved on alpha.33.dev.1 with a pinned client |
-| 68 | GUI: plugins | vendor plugins.js | isolated/authorised | should | 0.5 | G03 | adr/0026-gui-plane.md | 2026-12-05: no plugin code reaches the browser; the WAN page renders the selected package's declared fields and the link's state, installation stays an SSH action (ADR-0054); image drill green 2026-11-19 (alpha.33.dev.1), the package form proved on the real wire 2026-12-05 |
+| 66 | GUI: basic pages | vendor web | v5webd SPA | must | 1 | G01 | archive/adr/0026-gui-plane.md | 2026-11-19: v5webd + SPA live on the box (overview/WAN/LAN/forwards-read/facts/doc/settings/logs/system) over https://192.168.9.1/ (ADR-0028), signed in with the admin password (row 67); image drill green 2026-11-19 on alpha.33.dev.1 (33/33 health rows), forwards edit waits on row 25 |
+| 67 | GUI: API auth | vendor | unauthenticated denied | must | 1 | G02 | archive/adr/0027-gui-password.md | 2026-11-19: one admin password (PBKDF2 record) + memory Secure session + CSRF over TLS 1.2+ with a self-signed leaf the box mints (ADR-0028; cleartext on 443 answers no HTTP); the image default opens only the change form (403 password_change_required) and dies at the first write; no provisionable credential = no listener; 401/403/421/429 proved (87 core + 42 credential + 27 TLS + 63 socket checks, and the box), and the image's own first run was proved on alpha.33.dev.1 with a pinned client |
+| 68 | GUI: plugins | vendor plugins.js | isolated/authorised | should | 0.5 | G03 | archive/adr/0026-gui-plane.md | 2026-12-05: no plugin code reaches the browser; the WAN page renders the selected package's declared fields and the link's state, installation stays an SSH action (ADR-0054); image drill green 2026-11-19 (alpha.33.dev.1), the package form proved on the real wire 2026-12-05 |
 | 69 | Reliability: state <=3s | vendor | detect/publish/render <=1s each | must | 1 | S02 | p2-service-plane.md | host measured, device partial |
 | 70 | Reliability: fault injection | vendor | 30 injections | must | 1 | P6.7 | p2-service-plane.md | S01/S02 partial |
 | 71 | Soak: 30 days | vendor | Z01 | must | 1 | Z01 | roadmap.md | not started |
 | 72 | Cutover: v4/v5 migration | vendor | C01/C02/C03 | must | 1 | C01 | roadmap.md | Lead decision 2026-12-03: not to be done - V4 is retired; checklist `na` |
-| 73 | OpenWrt: package and library plane | not in vendor image | standard components source-built from pinned OpenWrt sources | should | 0.5 | O01 | adr/0024-openwrt-package-source.md | extension row (ADR-0024), not vendor parity |
-| 74 | OpenWrt: application compatibility | not in vendor image | musl dynamic runtime + libubox/libubus/libuci + supervised ubusd, proven by an admitted application | should | 0.5 | O02 | adr/0024-openwrt-package-source.md | extension row (ADR-0024); no netifd/procd/LuCI; urngd is the first application through the five rules (openwrt-first-app-urngd.md) |
+| 73 | OpenWrt: package and library plane | not in vendor image | standard components source-built from pinned OpenWrt sources | should | 0.5 | O01 | archive/adr/0024-openwrt-package-source.md | extension row (ADR-0024), not vendor parity |
+| 74 | OpenWrt: application compatibility | not in vendor image | musl dynamic runtime + libubox/libubus/libuci + supervised ubusd, proven by an admitted application | should | 0.5 | O02 | archive/adr/0024-openwrt-package-source.md | extension row (ADR-0024); no netifd/procd/LuCI; urngd is the first application through the five rules (openwrt-first-app-urngd.md) |
 | 75 | Stock round trip: V5 to stock and back | changed the rootfs only (p26, boot image untouched); no round trip on record | a verified copy of every byte before any write destroys it; V5 → stock over SSH, serial only when SSH cannot reach the box; stock → V5 by the serial console, then SSH; both settings sets come back | should | 0.5 | RT01: one round trip on the box | adr/0051-stock-v5-round-trip.md | extension row (ADR-0051), not vendor parity; the serial fallback and a first install without a return ticket are not walked on the box yet |
 
 ## Measurement and long-run must rows

@@ -206,7 +206,7 @@ boot-lifetime and `v5mdboot`'s signal path releases the monitor.
 ## Round 26 re-audit (2026-11-13): the verdicts restated under the substitution protocol
 
 The verdicts in E1 to E3 were reached before
-[the substitution protocol](../reference/substitution-protocol.md) existed, and
+[the substitution protocol](../archive/reference/substitution-protocol.md) existed, and
 they mix two different claims: "the static contract matches" and "it works". The
 protocol separates those and adds a third part, so every component on the modem
 chain was re-audited against it. The rerun changed two verdicts and found four
@@ -520,7 +520,7 @@ no further daemon change is justified by the evidence.
   `MDFS_DEFAULT=vendor`, `V5_DAEMONS` still overriding both;
 - [vendor-components](../reference/vendor-components.md): `ccci_rpcd_com` moves
   to `replaced`, `ccci_fsd` stays the one `instrument`;
-- [runbook](../runbooks/substitution-promotion.md): active, with the single-role
+- [runbook](../archive/runbooks/substitution-promotion.md): active, with the single-role
   form and this promotion as its worked example.
 
 Evidence: (local workstation capture) (`pre-state.txt`,

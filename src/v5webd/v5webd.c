@@ -6025,7 +6025,7 @@ static int p_forwards(struct v5web_app *app, struct v5_buf *out)
     v5_buf_put_json_string(out,
                            "a forward may only name a host on this LAN and a port the image does "
                            "not serve; the box judges the document with v5nft and applies it in "
-                           "the same call (docs/reference/port-forwards.md)");
+                           "the same call (docs/archive/reference/port-forwards.md)");
     v5_buf_puts(out, ",\"rows\":0}");
     v5_buf_free(&doc);
     return 0;

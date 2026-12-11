@@ -11,8 +11,10 @@
 > [ADR-0025](0025-update-chain.md),
 > [ADR-0042](0042-completed-boot-arms-reset.md),
 > [ADR-0043](0043-reset-key.md), and
-> [ADR-0049](0049-modem-operator-data.md). The companion engineering specification
+> [ADR-0049](../archive/adr/0049-modem-operator-data.md). The companion engineering specification
 > is [ab-slot-and-serial-free-design.md](../reference/ab-slot-and-serial-free-design.md).
+
+> V6 applicability: revised for V6 by ADR-0060 - the symmetric A/B layout carries over (decision 1), but Slot B carries V6, not a second V5.
 
 ## Context
 
@@ -72,7 +74,7 @@ slots:
 - **Only one V5 runtime path touches `p39`**:
   [v5modem-up.sh](../../src/v5modem/v5modem-up.sh) mounts `p39` read-only for
   one directory, `/vendor/etc/md` (768 files, 132 KB;
-  [ADR-0049](0049-modem-operator-data.md)). The V5 kernel already builds
+  [ADR-0049](../archive/adr/0049-modem-operator-data.md)). The V5 kernel already builds
   `CONFIG_BLK_DEV_LOOP=y`.
 
 ## Decision
@@ -154,7 +156,7 @@ strand management without triggering A/B recovery:
    triggers fallback to the peer slot.
 3. **Ethernet `eth0` runtime resilience (P0):** add bounded runtime carrier
    self-healing in `v5netd` for the mid-run `NO-CARRIER` failure mode
-   ([hardware-driver-gaps.md](../reference/hardware-driver-gaps.md) row 18), and
+   ([hardware-driver-gaps.md](../archive/reference/hardware-driver-gaps.md) row 18), and
    close the `mtk_eth_soc` lost-completion root cause + 24 h soak.
 4. **Independent local out-of-band management and SSH supervision (P0):** move
    `usb0` (`169.254.9.1/16`, [ADR-0016](0016-usb-device-mode.md)) earlier in

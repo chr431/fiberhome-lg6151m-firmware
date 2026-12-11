@@ -8,6 +8,8 @@
 > `accepted` when phase 1 of the plan has landed with its acceptance proofs
 > on record.
 
+> V6 applicability: holds for V6 unchanged - ADR-0060 decision 2 keeps the kernel and its tracked patches shared, so a build still proves its source.
+
 ## Context
 
 **The near-miss.** On 2026-11-28 a half-done fix for two uplink faults was

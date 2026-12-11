@@ -175,7 +175,7 @@ clean commit, and `rootfs_release.py` records the short sha it was given.
   toolchain stay where `sources.lock` and `toolchain.lock` put them.
 - No base image. The base squashfs is the previous image (`dev.N` from the
   same line); creating a base from scratch is still the P1 recipe in
-  [p1-build.md](p1-build.md).
+  [p1-build.md](../archive/runbooks/p1-build.md).
 - No signature and no key handling. The bundle stage only consumes images that
   are already signed.
 - No release. Cutting `alpha.N` remains the Lead's act: VERSION bump, clean

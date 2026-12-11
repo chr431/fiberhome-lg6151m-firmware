@@ -110,7 +110,7 @@ listener was the only thing that ever bound it.
 
 **Amendment 2026-11-19 (ADR-0029): port 80 gains a permanent owner.** The GUI's
 `v5webd` binds 80 beside 443 and answers one thing: a `308` to the TLS URL, no
-body and no content ([ADR-0029](../adr/0029-cleartext-redirect.md)). It binds
+body and no content ([ADR-0029](../archive/adr/0029-cleartext-redirect.md)). It binds
 only while 443 does. The `nc` transfer listener that used to take the port on
 demand is retired for a box that runs the GUI; the bulk path is SSH
 (`tools/devkit/push.py`), which also removes an unauthenticated write listener
@@ -119,7 +119,7 @@ from the build sessions. The rule itself is unchanged - `tcp dport 80 accept` on
 
 **Amendment 2026-11-22 (ADR-0039): port 80 becomes the plane.** The default
 transport moved to cleartext HTTP on 80
-([ADR-0039](../adr/0039-gui-cleartext-plane.md)), so the port that carried one
+([ADR-0039](../archive/adr/0039-gui-cleartext-plane.md)), so the port that carried one
 status line now carries the whole management surface - bundle, API, `/healthz` -
 for every host `br-lan` admits. Nothing in the chain moves: the `lan` zone's
 service list already held `http`, and the rule is the same
@@ -440,7 +440,7 @@ box and its verdict in the health plane instead of in a checklist.
   guest -> usb drops; guest isolation is row 29
   ([ADR-0022](../adr/0022-guest-plane.md)) and its
   [drill](../runbooks/guest-isolation-drill.md).
-- **Port forwards and DMZ.** Row 25, [its own page](port-forwards.md); the
+- **Port forwards and DMZ.** Row 25, [its own page](../archive/reference/port-forwards.md); the
   model ships `port_forwards: []` and the `dstnat` chain is empty.
 - **`AF_UNIX` and `AF_NETLINK` channels.** Named above for completeness only:
   they are not reachable from the wire, and a policy for them belongs to the
@@ -465,7 +465,7 @@ box and its verdict in the health plane instead of in a checklist.
   22/80/443 are a documented decision, and the `nft` input chain is what
   refuses, not the bind address - so a ruleset drift window is a real exposure
   until `v5fw`'s next repair (cadence 10 s, gap 120 s, 3/hour;
-  [convergence-loops](convergence-loops.md)). The alternative - per-interface
+  [convergence-loops](../archive/reference/convergence-loops.md)). The alternative - per-interface
   binds *plus* a second filter - is two mechanisms to keep in step, which is
   the failure class this page's own findings are about. Second, **physical
   presence is full ownership by design**: `ttyS0` is an unauthenticated root

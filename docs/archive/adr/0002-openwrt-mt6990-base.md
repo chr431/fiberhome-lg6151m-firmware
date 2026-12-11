@@ -1,6 +1,6 @@
 # ADR-0002: OpenWrt MT6990 base
 
-Status: **superseded 2026-11-18 by [ADR-0024](../../adr/0024-openwrt-package-source.md)
+Status: **superseded 2026-11-18 by [ADR-0024](0024-openwrt-package-source.md)
 without ever being accepted**. The full-base proposal (OpenWrt rootfs,
 procd/ubus/hotplug, a v5 feed) is closed; what survived into ADR-0024 is the
 part that proved itself in practice - the pinned `openwrt-mt6990` fork as a

@@ -4,6 +4,8 @@
 > DTS could be rebuilt from `patches/kernel/` alone, and it puts the one file
 > that decides whether the kernel can mount its own rootfs under a hash.
 
+> V6 applicability: holds for V6 unchanged - ADR-0060 decision 2 keeps the board DT as a shared platform asset.
+
 ## Context
 
 The board DT is not the vendor's. It began as the `13179415360/
@@ -45,7 +47,7 @@ was built from lived in a WSL tree outside git.
    pinned in `board/lg6151m/dts.sha256`; the build checks the pin.
 2. A kernel build copies it into
    `arch/arm64/boot/dts/mediatek/` first
-   ([runbook](../runbooks/p1-build.md) section 3.1), then applies the patches.
+   ([runbook](../archive/runbooks/p1-build.md) section 3.1), then applies the patches.
 3. Patches may still change the DT, but every dts hunk applies to **that file**
    with no fuzz and no rejects - the patches are a delta from a tracked state,
    not a reconstruction of one.

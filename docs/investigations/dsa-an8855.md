@@ -275,7 +275,7 @@ investigation stays `draft` until the device phase runs.
 | TRY_A handling | not in place | LK increments TRY_A on every boot and the P1 rootfs has no boot-done service that clears it; repeated boots without the four-fold gate would be a bootctrl hazard |
 | Rollback copy on device | present (verify before use) | the current V5 boot image is kept at `/data/v5/update/boot-v5-signed.img`; the p39 B slot remains the official fallback |
 | p26 / p39 | untouched | this change is a DTB-only change inside p25; no rootfs or B-slot write is involved |
-| Night window + Lead approval | not granted for this change | [night-window](../runbooks/night-window.md) discipline |
+| Night window + Lead approval | not granted for this change | [night-window](../archive/runbooks/night-window.md) discipline |
 
 So the gate is: an attended window, the raw COM6 logger attached, a verified
 on-device rollback copy of the current p25 image, and a TRY_A plan. The
@@ -286,7 +286,7 @@ passes, the image below stays a host-side artifact.
 ## Device test plan (next attended window)
 
 Preconditions: Lead review of both patches; night window
-([night-window](../runbooks/night-window.md)); the power socket for the cold
+([night-window](../archive/runbooks/night-window.md)); the power socket for the cold
 boots (power-cycle); raw COM6 logger running;
 device lock held; `p39` untouched and its hash recorded.
 

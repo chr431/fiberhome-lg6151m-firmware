@@ -8,11 +8,11 @@
 > plane shipped in `5.0.0-alpha.29` on 2026-11-18: 28/28 health rows
 > ok on the device, `ubus` runs against the supervised daemon, and a stop
 > recovers through the row's own verb in 7 s
-> ([ADR-0024](../adr/0024-openwrt-package-source.md), rows 73/74 `done`).
+> ([ADR-0024](../archive/adr/0024-openwrt-package-source.md), rows 73/74 `done`).
 
 ## Question
 
-[ADR-0024](../adr/0024-openwrt-package-source.md) decided that OpenWrt is a
+[ADR-0024](../archive/adr/0024-openwrt-package-source.md) decided that OpenWrt is a
 package and library source, not the base, and that a compatibility plane
 (dynamic musl runtime + libubox/libubus/libuci + a supervised `ubusd`) makes
 OpenWrt applications runnable. The first question is a build question: can
@@ -179,7 +179,7 @@ content built from the default trees - manifest in
 the same acceptance. The release image **`5.0.0-alpha.29`** (`601d5e3`,
 sha256 `733a54af...`, profile prod) is that content with the version string;
 it passed the same acceptance on its own boot and is what slot A holds
-([the drill record](../runbooks/openwrt-plane-drill.md), evidence in
+([the drill record](../archive/runbooks/openwrt-plane-drill.md), evidence in
 (local workstation capture) and
 (local workstation capture)).
 

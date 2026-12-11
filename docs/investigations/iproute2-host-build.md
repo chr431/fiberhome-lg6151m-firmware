@@ -7,7 +7,7 @@
 > run under qemu-user and report 6.18.0; the toolkit shipped in
 > `5.0.0-alpha.29.dev.2` and `ss`/`tc`/`nstat` report 6.18.0 on the device
 > (bare `ip` is BusyBox's applet - see the PATH note). Roadmap P6.11,
-> [ADR-0024](../adr/0024-openwrt-package-source.md).
+> [ADR-0024](../archive/adr/0024-openwrt-package-source.md).
 
 ## Question
 

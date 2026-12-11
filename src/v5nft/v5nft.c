@@ -474,7 +474,7 @@ int main(int argc, char **argv)
         return 2;
     }
     /* The operator's overlay is runtime data: the tracked model never carries
-     * a forward (port-forwards.md decision 1), so every command that renders or
+     * a forward (docs/archive/reference/port-forwards.md decision 1), so every command that renders or
      * judges the ruleset has to merge the same file - including the ones v5fw
      * and S35lan run, or a reconcile would delete the operator's rows. */
     if (g_portmap_path[0] != '\0' && access(g_portmap_path, R_OK) == 0) {

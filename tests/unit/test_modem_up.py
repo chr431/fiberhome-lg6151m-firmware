@@ -1007,7 +1007,7 @@ class DaemonSelectionTest(VenueTest):
     """Each role is selectable on its own; anything but "v5" is the vendor.
 
     The substitution protocol proves one component at a time
-    (docs/reference/substitution-protocol.md section 5), and a typo in
+    (docs/archive/reference/substitution-protocol.md section 5), and a typo in
     modem.env may never start an unproved replacement on the boot path.
     """
 

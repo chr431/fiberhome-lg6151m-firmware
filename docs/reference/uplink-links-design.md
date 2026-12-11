@@ -26,7 +26,7 @@ per link. This round has one link, `wan`.
 | path | which exit carries the default route | the egress plan | unchanged |
 
 The path is not part of this design: which exit wins stays where
-[ADR-0032](../adr/0032-egress-cellular-and-radio-control.md) put it.
+[ADR-0032](../archive/adr/0032-egress-cellular-and-radio-control.md) put it.
 
 ## 2. Two choices, not one list
 
@@ -178,8 +178,8 @@ address, and stays quiet while a link has no login.
 
 ## 7. The control plane
 
-The `uplink` domain under [ADR-0030](../adr/0030-control-plane.md) and
-[ADR-0034](../adr/0034-deferred-control-jobs.md):
+The `uplink` domain under [ADR-0030](../archive/adr/0030-control-plane.md) and
+[ADR-0034](../archive/adr/0034-deferred-control-jobs.md):
 
 | | `uplink` |
 |---|---|

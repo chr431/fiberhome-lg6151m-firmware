@@ -2,7 +2,7 @@
 #
 # urngd is OpenWrt's jitter-entropy daemon. It is the first non-plane program
 # in the image that comes from the OpenWrt tree and is judged against all five
-# admission rules (docs/adr/0024-openwrt-package-source.md section 5):
+# admission rules (docs/archive/adr/0024-openwrt-package-source.md section 5):
 #   (a) source-built from a pin in sources.lock - urngd-2025.10.03, the fork's
 #       own PKG_SOURCE_VERSION/PKG_MIRROR_HASH, built by
 #       tools/build/openwrt_app_build.sh;

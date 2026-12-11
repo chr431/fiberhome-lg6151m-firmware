@@ -10,7 +10,7 @@
  * its 115 C shutdown: 180 at 85 C and 230 at 91 C, the highest duty at which
  * the tachometer still reads (254: 0 rpm within three seconds; whether the
  * rotor stops or the tach goes blind was not measured). One place holds them,
- * so a new measurement is a one-line change: docs/reference/health-plane.md
+ * so a new measurement is a one-line change: docs/archive/reference/health-plane.md
  * owns the thresholds and the measured table.
  */
 #ifndef FAN_CORE_H

@@ -80,7 +80,7 @@ section 7 and `README-vendor-on-A.md`.
    guessing have not found it. Read `+CIREG`, `+CSMS`, `+QCFG="ims"` and the
    `AT+ESBP=7,...` flags there, with the vendor daemons running, and capture
    the AT stream on port 2 (`atcid`) and IND `0x4001`. The Lead opened
-   [ADR-0010](../adr/0010-attended-vendor-first.md)'s window for it on
+   [ADR-0010](../archive/adr/0010-attended-vendor-first.md)'s window for it on
    2026-11-29 and the slot-B round ran the same night (section 6): the way
    there and back is settled, the reading is not, because the stock system
    was not brought up. How to bring it up is the next decision. The Lead
@@ -263,7 +263,7 @@ superseded by it.
 ## 9. The image for the next session: `alpha.41.dev.4`
 
 What it carries: the audit's finding 1 - the operator data on `R:`, bound
-read-only from p39 at boot ([ADR-0049](../adr/0049-modem-operator-data.md)),
+read-only from p39 at boot ([ADR-0049](../archive/adr/0049-modem-operator-data.md)),
 and the file service's five path queries answered as the vendor daemon
 answers them. What it does not: findings 2 to 6, listed with their contracts
 in the follow-up at the end of

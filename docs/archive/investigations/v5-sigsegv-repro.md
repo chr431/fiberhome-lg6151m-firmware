@@ -123,7 +123,7 @@ reproduction would discriminate, and none can be told apart tonight.
 
 ## 6. Relation to prior V5 "SIGSEGV" mentions
 
-- [p1-build.md](../../runbooks/p1-build.md) §10.1's "user space is dead" boot
+- [p1-build.md](../runbooks/p1-build.md) §10.1's "user space is dead" boot
   was the lab-kernel profile running the V4 scanary instrument's 1800 s
   self-rewrite window by mistake - an instrument artifact, not the family.
 - [mipc-wan-cli-behavior.md](../../investigations/mipc-wan-cli-behavior.md) records vendor

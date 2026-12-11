@@ -635,7 +635,7 @@ static int handle_command(struct v5_super *s, const char *line, char *reply, siz
  * handle closed with the 'V' magic - a soft reboot (a flash session's LK
  * dwell) must not be bitten by a watchdog the departing supervisor left
  * armed. The deliberate-hang proof is an attended-window drill, recorded in
- * docs/reference/health-plane.md. */
+ * docs/archive/reference/health-plane.md. */
 struct wdt {
     int fd;
     int timeout_s;

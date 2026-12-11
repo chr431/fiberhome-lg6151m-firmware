@@ -87,9 +87,9 @@ is the truth. Two consequences worth stating:
   interface holds (`RTNH_F_ONLINK`); the flag is part of the route's identity
   here, so a route without it does not converge against one that has it, and
   the arbiter copies the incumbent's flag when it moves the bearer's default
-  ([ADR-0021](../../docs/adr/0021-uplink-probe.md)).
+  ([ADR-0021](../../docs/archive/adr/0021-uplink-probe.md)).
 * `arbiter.probe` is the default-path arbiter's own observation
-  ([ADR-0021](../../docs/adr/0021-uplink-probe.md)): one ICMP echo per
+  ([ADR-0021](../../docs/archive/adr/0021-uplink-probe.md)): one ICMP echo per
   `interval_ms` to the uplink route's gateway, bound to the uplink device,
   folded with `fail_threshold` losses to a demotion and `rise_threshold`
   answers to a promotion. The target is never declared here - it is the
@@ -156,8 +156,8 @@ The LAN side names the bridge's **member ports** (`eth0`, `ap-mld0`), not
 bridge would only shape what the box originates. v1 is aggregate per device -
 one class, no classifier - because the running kernel builds no `NET_CLS_*`;
 per-client limits need a kernel fragment and marks from `v5nft`. Owner page:
-[qos-shaping.md](../../docs/reference/qos-shaping.md), decision:
-[ADR-0031](../../docs/adr/0031-egress-shaping.md).
+[qos-shaping.md](../../docs/archive/reference/qos-shaping.md), decision:
+[ADR-0031](../../docs/archive/adr/0031-egress-shaping.md).
 
 ## v5.wan.v1
 
@@ -169,6 +169,6 @@ The active profile is published as an atomic plan file that v5netd consumes.
 **Not started by any boot script.** `v5wan` is built and shipped, and this
 document is the vocabulary it was designed around, but [ADR-0020](../../docs/adr/0020-default-path-arbitration.md)
 replaced the fwmark design with a policy file and one metric, and
-[ADR-0021](../../docs/adr/0021-uplink-probe.md) put the probe that row 28 needed
+[ADR-0021](../../docs/archive/adr/0021-uplink-probe.md) put the probe that row 28 needed
 inside `v5netd` instead. Nothing reads `wan.json` on the device today: it is a
 validated design, not a running component.

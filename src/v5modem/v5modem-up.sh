@@ -250,7 +250,7 @@ fi
 # arguments to V5's ones (V5_RPCD_ARGS, V5_MDFS_ARGS) without rebuilding
 # the image.
 # A role's default is its own, because the substitution protocol proves one
-# component at a time (docs/reference/substitution-protocol.md section 5). Both
+# component at a time (docs/archive/reference/substitution-protocol.md section 5). Both
 # roles are proved now: the RPC responder since round forty-seven, and the file
 # service since round sixty, whose third part - an in-situ boot that holds - is
 # one cold boot to md1:4, 2,602 requests with none failed, a modem trace

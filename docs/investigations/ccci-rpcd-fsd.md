@@ -128,7 +128,7 @@ The AMMS v3 DRDI control (`0x4014`) is part of the boot, not an extra: the
 modem asks the AP to copy pieces of the DRDI image into a 64 KiB shared window,
 and the copy must be byte for byte. `v5rpcd` implements it. A boot with an
 unknown component answers neither the RPC nor the file-service question, which
-is why [the substitution protocol](../reference/substitution-protocol.md)
+is why [the substitution protocol](../archive/reference/substitution-protocol.md)
 introduces one component at a time.
 
 ## Boot behaviour

@@ -76,7 +76,7 @@ own per-component notices.
 ## Design references
 
 The GUI reimplements GitHub Primer tokens and primitives
-([ADR-0057](docs/adr/0057-gui-primer-design-system.md)); no Primer code, icon
+([ADR-0057](docs/archive/adr/0057-gui-primer-design-system.md)); no Primer code, icon
 font or CDN asset is vendored. Primer is MIT.
 
 ## Trademarks

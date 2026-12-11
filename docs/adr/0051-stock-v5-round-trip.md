@@ -28,6 +28,8 @@
 > 3 and answers the question [ADR-0050](0050-dual-v5-ab-slots.md) left open:
 > how to leave V5.
 
+> V6 applicability: V6 decision pending - ADR-0061 settles the V6 install and return path that replaces the stock round trip.
+
 ## Context
 
 - **Two-slot layout** ([ADR-0050](0050-dual-v5-ab-slots.md)): slot A is `p25` + `p26`, slot B is `p38` + `p39`; `bootctrl` is 10 bytes at `p1` offset 2060. LK picks the slot by priority byte and rewrites `root=/dev/mmcblk0p24` to `p26` or `p39`, so stock boot images are identical across slots and slot B mounts `p39`. Preloader increments the slot's `TRY` on every boot and switches to the peer at 4.

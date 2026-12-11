@@ -1,6 +1,6 @@
 # ADR-0008: Stop the source-built MT7992 path for alpha.7
 
-Status: **superseded by [ADR-0010](../../adr/0010-attended-vendor-first.md) for the attended vendor-first window; originally accepted 2026-11-09 (Lead-signed P4.7 exception)**.
+Status: **superseded by [ADR-0010](0010-attended-vendor-first.md) for the attended vendor-first window; originally accepted 2026-11-09 (Lead-signed P4.7 exception)**.
 
 ## Context
 

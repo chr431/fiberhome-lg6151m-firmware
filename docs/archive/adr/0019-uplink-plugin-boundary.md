@@ -71,7 +71,7 @@ plan for `v5netd` to apply.** Concretely:
    accepted/rejected, reason - to the uplink log, and publishes
    `uplink.state` (`absent|ok|failed|rejected`) on the bus. The last login's
    *result* is a fact; its credential never is.
-7. **TTL/MAC rewriting stays where it is.** [The design](../../reference/ttl-mac-design.md)
+7. **TTL/MAC rewriting stays where it is.** [The design](../reference/ttl-mac-design.md)
    already makes it an nft model feature, and `v5nft` is the only nft writer;
    the plugin does not get to touch the firewall either.
 

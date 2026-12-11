@@ -42,7 +42,7 @@ Published on transition (logd.disk-style) so a pre-sync boot reads
 **unknown, not wrong**: `time.synced` `time.offset_ms` `time.source`
 `time.stratum` `time.epoch_ms`. The plane's row `time.sync`
 (`eq:1`, SEV3, dwell 120 s) is owned by
-[health-plane.md](health-plane.md).
+[health-plane.md](../archive/reference/health-plane.md).
 
 ## 4. What the first night measured (2026-11-17)
 
@@ -60,6 +60,6 @@ Published on transition (logd.disk-style) so a pre-sync boot reads
 - timezone: the box stores and speaks UTC (ledger, logs, facts); a local
   display timezone is a GUI question;
 - the modem's own clock (`+CCLK`, `ccci_cfg` timezone): open, small, see
-  the [audit](hardware-driver-gaps.md) modem tail;
+  the [audit](../archive/reference/hardware-driver-gaps.md) modem tail;
 - NTS/authentication: out of scope until the crypto backend question
   (WPA3 row) is settled.
