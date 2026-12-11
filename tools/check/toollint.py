@@ -49,10 +49,10 @@ def is_shell_script(path: Path) -> bool:
         return False
 
 
-def tracked_shell_files() -> list[Path]:
+def tracked_shell_files(tracked: list[str] | None = None) -> list[Path]:
     """Every tracked shell script, wherever it lives (audit W3: coverage is
     not a tools/ privilege - the update init and the boot scripts are shell)."""
-    files = [ROOT / name for name in tracked_files()]
+    files = [ROOT / name for name in (tracked_files() if tracked is None else tracked)]
     return sorted(p for p in files if is_shell_script(p))
 
 
@@ -147,7 +147,11 @@ def main() -> int:
         if not (ROOT / lib_rel).exists():
             errors.append(f"missing LIB_MODULES entry: {lib_rel}")
 
-    for rel in tracked_files():
+    tracked = tracked_files()
+    if not tracked:
+        errors.append("no tracked files: git ls-files gave nothing, "
+                      "so there is nothing here to judge")
+    for rel in tracked:
         if not rel.startswith("tools/"):
             continue
         p = Path(rel)
@@ -166,11 +170,12 @@ def main() -> int:
         else:
             errors.append("shellcheck not found: install it (CI does) or pass "
                           "--allow-no-shellcheck explicitly")
-    shell_files = tracked_shell_files()
+    shell_files = tracked_shell_files(tracked)
     checked: dict[Path, subprocess.CompletedProcess] = {}
-    if shellcheck is not None:
+    if shellcheck is not None and shell_files:
         # One shellcheck per script, in flight: run one after another they were
         # 3.1 s of every gate (2026-11-28), nearly all of it process start-up.
+        # An empty set has nothing to check, and a pool needs a worker.
         def check(path: Path) -> subprocess.CompletedProcess:
             return subprocess.run([shellcheck, "-S", "error", str(path)],
                                   capture_output=True, text=True)

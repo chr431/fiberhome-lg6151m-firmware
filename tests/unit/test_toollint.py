@@ -1,6 +1,6 @@
 """Host unit tests for tools/check/toollint.py.
 
-Three methods, one per shape of the gate's judgement, each carrying its
+Five methods, one per shape of the gate's judgement, each carrying its
 cases as subTest cases so a failure names what broke:
 
   * the shell classifier - a .sh suffix or a shell shebang is a script, a
@@ -10,12 +10,21 @@ cases as subTest cases so a failure names what broke:
     the scripts the audit named as outside the old coverage (W3: the gate
     once scanned a root that did not exist and stayed green over nothing);
   * the set -eu exemption - an entry names a real script and an owned
-    reason, and it is the only way out for a tools/ script.
+    reason, and it is the only way out for a tools/ script;
+  * set -eu detection and the experimental expiry - the two rules the gate
+    reads from a script's header and a tool's notes;
+  * the two empty sets - a tracked tree with no shell script has nothing to
+    lint and passes; a tree git cannot read has nothing to judge and is
+    refused under both modes (audit W3: the gate once stayed green over
+    nothing).
 
-The classifier builds its own files under mkdtemp; the other two judge the
-tree as committed, which is the join they guard.
+The classifier and the empty-set venue build their own files under mkdtemp;
+the rest judge the tree as committed, which is the join they guard.
 """
 import datetime as dt
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -90,6 +99,76 @@ class RepositoryCoverageTest(unittest.TestCase):
             self.assertTrue(toollint.validate_experimental_notes("issue=T1", today=today))
             self.assertTrue(toollint.validate_experimental_notes("issue=T1; expiry=2026-12-01", today=today))
             self.assertTrue(toollint.validate_experimental_notes("issue=T1; expiry=2027-03-01", today=today))
+
+
+def toollint_venue(root: Path, tracked: bool) -> Path:
+    """A gate venue: the tool, a TOOLS.tsv that registers it, and no shell
+    script. `tracked` puts the venue under git; without it git cannot tell."""
+    check = root / "tools" / "check"
+    check.mkdir(parents=True)
+    for name in ("toollint.py", "_common.py"):
+        shutil.copy2(ROOT / "tools" / "check" / name, check / name)
+    (root / "tools" / "TOOLS.tsv").write_text(
+        "\t".join(toollint.HEADER) + "\n"
+        "toollint\ttools/check/toollint.py\tThe gate itself\tactive\t"
+        "python3 tools/check/toollint.py\tmake check\tCI\t-\n"
+        "scratch\ttools/scratch.py\tA tool and no shell script\tactive\t"
+        "python3 tools/scratch.py\tmake check\tCI\t-\n",
+        encoding="utf-8")
+    (root / "tools" / "scratch.py").write_text(
+        "import argparse\n\nargparse.ArgumentParser().parse_args()\n",
+        encoding="utf-8")
+    # The internal helpers the gate requires to exist, none of them shell.
+    for lib_rel in sorted(toollint.LIB_MODULES):
+        (root / lib_rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / lib_rel).write_text("", encoding="utf-8")
+    # A shellcheck on PATH, so the empty set reaches the worker count.
+    bin_dir = root / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "shellcheck"
+    stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stub.chmod(0o755)
+    if tracked:
+        git = ["git", "-C", str(root)]
+        subprocess.run([*git, "init", "-q"], check=True, capture_output=True)
+        subprocess.run([*git, "add", "tools"], check=True, capture_output=True)
+        subprocess.run([*git, "-c", "user.email=t@example.invalid",
+                        "-c", "user.name=t", "commit", "-q", "-m", "venue"],
+                       check=True, capture_output=True)
+    return root
+
+
+def run_toollint(root: Path, *extra: str) -> subprocess.CompletedProcess:
+    """The gate as a process, with the venue's shellcheck on PATH."""
+    bin_dir = root / "bin"
+    env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    return subprocess.run(
+        [sys.executable, str(root / "tools" / "check" / "toollint.py"), *extra],
+        capture_output=True, text=True, env=env, cwd=root)
+
+
+class EmptyShellSetTest(unittest.TestCase):
+    def test_the_tracked_set_decides_between_a_pass_and_a_refusal(self):
+        """Two empty sets, two verdicts: a tracked tree with no shell script
+        has nothing to lint and passes without a worker pool; a tree git
+        cannot read has nothing to judge and is refused, under both modes."""
+        with self.subTest(case="a tracked tree with no shell script is a pass"):
+            with tempfile.TemporaryDirectory() as td:
+                venue = toollint_venue(Path(td), tracked=True)
+                proc = run_toollint(venue, "--strict")
+                self.assertEqual(proc.returncode, 0,
+                                 "toollint crashed over an empty shell set:\n"
+                                 f"{proc.stdout}{proc.stderr}")
+                self.assertIn("toollint: OK", proc.stdout)
+        for label, mode in (("default", ()), ("--strict", ("--strict",))):
+            with self.subTest(case="a tree git cannot read is refused under %s" % label):
+                with tempfile.TemporaryDirectory() as td:
+                    venue = toollint_venue(Path(td), tracked=False)
+                    proc = run_toollint(venue, *mode)
+                    self.assertNotEqual(proc.returncode, 0,
+                                        "toollint judged a tree it cannot read:\n"
+                                        f"{proc.stdout}{proc.stderr}")
+                    self.assertIn("no tracked files", proc.stdout)
 
 
 if __name__ == "__main__":
