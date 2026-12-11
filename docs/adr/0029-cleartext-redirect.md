@@ -1,5 +1,7 @@
 # ADR-0029: port 80 answers one redirect, and the dev transfer channel moves to SSH
 
+Status: **accepted 2026-11-19**
+
 > **Amends [ADR-0028](0028-gui-tls.md) decision 2** ("one port: 443, TLS only, no
 > cleartext fallback"). The *content* rule does not move: nothing but a status
 > line is ever served in clear.

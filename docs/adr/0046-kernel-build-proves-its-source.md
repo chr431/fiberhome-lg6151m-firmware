@@ -1,6 +1,6 @@
 # ADR-0046: a kernel build proves its source - the recipe is tracked, the tree is a cache, and every stage checks a content identity
 
-> **Proposed 2026-11-28; landed in part on 2026-11-29.** Eight decisions
+> Status: **proposed 2026-11-28**; landed in part on 2026-11-29. Eight decisions
 > were put to the Lead after that day's investigation and answered the same
 > day; they are marked *Lead, 2026-11-28* below. What is in the tree, what
 > it proved, and what is not landed yet is the status block of the

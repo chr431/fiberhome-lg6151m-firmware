@@ -1,5 +1,7 @@
 # ADR-0013: Wired Ethernet follows the vendor SGMII contract
 
+Status: **accepted 2026-11-11**
+
 ## Context
 
 Every earlier V5 DTB inherited the stock vendor DTB, which declares

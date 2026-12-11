@@ -1,5 +1,7 @@
 # ADR-0016: USB device mode is a point-to-point management link
 
+Status: **accepted 2026-11-16**
+
 ## Context
 
 The board has one USB-C receptacle behind a SuperSpeed mux and a port

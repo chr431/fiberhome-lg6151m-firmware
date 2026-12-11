@@ -1,5 +1,7 @@
 # ADR-0017: a budget with one owner, enforced at boot and at write time
 
+Status: **accepted 2026-11-16**
+
 ## Context
 
 On 2026-11-16 the `/data` partition reported **0 bytes available** to a normal

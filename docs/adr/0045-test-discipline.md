@@ -1,6 +1,6 @@
 # ADR-0045: the test discipline - one venue, four tiers, a budget, and ten rules
 
-> **Accepted 2026-11-28 by the Lead**, on four decisions put to them after
+> Status: **accepted 2026-11-28** by the Lead, on four decisions put to them after
 > the day's measurements: the tree stays where it is and `v5t` mirrors it
 > into WSL; the loop's budget is 20 s and the gate's 120 s; the real-time
 > contracts stay in the required gate behind a guard band; and a tool's host

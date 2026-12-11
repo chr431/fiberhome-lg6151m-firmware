@@ -1,5 +1,7 @@
 # ADR-0049: the modem's operator data is read from the vendor rootfs, read-only
 
+Status: **accepted 2026-11-30**
+
 > **Amended by [ADR-0050](0050-dual-v5-ab-slots.md) section 2 (2026-12-02).**
 > The tree is served from `/data/v5/firmware/vendor-md.sq` first, and the `p39`
 > bind in decision 2 is the fallback when that archive is absent. ADR-0003's

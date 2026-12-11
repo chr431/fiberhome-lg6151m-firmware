@@ -1,5 +1,7 @@
 # ADR-0012: Source-built WiFi and modem implementation boundary
 
+Status: **accepted 2026-11-09**
+
 ## Context
 
 ADR-0010 authorized a temporary attended vendor-first bring-up window.

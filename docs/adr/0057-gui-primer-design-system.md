@@ -1,6 +1,6 @@
 # ADR-0057: the gateway GUI follows GitHub Primer as an in-tree pure-CSS design system
 
-> **Accepted 2026-12-06 by the Lead** (chosen as Option A after reviewing
+> Status: **accepted 2026-12-06** by the Lead (chosen as Option A after reviewing
 > GitHub Primer, IBM Carbon, and shadcn/ui interactive prototypes).
 > Implementation is scheduled for `5.0.0-alpha.45` in staged pull requests.
 > The token table, component contracts, shell layout, and per-page migration

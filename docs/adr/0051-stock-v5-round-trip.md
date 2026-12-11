@@ -1,7 +1,7 @@
 # ADR-0051: Stock <-> V5 Round-Trip Tooling — What Each Direction Writes, Mandatory Backups, and How Stock Return Is Triggered
 
-> **Status: accepted by Lead on 2026-12-03; revised on 2026-12-08 for the public
-> repository.** The tooling is implemented and verified end-to-end on real
+> Status: **accepted 2026-12-03** by the Lead; revised on 2026-12-08 for the public
+> repository. The tooling is implemented and verified end-to-end on real
 > hardware (`V5 -> stock -> V5`, with slot A returning byte-for-byte identical to
 > pre-departure); measured timings are in
 > [round-trip](../runbooks/stock-v5-round-trip.md) ("Measured").

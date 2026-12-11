@@ -1,6 +1,6 @@
 # ADR-0056: every crash is named, the kernel ring is followed, and logs are kept by severity
 
-> **Accepted 2026-12-06 by the Lead.** Recorded retroactively after the logging
+> Status: **accepted 2026-12-06** by the Lead. Recorded retroactively after the logging
 > and crash-retention round landed (`a98bc5a`..`7d56bcb`) and was verified on
 > the box running `5.0.0-alpha.44.dev.5` (slot b). It amends
 > [ADR-0018](0018-health-plane.md) rules 4 and 7 for the `--intake` ledger

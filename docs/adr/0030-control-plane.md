@@ -1,5 +1,7 @@
 # ADR-0030 - one control plane: a document its owner already reads, proved by the owner
 
+Status: **accepted 2026-11-20**
+
 > **To be amended by [ADR-0054](0054-uplink-plugin-is-a-script-on-a-link.md)
 > and [ADR-0055](0055-address-controls-are-a-trial.md)** (accepted 2026-12-04,
 > not yet shipped): the `uplink` domain's document becomes `uplink.json`, with

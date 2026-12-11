@@ -1,5 +1,7 @@
 # ADR-0003: p39 and full-disk restore exception
 
+Status: **accepted 2026-11-08**
+
 > **Amended by [ADR-0050](0050-dual-v5-ab-slots.md) (accepted 2026-12-02).** The
 > normal write set is now the **inactive** slot's pair (`p38`/`p39` from A,
 > `p25`/`p26` from B) plus `p1[2060..2069]`, and both slots carry V5, so the

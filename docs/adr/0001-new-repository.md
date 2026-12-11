@@ -1,5 +1,7 @@
 # ADR-0001: New V5 repository
 
+Status: **accepted 2026-11-08**
+
 ## Context
 
 V5 replaces the V4 service model, network writer, deployment model, and documentation structure. Keeping V5 in the V4 repository would mix two architectures in one history, make review and bisect noisy, and force the V4 vercheck/deploy rules to gate V5 work.

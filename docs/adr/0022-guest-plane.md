@@ -1,6 +1,6 @@
 # ADR-0022: the guest plane is a second bridge, not a second firewall
 
-> **Accepted 2026-11-17 by the Lead** for matrix rows 29 (guest isolation) and
+> Status: **accepted 2026-11-17** by the Lead for matrix rows 29 (guest isolation) and
 > 41 (guest BSS). It replaces the "blocked on the missing switch" reason that
 > stood in both rows with a mechanism this board can actually run.
 

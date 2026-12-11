@@ -1,5 +1,7 @@
 # ADR-0027: the GUI credential is a password, with a published default and a forced first change
 
+Status: **accepted 2026-11-19**
+
 ## Context
 
 [ADR-0026](0026-gui-plane.md) decision 3 made the gateway GUI's credential a

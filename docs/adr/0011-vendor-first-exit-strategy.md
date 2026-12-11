@@ -1,5 +1,7 @@
 # ADR-0011: Vendor-first evidence to source-first exit strategy
 
+Status: **accepted 2026-11-09**
+
 ## Conclusion
 
 The attended window must produce both a functional vendor-first result and

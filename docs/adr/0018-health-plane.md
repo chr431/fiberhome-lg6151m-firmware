@@ -1,5 +1,7 @@
 # ADR-0018: one health plane - a registry of checks, four values, and bounded verbs
 
+Status: **accepted 2026-11-16**
+
 ## Context
 
 Three supervision roles exist and each already has an owner: `v5super` keeps

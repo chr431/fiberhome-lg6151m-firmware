@@ -1,6 +1,6 @@
 name	path	purpose	status	entrypoint	test	consumer	notes
 docindex	tools/check/docindex.py	Generate/validate docs/README catalog	active	python3 tools/check/docindex.py	make check	CI	docs index
-doccheck	tools/check/doccheck.py	Validate doc headings, no front matter, index coverage, budgets, and device claims	active	python3 tools/check/doccheck.py	make check	CI	docs discipline
+doccheck	tools/check/doccheck.py	Validate doc headings, no front matter, index coverage, budgets, device claims, and ADR status lines	active	python3 tools/check/doccheck.py	make check	CI	docs discipline
 capcheck	tools/check/capcheck.py	Check the three-way capability inventory against its join rules	active	python3 tools/check/capcheck.py	python3 -m unittest discover -s tests/unit -p 'test_capcheck.py'	make check	the table cannot outrun the checklist
 linkcheck	tools/check/linkcheck.py	Validate relative links and reject absolute/line refs	active	python3 tools/check/linkcheck.py	make check	CI	docs links
 webcheck	tools/check/webcheck.py	Gate the GUI bundle: no network URL, no DOM injection, size budget, and the locale catalogs in step	active	python3 tools/check/webcheck.py	python3 -m unittest discover -s tests/unit -p 'test_webcheck.py'	make check	ADR-0026; textContent-only, self-contained, <=256 KiB; one catalog per language, parity both ways

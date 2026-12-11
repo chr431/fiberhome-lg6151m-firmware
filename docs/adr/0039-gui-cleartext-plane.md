@@ -1,5 +1,7 @@
 # ADR-0039: the GUI plane is cleartext on br-lan, and TLS is the opt-in mode
 
+Status: **accepted 2026-11-22**
+
 > **Amends [ADR-0028](0028-gui-tls.md) decision 2** ("one port: 443, TLS only, no
 > cleartext fallback") **and [ADR-0029](0029-cleartext-redirect.md) decision 1**
 > (port 80 answers one redirect). Neither the TLS plane nor the redirect is

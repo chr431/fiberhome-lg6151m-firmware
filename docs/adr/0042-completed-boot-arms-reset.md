@@ -1,5 +1,7 @@
 # ADR-0042: a completed boot arms the kernel's own reset
 
+Status: **accepted 2026-11-25**
+
 ## Context
 
 On 2026-11-23 the box stopped answering management for two and a half

@@ -1,5 +1,7 @@
 # ADR-0048: the modem's configuration databases are mounted read-only at boot
 
+Status: **accepted 2026-11-30**
+
 ## Context
 
 MD1 keeps its operator and network configuration in two partitions of its
