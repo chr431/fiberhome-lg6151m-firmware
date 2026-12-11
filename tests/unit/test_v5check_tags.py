@@ -46,6 +46,29 @@ class TagStateTests(unittest.TestCase):
                          (False, False, False))
 
 
+class VersionShapeTests(unittest.TestCase):
+    """The major is judged only at a release: main carries V6, release/5.0 V5.
+
+    The default check runs on both branches, so it judges the shape; a release
+    cut from the V5 lineage must call itself 5.x.
+    """
+
+    def test_a_six_passes_the_default_check(self):
+        self.assertIsNone(v5check.version_problem("6.0.0-alpha.3"))
+
+    def test_a_six_is_refused_at_a_release(self):
+        problem = v5check.version_problem("6.0.0-alpha.3", release=True)
+        self.assertIn("not a 5.x", problem)
+
+    def test_a_five_passes_both(self):
+        self.assertIsNone(v5check.version_problem("5.0.0"))
+        self.assertIsNone(v5check.version_problem("5.0.0", release=True))
+
+    def test_a_malformed_version_is_refused_in_both(self):
+        self.assertIn("invalid semver", v5check.version_problem("6.0.0-alpha"))
+        self.assertIn("invalid semver", v5check.version_problem("v6.0.0", release=True))
+
+
 class TagSignatureTests(unittest.TestCase):
     """Charter 5.3 needs to see both signature shapes, and only one was read.
 
