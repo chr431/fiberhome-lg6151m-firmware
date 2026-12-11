@@ -23,7 +23,7 @@ Source-first replacement firmware for the **FiberHome LG6151M** 5G CPE (MediaTek
 | **5G / 4G cellular** | Vendor CCCI/MIPC, SMS, PLMN scan, PIN | Source-built stack (`B2=0`), data call, band/cell lock, SA/NSA; no PLMN scan, PIN write, or SMS send |
 | **Wi-Fi** | 2.4/5 GHz, 160 MHz, WPA3, EasyMesh | `mt7996e` + `hostapd` 2.12, 2.4/5 GHz, MLO, guest AP (WPA2-PSK + PMF; no WPA3-SAE or EasyMesh) |
 | **Routing & firewall** | `iptables`/HNAT, PPPoE, UPnP | `v5netd` + `nftables` offload, IPv6 RA/DHCPv6, multi-WAN failover/split, confined Lua uplink plugins, aggregate QoS; no PPPoE or UPnP |
-| **Web UI & access** | `nginx` + Vue2, password SSH, telnet, ADB, TR-069 | `v5webd` HTTPS-only + Primer SPA (EN/ZH), key-only SSH; no telnet, ADB, or TR-069/cloud |
+| **Web UI & access** | `nginx` + Vue2, password SSH, telnet, ADB, TR-069 | `v5webd` cleartext HTTP by default (TLS opt-in) + Primer SPA (EN/ZH), key-only SSH; no telnet, ADB, or TR-069/cloud |
 | **Hardware I/O** | LEDs, fan, RESET/POWER keys, USB-C | LEDs, thermal fan ladder, hardware WDT, RESET/POWER/WPS slot-switch keys, USB-C NCM/ECM LAN & OOB |
 | **Omitted by design** | VoIP/SIP, DDNS, VPN server, EasyMesh, cloud management | Intentionally excluded |
 
@@ -34,6 +34,7 @@ Full 104-row audited breakdown: [capability-inventory.md](docs/reference/capabil
 > **Hardware prerequisite (stock → V5)**: First-time installation from stock firmware — as well as disaster recovery if both slots fail to boot — requires opening the chassis and soldering a 4-pin header onto the internal UART pads (`3.3V` TTL, `921600 8N1`). See [docs/access.md](docs/access.md#hardware-prerequisite-uart-header) for the pad location, pinout, and wiring photo.
 
 - Once V5 is installed, routine OTA updates (`deploy.py`) and returning to stock (`v5trip.py to-stock`) require **no** serial connection.
+- Moving from V5 to **V6** (the next generation, developed on `main`) needs the serial console again: V6 is installed from the workstation through the serial drill ([drill.md](docs/runbooks/drill.md)).
 - V5 does **not** redistribute vendor firmware, bootloader/modem images, or per-device Wi-Fi calibration blobs.
 
 ## First-boot access
@@ -42,7 +43,7 @@ Connect your computer by Ethernet to the **lower 1G LAN port** on the back of th
 
 | Item | Default / Behavior |
 |---|---|
-| **Web UI** | `https://192.168.9.1/` (LAN `br-lan`; self-signed cert) · USB-C OOB `169.254.9.1` (`usb0`) |
+| **Web UI** | `http://192.168.9.1/` (LAN `br-lan`; cleartext by default, TLS opt-in) · USB-C OOB `169.254.9.1` (`usb0`) |
 | **Web UI initial password** | `v5gw-first` — you are required to change it on first sign-in (see [gui-access.md](docs/runbooks/gui-access.md)) |
 | **SSH** | `root@192.168.9.1`, key-only (no default password); stage your public key at `/data/v5/etc/authorized_keys` or add it in the Web UI |
 | **Default Wi-Fi SSID** | Main (2.4 / 5 GHz): `V5-WiFi` · Guest (2.4 GHz): `V5-WiFi-Guest` |

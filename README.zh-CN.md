@@ -23,7 +23,7 @@
 | **5G / 4G 蜂窝** | 原厂 CCCI/MIPC、短信、PLMN 搜网、PIN | 全自研控制/RPC/FS（`B2=0`），拨号、锁频/锁小区、SA/NSA；暂不支持 PLMN 搜网、写 PIN 与发短信 |
 | **Wi-Fi** | 2.4/5 GHz、160 MHz、WPA3、EasyMesh | `mt7996e` + `hostapd` 2.12，2.4/5 GHz、MLO、访客 AP（WPA2-PSK + PMF；无 WPA3-SAE 与 EasyMesh） |
 | **路由与防火墙** | `iptables`/HNAT、PPPoE、UPnP | `v5netd` + `nftables` 转发、IPv6 RA/DHCPv6、多 WAN 容灾/分流、沙箱化 Lua 上行认证插件、聚合 QoS；无 PPPoE 与 UPnP |
-| **Web 管理与接入** | `nginx` + Vue2、密码 SSH、telnet、ADB、TR-069 | `v5webd` 仅 HTTPS + Primer SPA（中/英）、仅公钥 SSH；无 telnet、ADB 与 TR-069/云控 |
+| **Web 管理与接入** | `nginx` + Vue2、密码 SSH、telnet、ADB、TR-069 | `v5webd` 默认明文 HTTP（TLS 可选）+ Primer SPA（中/英）、仅公钥 SSH；无 telnet、ADB 与 TR-069/云控 |
 | **硬件外设** | LED、风扇、RESET/POWER 按键、USB-C | LED、温控风扇阶梯调速、硬件看门狗、RESET/POWER/WPS 物理切槽键、USB-C NCM/ECM 网卡与 OOB |
 | **主动精简项** | VoIP/SIP、DDNS、VPN 服务端、EasyMesh、云管理 | 按架构设计主动移除 |
 
@@ -34,6 +34,7 @@
 > **硬件前置条件（原厂 → V5）**：从原厂固件首次刷入 V5（以及双槽均无法启动时的灾难恢复）需要拆机，并在主板背面预留的 UART 焊盘上焊接 4 针排针（`3.3V` TTL、`921600 8N1`）。焊盘位置、引脚定义与接线参考图请见 [docs/access.md](docs/access.md#hardware-prerequisite-uart-header)。
 
 - 刷入 V5 之后，日常 OTA 升级（`deploy.py`）与有线切回原厂（`v5trip.py to-stock`）**均不再需要连接串口**。
+- 从 V5 升级到 **V6**（下一代版本，在 `main` 上开发）需要再次使用串口：V6 由工作站通过串口 drill 安装（[drill.md](docs/runbooks/drill.md)）。
 - 本仓库**不分发**原厂固件、Bootloader/Modem 镜像或单机 Wi-Fi 校准数据。
 
 ## 首次接入
@@ -42,7 +43,7 @@
 
 | 项目 | 默认值 / 行为说明 |
 |---|---|
-| **Web 管理界面** | `https://192.168.9.1/`（LAN `br-lan`，自签名证书）· USB-C OOB `169.254.9.1`（`usb0`） |
+| **Web 管理界面** | `http://192.168.9.1/`（LAN `br-lan`，默认明文，TLS 可选）· USB-C OOB `169.254.9.1`（`usb0`） |
 | **Web UI 初始密码** | `v5gw-first` — 首次登录强制修改密码（详见 [gui-access.md](docs/runbooks/gui-access.md)） |
 | **SSH 接入** | `root@192.168.9.1`，仅公钥认证（无默认密码）；请将公钥写入 `/data/v5/etc/authorized_keys` 或在 Web UI 中配置 |
 | **默认 Wi-Fi SSID** | 主网络（2.4 / 5 GHz 合一）：`V5-WiFi` · 访客网络（2.4 GHz）：`V5-WiFi-Guest` |
