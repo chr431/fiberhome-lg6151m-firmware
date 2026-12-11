@@ -6,11 +6,17 @@ name: check
 # A new push to a pull request also retires its old run: 148 runs fell on
 # 2026-11-21, most of them superseded before they finished.
 #
+# `release/*` is in `push` because a merged V5 fix lands there and its pull
+# request ran on the head branch, so the frozen V5 line would otherwise never
+# be judged at its tip. A pull request's head is a short `fix/`/`docs/` branch
+# (charter 5.4), so no commit gets both a pull request run and a push run.
+#
 # Three CI jobs, owned by docs/reference/test-discipline.md (ADR-0045):
 #   docs       always - the document gates and every module with scope=docs
-#   check      make check - on anything that is not docs-only, and on main
+#   check      make check - on anything that is not docs-only, and on main or release/*
 #   contracts  the real-time contracts, their own required job, one rerun
-# The path filters shorten a pull request's wait; `main` is judged whole.
+# The path filters shorten a pull request's wait; `main` and `release/*` are
+# judged whole.
 # The `nightly` tier (all 5 modules require `_local/` or cross-build inputs
 # absent on hosted runners) runs on-demand on a local workstation (`v5t.py
 # nightly`), not on a GitHub Actions cron schedule.
@@ -26,7 +32,7 @@ name: check
 # is not a budget - it is a claim about the product - and keeps its guard band below.
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/*']
   pull_request:
   workflow_dispatch:
 

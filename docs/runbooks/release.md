@@ -65,8 +65,8 @@ without one.
 
 ## 4. The tag
 
-Merge the pull request (a merge commit, charter 5.4), then on `main` at that
-commit:
+Squash-merge the pull request (one commit on a linear history, charter 5.4),
+then on `main` at that commit:
 
 ```bash
 python3 tools/build/release.py --version <version> --tag-only
@@ -77,7 +77,7 @@ python3 tools/check/v5check.py --tag-audit
 
 `--tag-only` needs a clean tree, an existing manifest and its valid signature;
 it makes the annotated, SSH-signed tag with `manifest sha256 <digest>` in its
-message. The tag sits on `main`'s merge commit. Verify it with
+message. The tag sits on `main`'s squash commit. Verify it with
 `git -c gpg.ssh.allowedSignersFile=docs/reference/release_allowed_signers tag -v
 v<version>`.
 

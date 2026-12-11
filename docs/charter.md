@@ -15,7 +15,7 @@
 5. **Separate evidence from docs**: raw logs/images/large captures never enter `docs/`; `docs/` holds conclusions, methods, and pointers.
 6. **Automate first**: anything CI can enforce is enforced in CI, not written as "please remember".
 7. **Archive before deleting**: superseded or retired docs move to `docs/archive/`, never deleted silently.
-8. **Small, revertible steps**: short branches, small PRs, merge commits; each PR is independently revertible.
+8. **Small, revertible steps**: short branches, small PRs, one squash commit per PR on a linear history; each PR is independently revertible.
 
 ---
 
@@ -207,15 +207,15 @@ Hard-checked rules (`tools/check/toollint.py`):
 
 - Annotated SSH-signed tags (`v5.0.0-beta.1`, `v5.0.0-rc.1`, `v5.0.0`); tag message includes `manifest sha256 <digest>`.
 - `releases/<version>/` holds `manifest.json`, `manifest.json.sig`, `SHA256SUMS`, `sbom.spdx.json` only (binaries go to release attachments/local, never git).
-- Release workflow: freeze scope & update `CHANGELOG.md` -> `make check` / build / test / `sbom` -> cut `release.py` directory + PR -> merge commit -> `--tag-only` signed tag -> `v5check --release`.
+- Release workflow: freeze scope & update `CHANGELOG.md` -> `make check` / build / test / `sbom` -> cut `release.py` directory + PR -> squash commit -> `--tag-only` signed tag -> `v5check --release`.
 - An untagged build is a build, never a release.
 - Enforcement boundaries: pre-charter (`alpha.7`–`alpha.35`) and pre-manifest (`alpha.36`–`alpha.41`) rules apply to the private archive history; the public repository enforces full signed manifest + tag verification from `5.0.0-beta.1` onward ([ADR-0058](adr/0058-release-signing.md), [release.md](runbooks/release.md)).
 
 ### 5.4 Branching Model
 
-- `[GitHub repo setting]` `main` is protected; PRs only; **merge commits only** (reaffirmed 2026-12-03 from #214 onward).
+- `[GitHub repo setting]` `main` and `release/5.0` are protected; PRs only; **squash merge only on a linear history, no merge commits**.
 - Short-lived branches: `feat/`, `fix/`, `docs/`, `chore/`, `release/`.
-- `release/5.x` is for stabilization only; fixes cherry-pick from `main`.
+- `release/5.x` is for stabilization only. Fixes are developed on `release/5.0` itself; if `main` has the same defect, a separate forward-port PR is opened there and the two reference each other, and after the V5 freeze there is no automatic flow between `main` and `release/5.0` in either direction ([v5-maintenance](reference/v5-maintenance.md)).
 - Conventional-commit PR titles; one concern per PR; `CODEOWNERS` covers `docs/`, `tools/`, `VERSION`, `CHANGELOG.md`, `board/`, `configs/`.
 
 ### 5.5 Compatibility and Deprecation
@@ -228,18 +228,19 @@ Hard-checked rules (`tools/check/toollint.py`):
 
 ## 6. CI and Automation
 
-### 6.1 Required Checks (Every PR and Push to `main`)
+### 6.1 Required Checks (Every PR and Push to `main` or `release/*`)
 
-CI ([ci.yml](../.github/workflows/ci.yml)) runs on `pull_request`, `push` to `main`, and manual `workflow_dispatch` with three required jobs (`[GitHub repo setting]`):
+CI ([ci.yml](../.github/workflows/ci.yml)) runs on `pull_request`, `push` to `main` or `release/*`, and manual `workflow_dispatch` with three required jobs (`[GitHub repo setting]`):
 - `docs` (runs on every PR; docs-only PRs stop here): `docindex`, `doccheck`, `linkcheck`, `checklist`, `capcheck`, `v5check`, `toollint --strict`, `leak`, plus `scope=docs` unit tests.
-- `check` (`make check`, when not docs-only and on `main`): all 17 loop+gate checks (`docindex`, `doccheck`, `compile`, `capcheck`, `webcheck`, `toollint --strict`, `v5check`, `netwriter`, `storagecheck`, `healthcheck`, `keycheck`, `cvecheck`, `checklist`, `p1check`, `testlint`, `wheelcheck`, `hygiene`, `linkcheck`, `leak`) plus `unit` (`loop` + `gate` tiers).
-- `contracts` (when not docs-only and on `main`): real-time contracts (`python3 tools/test/v5t.py contracts`).
+- `check` (`make check`, when not docs-only and on `main` or `release/*`): all 17 loop+gate checks (`docindex`, `doccheck`, `compile`, `capcheck`, `webcheck`, `toollint --strict`, `v5check`, `netwriter`, `storagecheck`, `healthcheck`, `keycheck`, `cvecheck`, `checklist`, `p1check`, `testlint`, `wheelcheck`, `hygiene`, `linkcheck`, `leak`) plus `unit` (`loop` + `gate` tiers).
+- `contracts` (when not docs-only and on `main` or `release/*`): real-time contracts (`python3 tools/test/v5t.py contracts`).
 - Four test tiers ([test-discipline.md](reference/test-discipline.md), ADR-0045): `loop`, `gate` (`make check`), `contracts` (independent required job), and `nightly` (on-demand workstation tier; all 5 `nightly` modules require `_local/` or cross-toolchain inputs absent on hosted runners, so CI runs no cron schedule).
 - Single proving venue: Linux native filesystem + `toolchain.lock`-pinned Python (`python3 tools/test/v5t.py`).
 
 ### 6.2 Pre-Release and On-Demand Workstation Gates
 
 - Before every release ([release.md](runbooks/release.md)): `make check`, `make keycheck-strict`, `make sbom`, `make release-check`, `make cve-refresh` advisory review, and local `python3 tools/test/v5t.py nightly` (plus soak and rollback drill on hardware).
+- **Soak exception for a re-release (2026-12-12).** A re-release that differs from an already-soaked build only in its version identity may skip the 24 h soak, on the strength of a per-file comparison that shows the difference falls only in the version-identity files; the comparison and its result go in the release notes.
 
 ### 6.3 Makefile Entrypoints
 
@@ -303,7 +304,7 @@ Eight non-negotiable items:
 3. `VERSION` + `CHANGELOG.md` + `VERSIONS.tsv` + signed tag match 1:1;
 4. `sources.lock` / `firmware.lock` / `toolchain.lock`;
 5. PRs + required CI (`docs`, `check`, `contracts`);
-6. `CODEOWNERS` + short branches + merge commits;
+6. `CODEOWNERS` + short branches + squash merges on a linear history;
 7. `make check` (including `hygiene`) + pre-release `make keycheck-strict` + `make release-check`;
 8. Releases carry signed tag + signed `manifest.json` + `SHA256SUMS` + `sbom.spdx.json` + release notes.
 

@@ -76,7 +76,7 @@ owns a local workstation's device slot state.
 6. **No source trees in git** - fetched into `_local/`, pinned by
    [sources.lock](sources.lock).
 7. **No device writes from CI.** CI runs `make check` on every pull request and
-   on every push to `main`, and never touches a device.
+   on every push to `main` or `release/*`, and never touches a device.
 8. **One fact, one place**: one owning file per value or rule; every other
    mention links to it. Duplicated truth is a defect.
 9. **Raw evidence stays in `_local/evidence/`, conclusions go to `docs/`**:

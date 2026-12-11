@@ -11,6 +11,7 @@
 | V5.0.0-alpha.43 | LG6151M RP0103 | 6.18.44-v5 (`g26`) | v2 | the release of the `alpha.43.dev.13` image as built - built from `791ea9e` with a clean tree, carrying the plugin round's audit fixes (`c4f203d`), and checked on the device by its own audit; it reports `5.0.0-alpha.43.dev.13` |
 | V5.0.0-alpha.44 | LG6151M RP0103 | 6.18.44-v5 (`g26`) | v2 | the release of the `alpha.44.dev.5` image as built - built from `f01180a` with a clean tree, carrying the log plane and crash-retention round ([ADR-0056](docs/adr/0056-crash-retention-and-log-plane.md)), and checked on the device by its own audit; it reports `5.0.0-alpha.44.dev.5` |
 | V5.0.0-alpha.47 | LG6151M RP0103 | 6.18.44-v5 (`g26`) | v2 | pre-beta public repository baseline (`B2=0`, all functional `must` rows closed; `5.0.0-beta.1` preparation) |
+| V5.0.0 | LG6151M RP0103 | 6.18.44-v5 (`g26`) | v2 | the GA marker: tag `v5.0.0` on `1e2c560`, whose tree reports `5.0.0-beta.1`; the artifacts are `5.0.0-beta.1`'s ([why](docs/releases/v5.0.0.md)) |
 
 **Plugin API v2** replaces v1 as a MAJOR change
 ([ADR-0054](docs/adr/0054-uplink-plugin-is-a-script-on-a-link.md)):
