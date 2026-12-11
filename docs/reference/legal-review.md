@@ -209,7 +209,7 @@ implementation" and keep the narrower fact (no vendor source or binary copied);
 `git grep -i clean-room src` is empty.
 
 **GitHub Primer (P3-1).** The GUI is a pure-CSS reimplementation of Primer
-tokens and primitives ([ADR-0057](../adr/0057-gui-primer-design-system.md)); no
+tokens and primitives ([ADR-0057](../archive/adr/0057-gui-primer-design-system.md)); no
 `@primer/css` file, icon font or CDN asset is present, and the two SVGs in
 `index.html` are hand-drawn strokes, not Octicons. Primer is MIT; `NOTICE`
 records the attribution (P3-1 closed 2026-12-09).

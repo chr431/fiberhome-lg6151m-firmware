@@ -618,7 +618,7 @@ directory), `test_deploy` (the registry's image). `test_board_dts`'s
 
 | document | change |
 |---|---|
-| [p1-build.md](../runbooks/p1-build.md) | section 3 is the managed path - `prepare`, then `kernel_build.sh --gen` - and the base tree is no longer an input |
+| [p1-build.md](../archive/runbooks/p1-build.md) | section 3 is the managed path - `prepare`, then `kernel_build.sh --gen` - and the base tree is no longer an input |
 | [image-build.md](../runbooks/image-build.md) | `--gen` is the registry's label; the rule that modules come from the build that made the `Image` is T8's to enforce |
 | [build-environment.md](build-environment.md) | names the managed layout, not the V4 lab's directories |
 | [boot-image-signing.md](boot-image-signing.md) | the signer's tree is derived from the pinned tarball, and how to restore it when it is gone |

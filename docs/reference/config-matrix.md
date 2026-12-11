@@ -6,7 +6,7 @@
 |---|---|
 | Base | `configs/kernel/base-6.18.44.config` |
 | Network | nftables with the 6.18 family symbols (ARP, bridge, inet, netdev), NAT, bridge/VLAN, veth, WireGuard, PPPoE, the conntrack helpers and the qdisc/classifier/action set a gateway exposes |
-| Traffic control | HTB, fq_codel and CAKE/FQ/PIE/TBF/PRIO…, ingress qdisc + matchall, IFB - the aggregate shaping stage ([ADR-0031](../adr/0031-egress-shaping.md)) |
+| Traffic control | HTB, fq_codel and CAKE/FQ/PIE/TBF/PRIO…, ingress qdisc + matchall, IFB - the aggregate shaping stage ([ADR-0031](../archive/adr/0031-egress-shaping.md)) |
 | WiFi | mt76/mt7996e modules, with the rfkill core built in (`RFKILL_FULL=y`): the five `.ko` the image ships link against it, and a module the image does not ship cannot satisfy them (`module_closure.py`) |
 | Modem | CCCI/ECCCI/CCMNI |
 | USB | gadget/configfs, RNDIS/ECM/ACM/NCM |

@@ -4,12 +4,12 @@
 > auth flow, the freshness rule, the page inventory and the `web.*` facts - plus
 > the two rules the review asked for: how the GUI grows when the network layer
 > grows, and who decides a setting. It does **not** own the decision (that is
-> [ADR-0026](../adr/0026-gui-plane.md)), the socket measurement
+> [ADR-0026](../archive/adr/0026-gui-plane.md)), the socket measurement
 > ([port-surface.md](port-surface.md)) or the health rows
-> ([health-plane.md](health-plane.md)). The GitHub Primer
+> ([health-plane.md](../archive/reference/health-plane.md)). The GitHub Primer
 > frontend architecture (4-group sidebar, dark/light tokens, `ui.js` primitives)
-> is specified in [ADR-0057](../adr/0057-gui-primer-design-system.md) and
-> [gui-design-system.md](gui-design-system.md).
+> is specified in [ADR-0057](../archive/adr/0057-gui-primer-design-system.md) and
+> [gui-design-system.md](../archive/reference/gui-design-system.md).
 
 ## 1. The shape
 
@@ -20,9 +20,9 @@ mode decides the port as well as what the answers promise.
 
 | surface | who reaches it | what it says |
 |---|---|---|
-| TCP 80 on `br-lan` (dual-stack wildcard, **cleartext**) - the default | a browser on the LAN | the bundle, the API, `/healthz` ([ADR-0039](../adr/0039-gui-cleartext-plane.md)) |
-| TCP 443 on `br-lan` (**TLS 1.2+ only**) - `--tls on` | a browser on the LAN | the same surface; every answer carries HSTS and the cookie is `Secure` ([ADR-0028](../adr/0028-gui-tls.md)) |
-| TCP 80, in `--tls on` | a browser that typed the address | `308` to the TLS URL - or `405`/`421`/`400`; never a body ([ADR-0029](../adr/0029-cleartext-redirect.md)) |
+| TCP 80 on `br-lan` (dual-stack wildcard, **cleartext**) - the default | a browser on the LAN | the bundle, the API, `/healthz` ([ADR-0039](../archive/adr/0039-gui-cleartext-plane.md)) |
+| TCP 443 on `br-lan` (**TLS 1.2+ only**) - `--tls on` | a browser on the LAN | the same surface; every answer carries HSTS and the cookie is `Secure` ([ADR-0028](../archive/adr/0028-gui-tls.md)) |
+| TCP 80, in `--tls on` | a browser that typed the address | `308` to the TLS URL - or `405`/`421`/`400`; never a body ([ADR-0029](../archive/adr/0029-cleartext-redirect.md)) |
 | `/run/v5/webd.sock` | the supervisor's probe, `v5ctl`, an operator on the box | `PING`, `STATUS` (`v5.webd.status.v1`, which reports `transport`, `tls` and the fingerprint), `QUIT` |
 
 The nftables input chain admits 80 and 443 on `br-lan` only, so the guest bridge
@@ -34,7 +34,7 @@ whichever mode is running, because `web.transport=http` (or `web.redirect=1`)
 says the GUI owns it.
 
 **Cleartext is the default, deliberately.**
-[ADR-0039](../adr/0039-gui-cleartext-plane.md) took that decision on the
+[ADR-0039](../archive/adr/0039-gui-cleartext-plane.md) took that decision on the
 operator's explicit acceptance: a self-signed certificate cannot be verified by
 any client, so its first visit is a browser warning, and products that scan HTTPS
 block the page outright rather than let an unverifiable chain through - a
@@ -84,7 +84,7 @@ base-uri 'none'`.
 
 One account, `admin`, and one credential: a PBKDF2 record at
 `/data/v5/secrets/gui.passwd` (0600).
-[ADR-0027](../adr/0027-gui-password.md) replaced the provisioned token that
+[ADR-0027](../archive/adr/0027-gui-password.md) replaced the provisioned token that
 ADR-0026 shipped; a token was a copy-paste chore at every sign-in and a password
 is what an operator expects from a gateway.
 
@@ -161,7 +161,7 @@ forgetting the password costs one SSH command rather than a reflash.
 
 **Known and accepted:** (a) in the default mode the plane is cleartext on
 `br-lan`, so a host there can read the password crossing the wire and replay the
-cookie until it expires ([ADR-0039](../adr/0039-gui-cleartext-plane.md)) -
+cookie until it expires ([ADR-0039](../archive/adr/0039-gui-cleartext-plane.md)) -
 accepted against the alternative of a self-signed certificate that the LAN's
 security software refuses; (b) started with `--tls on` the certificate is
 self-signed, so the first visit is a browser warning and trust is established
@@ -172,8 +172,8 @@ signed in to. The mitigations are scope (the listener is `br-lan` only, and the
 guest bridge and WAN are not admitted), the whole middleware above the transport
 (§3), a pending session that can read nothing, a default that dies on the first
 write, and - for (a) - a line on the sign-in form that says the transport is
-cleartext. (b) is [ADR-0028](../adr/0028-gui-tls.md); (c) is
-[ADR-0027](../adr/0027-gui-password.md).
+cleartext. (b) is [ADR-0028](../archive/adr/0028-gui-tls.md); (c) is
+[ADR-0027](../archive/adr/0027-gui-password.md).
 
 ## 4. Freshness, and why nothing is ever green by accident
 
@@ -206,10 +206,10 @@ sessions must not turn the ledger into a write amplifier).
 | `GET /api/v1/doc?src=&verb=` | one producer document, raw | session |
 | `GET /api/v1/net` | v5netd `STATUS` + `DUMP` | session |
 | `GET /api/v1/dhcp` | pools + leases | session |
-| `GET /api/v1/traffic?range=&by=` | the statistics reader's query: hourly buckets for a week or a month, by egress or by device ([traffic-stats](traffic-stats.md)) | session |
+| `GET /api/v1/traffic?range=&by=` | the statistics reader's query: hourly buckets for a week or a month, by egress or by device ([traffic-stats](../archive/reference/traffic-stats.md)) | session |
 | `GET /api/v1/forwards` | the portmap overlay + whether it is editable | session |
 | `POST /api/v1/forwards` | replace the overlay: v5nft judges it, then applies it (the `ports` domain of the control plane) | session + CSRF |
-| `GET /api/v1/control`, `GET/POST/DELETE /api/v1/control/<domain>` | the control plane: list, view, apply, back-to-default - five domains, one protocol ([control-plane.md](control-plane.md), [ADR-0030](../adr/0030-control-plane.md)) | session (+ CSRF to write) |
+| `GET /api/v1/control`, `GET/POST/DELETE /api/v1/control/<domain>` | the control plane: list, view, apply, back-to-default - five domains, one protocol ([control-plane.md](control-plane.md), [ADR-0030](../archive/adr/0030-control-plane.md)) | session (+ CSRF to write) |
 | `POST /api/v1/system/reboot` | 202, then the poll loop reboots | session + CSRF |
 | `GET /api/v1/sms` | list stored SMS messages via `v5modemd sms list` (MIPC `0x0607`, PDU mode; the text-mode reader behind it; a deferred job, ADR-0034) | session |
 | `POST /api/v1/sms/send` | send one SMS via `v5modemd sms send`: `AT+CMGS` in PDU mode with the PDU of one message (160 GSM 7-bit septets or 70 UCS2 characters; a longer text is refused before anything is sent), `AT+EMGS` only when the modem refuses it; the answer's `ok` is the contract, `via` says which went ([ADR-0047](../adr/0047-modem-ims-netagent.md) item 6) | session + CSRF |
@@ -276,8 +276,8 @@ document ("the device wins"), and the source. Rules:
 
 ### 8.1 The pages
 
-Four groups in the persistent sidebar navigation ([ADR-0057](../adr/0057-gui-primer-design-system.md),
-[gui-design-system.md](gui-design-system.md)):
+Four groups in the persistent sidebar navigation ([ADR-0057](../archive/adr/0057-gui-primer-design-system.md),
+[gui-design-system.md](../archive/reference/gui-design-system.md)):
 
 | group | page | what it is for |
 |---|---|---|
@@ -377,7 +377,7 @@ would be a different fact from the one the box wrote.
 every 5 s so an idle healthy box is not stale), `web.sessions`,
 `web.auth_failures`, `web.render_age_ms`, `web.version`, `web.transport`
 (`http` | `https` | `none` while nothing is bound - the fact every reader of the
-mode uses, [ADR-0039](../adr/0039-gui-cleartext-plane.md)), `web.tls` (1/0),
+mode uses, [ADR-0039](../archive/adr/0039-gui-cleartext-plane.md)), `web.tls` (1/0),
 `web.tls_fingerprint` (`SHA256:…`, the string a browser shows, for comparison),
 `web.must_change`
 (1 while the image default still signs in - a *fact*, never a health failure: a

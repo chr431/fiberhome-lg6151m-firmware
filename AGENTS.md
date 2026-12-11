@@ -70,7 +70,7 @@ owns a local workstation's device slot state.
    [leak_check](tools/check/leak_check.py) + [keycheck](tools/check/keycheck.py)
    gate tracked *and* untracked files. A **published default** is not a
    credential - the GUI's image default is defined once in `src/v5webd/cred.c`
-   and dies at the first sign-in ([ADR-0027](docs/adr/0027-gui-password.md)).
+   and dies at the first sign-in ([ADR-0027](docs/archive/adr/0027-gui-password.md)).
 5. **No vendor binary, firmware or EEPROM in git** - names, sizes and SHA-256 in
    [firmware.lock](firmware.lock).
 6. **No source trees in git** - fetched into `_local/`, pinned by
@@ -175,7 +175,7 @@ rule and its ten kin: [test-discipline.md](docs/reference/test-discipline.md).
 **A replacement is proved, not demonstrated**: one new component at a time
 against a proved baseline, with a static contract, a reproduced reference trace
 and an in-situ boot that keeps holding
-([substitution-protocol](docs/reference/substitution-protocol.md)); the second
+([substitution-protocol](docs/archive/reference/substitution-protocol.md)); the second
 replacement may not ride on an unproved first one.
 
 ## 8. First 15 minutes

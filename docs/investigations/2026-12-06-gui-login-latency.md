@@ -44,7 +44,7 @@ those timings, not from a captured trace (open item 3).
 ### 1. The server: 1.45 s, and none of it is I/O
 
 - The record on the box is `"algo":"pbkdf2-hmac-sha256","iterations":100000`
-  ([ADR-0027](../adr/0027-gui-password.md), [cred.h](../../src/v5webd/cred.h#L31-L35)).
+  ([ADR-0027](../archive/adr/0027-gui-password.md), [cred.h](../../src/v5webd/cred.h#L31-L35)).
 - `POST /api/v1/session` measured `real 1.45` s on the box. The path is short:
   [api_login](../../src/v5webd/web_core.c#L1106-L1159) parses a 96-byte JSON
   body, [v5web_login](../../src/v5webd/web_core.c#L613-L663) checks the throttle,
@@ -120,7 +120,7 @@ those timings, not from a captured trace (open item 3).
 
 | candidate | evidence it is not the cause |
 |---|---|
-| TLS handshake | the default transport is cleartext ([ADR-0039](../adr/0039-gui-cleartext-plane.md)); the 1.45 s was measured over loopback HTTP |
+| TLS handshake | the default transport is cleartext ([ADR-0039](../archive/adr/0039-gui-cleartext-plane.md)); the 1.45 s was measured over loopback HTTP |
 | the snapshot fetch | a same-session snapshot answers in ~30 ms ([gui-plane.md section 3](../reference/gui-plane.md#L154)) |
 | the page render | `mountRoute` builds local DOM from the snapshot already in hand |
 | the record read | one `stat`, and only on the two auth routes |
@@ -262,11 +262,11 @@ iteration count or the throttle.
 
 ### Docs that move with the fix (same PR)
 
-- [ADR-0027](../adr/0027-gui-password.md) decision 1 says the KDF is in-tree
+- [ADR-0027](../archive/adr/0027-gui-password.md) decision 1 says the KDF is in-tree
   "because the image pins no crypto library". That stopped being true when
   ADR-0028 put OpenSSL in `v5webd`; add an amendment note in the same shape as
   the 2026-11-21 one
-  ([ADR-0027:84-89](../adr/0027-gui-password.md#L84-L89)): the KDF now comes from
+  ([ADR-0027:84-89](../archive/adr/0027-gui-password.md#L84-L89)): the KDF now comes from
   the pinned library, the record and the count do not change, the in-tree
   primitive is retired, and the known-answer tests pin the deployed path.
 - [gui-plane.md section 3](../reference/gui-plane.md#L151-L160) owns the cost

@@ -1,6 +1,6 @@
 # The first application through ADR-0024's five rules: urngd
 
-> [ADR-0024](../adr/0024-openwrt-package-source.md) admitted OpenWrt as a
+> [ADR-0024](../archive/adr/0024-openwrt-package-source.md) admitted OpenWrt as a
 > package and library *source*. `alpha.29` shipped the plane - the musl
 > runtime, libubox/libubus/libuci and a supervised `ubusd` - which proves the
 > libraries. It did not prove the **admission path**: that a program can enter
@@ -144,7 +144,7 @@ The release built on these two (the same content, prod profile, from `7f45ffc`)
 booted 29/29 at 561 s and its own numbers are
 the release note (pre-beta archive)'s. The mechanics - lock,
 pre-state, the flash - are
-[the plane drill runbook](../runbooks/openwrt-plane-drill.md)'s; only the
+[the plane drill runbook](../archive/runbooks/openwrt-plane-drill.md)'s; only the
 acceptance lines differ. Evidence:
 (local workstation capture) and
 (local workstation capture).

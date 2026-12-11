@@ -90,7 +90,7 @@ one-shot and the resident half is a service:
 `S35lan` owns the AP, DHCP and the nftables transaction. Its bridge lines were
 written for a boot that had no writer; the section below is what happened to
 them in the same change - promoting a writer is a matrix experiment, one
-domain at a time ([substitution protocol](../reference/substitution-protocol.md)).
+domain at a time ([substitution protocol](../archive/reference/substitution-protocol.md)).
 
 ## S35lan becomes the check, not a second writer
 

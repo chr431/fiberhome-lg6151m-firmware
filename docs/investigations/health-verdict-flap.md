@@ -5,7 +5,7 @@
 > real fault and then went quiet about it - stuck in `unknown`, writing no
 > row - and the front panel reddened on a box that was passing traffic. The
 > contract is
-> [health-plane.md](../reference/health-plane.md)'s; this page records what
+> [health-plane.md](../archive/reference/health-plane.md)'s; this page records what
 > was wrong, what was changed, and what is still open.
 
 ## 1. The flap (health plane)

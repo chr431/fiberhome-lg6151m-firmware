@@ -2,8 +2,8 @@
 
 > Owner of the *procedure*. The contract is
 > [gui-plane.md](../reference/gui-plane.md), the decisions
-> [ADR-0027](../adr/0027-gui-password.md) (password) and
-> [ADR-0026](../adr/0026-gui-plane.md) (the plane). Nothing here writes a
+> [ADR-0027](../archive/adr/0027-gui-password.md) (password) and
+> [ADR-0026](../archive/adr/0026-gui-plane.md) (the plane). Nothing here writes a
 > partition.
 
 ## 1. First sign-in
@@ -23,25 +23,25 @@ password: **it serves no device fact until you set one.** Pick 10 to 128
 characters; the default and a short refusal list are rejected.
 
 That is the default plane and it is **cleartext**
-([ADR-0039](../adr/0039-gui-cleartext-plane.md)): the password crosses the LAN
+([ADR-0039](../archive/adr/0039-gui-cleartext-plane.md)): the password crosses the LAN
 unencrypted and the session cookie can be replayed from it. The operator
 accepted that in exchange for a page no client's security software intercepts;
 the sign-in form says so while it collects the password, and SSH (section 2) is
 the encrypted way in.
 
 > **Type the address.** A bare `192.168.9.1` now serves the page itself: since
-> [ADR-0039](../adr/0039-gui-cleartext-plane.md) the default plane is cleartext
+> [ADR-0039](../archive/adr/0039-gui-cleartext-plane.md) the default plane is cleartext
 > HTTP on 80, which is the port a browser picks when no scheme is typed. A
 > **refused** connection means the plane is not serving at all - no credential
 > record binds no port - so read `web.state` before blaming the browser.
 >
 > Started with `--tls on`, the box is a TLS plane on 443 with a `308` on 80
-> ([ADR-0029](../adr/0029-cleartext-redirect.md)) instead, and then the address
+> ([ADR-0029](../archive/adr/0029-cleartext-redirect.md)) instead, and then the address
 > must be typed as `https://` or reached through that redirect: HSTS never
 > applies to an address literal (RFC 6797 section 8.1.1).
 
 **Only the `--tls on` mode has a certificate at all.** There it is minted on the
-box ([ADR-0028](../adr/0028-gui-tls.md)), so the first visit is a browser
+box ([ADR-0028](../archive/adr/0028-gui-tls.md)), so the first visit is a browser
 warning, and the fingerprint is the whole trust decision - the box prints it at
 start and publishes it as a fact (`web.transport` reads `http`, `web.tls` reads
 0 and `web.tls_fingerprint` reads `-` on the default plane, because nothing was
@@ -170,7 +170,7 @@ survives a daemon restart and a firewall repair.
 
 - **DMZ is deliberately not on the page.** It is one catch-all
   (`"dmz":{"to_host":"..."}`) and an SSH action; see
-  [port-forwards.md](../reference/port-forwards.md).
+  [port-forwards.md](../archive/reference/port-forwards.md).
 - Reachability from outside is the carrier's half: the uplink is a private
   address behind the venue's NAT, so a forward is proved from the LAN side.
 
@@ -181,11 +181,11 @@ back, and the page shows that answer. An aggregate limit is **one queue on the
 path** (the device carrying the default route, plus `ifb0` for download), not
 one per port; the table under the form is the daemon's own
 `/run/v5/qos.json`. The document and the CLI are
-[qos-shaping.md](../reference/qos-shaping.md).
+[qos-shaping.md](../archive/reference/qos-shaping.md).
 
 ## 7. Port 80 answers one redirect, and bulk moves go over SSH
 
-Since [ADR-0029](../adr/0029-cleartext-redirect.md) port 80 carries one status
+Since [ADR-0029](../archive/adr/0029-cleartext-redirect.md) port 80 carries one status
 line and nothing else: a `308` to the same URL over TLS (a foreign `Host` is
 421, a method other than GET/HEAD is 405, and no body is ever sent). That is what
 makes a typed address work. It binds only while 443 does.

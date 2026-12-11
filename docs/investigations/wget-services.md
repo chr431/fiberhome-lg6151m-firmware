@@ -93,7 +93,7 @@ Evidence: (local workstation capture).
    the fragment asks for); drop `CONFIG_FEATURE_WGET_OPENSSL` (no binary,
    but the internal TLS validates no certificate - a security decision, so
    an ADR); or drop HTTPS too and have wget refuse https explicitly.
-   **Decided 2026-11-23, shipped 2026-11-24.** [ADR-0040](../adr/0040-wget-https.md)
+   **Decided 2026-11-23, shipped 2026-11-24.** [ADR-0040](../archive/adr/0040-wget-https.md)
    records it - the app from the pinned build (7,471,304 B), the shipped
    bundle as the default store, and BusyBox's own
    `-verify_return_error`/`-verify_hostname` as the enforcement. On

@@ -12,8 +12,8 @@
 > the inventory and the checklist win, and this table keeps its value as the
 > frozen baseline.
 >
-> V4 facts come only from [the baseline snapshot](baseline-v4.md),
-> [the binary inventory](binary-inventory.md) and [the config matrix](config-matrix.md).
+> V4 facts come only from [the baseline snapshot](../archive/reference/baseline-v4.md),
+> [the binary inventory](../archive/reference/binary-inventory.md) and [the config matrix](config-matrix.md).
 > V5 facts come only from the night-window investigations linked below. Nothing
 > here claims M6 completion: `must` coverage is not yet 100% and weighted
 > should/nice is not yet >=90%. Alpha.7 freezes the 72-row inventory with
@@ -36,7 +36,7 @@
 > since the alpha.7 freeze: they are V5 *extension* capabilities with no
 > vendor counterpart (the vendor firmware runs no OpenWrt applications
 > either), added by Lead direction under
-> [ADR-0024](../adr/0024-openwrt-package-source.md) and were signed at the
+> [ADR-0024](../archive/adr/0024-openwrt-package-source.md) and were signed at the
 > v5.0.0-alpha.29 release review (2026-11-18). Rows 1..72 are untouched.
 
 > **Inventory extension 2026-12-03.** Row 75 is the second addition since the

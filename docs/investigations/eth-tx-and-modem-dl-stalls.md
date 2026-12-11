@@ -365,5 +365,5 @@ produced three stalls before.
 **Still open**: the loss itself, as 4.4 says; the first occurrence of
 2026-11-28, whose first minutes are not on record; and the mid-run
 carrier loss of row 18 in
-[hardware-driver-gaps](../reference/hardware-driver-gaps.md), which is a
+[hardware-driver-gaps](../archive/reference/hardware-driver-gaps.md), which is a
 different failure.

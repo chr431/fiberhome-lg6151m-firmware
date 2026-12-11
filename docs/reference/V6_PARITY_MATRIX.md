@@ -47,7 +47,7 @@ tracked evidence pointer and no V6 code is on `main`; `todo`, `blocked` and
 
 **Rulings that already settle rows.** The V5 to V6 installation is the serial
 drill only, with no bridge release (rows 4 and 72). LuCI is plain HTTP on port
-80 by default, as V5's [ADR-0039](../adr/0039-gui-cleartext-plane.md) decided;
+80 by default, as V5's [ADR-0039](../archive/adr/0039-gui-cleartext-plane.md) decided;
 forced HTTPS only when a browser-trusted certificate that verifies against the
 image's trust store and covers the device's name is installed; the first boot
 forces a root password; SSH is key-only (rows 63 and 67). No `v5` identifier

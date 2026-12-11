@@ -7,7 +7,7 @@
 >
 > This page does not repeat material that already has an owner elsewhere:
 > partition geometry is [gpt-layout.tsv](gpt-layout.tsv), the V4 baseline hashes
-> are [baseline-v4.md](baseline-v4.md), the raw-shell procedure is
+> are [baseline-v4.md](../archive/reference/baseline-v4.md), the raw-shell procedure is
 > [lk-raw-shell.md](../runbooks/lk-raw-shell.md), the vendor modem chain is
 > [p5-modem.md](../investigations/p5-modem.md), and the bootctl writer is
 > [lk-bootctrl.md](../runbooks/lk-bootctrl.md).
@@ -283,5 +283,5 @@ uplink is not a bridge member.
 ## 8. Provenance
 
 The facts above were read out of the V4 workspace on 2026-11-10; see
-[v4-migration.md](v4-migration.md) for the file-level mapping and for what was
+[v4-migration.md](../archive/reference/v4-migration.md) for the file-level mapping and for what was
 deliberately left behind.

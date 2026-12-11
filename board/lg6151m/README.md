@@ -53,4 +53,4 @@ consequences worth knowing:
 
 The partition layout is [flash-state.tsv](../../flash-state.tsv)'s subject; the
 GPIO, LED and fan mapping lives in the DTS itself and in
-[hardware-driver-gaps.md](../../docs/reference/hardware-driver-gaps.md).
+[hardware-driver-gaps.md](../../docs/archive/reference/hardware-driver-gaps.md).

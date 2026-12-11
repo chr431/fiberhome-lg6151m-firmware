@@ -21,7 +21,7 @@ to the checklist itself - the set being judged must equal the set that exists.
 
 The inventory grew twice: rows 73/74 (the OpenWrt source-plane extension
 capabilities, with no vendor counterpart) were added on 2026-11-18 by Lead
-direction under [ADR-0024](../adr/0024-openwrt-package-source.md) and were
+direction under [ADR-0024](../archive/adr/0024-openwrt-package-source.md) and were
 signed at the v5.0.0-alpha.29 release review (2026-11-18); row 75 (the
 stock ↔ V5 round-trip tools, again with no vendor counterpart) was added on
 2026-12-03 by Lead direction under

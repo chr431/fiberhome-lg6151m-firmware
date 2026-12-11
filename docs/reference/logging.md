@@ -11,10 +11,10 @@ This page is the owner of the log **format, channels, rotation, retention,
 spooling and query surface**. The service boundary stays in
 [architecture.md](../architecture.md); the storage cap is
 [storage-budget.md](storage-budget.md); the health rows are
-[health-plane.md](health-plane.md). The architectural decisions for crash
+[health-plane.md](../archive/reference/health-plane.md). The architectural decisions for crash
 naming, kernel-ring following, severity-split retention, shutdown
 classification and ledger intake live in
-[ADR-0056](../adr/0056-crash-retention-and-log-plane.md); the original choice to
+[ADR-0056](../archive/adr/0056-crash-retention-and-log-plane.md); the original choice to
 ship a source-built sink instead of syslog is
 [capability inventory](../reference/capability-inventory.md) row 19 and
 [p2-service-plane](../investigations/p2-service-plane.md) c15.
@@ -37,7 +37,7 @@ ship a source-built sink instead of syslog is
 | `/data/v5/logs/v5disk.log` | `v5disk` | journal text | 256 KiB | by size | `v5disk status` |
 | `/run/v5/incidents.intake` | `v5super`, `v5logd`, S05 | one line per crash: six tab-separated fields | drained by `v5health` each cycle | until read | nobody: it is a hand-over |
 | `incidents.tsv`, `lag_audit.tsv`, `control.tsv`, `state_events.tsv` | `v5health`/`v5webd`/`v5state` | TSV | owned by their writers | SEV1 90 d / SEV2 30 d / SEV3 7 d | `v5ctl health`, GUI |
-| `incidents.tsv.snapshot-*` | `v5health` | text | six at most, 32 KiB each: the D-state tasks with their stacks and the kernel ring's tail, written when a SEV1/SEV2 row goes down ([health-plane.md](health-plane.md)) | by count | an operator, after a wedge |
+| `incidents.tsv.snapshot-*` | `v5health` | text | six at most, 32 KiB each: the D-state tasks with their stacks and the kernel ring's tail, written when a SEV1/SEV2 row goes down ([health-plane.md](../archive/reference/health-plane.md)) | by count | an operator, after a wedge |
 
 A file the sink writes before the clock is stepped carries a 1970 stamp and
 a 1970 mtime. Inside the `logs` class that made it older than every real-time
@@ -60,7 +60,7 @@ per boot, of the boot that just ended.
 **A record is saved once, and released.** The copy is verified by content
 (`cmp` against every archived copy of that slot), then the record is removed
 from the kernel zone: the next boot finds only what is new, so the panic
-budget ([health-plane.md](health-plane.md)) counts a panic once. Measured on
+budget ([health-plane.md](../archive/reference/health-plane.md)) counts a panic once. Measured on
 the box on 2026-12-02, the other way round: the storage pass had deleted the
 archived copies while the records stayed in ramoops, every boot re-copied them
 as new panics, and the budget's counter was itself in the trimmable class - so
@@ -121,7 +121,7 @@ up blocks otherwise - and polled.
   2026-12-06 it did, and every kept line was written twice). The file is in
   the `dmesg` storage class, not the `logs` class the boot pass trims.
 - **The ledger hears of it:** one row a minute for a signature, however many
-  follow (`SEV1 system kernel.oops`, [health-plane.md](health-plane.md)).
+  follow (`SEV1 system kernel.oops`, [health-plane.md](../archive/reference/health-plane.md)).
 
 Not guaranteed: a sink that dies inside a capture window loses the rest of
 that window; a sink that dies between the lines of one multi-line record may
@@ -249,7 +249,7 @@ lines over one connection; its `OK stream` is the one acknowledgement.
   in `V5 STATS` but not a
   second fact, and there is no loss row: the table's headroom is a reviewed
   budget. Read the fact from `state.json`/the GUI; `logd.disk` is the only
-  sink row ([health-plane](health-plane.md)).
+  sink row ([health-plane](../archive/reference/health-plane.md)).
 - `V5 STATS` returns `lines, bytes, rotations, dropped, alerts, bad_writes,
   alert_latency_ms, truncated, ingested, important, kmsg, kmsg_ctx,
   kmsg_skipped, kmsg_suppressed, kmsg_overrun, critical, expired,

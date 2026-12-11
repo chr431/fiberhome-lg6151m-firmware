@@ -86,7 +86,7 @@ v5slot status --hashes
 
 - **Why not `deploy.py`**: after hop 1 the floor equals `43.dev.2`, and `deploy.py` refuses versions `<= floor` ([TOOLS.tsv](../../tools/TOOLS.tsv)).
 - **`v5slot write-inactive` ignores version**: it checks no active trial, target unmounted, source SHA-256 match, boot `ANDROID!` + `cert1`, and rootfs four-fold gate.
-- **`vendor-md.sq` must land before slot B**: otherwise `v5modem-up.sh` falls back to mounting `p39`, which would then be V5 and lack modem operator data ([ADR-0049](../adr/0049-modem-operator-data.md)).
+- **`vendor-md.sq` must land before slot B**: otherwise `v5modem-up.sh` falls back to mounting `p39`, which would then be V5 and lack modem operator data ([ADR-0049](../archive/adr/0049-modem-operator-data.md)).
 - **On a second box**: archive that box's own `p38`/`p39` and pack `vendor-md.sq` from its `p39` first (ADR-0050 decision 2).
 
 ### 5. What Was Missing
@@ -139,5 +139,5 @@ V5's first install replaced V4 (which had SSH), not pure stock. Closest evidence
 - [ADR-0051](../adr/0051-stock-v5-round-trip.md) (2026-12-03 decision implementing this path via `to_v5.py` / `depot.py`, later unified into `v5trip.py`),
 - [stock-v5-round-trip](../runbooks/stock-v5-round-trip.md) (runbook),
 - [ADR-0050](../adr/0050-dual-v5-ab-slots.md) (dual-V5 A/B slots and archiving stock slot B),
-- [recovery](../runbooks/recovery.md), [v4-migration](../reference/v4-migration.md),
+- [recovery](../runbooks/recovery.md), [v4-migration](../archive/reference/v4-migration.md),
 - [2026-12-03-v5-to-stock-return-path](2026-12-03-v5-to-stock-return-path.md) (reverse direction).

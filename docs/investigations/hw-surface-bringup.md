@@ -1,6 +1,6 @@
 # The hardware surface comes up: LEDs, telemetry, watchdog, time (2026-11-17)
 
-> The 2026-11-16 [audit](../reference/hardware-driver-gaps.md) called the LED
+> The 2026-11-16 [audit](../archive/reference/hardware-driver-gaps.md) called the LED
 > branch dead and the monitoring surface unowned. This page owns the
 > measurements that closed it on 2026-11-17 (kernel boot-g15, image
 > `alpha.26.dev.1/2`), and the residuals. Evidence:
@@ -40,7 +40,7 @@ rewrite by wiping a brightness file mid-run and watching it return
 (`tests/unit/p2_scenarios.py`, scenario_led; that scenario also caught a
 real bug - the snapshot fill wiped the caller's non-fact inputs).
 
-Mapping ([health-plane.md](../reference/health-plane.md) owns it):
+Mapping ([health-plane.md](../archive/reference/health-plane.md) owns it):
 
 | Channel | Driven by |
 |---|---|
@@ -96,7 +96,7 @@ seconds during a cell re-selection), and `data_if_up` was derived from
 and every colour change writes one `info` line naming `reg`, `data_if_up`,
 `rssi`, `act` and `health.overall`. The mapping, the reason vocabulary and the
 open question live in
-[health-plane.md](../reference/health-plane.md) and
+[health-plane.md](../archive/reference/health-plane.md) and
 [health-verdict-flap.md](health-verdict-flap.md).
 
 ### The third report: a red lamp under a healthy fair reading (2026-11-22)
@@ -173,7 +173,7 @@ on the panel no longer - it is in `health.json` and the ledger. Host proof
 scenario run against HEAD's `v5led` 0.3.0 fails on the two new claims
 (`dark_through_fold_down`, `wifi_lamp_follows_wifi_ap`) and on nothing else
 - then green with 0.4.0; `test_hw_surface` 206 checks, 0 failures. The rule
-itself: [health-plane.md](../reference/health-plane.md), the panel policy;
+itself: [health-plane.md](../archive/reference/health-plane.md), the panel policy;
 the register: [board-io-registry](../reference/board-io-registry.md) row 4.
 Device proof on `5.0.0-alpha.41.dev.11` (git `0c4b0ec`, clean; kernel `g25`
 unchanged, three files different from `dev.10`), by the update chain in 149 s,
@@ -226,7 +226,7 @@ device-found defects shaped the final form:
 1. `modem.data_if_up` stayed 0 on a live bearer (the dial renames
    `ccmni1` -> `wwan0`; the address scan read the dead name), and
    v5timed's route gate - correctly - never opened. The fact now re-asks
-   on the [wan.map](../reference/health-plane.md) name.
+   on the [wan.map](../archive/reference/health-plane.md) name.
 2. The NTP offset bound rejected every honest answer on a 1970 boot clock;
    the bound now trusts a sane local clock only (the answer's own
    timestamp sanity is the gate while the clock is wrong).

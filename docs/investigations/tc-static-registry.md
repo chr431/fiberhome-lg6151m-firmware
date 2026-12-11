@@ -84,7 +84,7 @@ file, after stripping, which is what ships.
 
 ## 5. What this changes
 
-- [ADR-0031](../adr/0031-egress-shaping.md) can now say "tc is the encoder" and
+- [ADR-0031](../archive/adr/0031-egress-shaping.md) can now say "tc is the encoder" and
   mean it; `v5qos` reads the kernel through `tc -o`, which is text and carries
   kind/handle/parent whatever the encoder can decode.
 - Any future use of tc's option surface on this image - netem, tbf, filters -

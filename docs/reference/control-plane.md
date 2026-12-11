@@ -1,6 +1,6 @@
 # The control plane: what the GUI can change, and what proves it
 
-The decision is [ADR-0030](../adr/0030-control-plane.md); this page is the
+The decision is [ADR-0030](../archive/adr/0030-control-plane.md); this page is the
 contract an operator and a page both read. The API's auth, limits and error
 shape are owned by [gui-plane.md](gui-plane.md) section 5; this page owns the
 domain table.
@@ -28,8 +28,8 @@ rest of the API.
 | `wifi` | `ssid`, `security` (`wpa2`/`wpa3`), `bands.{2g,5g}.{enabled,channel,width}`, `mlo.enabled`, `guest.{ssid,enabled}`, and write-only `passphrase` / `guest_passphrase` | `/data/v5/etc/wifi.json` 0600, rendered to `wifi.env`; secrets in `secrets/wifi_psk`, `secrets/wifi_guest_psk` 0600 | `v5wifid dev <if> ssid`: the SSID the kernel reports for `ap-mld0`, `ap-guest`, `wlan0`; a band or MLO change re-runs `S35lan` (the AP topology's owner) and the view reports which AP netdevs exist |
 | `uplink` | the whole `v5.uplink.doc.v1`: `links.wan` with `enable`, `address` (`dhcp`/`static`/`none` and the static quad), and `login` (`none` or a plugin id, `interval_s`, its declared settings; a password is write-only) | `/data/v5/etc/uplink.json` 0600, and `/data/v5/secrets/uplink/<link>/<plugin>/` 0600 | the link's state file `/run/v5/uplink.d/wan.state` newer than the apply, and the address `v5netd` reports on the link's device ([uplink-links-design](uplink-links-design.md), section 7) |
 | `qos` | the whole `v5.qos.v1`: `enabled`, `mode` (`aggregate`/`per-device`), `uplink`, `stage`, `upload_kbit`, `download_kbit`, `wan_devices[]`, `lan_devices[]` | `/data/v5/etc/qos.json` 0600 (the image's copy is `/etc/v5/net/qos.json`) | `v5qos apply`: one pass with `tc`, then the kernel's own answer per device (also written to `/run/v5/qos.json`) |
-| `wan` | `mode` (one of the five), `weight` 5..95 | `/data/v5/etc/wan.policy` 0600, rendered to `/run/v5/wan.policy` | `v5wan-apply.sh` waits for the mode `v5netd status` reports, and the status `egress` object says what it installed ([wan-modes](wan-modes.md)) |
-| `modem` | the whole `v5.modem.v1`: `network_mode`, `nr_mode`, `band_lock`, `cell_lock` | `/data/v5/etc/modem.json` 0600 | `v5modemd doc apply` reads every value back over AT/MIPC and reports the modem's answer ([cellular-control](cellular-control.md)) |
+| `wan` | `mode` (one of the five), `weight` 5..95 | `/data/v5/etc/wan.policy` 0600, rendered to `/run/v5/wan.policy` | `v5wan-apply.sh` waits for the mode `v5netd status` reports, and the status `egress` object says what it installed ([wan-modes](../archive/reference/wan-modes.md)) |
+| `modem` | the whole `v5.modem.v1`: `network_mode`, `nr_mode`, `band_lock`, `cell_lock` | `/data/v5/etc/modem.json` 0600 | `v5modemd doc apply` reads every value back over AT/MIPC and reports the modem's answer ([cellular-control](../archive/reference/cellular-control.md)) |
 | `usb` | `lan_bridge` (`true`/`false`, default `true`) | `/data/v5/etc/usb.conf` 0600 | `v5usb-apply.sh` returns JSON reporting `present` and `bridged` (`usb0` enslaved to `br-lan` vs `169.254.9.1/16` OOB) |
 
 A verify that disagrees reverts the document and re-applies the previous one

@@ -4,7 +4,7 @@
 > ca-certificates 20260601 source the pinned fork packages: 121 certificates
 > in one 182,140-byte PEM bundle plus the `cert.pem` link. No toolchain
 > involved. It shipped in `5.0.0-alpha.29.dev.2` with the plane (roadmap
-> P6.11, [ADR-0024](../adr/0024-openwrt-package-source.md)).
+> P6.11, [ADR-0024](../archive/adr/0024-openwrt-package-source.md)).
 
 ## Question
 

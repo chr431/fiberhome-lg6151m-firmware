@@ -27,7 +27,7 @@ address. That is why the call sites exist at all.
 The vendor binary was 141,608 B of `iw` 1.0 plus 67,992 B of `libnl-tiny`,
 staged by [wifi_overlay.py](../../tools/build/wifi_overlay.py) on a recorded
 exception. It was the largest single line in
-[the hardware audit](../reference/hardware-driver-gaps.md) section 4: a GPL
+[the hardware audit](../archive/reference/hardware-driver-gaps.md) section 4: a GPL
 binary inside a source-first image, not covered by any gate, because `v5check`
 reads this repository and never an image.
 
@@ -100,7 +100,7 @@ by `tests/unit/test_v5wifid_c.py` (WSL on this workstation).
   would have to learn next.
 - Promotion to `replaced` in
   [the registry](../reference/vendor-components.md) needs the fourth criterion
-  of [the substitution protocol](../reference/substitution-protocol.md): an
+  of [the substitution protocol](../archive/reference/substitution-protocol.md): an
   image that does not carry `iw` at all, booting and holding. The next image
   does exactly that - `wifi_overlay.py` stages no vendor userspace any more -
   so the promotion is one boot plus one phone association away, and it belongs

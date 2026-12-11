@@ -84,13 +84,13 @@ that left a mark and are not rebuilds.
 | G12 | 11-17 | `CONFIG_LEDS_GPIO=y` and patch 0012 | the front panel was dark | [hw-surface-bringup](hw-surface-bringup.md) |
 | G13 | 11-18 | DTB only: `loglevel=8 ignore_loglevel` to `loglevel=4` | the driver's console spam overran the UART and blocked serial recovery | `flash-state.tsv` |
 | G14 | 11-20 | `CONFIG_CRYPTO_USER_API_HASH=y` | `v5sha256` exited 3; the chain hashed at 2 MB/s | [ADR-0025](../adr/0025-update-chain.md) |
-| G15 | 11-20 | `NET_SCH_INGRESS`, `NET_CLS_MATCHALL`, `IFB` (and selected `NET_REDIRECT`) | the aggregate shaping stage could not be built | [ADR-0031](../adr/0031-egress-shaping.md) |
+| G15 | 11-20 | `NET_SCH_INGRESS`, `NET_CLS_MATCHALL`, `IFB` (and selected `NET_REDIRECT`) | the aggregate shaping stage could not be built | [ADR-0031](../archive/adr/0031-egress-shaping.md) |
 
 ### 4.1 Instances that are not rebuilds
 
 - **Option-only or patch-only work that was worked around instead of fixed:**
   `CONFIG_SPMI` off (patch 0002, then hand-loaded modules - no VLP clock provider
-  exists, [hardware-driver-gaps](../reference/hardware-driver-gaps.md));
+  exists, [hardware-driver-gaps](../archive/reference/hardware-driver-gaps.md));
   `CONFIG_CFG80211_WEXT` off, so the vendor `iwconfig`/`iwpriv` are useless
   ([p4-wifi](p4-wifi.md)); `CONFIG_HW_NAT=y` with no module that installs the
   hook (patches 0004/0006 only keep the ring from stalling).
@@ -98,7 +98,7 @@ that left a mark and are not rebuilds.
   ([ccci-rpcd-fsd](ccci-rpcd-fsd.md)); `/dev/ccci_ipc_5`
   ([ccci-mdinit-behaviour](ccci-mdinit-behaviour.md)); `/dev/block/md*` (built by
   hand from the GPT map); `spm_is_md1_sleep()` a stub
-  ([hardware-driver-gaps](../reference/hardware-driver-gaps.md)); the USB
+  ([hardware-driver-gaps](../archive/reference/hardware-driver-gaps.md)); the USB
   regulator providers (vusb33, vbus, LDO27) register nothing, so `mtu3` probes on
   a dummy regulator and relies on the boot firmware
   ([usb-capability](usb-capability.md)); the update kernel has no clock (no RTC,
@@ -107,7 +107,7 @@ that left a mark and are not rebuilds.
   (`flash-state.tsv`, the alpha.32 row).
 - **Config drift that cost a boot or a session:** an ethernet flight built with
   the in-tree `.config` (127 options off, every process died with SIGSEGV,
-  [p1-build](../runbooks/p1-build.md)); an ethernet flight built with the
+  [p1-build](../archive/runbooks/p1-build.md)); an ethernet flight built with the
   instrument profile (the lab initramfs kills every program for 1800 s, same
   page); `root=` in no tracked file, so a rebuild from the tracked DTS produced a
   kernel that could not mount its rootfs ([ADR-0023](../adr/0023-board-dts-in-git.md)).
@@ -135,7 +135,7 @@ the conntrack table unreadable from
 userspace (`NF_CT_NETLINK`, `NF_CONNTRACK_PROCFS`, `NF_CONNTRACK_MARK` - blocked
 on for the statistics reader, [project-state](../reference/project-state.md));
 the userspace conntrack mark the egress document wants
-([ADR-0032](../adr/0032-egress-cellular-and-radio-control.md)); module signature
+([ADR-0032](../archive/adr/0032-egress-cellular-and-radio-control.md)); module signature
 enforcement (deferred to a P6.4 that has shipped).
 
 ## 5. Three places where the tracked chain was not the box

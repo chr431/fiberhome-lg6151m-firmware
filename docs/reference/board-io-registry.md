@@ -93,11 +93,11 @@ Position claims that were wrong, and the pages that carried them:
 
 | Was | Is | Where it was fixed |
 |---|---|---|
-| the WAN lamp was "the top panel's wired-egress lamp" | it is the front panel's top lamp (`LED-WAN`) | [board-facts](board-facts.md) 4, [health-plane](health-plane.md) 7, [hw-surface-bringup](../investigations/hw-surface-bringup.md) 2, `src/v5led/v5led.c`, `src/v5led/v5led_core.h` |
+| the WAN lamp was "the top panel's wired-egress lamp" | it is the front panel's top lamp (`LED-WAN`) | [board-facts](board-facts.md) 4, [health-plane](../archive/reference/health-plane.md) 7, [hw-surface-bringup](../investigations/hw-surface-bringup.md) 2, `src/v5led/v5led.c`, `src/v5led/v5led_core.h` |
 | the two device-tree keys were "front-panel keys" | `RESET` is on the bottom edge, `WPS` on the back panel | [board-facts](board-facts.md) 4.1, `configs/kernel/fragments/60-hwmon.conf`, [config-matrix](config-matrix.md) |
 | "four LAN ports" were ordered by "the front panel" | this board has no switch, and its LAN jacks are on the back panel | [dsa-an8855](../investigations/dsa-an8855.md) E3, Risks, Open questions |
 | the front panel was "eleven GPIO LEDs" | it is **five lamps**; eleven channels exist in the DT, eight of which drive four of the lamps | `src/v5led/v5led_core.h`, [hw-surface-bringup](../investigations/hw-surface-bringup.md) 1 |
-| `LED-WIFI` blinked "at 1 Hz" | it did, at one toggle per 2 s pass (a 4 s period), while `health.overall` was `down` - until 2026-12-01, when the lamp stopped being the panel's beacon and the blink with it | [health-plane](health-plane.md) 7, [hw-surface-bringup](../investigations/hw-surface-bringup.md) 2, `src/v5led/v5led_core.h` |
+| `LED-WIFI` blinked "at 1 Hz" | it did, at one toggle per 2 s pass (a 4 s period), while `health.overall` was `down` - until 2026-12-01, when the lamp stopped being the panel's beacon and the blink with it | [health-plane](../archive/reference/health-plane.md) 7, [hw-surface-bringup](../investigations/hw-surface-bringup.md) 2, `src/v5led/v5led_core.h` |
 | the hold bar lit "one lamp per second" | one **channel** per 2 s pass, six at most | `src/v5keyd/key_core.h`, `src/v5led/v5led_core.h` |
 
 Dated release notes keep their original wording (they are records of what

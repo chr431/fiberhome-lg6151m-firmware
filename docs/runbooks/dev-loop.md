@@ -21,7 +21,7 @@ built at all. Rung 2's recipe is below; the chain's own operator flow is
 
 **Climb in order, and do not skip a rung.** The escalation rule is
 one-variable-shaped on purpose, per the
-[substitution protocol](../reference/substitution-protocol.md): rung 2 proves a
+[substitution protocol](../archive/reference/substitution-protocol.md): rung 2 proves a
 candidate *in situ*, rung 3 proves it *in an image*, and a rung-3 pass is what
 promotes the change. Some defects only exist at rung 3 - the roster capacity and
 rcS-ordering classes are invisible to a manual restart - which is why rung 2
