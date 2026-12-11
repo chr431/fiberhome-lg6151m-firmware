@@ -172,3 +172,4 @@ test_verify_repro	loop	-	2	-	tools/build/verify_repro.py - bit-for-bit reproduci
 test_md_data_build	loop	-	2	-	tools/build/md_data_build.py - deterministic open-source /vendor/etc/md generation, credential stripping, and DER cert output.
 test_unit_run	loop	-	2	-	tools/check/unit_run.py - a module that overruns its deadline is reported, not raised.
 test_archive_freeze	loop	-	2	-	tools/check/archive_freeze.py - every drift the manifest can see is refused, and --update prints it.
+test_v6_pin_check	loop	-	2	-	tools/check/v6_pin_check.py - a feed without a full commit, a missing feed, or a base-tree URL without its commit is refused; a row no rule names is not judged.
