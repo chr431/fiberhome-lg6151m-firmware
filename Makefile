@@ -9,12 +9,12 @@ LEAK_ARGS ?=
 # public clone can still run `make check`.
 LEAK_REQUIRE_TERMS ?=
 
-.PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze refcheck v6_pin_check compile capcheck linkcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck keycheck-strict cvecheck cve-refresh leak checklist wheelcheck p1check hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views health-coverage drill deploy image image-plan
+.PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze refcheck v6_pin_check v6_single_source_check compile capcheck linkcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck keycheck-strict cvecheck cve-refresh leak checklist wheelcheck p1check hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views health-coverage drill deploy image image-plan v6_single_source_check
 
 # The tiers are owned by docs/reference/test-discipline.md (ADR-0045). The
 # loop gates are cheap and run on every iteration; the gate's two scans read
 # the whole tree and the history, and run before a merge and in CI.
-GATES_LOOP = docindex doccheck archive_freeze refcheck v6_pin_check compile capcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck cvecheck checklist p1check testlint wheelcheck hygiene
+GATES_LOOP = docindex doccheck archive_freeze refcheck v6_pin_check v6_single_source_check compile capcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck cvecheck checklist p1check testlint wheelcheck hygiene
 GATES_GATE = linkcheck leak
 
 # The gate: CI runs this, and a change is done when it is green.
@@ -142,6 +142,11 @@ wheelcheck:
 # openwrt/feeds.lock owns the feed values.
 v6_pin_check:
 	$(PYTHON) tools/check/v6_pin_check.py
+
+# The single-source rule: a file under openwrt/target/ is the registry or a
+# source a row names, and every row has a real source and a reason.
+v6_single_source_check:
+	$(PYTHON) tools/check/v6_single_source_check.py
 
 report:
 	$(PYTHON) tools/test/v5t.py report

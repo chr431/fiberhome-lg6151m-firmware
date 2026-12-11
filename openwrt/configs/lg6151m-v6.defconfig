@@ -1,0 +1,50 @@
+CONFIG_TARGET_mediatek=y
+CONFIG_TARGET_mediatek_mt6990=y
+CONFIG_TARGET_mediatek_mt6990_DEVICE_fiberhome_lg6151m=y
+# CONFIG_TARGET_ROOTFS_INITRAMFS is not set
+# CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE is not set
+
+# Build acceleration (ccache) belongs to the build driver; this seed names no
+# host directory.
+
+# Core OpenWrt + LuCI
+CONFIG_PACKAGE_luci=y
+CONFIG_PACKAGE_luci-base=y
+CONFIG_PACKAGE_luci-theme-argon=y
+CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y
+CONFIG_PACKAGE_luci-app-firewall=y
+CONFIG_PACKAGE_luci-app-package-manager=y
+CONFIG_LUCI_LANG_zh_Hans=y
+CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
+CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y
+CONFIG_PACKAGE_firewall4=y
+CONFIG_PACKAGE_dnsmasq-full=y
+# CONFIG_PACKAGE_dnsmasq is not set
+CONFIG_PACKAGE_odhcpd-ipv6only=y
+CONFIG_PACKAGE_odhcp6c=y
+CONFIG_PACKAGE_dropbear=y
+CONFIG_PACKAGE_ip-full=y
+CONFIG_PACKAGE_ethtool=y
+CONFIG_PACKAGE_htop=y
+
+# WiFi 7 / WPA3-SAE / MLO
+CONFIG_PACKAGE_wpad-openssl=y
+# CONFIG_PACKAGE_wpad-basic-mbedtls is not set
+CONFIG_PACKAGE_iw-full=y
+CONFIG_PACKAGE_kmod-mt7996e=y
+CONFIG_PACKAGE_kmod-mt7992-firmware=y
+CONFIG_PACKAGE_kmod-mt7992-23-firmware=y
+
+# LG6151M Platform Feed
+CONFIG_PACKAGE_lg6151m-base-files=y
+CONFIG_PACKAGE_lg6151m-slot=y
+CONFIG_PACKAGE_lg6151m-hw=y
+CONFIG_PACKAGE_lg6151m-modem=y
+CONFIG_PACKAGE_luci-app-lg6151m=y
+
+# Explicitly exclude foreign/disallowed packages
+# CONFIG_PACKAGE_luci-app-openclash is not set
+# CONFIG_PACKAGE_mt6990-adb-usb is not set
+# CONFIG_PACKAGE_luci-app-5gmodem is not set
+# CONFIG_PACKAGE_luci-app-pwmfan is not set

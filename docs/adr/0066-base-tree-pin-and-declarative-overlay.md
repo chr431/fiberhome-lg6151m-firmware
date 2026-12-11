@@ -2,6 +2,14 @@
 
 Status: **accepted 2026-12-12**.
 
+> Amended 2026-12-12: the archive service does not return stable bytes for the
+> pinned commit, so the lock row's sha256 is the custodied copy's digest and a
+> download is verified by the commit's identity instead. `v6_prepare_tree.sh`
+> checks the pax `comment` header against the pinned commit and a git tree
+> hash of the unpacked directory against the row's `tree=<sha>` note; it uses
+> the sha256 only when the archive is the custodied copy, and says which check
+> ran.
+
 ## Context
 
 V6 replaces the userspace and stands on an OpenWrt tree (ADR-0060) that `main` will carry as `openwrt/`, holding only the overlay's sources and feed ([ADR-0063](0063-generation-model-by-reference.md)). The tree itself is not a build input in the sense V5's are. What is true today, from the scaffold material:

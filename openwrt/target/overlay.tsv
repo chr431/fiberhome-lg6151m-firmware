@@ -1,0 +1,31 @@
+# The overlay registry: one row per change v6_prepare_tree.sh makes to the base tree.
+# path	kind	source	reason. source forms: file:<repo path>, lock:<row name>,
+# derived:<token>, pattern:<glob>. Every row names a real source and a reason.
+path	kind	source	reason
+target/linux/mediatek/mt6990/base-files/*lg6851f*	remove	pattern:*lg6851f*	foreign lg6851f scripts, data and firmware under the mt6990 base-files; the V6 base-files replace them (ADR-0066 decision 3)
+package/base-files/files/usr/bin/lg6851f-eth-mmio	remove	pattern:lg6851f-eth-mmio	foreign lg6851f helper in the generic base-files package; nothing in the V6 image calls it
+target/linux/mediatek/mt6990/base-files	prune-empty	derived:prune-empty	remove the directories the two deletions above left empty, as the old script's find -delete did
+target/linux/mediatek/mt6990/base-files/lib/upgrade/platform.sh	replace	file:openwrt/target/base-files/lib/upgrade/platform.sh	the LG6151M symmetric A/B sysupgrade hooks replace the vendor platform.sh
+target/linux/mediatek/dts/mt6990-fiberhome-lg6151m.dts	copy	file:board/lg6151m/mt6990-fiberhome-lg6151m.dts	the board DT is a single tracked source; the tree receives it under the name the device definition asks for
+target/linux/mediatek/patches-6.18/980-spmi-mtk-pmif-mt6990.patch	copy	file:patches/kernel/0002-spmi-mtk-pmif-mt6990.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/981-ccci-drdi-rf-set-idx.patch	copy	file:patches/kernel/0003-ccci-drdi-rf-set-idx.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/982-ccci-dpmaif-deliver-without-ppe.patch	copy	file:patches/kernel/0004-ccci-dpmaif-deliver-without-ppe.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/983-pcs-mtk-lynxi-mt6990-sgmii-inband.patch	copy	file:patches/kernel/0005-pcs-mtk-lynxi-mt6990-sgmii-inband.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/984-ccci-dpmaif-recycle-med-hnat-info.patch	copy	file:patches/kernel/0006-ccci-dpmaif-recycle-med-hnat-info.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/985-ccci-flight-mode-wait-bounded.patch	copy	file:patches/kernel/0007-ccci-flight-mode-wait-bounded.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/986-i2c-mt65xx-mt6990.patch	copy	file:patches/kernel/0008-i2c-mt65xx-mt6990.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/987-mtu3-mt6990-device-mode-vbus.patch	copy	file:patches/kernel/0009-mtu3-mt6990-device-mode-vbus.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/988-phy-mtk-xsphy-u2-iddig-polarity.patch	copy	file:patches/kernel/0011-phy-mtk-xsphy-u2-iddig-polarity.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/990-phy-mt6990-sgmii-gen1-gen2-speed.patch	copy	file:patches/kernel/0013-phy-mt6990-sgmii-gen1-gen2-speed.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/991-pstore-ram-dt-node-wins.patch	copy	file:patches/kernel/0014-pstore-ram-dt-node-wins.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/992-ccci-dpmaif-fix-med-dl-ipi-wakeup-race-and-watchdog.patch	copy	file:patches/kernel/0017-ccci-dpmaif-fix-med-dl-ipi-wakeup-race-and-watchdog.patch	board kernel patch; patches/kernel/ is the single source, renamed to the V6 tree's series number
+target/linux/mediatek/patches-6.18/989-net-ethernet-mtk_soc_eth-mt6990-tx-fixes.patch	copy	file:openwrt/target/patches-6.18/989-net-ethernet-mtk_soc_eth-mt6990-tx-fixes.patch	consolidates patches/kernel/ 0016, 0018, 0019, 0020 and 0021 into the single series entry the V6 tree applies; not byte-identical to any one source, so it is not a duplicate
+package/kernel/mt76/patches/999-mt7996-drop-global-beacon-gcd.patch	copy-strip-prefix	file:patches/kernel/0001-mt76-mt7996-drop-global-beacon-gcd.patch	the mt76 package applies patches from the mt76 source root, so the drivers/net/wireless/mediatek/mt76/ prefix is stripped; the body is patches/kernel/0001 unchanged
+target/linux/mediatek/mt6990/config-6.18	append-missing-lines	file:openwrt/target/config-6.18-lg6151m.fragment	the board's SPMI, LED, USB, MTU3 and Type-C symbols are appended only when the target config lacks the exact line
+target/linux/mediatek/image/mt6990.mk	append-block-if-absent	file:openwrt/target/mt6990-device.mk	the fiberhome_lg6151m device definition and its two extra images are appended once, guarded by the define's name
+package/luci-theme-argon	fetch-unpack	lock:luci-theme-argon-3.2.1	the pinned theme tarball is fetched, its sha256 checked, and unpacked into package/ with the top directory stripped
+version	write	derived:version-from-pin	r1- plus the first ten characters of the pinned base commit
+feeds.conf	write	derived:feeds-conf	one src-git line per openwrt/feeds.lock row, each carrying the pinned commit as ^<commit>, plus the optional src-link local feed
+feeds/	feeds-install	derived:feeds-from-lock	update every feed and install the luci feed, the named packages from the packages feed, and the optional lg6151m feed
+.config	seed	file:openwrt/configs/lg6151m-v6.defconfig	the registered build seed is copied to .config before make defconfig
+.config	defconfig	derived:defconfig-from-seed	make defconfig expands the seed against the feeds actually installed
