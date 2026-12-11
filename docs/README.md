@@ -56,6 +56,7 @@ Start here:
 - [ADR-0058: release signing is a separate SSH identity; the device update key is not a download key](adr/0058-release-signing.md)
 - [ADR-0059: legally redistributable full-image releases with minimal device-local dependencies and bit-for-bit from-zero reproducibility](adr/0059-reproducible-from-zero-release-images.md)
 - [ADR-0060: V6 OpenWrt base and platform/userspace split](adr/0060-v6-openwrt-base-and-platform-split.md)
+- [ADR-0061: the V6 update chain - one signed bundle, one trial, and a slot gate with a name](adr/0061-v6-update-chain.md)
 - [ADR-0063: generations are separated by git ref, not by directory or build flag](adr/0063-generation-model-by-reference.md)
 - [ADR-0066: the V6 base tree is a pin plus a declarative overlay, and "reproducible" means identical content, not identical bytes](adr/0066-base-tree-pin-and-declarative-overlay.md)
 
