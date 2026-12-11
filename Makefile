@@ -4,12 +4,12 @@ LEAK_TERMS_FILE ?= _local/leak_terms.txt
 # structure rules always run in CI and clean checkouts.
 LEAK_ARGS ?=
 
-.PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze compile capcheck linkcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck keycheck-strict cvecheck cve-refresh leak checklist wheelcheck p1check hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views health-coverage drill deploy image image-plan
+.PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze v6_pin_check compile capcheck linkcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck keycheck-strict cvecheck cve-refresh leak checklist wheelcheck p1check hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views health-coverage drill deploy image image-plan
 
 # The tiers are owned by docs/reference/test-discipline.md (ADR-0045). The
 # loop gates are cheap and run on every iteration; the gate's two scans read
 # the whole tree and the history, and run before a merge and in CI.
-GATES_LOOP = docindex doccheck archive_freeze compile capcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck cvecheck checklist p1check testlint wheelcheck hygiene
+GATES_LOOP = docindex doccheck archive_freeze v6_pin_check compile capcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck cvecheck checklist p1check testlint wheelcheck hygiene
 GATES_GATE = linkcheck leak
 
 # The gate: CI runs this, and a change is done when it is green.
@@ -121,6 +121,13 @@ testlint:
 
 wheelcheck:
 	$(PYTHON) tools/check/wheelcheck.py
+
+# The V6 input pins: every feed at a full commit, and the base tree's URL
+# carrying its commit, so a fetch path can tie the bytes to the row. What it
+# judges, and the rows it leaves to their owners: the tool's docstring;
+# openwrt/feeds.lock owns the feed values.
+v6_pin_check:
+	$(PYTHON) tools/check/v6_pin_check.py
 
 report:
 	$(PYTHON) tools/test/v5t.py report
