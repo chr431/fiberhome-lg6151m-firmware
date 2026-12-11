@@ -1,5 +1,7 @@
 # ADR-0028: TLS on the GUI plane, with a certificate the box mints for itself
 
+Status: **accepted 2026-11-19**
+
 > **Amended by [ADR-0039](0039-gui-cleartext-plane.md): decision 2** ("one port:
 > 443, TLS only, no cleartext fallback") no longer describes the default. The
 > cleartext plane serves the application on 80, and TLS is what `--tls on`

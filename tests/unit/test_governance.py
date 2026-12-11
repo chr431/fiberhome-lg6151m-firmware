@@ -194,5 +194,50 @@ class DoccheckRuleTests(unittest.TestCase):
                     "docs/reference/x.md", body, other)), 1, version)
 
 
+class AdrStatusRuleTests(unittest.TestCase):
+    """An ADR states its status on one line beneath its title (audit B24).
+
+    Four spellings and a template with no line at all: a new record could not
+    be right by imitation, and a reader could not find the state without
+    reading prose. The line is the state and the day the decision was taken;
+    amendment and supersession stay pointers, not states.
+    """
+
+    def test_the_canonical_line_passes(self):
+        for line in (
+            "Status: **accepted 2026-12-09**",
+            "Status: **accepted 2026-12-09** (Lead).",
+            "Status: **proposed 2026-11-28**; landed in part on 2026-11-29.",
+            "Status: **draft 2026-11-08**",
+            "> Status: **accepted 2026-12-02** by the Lead. A top note may be a blockquote.",
+        ):
+            with self.subTest(line=line):
+                body = f"# ADR-0001: a title\n\n{line}\n\n## Context\n\nBody.\n"
+                self.assertEqual(doccheck.adr_status_problems("docs/adr/0001-x.md", body), [])
+
+    def test_a_record_with_no_status_line_is_refused(self):
+        for body in ("# ADR-0001: a title\n", "# ADR-0001: a title\n\n## Context\n\nBody.\n"):
+            with self.subTest(body=body):
+                problems = doccheck.adr_status_problems("docs/adr/0001-x.md", body)
+                self.assertTrue(problems)
+                self.assertIn("status line", problems[0])
+
+    def test_the_line_must_be_the_first_thing_beneath_the_title(self):
+        body = ("# ADR-0001: a title\n\n> **Amended by [ADR-0002](0002-y.md).**\n\n"
+                "Status: **accepted 2026-12-09**\n")
+        self.assertTrue(doccheck.adr_status_problems("docs/adr/0001-x.md", body))
+
+    def test_a_date_that_is_not_a_calendar_day_is_refused(self):
+        for day in ("2026-13-01", "2026-02-30", "09/12/2026", "2026-12-9"):
+            with self.subTest(day=day):
+                body = f"# ADR-0001: a title\n\nStatus: **accepted {day}**\n"
+                self.assertTrue(doccheck.adr_status_problems("docs/adr/0001-x.md", body))
+
+    def test_a_state_outside_the_closed_set_is_refused(self):
+        body = "# ADR-0001: a title\n\nStatus: **ratified 2026-12-09**\n"
+        problems = doccheck.adr_status_problems("docs/adr/0001-x.md", body)
+        self.assertTrue(any("unknown ADR state" in problem for problem in problems))
+
+
 if __name__ == "__main__":
     unittest.main()

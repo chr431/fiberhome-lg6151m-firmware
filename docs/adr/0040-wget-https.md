@@ -1,5 +1,7 @@
 # ADR-0040: wget's https is the OpenSSL client from the pinned tree, and it verifies
 
+Status: **accepted 2026-11-23**
+
 ## Context
 
 Every image since P1 shipped a BusyBox that resolves a URL's port by service

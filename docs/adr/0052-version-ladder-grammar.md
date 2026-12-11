@@ -1,6 +1,6 @@
 # ADR-0052: version names are the charter's ladder, in all three mirrors
 
-> **Status: the Lead's decision (2026-12-03).** The box enters beta when every
+> Status: **accepted 2026-12-03** by the Lead. The box enters beta when every
 > functional must row is done ([charter](../charter.md) 5.1, PR #214); the
 > update chain could not carry a beta. This ADR records the change ordered by
 > the Lead and the image that carries it. It extends

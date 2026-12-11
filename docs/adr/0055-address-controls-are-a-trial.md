@@ -1,6 +1,6 @@
 # ADR-0055: an address control is a trial - it holds only when the operator confirms it
 
-> **Accepted 2026-12-04 by the Lead.** Its first user is the wired uplink's
+> Status: **accepted 2026-12-04** by the Lead. Its first user is the wired uplink's
 > address ([ADR-0054](0054-uplink-plugin-is-a-script-on-a-link.md), accepted
 > the same day); the box's own address is the next candidate. The mechanics
 > are in [the link design](../reference/uplink-links-design.md), section 8.

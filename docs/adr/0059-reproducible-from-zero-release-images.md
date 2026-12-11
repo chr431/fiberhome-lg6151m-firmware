@@ -1,6 +1,6 @@
 # ADR-0059: legally redistributable full-image releases with minimal device-local dependencies and bit-for-bit from-zero reproducibility
 
-> **Status: accepted (2026-12-09).** Architectural decision for full-image binary releases, dependency minimization, and bit-for-bit reproducible from-zero builds. The companion engineering specification is [reproducible-full-image-release-design.md](../reference/reproducible-full-image-release-design.md). Note: the remaining stock-rootfs extract (`/data/v5/firmware/vendor-md.sq`) has been replaced by build-time open-source generation in `tools/build/md_data_build.py`.
+> Status: **accepted 2026-12-09**. Architectural decision for full-image binary releases, dependency minimization, and bit-for-bit reproducible from-zero builds. The companion engineering specification is [reproducible-full-image-release-design.md](../reference/reproducible-full-image-release-design.md). Note: the remaining stock-rootfs extract (`/data/v5/firmware/vendor-md.sq`) has been replaced by build-time open-source generation in `tools/build/md_data_build.py`.
 
 ## Context
 

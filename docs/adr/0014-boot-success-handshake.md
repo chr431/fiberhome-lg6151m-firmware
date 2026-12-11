@@ -1,5 +1,7 @@
 # ADR-0014: a completed boot clears LK's TRY_A
 
+Status: **accepted 2026-11-11**
+
 > **Amended by [ADR-0050](0050-dual-v5-ab-slots.md) (2026-12-02):** Under the
 > dual-V5 A/B layout, `S98v5boot` is now slot-aware (`bootslot=a` clears `TRY_A`
 > at `p1@2061`, `bootslot=b` clears `TRY_B` at `p1@2066`), preserves priorities

@@ -1,6 +1,6 @@
 # ADR-0044: the POWER key shuts the box down cleanly, held for four seconds
 
-> **Accepted 2026-11-27 by the Lead** in the working session: the four-second
+> Status: **accepted 2026-11-27** by the Lead in the working session: the four-second
 > threshold, and no LED effect for a first version.
 
 ## Context

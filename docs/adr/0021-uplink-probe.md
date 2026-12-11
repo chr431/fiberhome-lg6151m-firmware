@@ -1,6 +1,6 @@
 # ADR-0021: the arbiter probes its first hop, and only its first hop
 
-> **Accepted 2026-11-17 by the Lead** as the remaining half of matrix row 28.
+> Status: **accepted 2026-11-17** by the Lead as the remaining half of matrix row 28.
 > [ADR-0020](0020-default-path-arbitration.md) decided who wins the default
 > route; this decides how fast the box notices that the winner stopped
 > forwarding, and it closes the one hole ADR-0020 left open on purpose - the

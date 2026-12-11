@@ -1,6 +1,6 @@
 # ADR-0023: the board DT is a tracked source file, not a patch set
 
-> **Accepted 2026-11-18 by the Lead.** It replaces the assumption that the board
+> Status: **accepted 2026-11-18** by the Lead. It replaces the assumption that the board
 > DTS could be rebuilt from `patches/kernel/` alone, and it puts the one file
 > that decides whether the kernel can mount its own rootfs under a hash.
 

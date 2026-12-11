@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Validate documentation structure: no front matter, title, index coverage, and budgets."""
+"""Validate documentation structure: no front matter, title, index coverage, ADR status lines, and budgets."""
 from __future__ import annotations
 
 import argparse
 import re
 from pathlib import Path
 
-from _common import DOCS, ROOT, TITLE_RE, docs_markdown, has_front_matter, rel
+from _common import DOCS, ROOT, TITLE_RE, docs_markdown, has_front_matter, parse_date, rel
 
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 LOCALIZED_README_RE = re.compile(r"^README\.[A-Za-z0-9-]+\.md$")
@@ -86,6 +86,45 @@ def language_problems(name: str, text: str) -> list[str]:
                 "docs must be English (localized README.<lang>.md is exempt)"
             )
     return out
+
+# An ADR states its status on one line, directly beneath the title: the state
+# and the day the decision was taken. By 2026-12-12 four spellings had grown
+# (a bare `Status:` line, `> **Accepted ...**`, `> **Status: ...**`, and
+# nothing at all) and the template had no line to copy, so a new record could
+# not be right by imitation. The states are the three the records use;
+# amendment and supersession are not states - charter 3.1 owns those pointers,
+# and a retired record's directory says the rest (charter 3.2). docs/archive/
+# is exempt: the directory is the status there. A top note may be a blockquote
+# (the house shape for one), so the line's own `> ` is markdown's, not a second
+# spelling: the words that must be there are `Status: **<state> <date>**`.
+ADR_STATES = ("draft", "proposed", "accepted")
+ADR_STATUS_RE = re.compile(
+    r"^(?:> )?Status: \*\*([a-z]+) (\d{4}-\d{2}-\d{2})\*\*(?:[\s.,;:]|$)")
+
+
+def adr_status_problems(name: str, text: str) -> list[str]:
+    """An ADR's first line beneath its title is `Status: **<state> <date>**`."""
+    lines = text.splitlines()
+    title = next((i for i, line in enumerate(lines) if line.startswith("# ")), None)
+    if title is None:
+        return []  # the missing-title rule owns that finding
+    below = [line for line in lines[title + 1:] if line.strip()]
+    expected = "Status: **<state> <YYYY-MM-DD>** (states: %s)" % ", ".join(ADR_STATES)
+    if not below:
+        return [f"{name}: no status line beneath the title; expected {expected} "
+                "(docs/templates/adr.md)"]
+    found = ADR_STATUS_RE.match(below[0])
+    if not found:
+        return [f"{name}: the first line beneath the title is not the status line; "
+                f"expected {expected}, got {below[0][:70]!r}"]
+    state, day = found.group(1), found.group(2)
+    out = []
+    if state not in ADR_STATES:
+        out.append(f"{name}: unknown ADR state {state!r} (states: {', '.join(ADR_STATES)})")
+    if parse_date(day) is None:
+        out.append(f"{name}: {day} is not a calendar date (YYYY-MM-DD)")
+    return out
+
 
 # A doc is a claim about the tree it lives in. Two claims have a machine-checkable
 # owner and are checked here: what the device runs (flash-state.tsv, ADR-0015) and
@@ -200,6 +239,8 @@ def main() -> int:
         errors.extend(device_claim_problems(name, text, expected_release))
         if not text.lstrip().startswith("#"):
             errors.append(f"{name}: missing title")
+        if "adr" in path.parts and "archive" not in path.parts and path.name != "README.md":
+            errors.extend(adr_status_problems(name, text))
         if "archive" in path.parts:
             continue
         if path.name not in index and name not in index:

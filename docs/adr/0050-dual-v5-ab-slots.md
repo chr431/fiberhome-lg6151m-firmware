@@ -1,6 +1,6 @@
 # ADR-0050: dual-V5 A/B slots and the phased path off the serial console
 
-> **Status: accepted by the Lead (2026-12-02).** Architectural decision and
+> Status: **accepted 2026-12-02** by the Lead. Architectural decision and
 > staged implementation contract. No device partition, bootctrl byte, or
 > firmware image has been modified in this PR yet. Acceptance of this ADR
 > supersedes [ADR-0003](0003-p39-disaster-restore.md)'s read-only `p39` rule

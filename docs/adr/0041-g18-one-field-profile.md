@@ -1,5 +1,7 @@
 # ADR-0041: g18 is the long-lived kernel - one field profile, a carried module set, and what may trigger another generation
 
+Status: **accepted 2026-11-25**
+
 ## Context
 
 The kernel was rebuilt sixteen times, fifteen of them to turn on three options

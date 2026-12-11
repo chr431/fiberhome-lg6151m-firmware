@@ -1,5 +1,7 @@
 # ADR-0026: the gateway GUI is one in-tree daemon with a provisioned token
 
+Status: **accepted 2026-11-19**
+
 ## Context
 
 Parity rows 66 (GUI: basic pages), 67 (GUI: API auth) and 68 (GUI: plugins) were

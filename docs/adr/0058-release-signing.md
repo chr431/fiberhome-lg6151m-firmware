@@ -1,6 +1,6 @@
 # ADR-0058: release signing is a separate SSH identity; the device update key is not a download key
 
-> **Accepted 2026-12-08 by the Lead.** This ADR decides the signatures on
+> Status: **accepted 2026-12-08** by the Lead. This ADR decides the signatures on
 > published releases; the operating design, key inventory and verification
 > commands are [release-signing.md](../reference/release-signing.md). The
 > device-side update signature is [ADR-0025](0025-update-chain.md) and is not

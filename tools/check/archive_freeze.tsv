@@ -1,0 +1,17 @@
+# The frozen content of docs/archive/: one row per file, sha256 then path.
+# Regenerate in the pull request that changes the archive, and read the
+# diff as that change's record:
+#   python3 tools/check/archive_freeze.py --update
+# docs/archive/README.md is exempt by name (it states the directory's
+# semantics, not a record). The hash reads CRLF as LF, so a checkout with
+# core.autocrlf=true hashes what a Linux one does.
+sha256	path
+c827a601b78cc53eea78cac5a8b9441077296c4b51019eb2b5d9eeee92937e58	docs/archive/adr/0002-openwrt-mt6990-base.md
+41c7cfe9e93adbe38ef5b7dcb32169d0e3354138bd9e80fb68ea6c55513f888b	docs/archive/adr/0008-wifi-g2-stop.md
+5a76a92d45bbf1020d54fce01d0fa02ba59e04b729462d1b40446872a0807ed1	docs/archive/adr/0009-modem-b2-quarantine.md
+67b019cb90a240fc300a73f071e4f94b983df0ffb7bd796e9d4f0bfd52290b26	docs/archive/adr/0019-uplink-plugin-boundary.md
+a1d1f8c15794d048ce176abffffe5da30911e30189299dd86eeb37c645ddbe03	docs/archive/investigations/attended-p4-e13.md
+5dc33f3bbf63afb14f527c0eab8d6812dc9f424cba86be82a3899ef92276c1d0	docs/archive/investigations/v5-sigsegv-repro.md
+d5abaad209777ee8cab7b821eab2b2f186b830488ea31154e9d0d4a87d14c534	docs/archive/reference/uplink-plugin.md
+8ec143ad46e436afdc20fd129ef14ddedd786b74de309ae44337159d2d5014be	docs/archive/reference/uplink-socket.md
+c8ae331e662b8341b5dc18d1c98c6e48befa9ca9240eff2b92d9db25089f8219	docs/archive/reference/wifi-capability-matrix.md

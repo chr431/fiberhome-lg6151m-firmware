@@ -1,5 +1,7 @@
 # ADR-0043: the Reset key restores the image's defaults, after ten seconds
 
+Status: **accepted 2026-11-27**
+
 > **Amended by [ADR-0050](0050-dual-v5-ab-slots.md) (2026-12-02):** Early boot
 > key sampling (`S08v5reset` + `v5keyd --boot-check`) now checks a continuous
 > 5 s hold of either Reset (`pio 110`, factory reset before `/data` consumers)

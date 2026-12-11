@@ -1,5 +1,7 @@
 # ADR-0025: the update chain - signed bundles, a two-phase apply, and a floor against rollback
 
+Status: **accepted 2026-11-19**
+
 > **Amended/Superseded in normal flow by [ADR-0050](0050-dual-v5-ab-slots.md) (2026-12-02):**
 > Symmetric dual-V5 A/B OTA (`v5.update.v2`, `deploy.py` default) replaces the
 > two-phase `boot-update.img` apply with direct inactive-slot writes (`a -> p38/p39`,

@@ -1,6 +1,6 @@
 # ADR-0020: one default path at a time, and the policy that chooses it
 
-> **Accepted 2026-11-17 by the Lead** as the mechanism row 28 needs. The
+> Status: **accepted 2026-11-17** by the Lead as the mechanism row 28 needs. The
 > automatic choice - probing both paths and switching on a verdict - stays open
 > and is that row's remaining half.
 >

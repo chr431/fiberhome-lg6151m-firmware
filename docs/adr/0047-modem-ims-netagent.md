@@ -1,5 +1,7 @@
 # ADR-0047: source-built MIPC asynchronous IND and netagent for MD1's own interfaces
 
+Status: **accepted 2026-11-30**
+
 > **Amended 2026-11-29, the evening after it was drafted.** The first draft
 > said the missing netagent was what left IMS unregistered. That was then
 > measured and does not hold: with the netagent below running, conformant

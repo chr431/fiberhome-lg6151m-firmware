@@ -1,5 +1,7 @@
 # ADR-0015: image provenance - flash-state.tsv and tool-enforced expectations
 
+Status: **accepted 2026-11-15**
+
 ## Context
 
 The 2026-11-12 slot-B control boot exposed three image-management failures

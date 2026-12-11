@@ -1,6 +1,6 @@
 # ADR-0053: the modem's vendor exception ends - B2 is zero
 
-> **Status: the Lead's decision (2026-12-03).** The beta gate counts
+> Status: **accepted 2026-12-03** by the Lead. The beta gate counts
 > [checklist](../reference/checklist-state.tsv) row 54 (Modem: B2 quarantine)
 > among its functional must rows, and the row could not close while
 > [ADR-0010](0010-attended-vendor-first.md) said "the modem vendor bundle is a

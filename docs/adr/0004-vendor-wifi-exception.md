@@ -1,5 +1,7 @@
 # ADR-0004: Vendor WiFi exception budget
 
+Status: **draft 2026-11-08**
+
 ## Context
 
 V5 defaults to mt76/mt7996e. If G2 cannot map the stock MT7992 firmware/EEPROM or cannot bring up a stable AP, the only fallback is the vendor WiFi stack. That stack is much larger than the B2 modem budget of three items.

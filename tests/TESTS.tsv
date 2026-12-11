@@ -171,3 +171,4 @@ test_baseline_publish	loop	-	2	-	tools/build/baseline_publish.py - a missing bas
 test_verify_repro	loop	-	2	-	tools/build/verify_repro.py - bit-for-bit reproducibility comparison across two build directories.
 test_md_data_build	loop	-	2	-	tools/build/md_data_build.py - deterministic open-source /vendor/etc/md generation, credential stripping, and DER cert output.
 test_unit_run	loop	-	2	-	tools/check/unit_run.py - a module that overruns its deadline is reported, not raised.
+test_archive_freeze	loop	-	2	-	tools/check/archive_freeze.py - every drift the manifest can see is refused, and --update prints it.

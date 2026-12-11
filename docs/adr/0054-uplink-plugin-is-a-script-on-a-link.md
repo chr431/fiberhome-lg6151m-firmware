@@ -1,6 +1,6 @@
 # ADR-0054: the uplink client is a script on a link: a manifest, an API and a plan - never a root program
 
-> **Accepted 2026-12-04 by the Lead.** The Lead asked for the uplink plugin
+> Status: **accepted 2026-12-04** by the Lead. The Lead asked for the uplink plugin
 > to be rebuilt with four aims, and delegated the choices to the author: a
 > plugin may only authenticate the network; it should be as easy to write as
 > an OpenWrt package; it sits in the settings beside static and DHCP; and
