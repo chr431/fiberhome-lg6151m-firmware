@@ -1,7 +1,6 @@
 # The OpenWrt feeds the V6 tree builds, one row per feed: the upstream URL
-# feeds.conf.default names, and the full commit the build checks out. The
-# preparation script derives the `^<commit>` suffix of each src-git line from
-# this file; tools/check/v6_pin_check.py refuses a row it cannot pin.
+# feeds.conf.default names, and the full commit each feed is pinned to.
+# tools/check/v6_pin_check.py refuses a row it cannot pin.
 feed	url	commit
 packages	https://git.openwrt.org/feed/packages.git	8042af2ba8fa9a827734fe5484d5c114c11cf10e
 luci	https://git.openwrt.org/project/luci.git	091aa6e870937e44f49c8f0a5e335cdfd4be555b
