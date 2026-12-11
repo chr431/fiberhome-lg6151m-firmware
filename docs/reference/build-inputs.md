@@ -13,7 +13,7 @@
 | Pinned source | kernel, OpenWrt fork, BusyBox, Dropbear, Lua, wireless-regdb | `sources.lock` | stage from the lock; verify SHA-256 before use |
 | Toolchain | WSL gcc/binutils, `aarch64-linux-musl-cross`, host Python | `toolchain.lock` | declared input; not rebuilt by the image |
 | Onboarding baseline | base rootfs, signed p25, prebuilt WiFi set, mt7996 firmware | `releases/baseline/<id>/manifest.json` (signed) | `fetch_inputs.py --baseline` verifies the manifest and every hash before copying |
-| Base rootfs | one `rootfs-<base>.squashfs` | the release that produced it | declared input; a V5 image is an overlay on a base, not a from-zero rootfs |
+| Base rootfs | one `rootfs-<base>.squashfs` | the release that produced it | declared input for the overlay build; a `--from-zero` build takes no base |
 | Firmware | `_local/firmware/mt7996-upstream/*` | `packages/p4-firmware-inventory.tsv` | declared input; hash checked by `wifi_overlay.py` |
 | Prebuilt WiFi artifacts | hostapd, hostapd.mlo, nft, the five `.ko` | `tools/build/wifi_overlay.py` (size + SHA-256) | declared input; rebuild routes below |
 | Vendor signing material | cert1 block, IMAGE test key | `_local/mtk` / `_local/keys` | local-only, never committed or republished |
@@ -61,30 +61,40 @@ cannot leak into this one. The four default stages are `sbom`, `services`,
 
 These are the known gaps, not hidden assumptions:
 
-1. **No from-zero rootfs.** `rootfs_release.py` needs a base squashfs or tree.
-   The baseline publishes one, but this repository does not build it: the base
-   carries BusyBox and the runtime libraries, and is a declared input.
-2. **No from-zero kernel.** The default image does not build the kernel. The
-   baseline publishes one signed p25 matched to its WiFi module set; a kernel
-   change needs the kernel stage's generation tree and a stamped --kbuild
-   (image-build.md section 2).
-3. **WiFi artifacts are prebuilt.** The baseline publishes them; they live
-   under `_local/build/source-built-wifi` and are pinned by size and SHA-256
-   in `wifi_overlay.py`. Their source rebuild routes:
-   `tools/build/hostapd_build.py` (needs a hostap.git checkout and libnl),
-   `tools/build/nftables_build.sh`, and `image_build.py --stages wifi-modules`
-   (needs the kernel tree and kbuild).
-4. **The OpenSSL sysroot is built once, then reused.** `services` links
-   against `_local/build/p1/sysroot`; `tools/build/openssl_build.sh` builds it
-   from the pinned OpenSSL row and the musl toolchain. A fresh clone runs it
-   once.
+1. **The from-zero rootfs is the release path, and it is not yet
+   self-contained.** `rootfs_release.py --from-zero` assembles the root from
+   an empty tree and needs `--busybox` and `--applet-list`, which the `busybox`
+   stage produces. Two inputs still come from `_local/build` at stage level:
+   `dropbear_build.sh` reads `_local/build/dropbear-2026.91` (its `SRC`), and
+   `wifi_overlay.py` reads the five `.ko` under
+   `_local/build/source-built-wifi/wifi-modules-g18` unless the
+   `wifi-modules` stage is selected (it passes `--modules-dir` to the overlay).
+   `services` does not declare the Dropbear tree in its needs, so the
+   pre-flight does not see it missing.
+2. **No from-zero kernel in the default image.** The default stage set does not
+   build the kernel. A kernel change needs the kernel stage's generation tree,
+   a stamped `--kbuild` and `--gen` (image-build.md section 2).
+3. **WiFi binaries are built; the five modules are prebuilt.** A
+   `--from-zero` run builds `hostapd`, `hostapd.mlo` and `nft` from their pins,
+   and verifies the firmware and `regulatory.db` (the historical binary pins are
+   skipped with `--no-pin-check`). The five `.ko` are not rebuilt by that run:
+   `wifi_overlay.py` takes them from
+   `_local/build/source-built-wifi/wifi-modules-g18`. Their source rebuild is
+   `image_build.py --stages wifi-modules`, which needs the kernel tree and its
+   kbuild, or the `--modules-dir` the `wifi-modules` stage passes for an
+   already-built set.
+4. **The OpenSSL sysroot is one stage in a from-zero run.** The `openssl` stage
+   builds it under the build's work directory and `services` links against it.
+   The base-overlay path still links against `_local/build/p1/sysroot`; a fresh
+   clone runs `tools/build/openssl_build.sh` once for it.
 5. **The MTK signing chain is vendor material.** The baseline publishes a
    signed p25 so a clone can install one; the cert1 block and IMAGE test key
    remain local inputs, so a clone cannot sign a new kernel image without them.
 
 Closing gaps 1-3 is a build-system project, not a version bump. Until then this
 page names them so an image is never described as "built from nothing"; the
-baseline makes the declared inputs installable, not built here.
+pinned sources and the baseline make the declared inputs reproducible, not
+absent.
 
 ## 5. Output locations
 
@@ -123,3 +133,10 @@ baseline makes the declared inputs installable, not built here.
 - **The first deploy with a new update key names it.** `deploy.py
   --trust-pubkey <pub>` pushes the key to `/data/v5/update/update.pub` and
   passes `V5_PUBKEY` to `v5update verify/apply` for that one bundle.
+- **The SBOM's `created` follows `SOURCE_DATE_EPOCH`.** `tools/build/sbom.py`
+  takes `--created` when given, then `SOURCE_DATE_EPOCH`, then the wall clock.
+  `image_build.py` passes the build commit's time to its `sbom` stage, so the
+  image records a commit-stamped digest; `release.py --sbom` passes
+  `SOURCE_DATE_EPOCH` when it is set. Export the build commit's time
+  (`git show -s --format=%ct <commit>`) before `release.py`, or the released
+  SBOM is a second document with a different digest from the image's.

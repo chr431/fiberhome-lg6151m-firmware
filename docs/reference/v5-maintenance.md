@@ -47,9 +47,11 @@ Fixes are developed on `release/5.0` itself, never cherry-picked from `main`.
    runs them on every pull request and on every push to `release/*`
    ([the workflow](../../.github/workflows/ci.yml)).
 4. Squash merge: one commit per fix on `release/5.0`.
-5. A release is cut only when a fix ships: `VERSION`, `CHANGELOG.md`, the
-   release notes and the `VERSIONS.tsv` rows in one commit, then an annotated,
-   SSH-signed tag, then `v5check --release` on the tagged commit
+5. A release is cut only when a fix ships: a build commit (`VERSION`,
+   `CHANGELOG.md`, the release notes), the artifacts built from it, a release
+   commit (the `VERSIONS.tsv` rows and `releases/<version>/`), then an
+   annotated, SSH-signed tag on the release commit, then `v5check --release`
+   on the tagged commit
    ([release.md](../runbooks/release.md), [the charter](../charter.md) 5.3,
    [ADR-0058](../adr/0058-release-signing.md)).
 
