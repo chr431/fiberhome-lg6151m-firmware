@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Validate VERSION, CHANGELOG, registries, source pins, and tracked binaries."""
+"""Validate VERSION, CHANGELOG, registries, source pins and tracked binaries.
+
+--release is the V5 release gate and the only place the major is pinned to 5;
+the default path runs on both generations and judges the version by shape.
+"""
 from __future__ import annotations
 
 import argparse
@@ -200,6 +204,23 @@ def manifest_problem(version, root=None):
     return None
 
 
+def version_problem(version, release=False):
+    """The version's shape, and - only under --release - its generation.
+
+    The major is not judged in the default path. This repository carries two
+    generations at once: V5 on release/5.0 and V6 on main. The default check
+    runs on both, so it judges the shape. What a V5 release may call itself is
+    judged at the one moment it matters, by --release (charter 5.3,
+    runbooks/release.md). Returns None when there is nothing to report.
+    """
+    m = SEMVER.match(version)
+    if not m:
+        return f"VERSION: invalid semver {version!r}"
+    if release and m.group("major") != "5":
+        return f"release: VERSION {version!r} is not a 5.x V5 release"
+    return None
+
+
 def release_versions(root=None):
     """The ledger's releases: every VERSIONS.tsv version that is not a dev
     build (charter 5.3: a build without a signed tag is not a release).
@@ -368,9 +389,9 @@ def main() -> int:
         return 1 if problems else 0
     errors: list[str] = []
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    m = SEMVER.match(version)
-    if not m or m.group("major") != "5":
-        errors.append(f"VERSION: invalid V5 semver {version!r}")
+    problem = version_problem(version, release=args.release)
+    if problem:
+        errors.append(problem)
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     if f"## [{version}]" not in changelog:
         errors.append(f"CHANGELOG: missing heading for {version}")
