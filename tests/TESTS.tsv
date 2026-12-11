@@ -41,6 +41,7 @@ test_fsd_bootdiff	nightly	local-fsd-captures	11	-	Host tests for tools/devkit/fs
 test_fsd_ops	loop	-	2	-	The v5mdfs daemon's 0x1017/0x1021 replies and seek arms, driven through the C harness; this module holds the runner join.
 test_fsd_replay	loop	pty	2	-	Host tests for tools/devkit/fsd_replay.py.
 test_fsd_replay_live	gate	cc,pty	19	-	The committed traces, replayed against a freshly built daemon.
+test_gates_refuse_empty	loop	-	4	-	hygiene, keycheck and v5check refuse a tracked set git cannot list or that holds nothing, naming which cause.
 test_governance	gate	-	2	docs	The two rules added after the 2026-11-16 doc-drift audit.
 test_healthcheck	loop	-	2	-	Host unit tests for tools/check/healthcheck.py, the health registry gate.
 test_hostapd_build	loop	-	2	-	tools/build/hostapd_build.py - the AP-MLD hostapd recipe (audit W15).

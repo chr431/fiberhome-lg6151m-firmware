@@ -16,7 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _common import BIN_EXT, ROOT, read_tsv_rows, tracked_files
+from _common import BIN_EXT, ROOT, TrackedSetRefused, read_tsv_rows, tracked_files_or_refuse
 
 SEMVER = re.compile(r"^(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(?:-(?P<pre>alpha|beta|rc)\.(?P<n>\d+))?$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -42,7 +42,9 @@ def read_tsv(path: Path, header: list[str]) -> list[dict[str,str]]:
 
 
 def git_files() -> list[Path]:
-    return [ROOT / name for name in tracked_files()]
+    # The binary/size scan names the set it judged; an unreadable or empty
+    # tracked set is a refusal, not a pass over zero files.
+    return [ROOT / name for name in tracked_files_or_refuse()]
 
 
 def tag_is_signed(raw: str) -> bool:
@@ -457,7 +459,12 @@ def main() -> int:
     errors.extend(problems)
     errors.extend(registry_drift())
 
-    for path in git_files():
+    try:
+        tracked = git_files()
+    except TrackedSetRefused as exc:
+        errors.append(str(exc))
+        tracked = []
+    for path in tracked:
         if path.suffix.lower() in BIN_EXT:
             errors.append(f"tracked binary: {path.relative_to(ROOT)}")
         try:
