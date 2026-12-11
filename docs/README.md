@@ -62,6 +62,7 @@ Start here:
 - [ADR-0063: generations are separated by git ref, not by directory or build flag](adr/0063-generation-model-by-reference.md)
 - [ADR-0064: the V6 security baseline - transport, first-boot access, the exposed set and DNS](adr/0064-v6-security-baseline.md)
 - [ADR-0066: the V6 base tree is a pin plus a declarative overlay, and "reproducible" means identical content, not identical bytes](adr/0066-base-tree-pin-and-declarative-overlay.md)
+- [ADR-0067: the V6 uplink authentication contract - a netifd protocol handler, version 3](adr/0067-v6-uplink-auth-contract.md)
 
 ### Runbooks
 
