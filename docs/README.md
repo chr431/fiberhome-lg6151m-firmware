@@ -228,4 +228,5 @@ Start here:
 
 - [Release 5.0.0](releases/v5.0.0.md)
 - [Release 5.0.0-beta.1](releases/v5.0.0-beta.1.md)
+- [Release 5.0.1](releases/v5.0.1.md)
 <!-- DOCINDEX:END -->
