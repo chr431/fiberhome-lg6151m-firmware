@@ -168,9 +168,10 @@ def main() -> int:
                           "--allow-no-shellcheck explicitly")
     shell_files = tracked_shell_files()
     checked: dict[Path, subprocess.CompletedProcess] = {}
-    if shellcheck is not None:
+    if shellcheck is not None and shell_files:
         # One shellcheck per script, in flight: run one after another they were
         # 3.1 s of every gate (2026-11-28), nearly all of it process start-up.
+        # An empty set has nothing to check, and a pool needs a worker.
         def check(path: Path) -> subprocess.CompletedProcess:
             return subprocess.run([shellcheck, "-S", "error", str(path)],
                                   capture_output=True, text=True)

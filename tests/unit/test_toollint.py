@@ -1,6 +1,6 @@
 """Host unit tests for tools/check/toollint.py.
 
-Three methods, one per shape of the gate's judgement, each carrying its
+Five methods, one per shape of the gate's judgement, each carrying its
 cases as subTest cases so a failure names what broke:
 
   * the shell classifier - a .sh suffix or a shell shebang is a script, a
@@ -10,12 +10,19 @@ cases as subTest cases so a failure names what broke:
     the scripts the audit named as outside the old coverage (W3: the gate
     once scanned a root that did not exist and stayed green over nothing);
   * the set -eu exemption - an entry names a real script and an owned
-    reason, and it is the only way out for a tools/ script.
+    reason, and it is the only way out for a tools/ script;
+  * set -eu detection and the experimental expiry - the two rules the gate
+    reads from a script's header and a tool's notes;
+  * the empty shell set - a tree whose tracked set holds no shell script
+    has nothing to lint, which is a pass, not a worker pool of zero.
 
-The classifier builds its own files under mkdtemp; the other two judge the
-tree as committed, which is the join they guard.
+The classifier and the empty-set venue build their own files under mkdtemp;
+the rest judge the tree as committed, which is the join they guard.
 """
 import datetime as dt
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -90,6 +97,53 @@ class RepositoryCoverageTest(unittest.TestCase):
             self.assertTrue(toollint.validate_experimental_notes("issue=T1", today=today))
             self.assertTrue(toollint.validate_experimental_notes("issue=T1; expiry=2026-12-01", today=today))
             self.assertTrue(toollint.validate_experimental_notes("issue=T1; expiry=2027-03-01", today=today))
+
+
+class EmptyShellSetTest(unittest.TestCase):
+    def test_a_tree_with_no_tracked_shell_script_is_a_pass(self):
+        """The worker count is min(8, len(shell_files)): a tree whose tracked
+        set holds no shell script has nothing to lint, and that is a pass -
+        the pool was built with zero workers and the gate crashed instead."""
+        with tempfile.TemporaryDirectory() as td:
+            venue = Path(td)
+            check = venue / "tools" / "check"
+            check.mkdir(parents=True)
+            for name in ("toollint.py", "_common.py"):
+                shutil.copy2(ROOT / "tools" / "check" / name, check / name)
+            (venue / "tools" / "TOOLS.tsv").write_text(
+                "\t".join(toollint.HEADER) + "\n"
+                "toollint\ttools/check/toollint.py\tThe gate itself\tactive\t"
+                "python3 tools/check/toollint.py\tmake check\tCI\t-\n"
+                "scratch\ttools/scratch.py\tA tool and no shell script\tactive\t"
+                "python3 tools/scratch.py\tmake check\tCI\t-\n",
+                encoding="utf-8")
+            (venue / "tools" / "scratch.py").write_text(
+                "import argparse\n\nargparse.ArgumentParser().parse_args()\n",
+                encoding="utf-8")
+            # The internal helpers the gate requires to exist, none of them shell.
+            for lib_rel in sorted(toollint.LIB_MODULES):
+                (venue / lib_rel).parent.mkdir(parents=True, exist_ok=True)
+                (venue / lib_rel).write_text("", encoding="utf-8")
+            # A shellcheck on PATH, so the empty set reaches the worker count.
+            bin_dir = venue / "bin"
+            bin_dir.mkdir()
+            stub = bin_dir / "shellcheck"
+            stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            stub.chmod(0o755)
+            git = ["git", "-C", str(venue)]
+            subprocess.run([*git, "init", "-q"], check=True, capture_output=True)
+            subprocess.run([*git, "add", "tools"], check=True, capture_output=True)
+            subprocess.run([*git, "-c", "user.email=t@example.invalid",
+                            "-c", "user.name=t", "commit", "-q", "-m", "venue"],
+                           check=True, capture_output=True)
+            env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+            proc = subprocess.run(
+                [sys.executable, str(check / "toollint.py"), "--strict"],
+                capture_output=True, text=True, env=env, cwd=venue)
+            self.assertEqual(proc.returncode, 0,
+                             "toollint crashed over an empty shell set:\n"
+                             f"{proc.stdout}{proc.stderr}")
+            self.assertIn("toollint: OK", proc.stdout)
 
 
 if __name__ == "__main__":
