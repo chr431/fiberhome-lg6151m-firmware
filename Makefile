@@ -9,12 +9,12 @@ LEAK_ARGS ?=
 # public clone can still run `make check`.
 LEAK_REQUIRE_TERMS ?=
 
-.PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze v6_pin_check compile capcheck linkcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck keycheck-strict cvecheck cve-refresh leak checklist wheelcheck p1check hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views health-coverage drill deploy image image-plan
+.PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze refcheck v6_pin_check compile capcheck linkcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck keycheck-strict cvecheck cve-refresh leak checklist wheelcheck p1check hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views health-coverage drill deploy image image-plan
 
 # The tiers are owned by docs/reference/test-discipline.md (ADR-0045). The
 # loop gates are cheap and run on every iteration; the gate's two scans read
 # the whole tree and the history, and run before a merge and in CI.
-GATES_LOOP = docindex doccheck archive_freeze v6_pin_check compile capcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck cvecheck checklist p1check testlint wheelcheck hygiene
+GATES_LOOP = docindex doccheck archive_freeze refcheck v6_pin_check compile capcheck webcheck toollint v5check netwriter storagecheck healthcheck keycheck cvecheck checklist p1check testlint wheelcheck hygiene
 GATES_GATE = linkcheck leak
 
 # The gate: CI runs this, and a change is done when it is green.
@@ -41,6 +41,14 @@ doccheck:
 # request that changes the archive must carry.
 archive_freeze:
 	$(PYTHON) tools/check/archive_freeze.py
+
+# A document path named outside docs/ must be a file in the tree. linkcheck
+# reads Markdown links; this reads a source comment, a config note, a Python
+# docstring and a Makefile echo too, so a moved document leaves no mention
+# behind (charter 3.5). The two directories whose documents live on
+# release/5.0 - releases/baseline/ and patches/ - are the tool's exceptions.
+refcheck:
+	$(PYTHON) tools/check/refcheck.py
 
 # Audit W1: the gate judged Python artefacts while 14 of the 79 C files were
 # compiled nowhere. Compiles every src/**/*.c on the host cc; the image build

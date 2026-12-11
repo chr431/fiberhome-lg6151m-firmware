@@ -489,8 +489,8 @@ def main() -> int:
         # all and all twenty-seven existing tags were unsigned, while
         # release-check stayed silent; the gate now names every offender -
         # except the frozen pre-charter set, which is recorded rather than
-        # rewritten (docs/releases/tag-audit-2026-11-21.md). Since 2026-12-03
-        # the manifest directory is judged the same way (charter 5.3).
+        # rewritten (--tag-audit is the record; docs/runbooks/release.md).
+        # Since 2026-12-03 the manifest directory is judged the same way.
         for ledger_version in release_versions():
             reason = tag_problem(ledger_version) or manifest_problem(ledger_version)
             if reason:
