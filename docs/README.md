@@ -80,6 +80,7 @@ Start here:
 - [ADR-0057: the gateway GUI follows GitHub Primer as an in-tree pure-CSS design system](adr/0057-gui-primer-design-system.md)
 - [ADR-0058: release signing is a separate SSH identity; the device update key is not a download key](adr/0058-release-signing.md)
 - [ADR-0059: legally redistributable full-image releases with minimal device-local dependencies and bit-for-bit from-zero reproducibility](adr/0059-reproducible-from-zero-release-images.md)
+- [ADR-0063: generations are separated by git ref, not by directory or build flag](adr/0063-generation-model-by-reference.md)
 
 ### Runbooks
 
