@@ -60,7 +60,7 @@ test_kernel_patches	loop	-	2	-	Every kernel patch is well formed and applies wit
 test_keycheck	loop	-	2	-	tools/check/keycheck.py - the key-custody gate (ADR-0037, audit W12).
 test_kmod_carry	loop	-	2	-	tools/build/kmod_carry.py - the module carry set is generated, and it closes.
 test_lan_up	loop	-	2	-	Host-only checks for the device-side LAN bring-up script.
-test_leak_check	loop	-	2	-	The terms file is half the gate; losing it silently is not a mode.
+test_leak_check	loop	-	8	-	The terms file is half the gate; losing it silently is not a mode, and CI's flag through the Makefile refuses the absence.
 test_libmipc_c	loop	cc	3	-	Host unit tests for the C MIPC/modem skeleton.
 test_lk_bootctrl	loop	-	2	docs	Checks bootctrl command builders and tracked flash-state.tsv digest rows.
 test_lk_console	loop	-	2	-	Host-only tests for lk_console's BREAK / SysRq reset path, and its raw-shell /dev: a tmpfs where the kernel has no devtmpfs, a background job as the proof, a refusal when no job can run.

@@ -9,19 +9,22 @@ cases as subTest cases so a failure names what broke:
   * the terms gate fails closed - no terms file is a failure, a terms file
     with no terms is the same failure, and --allow-no-terms is the one
     explicit escape;
+  * the Makefile carries CI's flag - LEAK_REQUIRE_TERMS=1 turns the same
+    absence into a refusal through `make leak`, and a workstation without
+    it is unchanged;
   * history judges private terms and key material, not the generic shapes,
     and only where there is history to judge (a shallow clone would prove
     nothing);
-  * the record names hashes, not terms - term_label, and the tracked
-    baseline's rows;
-  * the baseline loader - comments and blank lines skipped, a missing file
-    an empty set.
+  * the record names hashes, not terms, and the baseline loader skips
+    comments and tolerates a missing file.
 
 Every venue is a git repository built under mkdtemp. The escape case in
 "the terms gate" is the one run over this tree, because that is the shape
 CI runs: tracked-only, exactly a clean checkout.
 """
 import re
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -106,6 +109,77 @@ class TermsGateTests(unittest.TestCase):
                     leak_check.public_structure_hits("docs/reference/x.md", "wan 203.0.113.28 dns 223.5.5.5"), [])
 
 
+class MakefileFlagTests(unittest.TestCase):
+    """CI's flag, judged through the Makefile that carries it.
+
+    The workflow sets LEAK_REQUIRE_TERMS=1 where the private terms are
+    expected (a push, or a pull request from this repository). The Makefile
+    turns that into --require-terms, so the same missing file that a
+    workstation may tolerate is a refusal there. A terms file present is
+    unchanged either way.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.venue = Path(self.tmp.name)
+        (self.venue / "tools" / "check").mkdir(parents=True)
+        for name in ("Makefile", ".gitignore", "tools/check/leak_check.py",
+                     "tools/check/_common.py"):
+            shutil.copy2(ROOT / name, self.venue / name)
+        git(self.venue, "init", "-q")
+        git(self.venue, "add", ".")
+        git(self.venue, "-c", "user.email=t@example.invalid", "-c", "user.name=t",
+            "commit", "-q", "-m", "venue")
+
+    def make_leak(self, require_terms: bool) -> subprocess.CompletedProcess:
+        """`make leak` in the venue, with the parent gate's variables removed.
+
+        v5t runs the suite through make and passes LEAK_TERMS_FILE for the
+        real tree; a venue that inherited it would read the maintainer's
+        terms file and prove nothing about the flag.
+        """
+        env = dict(os.environ)
+        for name in ("LEAK_REQUIRE_TERMS", "LEAK_TERMS_FILE", "LEAK_ARGS",
+                     "MAKEFLAGS", "MFLAGS", "MAKELEVEL"):
+            env.pop(name, None)
+        if require_terms:
+            env["LEAK_REQUIRE_TERMS"] = "1"
+        return subprocess.run(["make", "-C", str(self.venue), "leak"],
+                              capture_output=True, text=True, env=env)
+
+    def test_the_flag_decides_between_a_refusal_and_the_permissive_default(self):
+        terms = self.venue / "_local" / "leak_terms.txt"
+        for label, body in (("absent", None), ("empty", "# comments only\n")):
+            with self.subTest(case="the flag refuses %s terms" % label):
+                if terms.exists():
+                    terms.unlink()
+                if body is not None:
+                    terms.parent.mkdir(parents=True, exist_ok=True)
+                    terms.write_text(body, encoding="utf-8")
+                proc = self.make_leak(require_terms=True)
+                self.assertNotEqual(proc.returncode, 0,
+                                    "make leak passed with %s private terms:\n"
+                                    "%s%s" % (label, proc.stdout, proc.stderr))
+                self.assertIn("_local/leak_terms.txt", proc.stdout + proc.stderr,
+                              "the refusal does not name the file it wanted")
+        terms.parent.mkdir(parents=True, exist_ok=True)
+        terms.write_text("zz-no-such-private-term\n", encoding="utf-8")
+        with self.subTest(case="the flag with a terms file is the same OK"):
+            proc = self.make_leak(require_terms=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("leak_check: OK (1 private terms", proc.stdout)
+        with self.subTest(case="a workstation without the flag still passes"):
+            proc = self.make_leak(require_terms=False)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("leak_check: OK (1 private terms", proc.stdout)
+        terms.unlink()
+        with self.subTest(case="a fresh public clone without the flag still passes"):
+            proc = self.make_leak(require_terms=False)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("leak_check: OK (0 private terms", proc.stdout)
+
+
 class HistoryTests(unittest.TestCase):
     """A rotated term in a commit is the one thing the worktree cannot show."""
 
@@ -159,7 +233,7 @@ class BaselineTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.tmpdir = Path(self.tmp.name)
 
-    def test_the_record_names_hashes_not_terms(self):
+    def test_the_record_names_hashes_and_the_loader_tolerates_absence(self):
         with self.subTest(case="term_label is a hash of the term"):
             label = leak_check.term_label("rotated-term")
             self.assertNotIn("rotated-term", label)
@@ -172,8 +246,6 @@ class BaselineTests(unittest.TestCase):
             for commit, hit in rows:
                 self.assertRegex(commit, r"^[0-9a-f]{40}$")
                 self.assertTrue(hit == "private-key" or re.fullmatch(r"term:[0-9a-f]{8}", hit), hit)
-
-    def test_the_baseline_loader_skips_comments_and_tolerates_absence(self):
         with self.subTest(case="comments and blank lines are skipped"):
             path = self.tmpdir / "baseline.tsv"
             path.write_text("# note\n\nabc\tterm:12345678\treason\n", encoding="utf-8")
