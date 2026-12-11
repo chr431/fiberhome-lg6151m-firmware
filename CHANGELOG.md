@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-11
+
+- **GA release (`5.0.0`)**, promoted from `5.0.0-beta.1` after 24 h soak verification.
+  - No changes under `src/`, `rootfs/`, `board/`, `patches/` or `configs/` since
+    `5.0.0-beta.1`; the nine commits between the two tags are CI maintenance,
+    documentation, test infrastructure, and one build-planning fix in
+    `tools/build/hostapd_build.py`.
+
 ## [5.0.0-beta.1] - 2026-12-09
 
 - **First public beta release (`5.0.0-beta.1`).**
