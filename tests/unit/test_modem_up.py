@@ -25,6 +25,7 @@ gateway.
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -1522,6 +1523,10 @@ class BootCheckWindowTest(unittest.TestCase):
     """
 
     WINDOW_START = "WAIT=${V5_MODEM_WAIT"
+    # The detached window's real-time bound, in seconds. Every run here ends
+    # in well under a second; the bound is for the harness a killed test
+    # leaves.
+    BOUND = 10
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="modem-window-"))
@@ -1554,6 +1559,14 @@ class BootCheckWindowTest(unittest.TestCase):
             ' C=$((C + ${1:-0} * ${V5T_CLOCK_SCALE:-1})); echo "$C" > "$CLOCKFILE"; }',
             ping_stub,
             'echo 1000 > "$CLOCKFILE"; echo 0 > "$PINGFILE"',
+            # The window detaches, so the shell that forked it is gone before
+            # the window is; the venue's clock is a file, and a stubbed sleep
+            # cannot advance one the cleanup removed. A real-time bound is the
+            # only thing that ends a harness whose test is gone, and it has to
+            # be the whole group: `command` reaches the host's sleep and kill,
+            # not the stubs, and `$$` is the group the harness was started in.
+            '( command sleep "$V5T_BOUND"; command kill -9 -$$ )'
+            ' >/dev/null 2>&1 &',
             self.WINDOW_START + tail,
         ])
 
@@ -1566,15 +1579,58 @@ class BootCheckWindowTest(unittest.TestCase):
             "PINGFILE": (self.tmp / "pings").as_posix(),
             "V5T_EV": (self.tmp / "events").as_posix(),
             "V5T_CLOCK_SCALE": str(scale),
+            "V5T_BOUND": str(self.BOUND),
         })
         if block:
             env["V5_MODEM_BLOCK"] = "1"
         if not default_wait:
             env["V5_MODEM_WAIT"] = str(wait)
         env.update(extra_env or {})
-        done = subprocess.run(["sh", "-c", self._block(ip_stub, ping_stub)],
-                              capture_output=True, text=True, env=env, check=False)
-        return done.returncode, done.stdout.strip().splitlines()
+        # A detached window outlives the shell that forked it, so the run is
+        # started in a group of its own: `communicate` returns when that
+        # shell does, and the group is the handle on whatever it left behind.
+        # A test killed outright cannot run a cleanup at all; the block's own
+        # bound is what ends that harness.
+        proc = subprocess.Popen(
+            ["sh", "-c", self._block(ip_stub, ping_stub)], env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True)
+        self.group = proc.pid
+        self.addCleanup(self._reap, proc.pid)
+        try:
+            out, _err = proc.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            self._reap(proc.pid)
+            out, _err = proc.communicate()
+        return proc.returncode, out.strip().splitlines()
+
+    def _reap(self, pgid):
+        """Everything the run started, not just the shell that forked it.
+
+        The cleanups are LIFO, so this runs before the venue is removed: the
+        window's clock file has to exist until the window is gone, because a
+        stubbed sleep cannot advance a clock that no longer does. SIGKILL is
+        delivered to a group, not reaped by it, so the wait is what makes the
+        cleanup finished rather than merely issued.
+        """
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(pgid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.01)
+
+    def _alive(self, pgid):
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return False
+        return True
 
     def events(self):
         path = self.tmp / "events"
@@ -1680,6 +1736,23 @@ class BootCheckWindowTest(unittest.TestCase):
                      if e.startswith("ip route replace"))
         probe = next(i for i, e in enumerate(events) if e.startswith("ping "))
         self.assertLess(route, probe, "the LAN can forward before the proof runs")
+
+    def test_a_detached_window_dies_with_the_venue(self):
+        """What the cleanup removes must not be what the window waits on.
+
+        The window's clock is a file under the venue; once the module's
+        cleanup has removed it, a stubbed sleep can never advance it again
+        and the window loops on the same arithmetic forever (measured
+        2026-12-12: one such shell per run, about 20% CPU, hours old).
+        `doCleanups` is what unittest runs after the test body, so this
+        asserts the cleanup that ships, not a second one written here.
+        """
+        rc, lines = self._run(wait=0, ok_after=10 ** 6, block=False)
+        self.assertEqual(rc, 0, lines)
+        pgid = self.group
+        self.doCleanups()
+        self.assertFalse(self._alive(pgid),
+                         "the detached window outlived the venue")
 
 
 if __name__ == "__main__":
