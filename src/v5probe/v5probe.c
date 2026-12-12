@@ -647,7 +647,7 @@ int main(int argc, char **argv)
     cfg.udc_dir = "/sys/class/udc";
     cfg.dns_port = 53;
     cfg.ssh_port = 22;
-    cfg.ssh_port_file = LG_SSH_PORT_FILE;
+    cfg.ssh_port_file = "/run/v5/ssh.port";
     cfg.interval_ms = 30000;
     cfg.timeout_ms = 2000;
     default_dns_name(dns_name, sizeof(dns_name));

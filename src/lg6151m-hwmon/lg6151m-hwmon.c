@@ -12,7 +12,7 @@
  */
 #define _GNU_SOURCE
 #include "hwmon_core.h"
-#include "lg_ipc.h"
+#include "lg_sink.h"
 #include "lg_util.h"
 
 #include <dirent.h>
@@ -39,8 +39,8 @@ static void on_term(int sig)
 static void usage(const char *argv0)
 {
     fprintf(stderr,
-            "usage: %s [--thermal-root DIR] [--hwmon-root DIR] [--state-socket PATH]\n"
-            "          [--interval-ms N] [--version]\n"
+            "usage: %s [--thermal-root DIR] [--hwmon-root DIR] [--state-dir DIR]\n"
+            "          [--state-socket PATH] [--interval-ms N] [--version]\n"
             "  Publishes hw.* facts: zone temperatures, the first pwm-fan's\n"
             "  command and tach, and the fan-ok judgement. Never writes a sensor.\n",
             argv0);
@@ -134,7 +134,7 @@ static int read_fan(const char *root, long long *pwm, long long *rpm)
     return -1;
 }
 
-static void publish_slot_facts(const char *state_socket, const char *cmdline_path,
+static void publish_slot_facts(const lg_sink_t *sink, const char *cmdline_path,
                                const char *fallback_path, const char *trial_path)
 {
     char buf[2048];
@@ -152,9 +152,9 @@ static void publish_slot_facts(const char *state_socket, const char *cmdline_pat
     if (slot == NULL) {
         return;
     }
-    (void)lg_state_push(state_socket, "system.slot", slot, 400);
+    (void)lg_sink_state_push(sink, "system.slot", slot, 400);
 
-    if (lg_read_file(fallback_path, buf, sizeof(buf), NULL) == 0) {
+    if (fallback_path[0] != '\0' && lg_read_file(fallback_path, buf, sizeof(buf), NULL) == 0) {
         buf[strcspn(buf, "\r\n \t")] = '\0';
         if (strcmp(buf, "a") == 0) {
             fb = "a";
@@ -162,22 +162,26 @@ static void publish_slot_facts(const char *state_socket, const char *cmdline_pat
             fb = "b";
         }
     }
-    (void)lg_state_push(state_socket, "system.fallback_from", fb, 400);
+    (void)lg_sink_state_push(sink, "system.fallback_from", fb, 400);
 
-    if (lg_read_file(trial_path, buf, sizeof(buf), NULL) == 0 && buf[0] != '\0') {
+    if (trial_path[0] != '\0' && lg_read_file(trial_path, buf, sizeof(buf), NULL) == 0 && buf[0] != '\0') {
         pending = "trial";
     }
-    (void)lg_state_push(state_socket, "system.slot_pending", pending, 400);
+    (void)lg_sink_state_push(sink, "system.slot_pending", pending, 400);
 }
 
 int main(int argc, char **argv)
 {
     const char *thermal_root = "/sys/class/thermal";
     const char *hwmon_root = "/sys/class/hwmon";
-    const char *state_socket = "/run/v5/state.sock";
+    const char *state_dir = NULL;
+    const char *state_socket = NULL;
     const char *cmdline_path = "/proc/cmdline";
-    const char *fallback_path = "/run/v5/slot.fallback";
-    const char *trial_path = "/data/v5/update/trial";
+    const char *fallback_arg = NULL;
+    const char *trial_arg = NULL;
+    char fallback_path[256] = "";
+    char trial_path[256] = "";
+    lg_sink_t sink;
     unsigned long long interval_ms = 5000;
     struct sigaction sa;
     unsigned long long last_pass = 0;
@@ -187,14 +191,16 @@ int main(int argc, char **argv)
             thermal_root = argv[++i];
         } else if (strcmp(argv[i], "--hwmon-root") == 0 && i + 1 < argc) {
             hwmon_root = argv[++i];
+        } else if (strcmp(argv[i], "--state-dir") == 0 && i + 1 < argc) {
+            state_dir = argv[++i];
         } else if (strcmp(argv[i], "--state-socket") == 0 && i + 1 < argc) {
             state_socket = argv[++i];
         } else if (strcmp(argv[i], "--cmdline") == 0 && i + 1 < argc) {
             cmdline_path = argv[++i];
         } else if (strcmp(argv[i], "--fallback-file") == 0 && i + 1 < argc) {
-            fallback_path = argv[++i];
+            fallback_arg = argv[++i];
         } else if (strcmp(argv[i], "--trial-file") == 0 && i + 1 < argc) {
-            trial_path = argv[++i];
+            trial_arg = argv[++i];
         } else if (strcmp(argv[i], "--interval-ms") == 0 && i + 1 < argc) {
             if (lg_parse_u64(argv[++i], &interval_ms) != 0 || interval_ms < 1000 ||
                 interval_ms > 300000) {
@@ -211,6 +217,18 @@ int main(int argc, char **argv)
             fprintf(stderr, "lg6151m-hwmon: unknown argument %s\n", argv[i]);
             return 2;
         }
+    }
+    if (lg_sink_init(&sink, state_socket, NULL, state_dir, "lg6151m-hwmon") != 0) {
+        fprintf(stderr, "lg6151m-hwmon: missing run directory (--state-dir or LG_RUN_DIR)\n");
+        return 2;
+    }
+    if (lg_sink_resolve(fallback_path, sizeof(fallback_path), fallback_arg, state_dir,
+                        "LG_RUN_DIR", "slot.fallback", LG_PATH_SLOT_FALLBACK) != 0) {
+        fallback_path[0] = '\0';
+    }
+    if (lg_sink_resolve(trial_path, sizeof(trial_path), trial_arg, NULL,
+                        "LG_DATA_DIR", "update/trial", LG_PATH_UPDATE_TRIAL) != 0) {
+        trial_path[0] = '\0';
     }
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = on_term;
@@ -244,11 +262,11 @@ int main(int argc, char **argv)
              * recorded in docs/archive/reference/health-plane.md. */
             int band = lg_hwmon_temp_band(tmax, 90000, 105000);
             snprintf(text, sizeof(text), "%lld", tmax);
-            (void)lg_state_push(state_socket, "hw.temp_max", text, 400);
+            (void)lg_sink_state_push(&sink, "hw.temp_max", text, 400);
             snprintf(text, sizeof(text), "%zu", zones);
-            (void)lg_state_push(state_socket, "hw.zones", text, 400);
+            (void)lg_sink_state_push(&sink, "hw.zones", text, 400);
             snprintf(text, sizeof(text), "%d", band == 0 ? 1 : 0);
-            (void)lg_state_push(state_socket, "hw.temp_ok", text, 400);
+            (void)lg_sink_state_push(&sink, "hw.temp_ok", text, 400);
         }
         if (read_fan(hwmon_root, &pwm, &rpm) == 0) {
             int ok = lg_hwmon_fan_ok(pwm >= 0, (int)pwm, rpm >= 0, (int)rpm, FAN_MIN_RPM);
@@ -259,15 +277,15 @@ int main(int argc, char **argv)
             snprintf(pwm_text, sizeof(pwm_text), "%lld", pwm);
             snprintf(rpm_text, sizeof(rpm_text), "%lld", rpm);
             snprintf(ok_text, sizeof(ok_text), "%d", ok);
-            (void)lg_state_push(state_socket, "hw.fan_pwm", pwm_text, 400);
-            (void)lg_state_push(state_socket, "hw.fan_rpm", rpm_text, 400);
+            (void)lg_sink_state_push(&sink, "hw.fan_pwm", pwm_text, 400);
+            (void)lg_sink_state_push(&sink, "hw.fan_rpm", rpm_text, 400);
             /* fan_ok is -1 when nothing is measurable; the honest value then
              * is no fact, not a zero the plane would read as a fault. */
             if (ok >= 0) {
-                (void)lg_state_push(state_socket, "hw.fan_ok", ok_text, 400);
+                (void)lg_sink_state_push(&sink, "hw.fan_ok", ok_text, 400);
             }
         }
-        publish_slot_facts(state_socket, cmdline_path, fallback_path, trial_path);
+        publish_slot_facts(&sink, cmdline_path, fallback_path, trial_path);
     }
     return 0;
 }

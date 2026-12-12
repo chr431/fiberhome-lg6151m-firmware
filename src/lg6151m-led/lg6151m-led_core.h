@@ -14,8 +14,8 @@
  * panel showed red on a box that was passing traffic. An unknown reading is
  * dark, not red: "an indicator reflects the data plane, not a hope".
  */
-#ifndef V5LED_CORE_H
-#define V5LED_CORE_H
+#ifndef LG_LED_CORE_H
+#define LG_LED_CORE_H
 
 #include <stddef.h>
 

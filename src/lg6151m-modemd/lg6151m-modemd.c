@@ -25,7 +25,7 @@
 #include "netagent_run.h"
 #include "sms.h"
 #include "sms_pdu.h"
-#include "lg_ipc.h"
+#include "lg_sink.h"
 #include "lg_util.h"
 
 #include <errno.h>
@@ -40,8 +40,6 @@
 #include <unistd.h>
 
 #define DEFAULT_INTERVAL_MS 5000
-#define STATE_SOCK "/run/v5/state.sock"
-#define LOG_SOCK "/run/v5/log.sock"
 #define AT_MSGID 0x0003
 #define AT_TLV 0x8100
 /* The modem answers on tag 0x0100 (observed on hardware: 00 01 05 00 4f 4b 0d 0a
@@ -49,8 +47,14 @@
 #define AT_RSP_TLV 0x0100
 
 struct config {
+    const char *state_dir;
     const char *state_sock;
     const char *log_sock;
+    const char *wan_map_arg;
+    char wan_map[256];
+    const char *marker_arg;
+    char marker[256];
+    lg_sink_t sink;
     int interval_ms;
     int once;
     int json;
@@ -73,20 +77,11 @@ struct config {
     int vendor_shape;    /* --vendor-shape: replicate the vendor 0x8106/0x8107 */
     int dial;            /* --dial: print one compact dial.* plan for the script */
     int keep;            /* --keep: the resident fact producer (ADR-0018) */
-    const char *marker;  /* --marker: gate file; no MIPC while it is absent */
     int no_redial;       /* --no-redial: bench switch off the supervised redial */
     const char *redial_cmd;
     unsigned redial_max;
     unsigned redial_window_s;
 };
-
-/* The keep mode is the bearer's resident producer (ADR-0018 rule 4): it owns
- * the MIPC query channel, refreshes registration every pass and publishes the
- * facts the health plane judges. It touches no MIPC port while the marker is
- * absent, so the boot chain's dial and AT oneshots never contend with it -
- * lg6151m-modem-up.sh removes the marker when it starts and writes it back when the
- * route is in. */
-#define KEEP_MARKER_DEFAULT "/run/v5/modem.keep"
 
 struct modem_snapshot {
     char boot[64];
@@ -139,15 +134,15 @@ static void iso8601(char *out, size_t outsz)
 static void usage(void)
 {
     printf("usage: lg6151m-modemd [--once] [--json] [--interval-ms N]\n"
-           "                [--state-socket PATH] [--log-socket PATH]\n"
-           "                [--port NAME | --port-index N]\n"
+           "                [--state-dir DIR] [--state-socket PATH] [--log-socket PATH]\n"
+           "                [--wan-map PATH] [--port NAME | --port-index N]\n"
            "                [--probe-at] [--at-port N] [--version]\n"
            "\n"
            "  --once        probe once, print one status block, exit\n"
            "  --json        with --once: one JSON object instead of key=value\n"
            "  --keep        the resident fact producer: loop, refresh registration\n"
            "                each pass, publish modem.* facts; no MIPC while the\n"
-           "                marker is absent (--marker, default /run/v5/modem.keep)\n"
+           "                marker is absent (--marker)\n"
            "  --no-redial   with --keep: never re-run the bring-up chain. The\n"
            "                supervised redial otherwise reacts to a registration\n"
            "                that returned after a loss, or to a registered modem\n"
@@ -525,14 +520,17 @@ static int is_stale_wwan(const char *name)
  * discovery still names the superseded device (measured: counters frozen on
  * wwan-old while traffic flowed on the new wwan0), so the map wins whenever
  * it names a live netdev, and the discovery answer is the fallback. */
-static void bearer_netdev_name(struct modem_snapshot *s)
+static void bearer_netdev_name(const struct config *cfg, struct modem_snapshot *s)
 {
     char line[160];
     char orig[64];
     char name[64];
     FILE *fp;
 
-    fp = fopen("/run/v5/wan.map", "r");
+    if (cfg->wan_map[0] == '\0') {
+        goto fallback;
+    }
+    fp = fopen(cfg->wan_map, "r");
     if (fp == NULL) {
         goto fallback;
     }
@@ -591,11 +589,11 @@ static void spawn_redial(const struct config *cfg, struct modem_snapshot *snap,
     }
     (void)snprintf(msg, sizeof msg, "redial trigger=%s attempt=%u cmd=%s",
                    lg_redial_trigger_name(why), attempts, cfg->redial_cmd);
-    (void)lg_log_line(cfg->log_sock, "lg6151m-modemd", "info", msg, 400);
+    (void)lg_sink_log((lg_sink_t *)&cfg->sink, "info", msg, 400);
     printf("lg6151m-modemd: %s\n", msg);
     (void)fflush(stdout);
     (void)snprintf(count, sizeof count, "%u", attempts);
-    (void)lg_state_push(cfg->state_sock, "modem.redial", count, 400);
+    (void)lg_sink_state_push(&cfg->sink, "modem.redial", count, 400);
 }
 
 /* The bearer's counters, straight from the netdev the dial created. The plane
@@ -645,14 +643,14 @@ static void bearer_addr_fallback(struct modem_snapshot *s)
     }
 }
 
-static void bearer_counters_read(struct modem_snapshot *s)
+static void bearer_counters_read(const struct config *cfg, struct modem_snapshot *s)
 {
     char path[128];
     FILE *fp;
 
     s->bearer_rx_ok = 0;
     s->bearer_tx_ok = 0;
-    bearer_netdev_name(s);
+    bearer_netdev_name(cfg, s);
     /* The dial renames the bearer netdev (ccmni1 -> wwan0, wan.map's whole
      * reason to exist), so probe_ccmni's ccmni*-named address scan reads a
      * dead name and reports a live bearer as data_if_up=0 - measured
@@ -1247,20 +1245,20 @@ static int sms_list_pdu_mode(void)
     memset(&chan, 0, sizeof chan);
     chan.fd = -1;
     if (doc_open_chan(&chan) != 0) {
-        sms_err_json("v5.sms.list.v1", "the modem has no free MIPC channel");
+        sms_err_json("lg6151m.sms.list.v1", "the modem has no free MIPC channel");
         return 3;
     }
     if (at_query(&chan, "AT+CPMS?", text, sizeof text) != 0 ||
         sms_parse_cpms(text, &cpms) != 0) {
         mipc_chan_close(&chan);
-        sms_err_json("v5.sms.list.v1", "cannot query SMS storage (AT+CPMS?)");
+        sms_err_json("lg6151m.sms.list.v1", "cannot query SMS storage (AT+CPMS?)");
         return 3;
     }
     parts = calloc(SMS_MAX_MSGS * 2, sizeof(*parts));
     msgs = calloc(SMS_MAX_MSGS, sizeof(*msgs));
     if (parts == NULL || msgs == NULL) {
         rc = 3;
-        sms_err_json("v5.sms.list.v1", "out of memory");
+        sms_err_json("lg6151m.sms.list.v1", "out of memory");
         goto out;
     }
     max_slot = cpms.total > 0 ? cpms.total : cpms.used;
@@ -1323,12 +1321,12 @@ static int sms_list_text_mode(void)
     memset(&chan, 0, sizeof chan);
     chan.fd = -1;
     if (doc_open_chan(&chan) != 0) {
-        sms_err_json("v5.sms.list.v1", "the modem has no free MIPC channel");
+        sms_err_json("lg6151m.sms.list.v1", "the modem has no free MIPC channel");
         return 3;
     }
     if (at_query(&chan, "AT+CMGF=1", text, sizeof text) != 0 || strstr(text, "OK") == NULL) {
         mipc_chan_close(&chan);
-        sms_err_json("v5.sms.list.v1", "modem refused text mode (AT+CMGF=1)");
+        sms_err_json("lg6151m.sms.list.v1", "modem refused text mode (AT+CMGF=1)");
         return 3;
     }
     (void)at_query(&chan, "AT+CSCS=\"GSM\"", text, sizeof text);
@@ -1339,7 +1337,7 @@ static int sms_list_text_mode(void)
         sms_parse_cpms(text, &cpms) != 0) {
         (void)at_query(&chan, "AT+CMGF=0", text, sizeof text);
         mipc_chan_close(&chan);
-        sms_err_json("v5.sms.list.v1", "cannot query SMS storage (AT+CPMS?)");
+        sms_err_json("lg6151m.sms.list.v1", "cannot query SMS storage (AT+CPMS?)");
         return 3;
     }
 
@@ -1350,7 +1348,7 @@ static int sms_list_text_mode(void)
         mipc_chan_close(&chan);
         free(parts);
         free(msgs);
-        sms_err_json("v5.sms.list.v1", "out of memory");
+        sms_err_json("lg6151m.sms.list.v1", "out of memory");
         return 3;
     }
 
@@ -1434,6 +1432,15 @@ static int sms_send_cmgs(struct mipc_chan *chan, const uint8_t *pdu, size_t len,
     return 0;
 }
 
+static void modemd_cli_log(const char *level, const char *msg)
+{
+    lg_sink_t s;
+
+    if (lg_sink_init(&s, NULL, NULL, NULL, "lg6151m-modemd") == 0) {
+        (void)lg_sink_log(&s, level, msg, 200);
+    }
+}
+
 static int sms_send_emgs(struct mipc_chan *chan, const char *num, const char *body);
 
 static int sms_send_cmd(const char *num, const char *body)
@@ -1451,16 +1458,16 @@ static int sms_send_cmd(const char *num, const char *body)
     int rc;
 
     if (sms_validate_number(num) != 0) {
-        sms_err_json("v5.sms.send.v1", "invalid destination number (3-20 digits, optional +)");
+        sms_err_json("lg6151m.sms.send.v1", "invalid destination number (3-20 digits, optional +)");
         return 2;
     }
     nparts = sms_pdu_build_submit(num, body, parts, SMS_MAX_PARTS, &enc, err, sizeof err);
     if (nparts < 0) {
-        sms_err_json("v5.sms.send.v1", err[0] != '\0' ? err : "invalid message text");
+        sms_err_json("lg6151m.sms.send.v1", err[0] != '\0' ? err : "invalid message text");
         return 2;
     }
     if (nparts != 1) {
-        sms_err_json("v5.sms.send.v1",
+        sms_err_json("lg6151m.sms.send.v1",
                      "the text is more than one message (160 GSM 7-bit or 70 UCS2 characters), "
                      "and this modem refuses a concatenated message");
         return 2;
@@ -1469,7 +1476,7 @@ static int sms_send_cmd(const char *num, const char *body)
     memset(&chan, 0, sizeof chan);
     chan.fd = -1;
     if (doc_open_chan(&chan) != 0) {
-        sms_err_json("v5.sms.send.v1", "the modem has no free MIPC channel");
+        sms_err_json("lg6151m.sms.send.v1", "the modem has no free MIPC channel");
         return 3;
     }
     /* The stock sender's first lines: PDU mode, unchecked there as here (the
@@ -1482,21 +1489,21 @@ static int sms_send_cmd(const char *num, const char *body)
     if (rc == 1) {
         /* The text form takes the channel over and closes it. */
         snprintf(logbuf, sizeof logbuf, "sms send: AT+CMGS refused the message; asking AT+EMGS");
-        (void)lg_log_line(LOG_SOCK, "lg6151m-modemd", "info", logbuf, 200);
+        modemd_cli_log("info", logbuf);
         return sms_send_emgs(&chan, num, body);
     }
     snprintf(logbuf, sizeof logbuf, "sms send to=%s len=%zu enc=%s via=at-cmgs-pdu sent=%d%s in %llu ms",
              masked, strlen(body), enc == SMS_PDU_ENC_UCS2 ? "ucs2" : "gsm7", rc == 0,
              rc == 0 ? "" : " (no answer)", lg_mono_ms() - started);
-    (void)lg_log_line(LOG_SOCK, "lg6151m-modemd", rc == 0 ? "info" : "warn", logbuf, 200);
+    modemd_cli_log(rc == 0 ? "info" : "warn", logbuf);
     mipc_chan_close(&chan);
     if (rc == 0) {
-        printf("{\"schema\":\"v5.sms.send.v1\",\"ok\":true,\"via\":\"at-cmgs-pdu\","
+        printf("{\"schema\":\"lg6151m.sms.send.v1\",\"ok\":true,\"via\":\"at-cmgs-pdu\","
                "\"encoding\":\"%s\",\"message_ref\":%d,\"ms\":%llu}\n",
                enc == SMS_PDU_ENC_UCS2 ? "ucs2" : "gsm7", mr, lg_mono_ms() - started);
         return 0;
     }
-    sms_err_json("v5.sms.send.v1", "the modem did not answer the SMS send");
+    sms_err_json("lg6151m.sms.send.v1", "the modem did not answer the SMS send");
     return 3;
 }
 
@@ -1515,12 +1522,12 @@ static int sms_send_emgs(struct mipc_chan *chan, const char *num, const char *bo
 
     if (sms_encode_send(body, &enc, encoded, sizeof encoded, err, sizeof err) != 0) {
         mipc_chan_close(chan);
-        sms_err_json("v5.sms.send.v1", err[0] != '\0' ? err : "invalid message text");
+        sms_err_json("lg6151m.sms.send.v1", err[0] != '\0' ? err : "invalid message text");
         return 2;
     }
     if (at_query(chan, "AT+CMGF=1", resp, sizeof resp) != 0 || strstr(resp, "OK") == NULL) {
         mipc_chan_close(chan);
-        sms_err_json("v5.sms.send.v1", "modem refused text mode (AT+CMGF=1)");
+        sms_err_json("lg6151m.sms.send.v1", "modem refused text mode (AT+CMGF=1)");
         return 3;
     }
     /* Modem defaults to CGSMS=1 (CS only), which fails with +CME ERROR: 331
@@ -1567,17 +1574,17 @@ static int sms_send_emgs(struct mipc_chan *chan, const char *num, const char *bo
                      ok ? "ok" : "failed", masked, strlen(body),
                      enc == SMS_ENC_UCS2 ? "ucs2" : "gsm7",
                      flat[0] != '\0' ? flat : "timeout");
-            (void)lg_log_line(LOG_SOCK, "lg6151m-modemd", ok ? "info" : "warn", logbuf, 200);
+            modemd_cli_log(ok ? "info" : "warn", logbuf);
         }
         if (!ok) {
             char emsg[160];
             snprintf(emsg, sizeof emsg, "modem failed to send SMS (%s)",
                      flat[0] != '\0' ? flat : "timeout");
-            sms_err_json("v5.sms.send.v1", emsg);
+            sms_err_json("lg6151m.sms.send.v1", emsg);
             return 3;
         }
     }
-    printf("{\"schema\":\"v5.sms.send.v1\",\"ok\":true,\"via\":\"at-emgs\",\"encoding\":\"%s\"}\n",
+    printf("{\"schema\":\"lg6151m.sms.send.v1\",\"ok\":true,\"via\":\"at-emgs\",\"encoding\":\"%s\"}\n",
            enc == SMS_ENC_UCS2 ? "ucs2" : "gsm7");
     return 0;
 }
@@ -1591,14 +1598,14 @@ static int sms_delete_cmd(int argc, char **argv)
     struct lg_buf out;
 
     if (argc < 4) {
-        sms_err_json("v5.sms.delete.v1", "delete requires at least one slot index");
+        sms_err_json("lg6151m.sms.delete.v1", "delete requires at least one slot index");
         return 2;
     }
     for (int i = 3; i < argc && nidx < SMS_MAX_PARTS; i++) {
         char *end = NULL;
         long v = strtol(argv[i], &end, 10);
         if (end == argv[i] || *end != '\0' || v < 1 || v > 255) {
-            sms_err_json("v5.sms.delete.v1", "slot index must be an integer between 1 and 255");
+            sms_err_json("lg6151m.sms.delete.v1", "slot index must be an integer between 1 and 255");
             return 2;
         }
         idxs[nidx++] = (int)v;
@@ -1607,7 +1614,7 @@ static int sms_delete_cmd(int argc, char **argv)
     memset(&chan, 0, sizeof chan);
     chan.fd = -1;
     if (doc_open_chan(&chan) != 0) {
-        sms_err_json("v5.sms.delete.v1", "the modem has no free MIPC channel");
+        sms_err_json("lg6151m.sms.delete.v1", "the modem has no free MIPC channel");
         return 3;
     }
     /* MIPC 0x0609 is the stock deleter; AT+CMGD is the form proved on this
@@ -1634,7 +1641,7 @@ static int sms_delete_cmd(int argc, char **argv)
         if (at_query(&chan, cmd, text, sizeof text) != 0 || strstr(text, "ERROR") != NULL) {
             (void)at_query(&chan, "AT+CMGF=0", text, sizeof text);
             mipc_chan_close(&chan);
-            sms_err_json("v5.sms.delete.v1", "modem failed to delete SMS slot");
+            sms_err_json("lg6151m.sms.delete.v1", "modem failed to delete SMS slot");
             return 3;
         }
         (void)at_query(&chan, "AT+CMGF=0", text, sizeof text);
@@ -1642,7 +1649,7 @@ static int sms_delete_cmd(int argc, char **argv)
     mipc_chan_close(&chan);
 
     lg_buf_init(&out);
-    lg_buf_puts(&out, "{\"schema\":\"v5.sms.delete.v1\",\"ok\":true,\"deleted\":[");
+    lg_buf_puts(&out, "{\"schema\":\"lg6151m.sms.delete.v1\",\"ok\":true,\"deleted\":[");
     for (int i = 0; i < nidx; i++) {
         if (i > 0) {
             lg_buf_putc(&out, ',');
@@ -1660,7 +1667,7 @@ static int sms_cmd(int argc, char **argv)
     const char *sub = argc > 2 ? argv[2] : NULL;
 
     if (sub == NULL) {
-        sms_err_json("v5.sms.error.v1", "sms needs list|send|delete");
+        sms_err_json("lg6151m.sms.error.v1", "sms needs list|send|delete");
         return 2;
     }
     if (strcmp(sub, "list") == 0) {
@@ -1671,7 +1678,7 @@ static int sms_cmd(int argc, char **argv)
     }
     if (strcmp(sub, "send") == 0) {
         if (argc < 5) {
-            sms_err_json("v5.sms.send.v1", "sms send requires NUMBER and TEXT");
+            sms_err_json("lg6151m.sms.send.v1", "sms send requires NUMBER and TEXT");
             return 2;
         }
         return sms_send_cmd(argv[3], argv[4]);
@@ -1679,7 +1686,7 @@ static int sms_cmd(int argc, char **argv)
     if (strcmp(sub, "delete") == 0) {
         return sms_delete_cmd(argc, argv);
     }
-    sms_err_json("v5.sms.error.v1", "unknown sms subcommand (use list|send|delete)");
+    sms_err_json("lg6151m.sms.error.v1", "unknown sms subcommand (use list|send|delete)");
     return 2;
 }
 
@@ -1755,13 +1762,13 @@ static int list_ports(void)
 }
 static void data_call_register(struct mipc_chan *chan, const char *name);
 
-/* Optional wire trace: V5MODEMD_WIRE_LOG=/path appends TX/RX hex of every
+/* Optional wire trace: LG_MODEMD_WIRE_LOG=/path appends TX/RX hex of every
  * frame this daemon sends or receives on the data-call path.  Off by default;
  * the file is opened append-only and never contains APN text beyond what the
  * modem already sees on the wire. */
 static void wire_dump(const char *dir, const uint8_t *b, size_t n)
 {
-    const char *path = getenv("V5MODEMD_WIRE_LOG");
+    const char *path = getenv("LG_MODEMD_WIRE_LOG");
     FILE *f;
     size_t i;
 
@@ -2237,25 +2244,25 @@ static void publish(const struct config *cfg, const struct modem_snapshot *s)
     keys[n] = "modem.sim";
     vals[n++] = modem_sim_name(s->sim);
 
-    (void)lg_state_push_many(cfg->state_sock, keys, vals, n, 400);
-    (void)lg_state_push(cfg->state_sock, "modem.ccmni_count", ccmni_count, 400);
-    (void)lg_state_push(cfg->state_sock, "modem.data_if_up", data_if_up, 400);
+    (void)lg_sink_state_push_many(&cfg->sink, keys, vals, n, 400);
+    (void)lg_sink_state_push(&cfg->sink, "modem.ccmni_count", ccmni_count, 400);
+    (void)lg_sink_state_push(&cfg->sink, "modem.data_if_up", data_if_up, 400);
     /* The pair the plane's delta row judges is published only while this box
      * routes through the bearer; see bearer_is_default_path(). */
     {
         int active = bearer_is_default_path(s->ccmni);
 
         (void)snprintf(path_active, sizeof path_active, "%d", active);
-        (void)lg_state_push(cfg->state_sock, "modem.path_active", path_active, 400);
+        (void)lg_sink_state_push(&cfg->sink, "modem.path_active", path_active, 400);
         if (active && s->bearer_rx_ok) {
             char rx[32];
             (void)snprintf(rx, sizeof rx, "%llu", s->bearer_rx);
-            (void)lg_state_push(cfg->state_sock, "modem.bearer_rx", rx, 400);
+            (void)lg_sink_state_push(&cfg->sink, "modem.bearer_rx", rx, 400);
         }
         if (active && s->bearer_tx_ok) {
             char tx[32];
             (void)snprintf(tx, sizeof tx, "%llu", s->bearer_tx);
-            (void)lg_state_push(cfg->state_sock, "modem.bearer_tx", tx, 400);
+            (void)lg_sink_state_push(&cfg->sink, "modem.bearer_tx", tx, 400);
         }
     }
 }
@@ -2274,7 +2281,7 @@ static void log_state(const struct config *cfg, const struct modem_snapshot *s,
                    modem_state_name(prev), modem_state_name(s->state),
                    s->boot[0] != '\0' ? s->boot : "unreadable", s->md1, s->md3,
                    s->chan_index, s->ccmni[0] != '\0' ? s->ccmni : "none");
-    (void)lg_log_line(cfg->log_sock, "lg6151m-modemd", prev == MODEM_FAULT ? "warn" : "info", msg, 400);
+    (void)lg_sink_log((lg_sink_t *)&cfg->sink, prev == MODEM_FAULT ? "warn" : "info", msg, 400);
     printf("lg6151m-modemd: %s %s\n", ts, msg);
     fflush(stdout);
 }
@@ -2282,8 +2289,6 @@ static void log_state(const struct config *cfg, const struct modem_snapshot *s,
 static int parse_args(int argc, char **argv, struct config *cfg)
 {
     memset(cfg, 0, sizeof *cfg);
-    cfg->state_sock = STATE_SOCK;
-    cfg->log_sock = LOG_SOCK;
     cfg->interval_ms = DEFAULT_INTERVAL_MS;
     cfg->at_port = 2;
     cfg->port_index = -1;
@@ -2291,7 +2296,6 @@ static int parse_args(int argc, char **argv, struct config *cfg)
     cfg->wait_ms = 5000;
     cfg->mipc_type = MIPC_TYPE_DEFAULT;
     cfg->txid = -1;
-    cfg->marker = KEEP_MARKER_DEFAULT;
     cfg->redial_cmd = "/usr/sbin/lg6151m-modem-up.sh";
     cfg->redial_max = 6;
     cfg->redial_window_s = 3600;
@@ -2309,14 +2313,18 @@ static int parse_args(int argc, char **argv, struct config *cfg)
                 fprintf(stderr, "lg6151m-modemd: interval out of range\n");
                 return -1;
             }
+        } else if (strcmp(argv[i], "--state-dir") == 0 && i + 1 < argc) {
+            cfg->state_dir = argv[++i];
         } else if (strcmp(argv[i], "--state-socket") == 0 && i + 1 < argc) {
             cfg->state_sock = argv[++i];
         } else if (strcmp(argv[i], "--log-socket") == 0 && i + 1 < argc) {
             cfg->log_sock = argv[++i];
+        } else if (strcmp(argv[i], "--wan-map") == 0 && i + 1 < argc) {
+            cfg->wan_map_arg = argv[++i];
         } else if (strcmp(argv[i], "--keep") == 0) {
             cfg->keep = 1;
         } else if (strcmp(argv[i], "--marker") == 0 && i + 1 < argc) {
-            cfg->marker = argv[++i];
+            cfg->marker_arg = argv[++i];
         } else if (strcmp(argv[i], "--no-redial") == 0) {
             cfg->no_redial = 1;
         } else if (strcmp(argv[i], "--redial-cmd") == 0 && i + 1 < argc) {
@@ -2408,12 +2416,36 @@ int main(int argc, char **argv)
         return sms_cmd(argc, argv);
     }
     if (argc > 1 && strcmp(argv[1], "netagent") == 0) {
-        return netagent_run(LOG_SOCK);
+        lg_sink_t na_sink;
+        char na_wan[256] = "";
+        char na_marker[256] = "";
+        int sink_ok = lg_sink_init(&na_sink, NULL, NULL, NULL, "lg6151m-modemd") == 0;
+        (void)lg_sink_resolve(na_wan, sizeof(na_wan), NULL, NULL, "LG_RUN_DIR",
+                              "wan.map", LG_PATH_WAN_MAP);
+        (void)lg_sink_resolve(na_marker, sizeof(na_marker), NULL, NULL, "LG_RUN_DIR",
+                              "modem.keep", LG_PATH_MODEM_KEEP);
+        return netagent_run(sink_ok ? &na_sink : NULL,
+                            na_wan[0] != '\0' ? na_wan : NULL,
+                            na_marker[0] != '\0' ? na_marker : NULL);
     }
 
     rc = parse_args(argc, argv, &cfg);
     if (rc != 0) {
         return rc > 0 ? 0 : 2;
+    }
+    if (lg_sink_resolve(cfg.wan_map, sizeof(cfg.wan_map), cfg.wan_map_arg,
+                        cfg.state_dir, "LG_RUN_DIR", "wan.map", LG_PATH_WAN_MAP) != 0) {
+        cfg.wan_map[0] = '\0';
+    }
+    if (lg_sink_resolve(cfg.marker, sizeof(cfg.marker), cfg.marker_arg,
+                        cfg.state_dir, "LG_RUN_DIR", "modem.keep", LG_PATH_MODEM_KEEP) != 0) {
+        cfg.marker[0] = '\0';
+    }
+    if (lg_sink_init(&cfg.sink, cfg.state_sock, cfg.log_sock, cfg.state_dir, "lg6151m-modemd") != 0) {
+        if (cfg.keep || (!cfg.once && !cfg.list_ports && cfg.query == NULL)) {
+            fprintf(stderr, "lg6151m-modemd: missing run directory (--state-dir or LG_RUN_DIR)\n");
+            return 2;
+        }
     }
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_term;
@@ -2479,7 +2511,7 @@ int main(int argc, char **argv)
                 /* the chain removing the marker is the stand-down signal:
                  * notice it within one step, not one pass, so its dial never
                  * meets this daemon's port */
-                if (cfg.keep && mipc_chan_is_open(&chan) && cfg.marker != NULL &&
+                if (cfg.keep && mipc_chan_is_open(&chan) && cfg.marker[0] != '\0' &&
                     access(cfg.marker, F_OK) != 0) {
                     mipc_chan_close(&chan);
                     snap.chan_open = 0;
@@ -2495,7 +2527,7 @@ int main(int argc, char **argv)
                  * is lg6151m-modem-up.sh saying "the route is in, the channel is
                  * yours". A re-run removes it and the keep loop stands down
                  * until the new dial finishes. */
-                allow_mipc = cfg.marker != NULL && access(cfg.marker, F_OK) == 0;
+                allow_mipc = cfg.marker[0] != '\0' && access(cfg.marker, F_OK) == 0;
                 if (!allow_mipc && mipc_chan_is_open(&chan)) {
                     mipc_chan_close(&chan);
                     snap.chan_open = 0;
@@ -2511,7 +2543,7 @@ int main(int argc, char **argv)
              * data call before it could carry traffic. The marker is touched
              * even on a failed dial, so a 15 s quiet window is safe there too;
              * after it, the ordinary no-bearer settle resumes. */
-            if (cfg.keep && cfg.marker != NULL) {
+            if (cfg.keep && cfg.marker[0] != '\0') {
                 struct stat st;
                 if (stat(cfg.marker, &st) == 0) {
                     unsigned long long mt =
@@ -2550,7 +2582,7 @@ int main(int argc, char **argv)
                     snap.sim = modem_parse_cpin(text);
                 }
             }
-            bearer_counters_read(&snap);
+            bearer_counters_read(&cfg, &snap);
             if (cfg.keep && !cfg.no_redial && allow_mipc && snap.md1 == MODEM_MD1_READY) {
                 int reg_now = (snap.reg_status == MODEM_REG_HOME ||
                                snap.reg_status == MODEM_REG_ROAMING);

@@ -13,8 +13,8 @@
  * "slot" is the word the driver reserves for this port; the vendor daemon logs
  * it as fs_buf_idx and echoes it back on the reply.
  */
-#ifndef V5MDFS_FS_MSG_H
-#define V5MDFS_FS_MSG_H
+#ifndef LG_MDFS_FS_MSG_H
+#define LG_MDFS_FS_MSG_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -124,4 +124,4 @@ size_t fs_root_count(void);
 }
 #endif
 
-#endif /* V5MDFS_FS_MSG_H */
+#endif /* LG_MDFS_FS_MSG_H */

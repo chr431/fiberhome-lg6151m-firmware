@@ -724,7 +724,7 @@ int sms_format_list_json(const struct sms_cpms *cpms, const struct sms_msg *msgs
     if (out == NULL) {
         return -1;
     }
-    lg_buf_puts(out, "{\"schema\":\"v5.sms.list.v1\",\"ok\":true,\"storage\":");
+    lg_buf_puts(out, "{\"schema\":\"lg6151m.sms.list.v1\",\"ok\":true,\"storage\":");
     lg_buf_put_json_string(out, (cpms != NULL && cpms->storage[0] != '\0') ? cpms->storage : "SM");
     lg_buf_puts(out, ",\"used\":");
     lg_buf_put_json_int(out, cpms != NULL ? cpms->used : 0);

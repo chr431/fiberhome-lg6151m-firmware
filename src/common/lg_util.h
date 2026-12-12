@@ -84,11 +84,7 @@ int lg_incident_intake(const char *path, const char *severity, const char *categ
                        const char *component, unsigned long long duration_ms,
                        const char *evidence_ref, const char *detail);
 
-/* The SSH port this box serves. S40ssh publishes it for the probes that must
- * look where dropbear listens - v5wdog's liveness probe and v5probe's banner
- * probe - because the operator can move it (ADR-0050; audit 2026-12-02, finding 5). */
-#define LG_SSH_PORT_FILE "/run/v5/ssh.port"
-/* The port that file names, or `fallback` when it is absent or names none. */
+/* The SSH port that `path` names, or `fallback` when absent or invalid. */
 int lg_ssh_port(const char *path, int fallback);
 
 #endif

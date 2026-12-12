@@ -173,45 +173,45 @@ int main(void)
         char buf[64];
         int rc;
 
-        rc = v5b64_encode(buf, sizeof(buf), (const unsigned char *)"hello, world", 12, V5B64_PADDED);
+        rc = lg_b64_encode(buf, sizeof(buf), (const unsigned char *)"hello, world", 12, LG_B64_PADDED);
         CHECK("base64 of a text", rc == 16 && strcmp(buf, "aGVsbG8sIHdvcmxk") == 0);
-        rc = v5b64_encode(buf, sizeof(buf), (const unsigned char *)"\xff\xff", 2, V5B64_PADDED);
+        rc = lg_b64_encode(buf, sizeof(buf), (const unsigned char *)"\xff\xff", 2, LG_B64_PADDED);
         CHECK("base64 of two bytes is padded", rc == 4 && strcmp(buf, "//8=") == 0);
-        rc = v5b64_encode(buf, sizeof(buf), (const unsigned char *)"\xff\xff", 2, V5B64_URL);
+        rc = lg_b64_encode(buf, sizeof(buf), (const unsigned char *)"\xff\xff", 2, LG_B64_URL);
         CHECK("the url alphabet, without padding", rc == 3 && strcmp(buf, "__8") == 0);
-        rc = v5b64_decode("//8=", 4, buf, sizeof(buf));
+        rc = lg_b64_decode("//8=", 4, buf, sizeof(buf));
         CHECK("the standard alphabet decodes, padded", rc == 2 && memcmp(buf, "\xff\xff", 2) == 0);
-        rc = v5b64_decode("__8\n", 4, buf, sizeof(buf));
+        rc = lg_b64_decode("__8\n", 4, buf, sizeof(buf));
         CHECK("the url alphabet decodes, without padding, past a line break",
               rc == 2 && memcmp(buf, "\xff\xff", 2) == 0);
-        rc = v5b64_decode("Zm9v\n//8=\n", 10, buf, sizeof(buf));
+        rc = lg_b64_decode("Zm9v\n//8=\n", 10, buf, sizeof(buf));
         CHECK("a line break inside a text is skipped",
               rc == 5 && memcmp(buf, "foo\xff\xff", 5) == 0);
-        rc = v5b64_decode("YQ==n", 5, buf, sizeof(buf));
+        rc = lg_b64_decode("YQ==n", 5, buf, sizeof(buf));
         CHECK("a character after the padding is not base64", rc == -1);
-        rc = v5b64_decode("AAAA==", 6, buf, sizeof(buf));
+        rc = lg_b64_decode("AAAA==", 6, buf, sizeof(buf));
         CHECK("padding a whole group is not base64", rc == -1);
-        rc = v5b64_decode("A", 1, buf, sizeof(buf));
+        rc = lg_b64_decode("A", 1, buf, sizeof(buf));
         CHECK("a lone character is not base64", rc == -1);
-        rc = v5hex_encode(buf, sizeof(buf), (const unsigned char *)"\x01\x02\xff", 3, 0);
+        rc = lg_hex_encode(buf, sizeof(buf), (const unsigned char *)"\x01\x02\xff", 3, 0);
         CHECK("hex, lower-case", rc == 6 && strcmp(buf, "0102ff") == 0);
-        rc = v5hex_encode(buf, sizeof(buf), (const unsigned char *)"\x01\x02\xff", 3, 1);
+        rc = lg_hex_encode(buf, sizeof(buf), (const unsigned char *)"\x01\x02\xff", 3, 1);
         CHECK("hex, upper-case", rc == 6 && strcmp(buf, "0102FF") == 0);
-        rc = v5hex_decode("0102FF", 6, buf, sizeof(buf));
+        rc = lg_hex_decode("0102FF", 6, buf, sizeof(buf));
         CHECK("hex decodes in either case", rc == 3 && memcmp(buf, "\x01\x02\xff", 3) == 0);
-        rc = v5hex_decode("abc", 3, buf, sizeof(buf));
+        rc = lg_hex_decode("abc", 3, buf, sizeof(buf));
         CHECK("an odd number of digits is not hex", rc == -1);
-        rc = v5pct_encode(buf, sizeof(buf), (const unsigned char *)"a b&c=/~", 8, 1);
+        rc = lg_pct_encode(buf, sizeof(buf), (const unsigned char *)"a b&c=/~", 8, 1);
         CHECK("percent, as curl writes it", rc == 16 && strcmp(buf, "a%20b%26c%3D%2F~") == 0);
-        rc = v5pct_decode("a%20b%2bc%2C", 12, buf, sizeof(buf));
+        rc = lg_pct_decode("a%20b%2bc%2C", 12, buf, sizeof(buf));
         CHECK("percent decodes in either case", rc == 6 && memcmp(buf, "a b+c,", 6) == 0);
-        rc = v5pct_decode("a%zz", 4, buf, sizeof(buf));
+        rc = lg_pct_decode("a%zz", 4, buf, sizeof(buf));
         CHECK("a bad escape is refused", rc == -1);
-        rc = v5pct_decode("a%2", 3, buf, sizeof(buf));
+        rc = lg_pct_decode("a%2", 3, buf, sizeof(buf));
         CHECK("an escape that is cut short is refused", rc == -1);
-        rc = v5b64_encode(buf, 8, (const unsigned char *)"12345678", 8, V5B64_PADDED);
+        rc = lg_b64_encode(buf, 8, (const unsigned char *)"12345678", 8, LG_B64_PADDED);
         CHECK("a buffer too small is refused, not overrun", rc == -1);
-        rc = v5pct_encode(buf, 4, (const unsigned char *)"a b", 3, 0);
+        rc = lg_pct_encode(buf, 4, (const unsigned char *)"a b", 3, 0);
         CHECK("percent with no room is refused", rc == -1);
     }
 

@@ -21,13 +21,15 @@ mkdir -p "$OUT"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_ipc.c" -o "$OUT/v5ipc_fan.o"
 # shellcheck disable=SC2086
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_sink_v5.c" -o "$OUT/lg_sink_v5_fan.o"
+# shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_json.c" -o "$OUT/v5json_fan.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_util.c" -o "$OUT/v5util_fan.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/lg6151m-fan/lg6151m-fan.c" -o "$OUT/v5fan_main.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS "$OUT/v5fan_main.o" "$OUT/fan_core.o" "$OUT/v5ipc_fan.o" \
+"$CC" $CFLAGS "$OUT/v5fan_main.o" "$OUT/fan_core.o" "$OUT/v5ipc_fan.o" "$OUT/lg_sink_v5_fan.o" \
     "$OUT/v5json_fan.o" "$OUT/v5util_fan.o" -o "$OUT/v5fan"
 
 WORK=$(mktemp -d)

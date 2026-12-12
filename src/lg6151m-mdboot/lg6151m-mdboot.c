@@ -71,7 +71,7 @@
 #include "mdboot.h"
 #include "monitor.h"
 
-#define V5MDBOOT_VERSION "0.2.0"
+#define LG_MDBOOT_VERSION "0.2.0"
 
 #define CCCI_IOC_MAGIC 'C'
 /* Numbers and semantics: drivers/misc/mediatek/eccci/inc/ccci_core.h:100-218
@@ -191,7 +191,7 @@ static int parse_args(int argc, char **argv, struct options *o)
             usage(stdout);
             exit(0);
         } else if (!strcmp(a, "--version")) {
-            printf("lg6151m-mdboot %s (source-built CCCI bootstrap)\n", V5MDBOOT_VERSION);
+            printf("lg6151m-mdboot %s (source-built CCCI bootstrap)\n", LG_MDBOOT_VERSION);
             exit(0);
         } else if (!strcmp(a, "--start")) {
             o->stop = 0;
@@ -437,7 +437,7 @@ int main(int argc, char **argv)
         return 1;
 
     mdboot_pack_boot_data(&o.boot_data, boot_words);
-    printf("mdboot.version=%s\n", V5MDBOOT_VERSION);
+    printf("mdboot.version=%s\n", LG_MDBOOT_VERSION);
     printf("mdboot.action=%s\n", o.stop ? "stop" : "start");
     printf("mdboot.monitor=%s\n", o.monitor);
     printf("mdboot.boot_data=mdl=%u sbp=%u dbg_dump=0x%x boot_mode=%u\n",

@@ -101,7 +101,7 @@ int sms_utf8_emit(uint32_t cp, char *out, size_t out_sz, size_t *pos);
 /* Privacy-safe phone number mask for logs: "***1234" (last 4 chars only). */
 void sms_mask_number(const char *num, char *out, size_t out_sz);
 
-/* Serialize v5.sms.list.v1 JSON document into out. Returns 0 ok, -1 error. */
+/* Serialize lg6151m.sms.list.v1 JSON document into out. Returns 0 ok, -1 error. */
 int sms_format_list_json(const struct sms_cpms *cpms, const struct sms_msg *msgs,
                          int nmsgs, struct lg_buf *out);
 

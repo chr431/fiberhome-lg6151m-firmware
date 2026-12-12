@@ -20,8 +20,8 @@
  * word and a transaction counter above it; the driver overwrites that word on
  * write, so a responder must not depend on it.
  */
-#ifndef V5RPCD_RPC_MSG_H
-#define V5RPCD_RPC_MSG_H
+#ifndef LG_RPCD_RPC_MSG_H
+#define LG_RPCD_RPC_MSG_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -81,4 +81,4 @@ const char *rpc_op_name(uint32_t op_id);
 }
 #endif
 
-#endif /* V5RPCD_RPC_MSG_H */
+#endif /* LG_RPCD_RPC_MSG_H */

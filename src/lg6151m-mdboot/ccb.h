@@ -25,8 +25,8 @@
  * The vendor's init_users ignores every failure (it returns 0 unconditionally
  * and only logs); so does this one.
  */
-#ifndef V5MDBOOT_CCB_H
-#define V5MDBOOT_CCB_H
+#ifndef LG_MDBOOT_CCB_H
+#define LG_MDBOOT_CCB_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -68,4 +68,4 @@ size_t ccb_write_user_slots(uint8_t *map, uint32_t ctrl_offset,
  * failure and always returns 0, exactly like the vendor's init_users. */
 int ccb_register_users(void);
 
-#endif /* V5MDBOOT_CCB_H */
+#endif /* LG_MDBOOT_CCB_H */

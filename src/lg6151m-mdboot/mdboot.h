@@ -10,8 +10,8 @@
  * covers them without a modem: the boot-data word layout, the
  * /sys/kernel/ccci/boot line and the NVRAM marker contract.
  */
-#ifndef V5MDBOOT_MDBOOT_H
-#define V5MDBOOT_MDBOOT_H
+#ifndef LG_MDBOOT_MDBOOT_H
+#define LG_MDBOOT_MDBOOT_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -70,4 +70,4 @@ const char *mdboot_state_name(int state);
 }
 #endif
 
-#endif /* V5MDBOOT_MDBOOT_H */
+#endif /* LG_MDBOOT_MDBOOT_H */

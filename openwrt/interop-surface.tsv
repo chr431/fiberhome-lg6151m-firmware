@@ -1,0 +1,5 @@
+# Registered V5 interoperation surface for V6 (ADR-0062 decision 4).
+# Exactly two items; a third item requires a new ADR.
+item	v5_string	reader	reason	absent_behaviour
+v5-rootfs-recognition	S98v5boot	lg6151m-slot	recognise an inactive V5 rootfs during V6-to-V5 slot switching	V5 slot gate refuses the partition unless V6 gate passes instead
+v5-authorized-keys-import	/data/v5/etc/authorized_keys	lg6151m-base-files	import operator SSH keys on first V6 boot after serial drill from V5	no keys imported; operator manages via serial console or LuCI

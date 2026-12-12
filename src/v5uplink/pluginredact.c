@@ -58,21 +58,21 @@ int redact_make(struct redact_set *rs, const char *const *secrets, const int *le
         /* Every form, or none of the secret: a set missing one form would
          * let that one through. */
         if (add_pattern(rs, &used, (const char *)s, len) != 0 ||
-            add_form(rs, &used, buf, v5pct_encode(buf, sizeof(buf), s, len, 1)) != 0 ||
-            add_form(rs, &used, buf, v5pct_encode(buf, sizeof(buf), s, len, 0)) != 0) {
+            add_form(rs, &used, buf, lg_pct_encode(buf, sizeof(buf), s, len, 1)) != 0 ||
+            add_form(rs, &used, buf, lg_pct_encode(buf, sizeof(buf), s, len, 0)) != 0) {
             failed = 1;
         }
         for (unsigned flags = 0; !failed && flags < 4u; flags++) {
             if ((flags & 1u) == 0 && len % 3 == 0) {
                 continue;           /* without padding is the same as with it */
             }
-            if (add_form(rs, &used, buf, v5b64_encode(buf, sizeof(buf), s, len, flags)) != 0) {
+            if (add_form(rs, &used, buf, lg_b64_encode(buf, sizeof(buf), s, len, flags)) != 0) {
                 failed = 1;
             }
         }
         if (!failed &&
-            (add_form(rs, &used, buf, v5hex_encode(buf, sizeof(buf), s, len, 0)) != 0 ||
-             add_form(rs, &used, buf, v5hex_encode(buf, sizeof(buf), s, len, 1)) != 0)) {
+            (add_form(rs, &used, buf, lg_hex_encode(buf, sizeof(buf), s, len, 0)) != 0 ||
+             add_form(rs, &used, buf, lg_hex_encode(buf, sizeof(buf), s, len, 1)) != 0)) {
             failed = 1;
         }
         if (failed) {

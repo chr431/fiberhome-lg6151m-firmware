@@ -159,8 +159,8 @@ static void test_cpms_and_cmgr(void)
         doc = lg_json_parse(lg_buf_cstr(&buf), jerr, sizeof jerr);
         CHECK(doc != NULL, "formatted JSON parses cleanly");
         if (doc != NULL) {
-            CHECK(strcmp(lg_json_get_str(doc, "schema", ""), "v5.sms.list.v1") == 0,
-                  "schema is v5.sms.list.v1");
+            CHECK(strcmp(lg_json_get_str(doc, "schema", ""), "lg6151m.sms.list.v1") == 0,
+                  "schema is lg6151m.sms.list.v1");
             CHECK(lg_json_get_int(doc, "used", -1) == 4, "used is 4");
             CHECK(lg_json_len(lg_json_obj_get(doc, "messages")) == 3, "3 messages in JSON");
             lg_json_free(doc);

@@ -10,8 +10,8 @@
  * the second one would otherwise reset the box on every boot. The daemon
  * owns the device file and the clock; the host tests hold this state machine.
  */
-#ifndef V5KEY_CORE_H
-#define V5KEY_CORE_H
+#ifndef LG_KEY_CORE_H
+#define LG_KEY_CORE_H
 
 #include <stddef.h>
 
