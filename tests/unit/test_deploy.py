@@ -222,6 +222,28 @@ class VerifyCommandTest(unittest.TestCase):
         self.assertIn("usign", joined)
 
 
+class PushUserTest(unittest.TestCase):
+    """push.py defaults to the V5 legacy `toor`; the production image has no
+    such account (measured 2026-12-12: both deploy runs needed LG_TOOR_USER=root
+    by hand). The push names root, and an override is still obeyed."""
+
+    def test_the_push_command_names_root_and_honours_an_override(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("LG_TOOR_USER", None)
+            self.assertEqual(deploy.push_user(""), "root")
+            cmd = deploy.push_command("out/u.v5u", "/data/v5/update/u.v5u",
+                                      deploy.push_user(""))
+            self.assertEqual(cmd[cmd.index("--user") + 1], "root")
+
+            self.assertEqual(deploy.push_user("toor"), "toor")
+            os.environ["LG_TOOR_USER"] = "operator"
+            self.assertEqual(deploy.push_user(""), "operator")
+            cmd = deploy.push_command("out/u.v5u", "/data/v5/update/u.v5u",
+                                      deploy.push_user(""), "169.254.9.1")
+            self.assertEqual(cmd[cmd.index("--user") + 1], "operator")
+            self.assertEqual(cmd[cmd.index("--host") + 1], "169.254.9.1")
+
+
 class BoxStatusTest(unittest.TestCase):
     class Proc:
         def __init__(self, returncode, stdout):

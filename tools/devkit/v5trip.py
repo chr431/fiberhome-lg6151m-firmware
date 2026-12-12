@@ -331,9 +331,15 @@ def read_ssh_pubkey(pubkey_path: Path | None, key_path: Path | None) -> str | No
     return "\n".join(lines) + "\n"
 
 
-def clear_known_host(host: str) -> None:
-    """Remove a stale host-key entry when /data/v5/etc/dropbear was freshly provisioned or wiped."""
-    kh = Path(__file__).resolve().parents[2] / "_local" / "known_hosts"
+def clear_known_host(host: str, known_hosts: Path | None = None) -> None:
+    """Remove a stale host-key entry when /data/v5/etc/dropbear was freshly provisioned or wiped.
+
+    `known_hosts` is the repository's `_local/known_hosts` unless a caller
+    names another file; the drill passes the path explicitly so a host test
+    can judge the re-pin against a fixture instead of the workstation's pin.
+    """
+    kh = Path(known_hosts) if known_hosts is not None else (
+        Path(__file__).resolve().parents[2] / "_local" / "known_hosts")
     if not kh.is_file():
         return
     subprocess.run(
