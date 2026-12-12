@@ -1,0 +1,173 @@
+#!/bin/sh
+# lg6151m-restore - Validated one-shot target-slot config restore (ADR-0061 decision 9).
+#
+# Enforces:
+#   - Only runs when pending job target_slot == active_slot and version == running_version.
+#   - Verifies backup sha256 against pending job's backup_sha256.
+#   - Enforces uncompressed cap <= 16 MiB (16777216 B) and member count <= 4096.
+#   - Accepts ONLY regular files and directories under etc/ and root/.ssh/
+#     (no leading /, no .., no symlink, no hardlink, no device node, no FIFO).
+#   - Extracts into staging, normalizes owner/mode, copies accepted tree into
+#     target root (/), and renames sysupgrade.tgz to sysupgrade.tgz.applied.
+#   - Leaves backup untouched on any failure.
+set -u
+
+UPD=${LG_UPDATE_DIR:-/data/v6/update}
+CMDLINE=${LG_CMDLINE:-/proc/cmdline}
+RELEASE=${LG_RELEASE:-/etc/lg6151m-release}
+TARGET_ROOT=${LG_RESTORE_ROOT:-/}
+BACKUP=${LG_BACKUP:-$UPD/sysupgrade.tgz}
+PENDING=$UPD/pending
+MAX_BYTES=16777216
+MAX_MEMBERS=4096
+
+log() {
+	printf 'lg6151m-restore: %s\n' "$*" >&2
+	if command -v logger >/dev/null 2>&1; then
+		logger -t lg6151m-restore "$*" 2>/dev/null || true
+	fi
+}
+
+die() {
+	log "REFUSED: $*"
+	exit 1
+}
+
+manifest_get() {
+	awk -F= -v k="$2" '$1 == k { print substr($0, length($1) + 2); found = 1; exit }
+		END { exit found ? 0 : 1 }' "$1" | tr -d '\r'
+}
+
+active_slot() {
+	case " $(cat "$CMDLINE" 2>/dev/null) " in
+		*" bootslot=a "*) echo a ;;
+		*" bootslot=b "*) echo b ;;
+		*) return 1 ;;
+	esac
+}
+
+running_version() {
+	local v
+	[ -f "$RELEASE" ] || return 1
+	v=$(awk -F'"' '/"version"/ { print $4; exit }' "$RELEASE" 2>/dev/null)
+	if [ -z "$v" ]; then
+		v=$(awk -F= '$1 == "version" { print substr($0, 9); exit }' "$RELEASE" 2>/dev/null | tr -d '"\r')
+	fi
+	[ -n "$v" ] || return 1
+	printf '%s\n' "$v"
+}
+
+[ -f "$BACKUP" ] || exit 0
+[ -f "$PENDING" ] || die "no pending job for $BACKUP"
+
+cur=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+target_slot=$(manifest_get "$PENDING" target_slot 2>/dev/null || echo "")
+[ "$cur" = "$target_slot" ] || die "active slot $cur != pending target_slot ${target_slot:-none}"
+
+job_ver=$(manifest_get "$PENDING" version 2>/dev/null || echo "")
+rv=$(running_version 2>/dev/null || echo "")
+[ -n "$job_ver" ] && [ "$job_ver" = "$rv" ] || die "running version ${rv:-unknown} != pending version ${job_ver:-none}"
+
+want_sha=$(manifest_get "$PENDING" backup_sha256 2>/dev/null || echo "")
+[ ${#want_sha} -eq 64 ] || die "pending job missing valid backup_sha256"
+got_sha=$(sha256sum "$BACKUP" 2>/dev/null | awk '{print $1}')
+[ "$got_sha" = "$want_sha" ] || die "backup sha256 mismatch: $got_sha != $want_sha"
+
+uncomp_bytes=$(gzip -dc "$BACKUP" 2>/dev/null | head -c $((MAX_BYTES + 1)) | wc -c | tr -d ' ') \
+	|| die "invalid gzip stream"
+[ "${uncomp_bytes:-0}" -le "$MAX_BYTES" ] || die "uncompressed backup exceeds $MAX_BYTES B cap"
+want_uncomp=$(manifest_get "$PENDING" backup_uncompressed_bytes 2>/dev/null || echo "")
+if [ -n "$want_uncomp" ] && [ "$uncomp_bytes" != "$want_uncomp" ]; then
+	die "uncompressed size mismatch: $uncomp_bytes != $want_uncomp"
+fi
+
+members=$(tar -tzf "$BACKUP" 2>/dev/null) || die "failed to list $BACKUP"
+count=0
+IFS='
+'
+for m in $members; do
+	count=$((count + 1))
+	[ "$count" -le "$MAX_MEMBERS" ] || die "member count exceeds $MAX_MEMBERS cap"
+	case "$m" in
+		/*) die "absolute path forbidden: $m" ;;
+	esac
+	clean=${m#./}
+	clean=${clean%/}
+	case "$clean" in
+		""|".") continue ;;
+		..|../*|*/..|*/../*) die "path traversal forbidden: $m" ;;
+		etc|etc/*|root|root/.ssh|root/.ssh/*) ;;
+		*) die "member outside /etc and /root/.ssh: $m" ;;
+	esac
+done
+unset IFS
+
+want_members=$(manifest_get "$PENDING" backup_members 2>/dev/null || echo "")
+if [ -n "$want_members" ] && [ "$count" != "$want_members" ]; then
+	die "member count mismatch: $count != $want_members"
+fi
+
+# Inspect detailed tar listing for disallowed types (symlink/hardlink/dev/fifo).
+details=$(tar -tvzf "$BACKUP" 2>/dev/null) || die "failed to inspect $BACKUP"
+IFS='
+'
+for line in $details; do
+	mode=${line%% *}
+	case "$mode" in
+		-*|d*) ;;
+		*) die "forbidden archive entry type ($mode): $line" ;;
+	esac
+	case "$line" in
+		*" -> "*|*" link to "*) die "link forbidden in restore archive: $line" ;;
+	esac
+done
+unset IFS
+
+STAGING=$(mktemp -d "${TMPDIR:-/tmp}/lg6151m-restore.XXXXXX") || die "mktemp failed"
+cleanup() {
+	rm -rf "$STAGING"
+}
+trap cleanup EXIT INT TERM
+
+tar -xzf "$BACKUP" -C "$STAGING" 2>/dev/null || die "extraction to staging failed"
+
+# Post-extract filesystem verification (no symlinks, devices, fifos, or multi-links).
+bad_nodes=$(find "$STAGING" ! -type d ! -type f 2>/dev/null || true)
+[ -z "$bad_nodes" ] || die "non-regular/non-dir entry extracted: $bad_nodes"
+
+# Re-check staged files individually for link count > 1 or oversized byte count.
+total_staged=0
+for f in $(find "$STAGING" -type f 2>/dev/null); do
+	nlink=$(ls -ld "$f" | awk '{print $2}')
+	[ "${nlink:-1}" -eq 1 ] || die "hardlink not allowed: $f"
+	fsz=$(wc -c < "$f" | tr -d ' ')
+	total_staged=$((total_staged + fsz))
+	[ "$total_staged" -le "$MAX_BYTES" ] || die "staged size exceeds $MAX_BYTES B"
+done
+
+# Normalize permissions before copying into target root.
+find "$STAGING" -type d -exec chmod 0755 {} +
+find "$STAGING" -type f -exec chmod 0644 {} +
+[ -d "$STAGING/root/.ssh" ] && chmod 0700 "$STAGING/root/.ssh"
+[ -d "$STAGING/etc/dropbear" ] && chmod 0700 "$STAGING/etc/dropbear"
+for sens in "$STAGING/etc/shadow" "$STAGING/root/.ssh/authorized_keys" "$STAGING/etc/dropbear/authorized_keys"; do
+	[ -f "$sens" ] && chmod 0600 "$sens"
+done
+if [ "$(id -u 2>/dev/null || echo 1)" = "0" ]; then
+	chown -R 0:0 "$STAGING" 2>/dev/null || true
+fi
+
+if [ -d "$STAGING/etc" ]; then
+	mkdir -p "$TARGET_ROOT/etc" || die "cannot create $TARGET_ROOT/etc"
+	cp -a "$STAGING/etc/." "$TARGET_ROOT/etc/" || die "failed to copy etc/"
+fi
+if [ -d "$STAGING/root/.ssh" ]; then
+	mkdir -p "$TARGET_ROOT/root/.ssh" || die "cannot create $TARGET_ROOT/root/.ssh"
+	chmod 0700 "$TARGET_ROOT/root/.ssh"
+	cp -a "$STAGING/root/.ssh/." "$TARGET_ROOT/root/.ssh/" || die "failed to copy root/.ssh/"
+fi
+
+mv "$BACKUP" "${BACKUP}.applied" || die "failed to mark backup applied"
+sync
+log "restored backup ($count members) into $TARGET_ROOT and marked ${BACKUP}.applied"
+exit 0

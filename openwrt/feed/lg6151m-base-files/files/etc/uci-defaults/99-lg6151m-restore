@@ -1,0 +1,10 @@
+#!/bin/sh
+# Validated one-shot configuration restore on first boot of a target slot (ADR-0061 decision 9).
+
+if [ -x /usr/sbin/lg6151m-restore ]; then
+	if ! /usr/sbin/lg6151m-restore; then
+		logger -t lg6151m-restore "sysupgrade.tgz restore refused or failed; backup left in place" 2>/dev/null || true
+	fi
+fi
+
+exit 0

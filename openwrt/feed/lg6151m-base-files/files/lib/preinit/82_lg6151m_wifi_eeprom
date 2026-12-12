@@ -1,0 +1,10 @@
+# Stage per-board MT7992 factory EEPROM after preinit mounts /data (ADR-0062).
+
+lg6151m_stage_wifi_eeprom() {
+	if [ -x /usr/sbin/lg6151m-wifi-eeprom ]; then
+		LG_WIFI_FW_STAGE=/run/lg6151m/firmware /usr/sbin/lg6151m-wifi-eeprom >/dev/null 2>&1 || true
+		ln -sf mt7992_eeprom_23.bin /run/lg6151m/firmware/mediatek/mt7996/mt7992_eeprom_23_2i5i.bin 2>/dev/null || true
+	fi
+}
+
+[ "$INITRAMFS" = "1" ] || boot_hook_add preinit_mount_root lg6151m_stage_wifi_eeprom

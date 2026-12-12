@@ -1,0 +1,98 @@
+#!/bin/sh
+# lg6151m-usb-apply - bridge usb0 onto br-lan (internet+LAN) or fall back to
+# OOB 169.254.9.1/16 SSH when lan_bridge=0 or br-lan is unavailable.
+
+set -u
+
+IF=${LG_USB_IF:-usb0}
+BR=${LG_USB_BR:-br-lan}
+ADDR=${LG_USB_ADDR:-169.254.9.1/16}
+SYS_NET=${LG_SYS_NET:-/sys/class/net}
+CONF=${LG_USB_CONF:-/etc/lg6151m/usb.conf}
+LOG=${LG_USB_LOG:-/data/v6/logs/usb.log}
+
+log() {
+	printf '%s usb-apply: %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo --)" "$*" >> "$LOG" 2>/dev/null || true
+}
+
+mkdir -p "${LOG%/*}" 2>/dev/null || true
+
+lan_bridge=""
+if [ $# -ge 1 ]; then
+	case "$1" in
+		0|1)
+			lan_bridge="$1"
+			if command -v uci >/dev/null 2>&1 && [ -w /etc/config ]; then
+				uci -q set lg6151m.usb=usb
+				uci -q set lg6151m.usb.lan_bridge="$lan_bridge"
+				uci -q commit lg6151m || true
+			fi
+			mkdir -p "${CONF%/*}" 2>/dev/null || true
+			printf 'lan_bridge=%s\n' "$lan_bridge" > "$CONF" 2>/dev/null || true
+			;;
+		*)
+			printf '{"ok":false,"error":"lan_bridge must be 0 or 1"}\n'
+			exit 1
+			;;
+	esac
+else
+	if command -v uci >/dev/null 2>&1; then
+		lan_bridge=$(uci -q get lg6151m.usb.lan_bridge 2>/dev/null || true)
+	fi
+	if [ -z "$lan_bridge" ] && [ -r "$CONF" ]; then
+		lan_bridge=$(sed -n 's/^lan_bridge=\([01]\)$/\1/p' "$CONF" 2>/dev/null | head -n1)
+	fi
+	[ -n "$lan_bridge" ] || lan_bridge=1
+fi
+
+[ "$lan_bridge" = "1" ] && want_bool="true" || want_bool="false"
+
+if [ ! -d "$SYS_NET/$IF" ]; then
+	printf '{"ok":true,"lan_bridge":%s,"present":false,"bridged":false,"mode":"absent"}\n' "$want_bool"
+	exit 0
+fi
+
+br_usable() {
+	[ -d "$SYS_NET/$BR" ] || return 1
+	if [ -r "$SYS_NET/$BR/operstate" ]; then
+		st=$(cat "$SYS_NET/$BR/operstate" 2>/dev/null || true)
+		[ "$st" = "down" ] && return 1
+	fi
+	if [ -r "$SYS_NET/$BR/flags" ]; then
+		fl=$(cat "$SYS_NET/$BR/flags" 2>/dev/null || echo 0)
+		[ $((fl & 1)) -eq 1 ] || return 1
+	fi
+	if [ -z "${LG_SKIP_IP_CHECK:-}" ] && command -v ip >/dev/null 2>&1; then
+		ip -4 -o addr show dev "$BR" 2>/dev/null | grep -q "inet " || return 1
+	fi
+	return 0
+}
+
+if [ "$lan_bridge" = "1" ] && br_usable; then
+	ip addr flush dev "$IF" 2>/dev/null || true
+	if [ ! -e "$SYS_NET/$BR/brif/$IF" ]; then
+		ip link set "$IF" master "$BR" 2>/dev/null || brctl addif "$BR" "$IF" 2>/dev/null || {
+			printf '{"ok":false,"error":"cannot bridge %s into %s"}\n' "$IF" "$BR"
+			exit 1
+		}
+	fi
+	ip link set "$IF" up 2>/dev/null || true
+	log "$IF bridged to $BR"
+	printf '{"ok":true,"lan_bridge":true,"present":true,"bridged":true,"mode":"lan_bridge"}\n'
+	exit 0
+fi
+
+reason="user_oob"
+[ "$lan_bridge" = "1" ] && reason="lan_unavailable"
+
+if [ -e "$SYS_NET/$BR/brif/$IF" ]; then
+	ip link set "$IF" nomaster 2>/dev/null || brctl delif "$BR" "$IF" 2>/dev/null || true
+fi
+ip link set "$IF" up 2>/dev/null || true
+ip addr replace "$ADDR" dev "$IF" 2>/dev/null || {
+	printf '{"ok":false,"error":"cannot set OOB address on %s"}\n' "$IF"
+	exit 1
+}
+log "$IF in OOB mode ($ADDR, reason=$reason)"
+printf '{"ok":true,"lan_bridge":%s,"present":true,"bridged":false,"mode":"oob","addr":"%s","reason":"%s"}\n' "$want_bool" "$ADDR" "$reason"
+exit 0

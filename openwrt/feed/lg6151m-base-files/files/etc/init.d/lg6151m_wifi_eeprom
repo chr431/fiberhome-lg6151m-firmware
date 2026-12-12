@@ -1,0 +1,23 @@
+#!/bin/sh /etc/rc.common
+# Stage per-board MT7992 factory EEPROM from fh_data if preinit did not already stage it.
+
+START=19
+
+start() {
+	if [ -s /run/lg6151m/firmware/mediatek/mt7996/mt7992_eeprom_23.bin ]; then
+		ln -sf mt7992_eeprom_23.bin /run/lg6151m/firmware/mediatek/mt7996/mt7992_eeprom_23_2i5i.bin 2>/dev/null || true
+		return 0
+	fi
+	if [ -x /usr/sbin/lg6151m-wifi-eeprom ]; then
+		if LG_WIFI_FW_STAGE=/run/lg6151m/firmware /usr/sbin/lg6151m-wifi-eeprom; then
+			ln -sf mt7992_eeprom_23.bin /run/lg6151m/firmware/mediatek/mt7996/mt7992_eeprom_23_2i5i.bin 2>/dev/null || true
+			if lsmod | grep -q '^mt7996e '; then
+				rmmod mt7996e 2>/dev/null || true
+				modprobe mt7996e 2>/dev/null || true
+			fi
+		else
+			logger -t lg6151m_wifi_eeprom "eeprom staging returned non-zero"
+		fi
+	fi
+	return 0
+}

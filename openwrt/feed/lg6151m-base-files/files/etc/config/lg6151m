@@ -1,0 +1,10 @@
+config usb 'usb'
+	option lan_bridge '1'
+
+config security 'security'
+	option force_https '0'
+	option sticky_https '0'
+	option hsts_max_age '600'
+	option cert ''
+	option key ''
+	option host ''

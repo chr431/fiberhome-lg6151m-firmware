@@ -1,0 +1,237 @@
+#!/bin/sh
+# lg6151m-https - Enforce ADR-0064 & ADR-0068 HTTP default / sticky forced-HTTPS mode.
+#
+# Subcommands:
+#   enable --cert FILE --key FILE --host NAME
+#   apply
+#   disable
+#   status
+set -u
+
+CONF=${LG_HTTPS_CONF:-/etc/lg6151m/https.conf}
+RUN_DIR=${LG_RUN_DIR:-/run/lg6151m}
+STATUS_FILE=${LG_HTTPS_STATUS:-$RUN_DIR/https.status}
+LOG_FILE=${LG_SEC_LOG:-/data/v6/logs/security.log}
+CA_BUNDLE=${LG_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
+OPENSSL=${LG_OPENSSL:-openssl}
+HSTS_MAX_AGE=600
+
+log() {
+	local msg="lg6151m_https: $*"
+	printf '%s\n' "$msg" >&2
+	if command -v logger >/dev/null 2>&1; then
+		logger -t lg6151m_https "$*" 2>/dev/null || true
+	fi
+	if mkdir -p "${LOG_FILE%/*}" 2>/dev/null; then
+		printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo '-')" "$msg" >> "$LOG_FILE" 2>/dev/null || true
+	fi
+}
+
+die() {
+	log "FAIL: $*"
+	exit 1
+}
+
+conf_get() {
+	[ -f "$CONF" ] || return 1
+	awk -F= -v k="$1" '$1 == k { print substr($0, length($1) + 2); found = 1; exit }
+		END { exit found ? 0 : 1 }' "$CONF" 2>/dev/null | tr -d '\r'
+}
+
+write_conf() {
+	local tmp=${CONF}.tmp
+	mkdir -p "${CONF%/*}" || die "cannot create ${CONF%/*}"
+	{
+		printf 'force_https=%s\n' "$1"
+		printf 'sticky_https=%s\n' "$2"
+		printf 'hsts_max_age=%s\n' "$HSTS_MAX_AGE"
+		printf 'cert=%s\n' "$3"
+		printf 'key=%s\n' "$4"
+		printf 'host=%s\n' "$5"
+	} > "$tmp" || die "cannot write $tmp"
+	mv "$tmp" "$CONF" || die "cannot install $CONF"
+}
+
+write_status() {
+	local tmp=${STATUS_FILE}.tmp
+	mkdir -p "${STATUS_FILE%/*}" 2>/dev/null || true
+	{
+		printf 'mode=%s\n' "$1"
+		printf 'sticky=%s\n' "$2"
+		printf 'cert_valid=%s\n' "$3"
+		printf 'hsts_max_age=%s\n' "$4"
+		printf 'cert_error=%s\n' "$5"
+	} > "$tmp" 2>/dev/null && mv "$tmp" "$STATUS_FILE" 2>/dev/null || true
+}
+
+cert_covers_host() {
+	local cert=$1 host=$2 sans subj cn h_l san_l
+	[ -n "$host" ] || return 1
+	h_l=$(printf '%s' "$host" | tr 'A-Z' 'a-z')
+	sans=$("$OPENSSL" x509 -in "$cert" -noout -ext subjectAltName 2>/dev/null || true)
+	if [ -n "$sans" ]; then
+		san_l=$(printf '%s' "$sans" | tr 'A-Z' 'a-z')
+		if printf '%s\n' "$san_l" | grep -Eq "(dns|ip address):[[:space:]]*${h_l}([,[:space:]]|$)"; then
+			return 0
+		fi
+		# Check wildcard SAN (*.domain) for a hostname label.
+		case "$h_l" in
+			*.*)
+				local dom="*.${h_l#*.}"
+				if printf '%s\n' "$san_l" | grep -Fq "dns:${dom}" || printf '%s\n' "$san_l" | grep -Fq "dns: ${dom}"; then
+					return 0
+				fi
+				;;
+		esac
+		return 1
+	fi
+	subj=$("$OPENSSL" x509 -in "$cert" -noout -subject 2>/dev/null || true)
+	cn=$(printf '%s\n' "$subj" | sed -n 's/.*CN[[:space:]]*=[[:space:]]*\([^,/]*\).*/\1/p' | head -n 1 | tr 'A-Z' 'a-z' | tr -d ' ')
+	[ "$cn" = "$h_l" ]
+}
+
+verify_cert_bundle() {
+	local cert=$1 key=$2 host=$3 c_pub k_pub v_err=""
+	VERIFY_ERR=""
+	[ -r "$cert" ] || { VERIFY_ERR="missing certificate $cert"; return 1; }
+	[ -r "$key" ] || { VERIFY_ERR="missing private key $key"; return 1; }
+	[ -r "$CA_BUNDLE" ] || { VERIFY_ERR="missing trust store $CA_BUNDLE"; return 1; }
+
+	c_pub=$("$OPENSSL" x509 -in "$cert" -pubkey -noout 2>/dev/null || true)
+	k_pub=$("$OPENSSL" pkey -in "$key" -pubout 2>/dev/null || true)
+	[ -n "$c_pub" ] && [ "$c_pub" = "$k_pub" ] || { VERIFY_ERR="certificate does not match key"; return 1; }
+
+	if [ -n "${LG_NOW_EPOCH:-}" ]; then
+		v_err=$("$OPENSSL" verify -CAfile "$CA_BUNDLE" -attime "$LG_NOW_EPOCH" "$cert" 2>&1) \
+			|| { VERIFY_ERR="trust/validity verification failed: $v_err"; return 1; }
+	else
+		v_err=$("$OPENSSL" verify -CAfile "$CA_BUNDLE" "$cert" 2>&1) \
+			|| { VERIFY_ERR="trust/validity verification failed: $v_err"; return 1; }
+	fi
+
+	cert_covers_host "$cert" "$host" || { VERIFY_ERR="certificate does not cover host $host"; return 1; }
+	return 0
+}
+
+apply_uci_http() {
+	[ -z "${LG_HTTPS_CONF:-}" ] || return 0
+	command -v uci >/dev/null 2>&1 || return 0
+	uci -q batch <<-EOF
+		set lg6151m.security=security
+		set lg6151m.security.force_https='0'
+		set lg6151m.security.sticky_https='0'
+		set lg6151m.security.hsts_max_age='0'
+		del uhttpd.main.listen_https
+		del uhttpd.redirect
+		del uhttpd.main.listen_http
+		add_list uhttpd.main.listen_http='0.0.0.0:80'
+		add_list uhttpd.main.listen_http='[::]:80'
+		set uhttpd.main.redirect_https='0'
+		commit lg6151m
+		commit uhttpd
+	EOF
+}
+
+apply_uci_https() {
+	local cert=$1 key=$2
+	[ -z "${LG_HTTPS_CONF:-}" ] || return 0
+	command -v uci >/dev/null 2>&1 || return 0
+	uci -q batch <<-EOF
+		set lg6151m.security=security
+		set lg6151m.security.force_https='1'
+		set lg6151m.security.sticky_https='1'
+		set lg6151m.security.hsts_max_age='$HSTS_MAX_AGE'
+		del uhttpd.main.listen_http
+		del uhttpd.main.listen_https
+		add_list uhttpd.main.listen_https='0.0.0.0:443'
+		add_list uhttpd.main.listen_https='[::]:443'
+		set uhttpd.main.cert='$cert'
+		set uhttpd.main.key='$key'
+		set uhttpd.main.redirect_https='0'
+		set uhttpd.redirect=uhttpd
+		del uhttpd.redirect.listen_http
+		add_list uhttpd.redirect.listen_http='0.0.0.0:80'
+		add_list uhttpd.redirect.listen_http='[::]:80'
+		set uhttpd.redirect.home='/www'
+		del uhttpd.redirect.ucode_prefix
+		add_list uhttpd.redirect.ucode_prefix='/=/usr/share/ucode/lg6151m/redirect308.uc'
+		set uhttpd.redirect.error_page='/'
+		commit lg6151m
+		commit uhttpd
+	EOF
+}
+
+cmd_enable() {
+	local cert="" key="" host=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--cert) [ $# -ge 2 ] || die "--cert needs a path"; cert=$2; shift ;;
+			--key) [ $# -ge 2 ] || die "--key needs a path"; key=$2; shift ;;
+			--host) [ $# -ge 2 ] || die "--host needs a hostname or IP"; host=$2; shift ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
+	[ -n "$cert" ] && [ -n "$key" ] && [ -n "$host" ] \
+		|| die "enable requires --cert, --key, and --host"
+
+	verify_cert_bundle "$cert" "$key" "$host" || die "refusing forced HTTPS: $VERIFY_ERR"
+
+	write_conf 1 1 "$cert" "$key" "$host"
+	apply_uci_https "$cert" "$key"
+	write_status "https" "1" "1" "$HSTS_MAX_AGE" "none"
+	log "forced HTTPS enabled (host=$host, HSTS max-age=$HSTS_MAX_AGE)"
+}
+
+cmd_apply() {
+	local force sticky cert key host
+	force=$(conf_get force_https 2>/dev/null || echo 0)
+	sticky=$(conf_get sticky_https 2>/dev/null || echo 0)
+	cert=$(conf_get cert 2>/dev/null || echo "")
+	key=$(conf_get key 2>/dev/null || echo "")
+	host=$(conf_get host 2>/dev/null || echo "")
+
+	if [ "$sticky" = "1" ] || [ "$force" = "1" ]; then
+		if verify_cert_bundle "$cert" "$key" "$host"; then
+			apply_uci_https "$cert" "$key"
+			write_status "https" "1" "1" "$HSTS_MAX_AGE" "none"
+			log "forced HTTPS active and verified (host=$host)"
+		else
+			# ADR-0064 decision 3: sticky mode never drops back to HTTP silently.
+			apply_uci_https "$cert" "$key"
+			write_status "https" "1" "0" "$HSTS_MAX_AGE" "$VERIFY_ERR"
+			log "WARN: forced HTTPS sticky; cert re-check failed ($VERIFY_ERR) — keeping HTTPS on 443 and blocking HTTP app"
+		fi
+	else
+		apply_uci_http
+		write_status "http" "0" "0" "0" "none"
+	fi
+}
+
+cmd_disable() {
+	write_conf 0 0 "" "" ""
+	apply_uci_http
+	write_status "http" "0" "0" "0" "none"
+	log "forced HTTPS explicitly disabled; returned to default LAN HTTP mode"
+}
+
+cmd_status() {
+	if [ ! -f "$STATUS_FILE" ]; then
+		cmd_apply >/dev/null 2>&1 || true
+	fi
+	if [ -f "$STATUS_FILE" ]; then
+		cat "$STATUS_FILE"
+	else
+		printf 'mode=http\nsticky=0\ncert_valid=0\nhsts_max_age=0\ncert_error=none\n'
+	fi
+}
+
+[ $# -ge 1 ] || die "usage: lg6151m-https <enable|apply|disable|status>"
+CMD=$1; shift
+case "$CMD" in
+	enable) cmd_enable "$@" ;;
+	apply) cmd_apply ;;
+	disable) cmd_disable ;;
+	status) cmd_status ;;
+	*) die "unknown command: $CMD" ;;
+esac

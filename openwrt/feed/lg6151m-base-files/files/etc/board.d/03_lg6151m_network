@@ -1,0 +1,12 @@
+#!/bin/sh
+# Network port mapping for FiberHome LG6151M (eth0=LAN, eth1=WAN).
+
+. /lib/functions/uci-defaults.sh
+
+board_config_update
+
+ucidef_set_interfaces_lan_wan "eth0" "eth1"
+
+board_config_flush
+
+exit 0

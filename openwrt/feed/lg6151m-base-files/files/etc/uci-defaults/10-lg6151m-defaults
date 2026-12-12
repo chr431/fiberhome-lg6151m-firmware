@@ -1,0 +1,98 @@
+#!/bin/sh
+# First-boot defaults and ADR-0064 security baseline for LG6151M V6 OpenWrt.
+
+# Never leave an empty root password hash (ADR-0064 decision 4): lock until first-boot setup runs.
+if grep -q '^root::' /etc/shadow 2>/dev/null; then
+	awk -F: 'BEGIN{OFS=":"} $1=="root" && $2=="" {$2="!"} {print}' /etc/shadow > /etc/shadow.tmp \
+		&& chmod 0600 /etc/shadow.tmp && mv /etc/shadow.tmp /etc/shadow
+fi
+
+uci -q batch <<-EOF
+	set system.@system[0].hostname='lg6151m'
+	set network.lan.ipaddr='192.168.9.1'
+	set network.lan.netmask='255.255.255.0'
+	set network.wan.metric='10'
+	set network.wwan=interface
+	set network.wwan.proto='lg6151m_5g'
+	set network.wwan.metric='20'
+
+	set dropbear.@dropbear[0].PasswordAuth='off'
+	set dropbear.@dropbear[0].RootPasswordAuth='off'
+
+	del uhttpd.main.listen_https
+	del uhttpd.defaults
+	set uhttpd.main.redirect_https='0'
+	set uhttpd.main.rfc1918_filter='1'
+
+	del_list firewall.@zone[1].device='wwan0'
+	del_list firewall.@zone[1].network='wwan'
+	add_list firewall.@zone[1].network='wwan'
+
+	set firewall.zone_usb=zone
+	set firewall.zone_usb.name='usb'
+	del firewall.zone_usb.device
+	add_list firewall.zone_usb.device='usb0'
+	set firewall.zone_usb.input='REJECT'
+	set firewall.zone_usb.output='ACCEPT'
+	set firewall.zone_usb.forward='REJECT'
+
+	set firewall.allow_usb_ssh=rule
+	set firewall.allow_usb_ssh.name='Allow-USB-SSH'
+	set firewall.allow_usb_ssh.src='usb'
+	set firewall.allow_usb_ssh.proto='tcp'
+	set firewall.allow_usb_ssh.dest_port='22'
+	set firewall.allow_usb_ssh.target='ACCEPT'
+
+	set firewall.allow_usb_icmp=rule
+	set firewall.allow_usb_icmp.name='Allow-USB-ICMP'
+	set firewall.allow_usb_icmp.src='usb'
+	set firewall.allow_usb_icmp.proto='icmp'
+	set firewall.allow_usb_icmp.target='ACCEPT'
+
+	del dhcp.@dnsmasq[0].server
+
+	set luci_plugins.global=global
+	set luci_plugins.global.auth_login_enabled='1'
+	set luci_plugins.00000000000000000000000000006151=plugin
+	set luci_plugins.00000000000000000000000000006151.enabled='1'
+	set luci_plugins.00000000000000000000000000006151.name='lg6151m-cleartext-notice'
+
+	set system.led_wan=led
+	set system.led_wan.name='WAN'
+	set system.led_wan.sysfs='green:wan'
+	set system.led_wan.trigger='netdev'
+	set system.led_wan.dev='eth1'
+	set system.led_wan.mode='link tx rx'
+	set system.led_wifi=led
+	set system.led_wifi.name='WiFi'
+	set system.led_wifi.sysfs='green:wifi'
+	set system.led_wifi.trigger='netdev'
+	set system.led_wifi.dev='br-lan'
+	set system.led_wifi.mode='link tx rx'
+	set system.led_5g=led
+	set system.led_5g.name='5G'
+	set system.led_5g.sysfs='green:5g'
+	set system.led_5g.trigger='netdev'
+	set system.led_5g.dev='wwan0'
+	set system.led_5g.mode='link tx rx'
+
+	commit system
+	commit network
+	commit firewall
+	commit dropbear
+	commit uhttpd
+	commit dhcp
+	commit luci_plugins
+EOF
+
+# Registered V5 interoperation surface (ADR-0062 decision 4, openwrt/interop-surface.tsv).
+if [ -s /data/v5/etc/authorized_keys ]; then
+	mkdir -p /etc/dropbear
+	chmod 0700 /etc/dropbear
+	cp /data/v5/etc/authorized_keys /etc/dropbear/authorized_keys
+	chmod 0600 /etc/dropbear/authorized_keys
+fi
+
+[ -x /usr/sbin/lg6151m-firstboot-auth ] && /usr/sbin/lg6151m-firstboot-auth enforce >/dev/null 2>&1 || true
+
+exit 0
