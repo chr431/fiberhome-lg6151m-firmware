@@ -347,6 +347,15 @@ class PushKeyOnlyTests(unittest.TestCase):
         push.connect(cfg, retries=1)
         self.assertEqual(self.client_cls.connects[0]["hostname"], "192.0.2.10")
 
+    def test_an_explicit_user_wins_over_the_environment(self) -> None:
+        # The drill knows every other SSH call it makes is root; the V6 box
+        # authorises root only, and push.py's `toor` default failed there with
+        # `Authentication failed` (measured 2026-12-12). --user is the caller's
+        # way to say so without an environment variable.
+        os.environ["LG_TOOR_USER"] = "toor"
+        cfg = push.load_config(str(self.key), user="root")
+        self.assertEqual(cfg["user"], "root")
+
     # --- the pin half of row 63 --------------------------------------------
 
     def test_a_host_key_mismatch_is_not_retried(self) -> None:

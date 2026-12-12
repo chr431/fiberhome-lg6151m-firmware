@@ -12,14 +12,17 @@ This tool runs seven steps, in this order, and writes one evidence file:
   1. preflight  the device lock, SSH, and what slot A currently holds - both
                 partition hashes, so the session knows what it is deciding
   2. decision   flash or skip, from the slot's own hashes vs the local images
-  3. stage      push both images to /data over TCP (devput, `68 MiB/s), skipping
-                a file that is already there with the same hash
+  3. stage      make /data/v5/update and /data/v5/tmp, then push both images to
+                /data over TCP (devput, `68 MiB/s), skipping a file that is
+                already there with the same hash
   4. flash      lk_flash's LK trap: p26, p25, bootctrl, reboot, every write
                 gated, and a partition that already matches its --sum is
                 skipped after a pre-read that *is* the proof
   5. boot       poll SSH, then the console only if SSH never arrives
   6. accept     the health plane's overall verdict, the release identity, and
-                the device's own hashes against the local files
+                the device's own hashes against the local files; --skip-rows
+                names rows the venue cannot satisfy tonight, and the report
+                records the exemption
   7. report     _local/evidence/<date>-drill/report.md, lock released
 
 A drill is idempotent where evidence allows. Preflight compares the slot's own
@@ -41,7 +44,9 @@ Exit codes: 0 the device came back and passed acceptance; 1 a step failed (the
 report says which, and the lock is released); 2 the arguments are wrong; 3 the
 flash identity held - version, dirty and both partition hashes - but the
 health plane never published ok inside the settle window. That is a tail to
-re-judge (rerun the same command, or --resume), not a flash to redo.
+re-judge (rerun the same command, or --resume), not a flash to redo. A venue
+that cannot satisfy a row at all says so with --skip-rows: the pass is then
+explicit about its exemption, in the verdict line and in the report.
 """
 from __future__ import annotations
 
@@ -81,6 +86,23 @@ KEY = boot_audit.KEY
 HOST = boot_audit.HOST
 REMOTE_DIR = "/data/v5/update"
 PORT = os.environ.get("LG_SERIAL", "COM6")
+
+# V5's first boot lays these out; the V6 prototype has no /data/v5 at all
+# (measured 2026-12-12: push died on "...part: nonexistent directory" and the
+# directory had to be made by hand under the lock). A drill makes them itself.
+STAGING_DIRS = ("/data/v5/update", "/data/v5/tmp")
+# Every SSH call the drill makes is root (boot_audit.ssh); staging must use the
+# same identity. push.py's default is the V5 legacy `toor`, which the V6 box
+# refuses with `Authentication failed` (measured 2026-12-12).
+PUSH_USER = "root"
+# The recover probe's marker carries `$$`: the console echo prints it literally
+# and the shell expands it to its pid, so the echoed command line can never be
+# mistaken for the answer. The old probe ended in `echo BOOTED`, and "BOOTED"
+# was in its own echo, so a raw shell read as already-booted (2026-12-12).
+RECOVER_PROBE = "test -d /run/v5 && echo V5B_$$ || echo V5R_$$"
+# The bootctrl record: ten bytes, as lk_bootctrl writes and tripbackup captures.
+BOOTCTRL_OFFSET = 2060
+BOOTCTRL_BYTES = 10
 
 
 def plan_decision(device, local, force_flash=False):
@@ -135,6 +157,25 @@ def parse_pre_state(text):
     return out
 
 
+def bootctrl_read(source="/dev/mmcblk0p1"):
+    """The bootctrl record as one whitespace-free hex token, with the reader the
+    box has: `hexdump` first, `od` as the fallback.
+
+    V6's BusyBox has no `od` (measured 2026-12-12: `od: not found`, and the
+    pre-state's BC field came back empty) while V5's has both; the capture tool
+    (tripbackup) already tries hexdump first for the same reason. Both forms
+    print the same ten bytes, and stripping the whitespace keeps the report's
+    field one token on either box. The ten bytes are the record `lk_bootctrl`
+    writes and `tripbackup` captures; the old read took twelve and so carried
+    two bytes that are not the record.
+    """
+    dd = ("dd if=%s bs=1 skip=%d count=%d 2>/dev/null"
+          % (source, BOOTCTRL_OFFSET, BOOTCTRL_BYTES))
+    return ("BC=$(%s | hexdump -v -e '1/1 \" %%02x\"' 2>/dev/null | tr -d ' \\n'); "
+            "[ -n \"$BC\" ] || BC=$(%s | od -An -tx1 | tr -d ' \\n'); echo BC=$BC"
+            % (dd, dd))
+
+
 def pre_state(log, rootfs_size=None):
     # Every field is prefixed: a boot's console noise cannot hide a value, and a
     # missing one is visibly missing instead of silently shifting a column.
@@ -153,7 +194,7 @@ def pre_state(log, rootfs_size=None):
             "echo P25=$(sha256sum /dev/mmcblk0p25 | cut -c1-64); "
             + p26cmd +
             "echo REL=$(tr -d '\n' < /etc/v5-release 2>/dev/null); "
-            "echo BC=$(dd if=/dev/mmcblk0p1 bs=1 skip=2060 count=12 2>/dev/null | od -An -tx1 | tr -d ' \n'); "
+            + bootctrl_read() + "; "
             "ls /data/v5/dev >/dev/null 2>&1 && echo DEVDIR=present || echo DEVDIR=absent; "
             "awk '$2==\"/data\"{print \"DATA_DEV=\" $1}' /proc/mounts; "
             "stat -f -c 'DATA_FREE=%f %S' /data 2>/dev/null || echo 'DATA_FREE=unknown'",
@@ -163,6 +204,24 @@ def pre_state(log, rootfs_size=None):
     out["health"] = overall
     out["health_keys"] = sorted(doc.keys())[:8]
     return out
+
+
+def recover_state(text):
+    """What the console answered, from a marker its own echo cannot fake.
+
+    Pure on purpose: the console echoes the typed command line, so the answer
+    has to be a shape the echo cannot produce. The probe's marker carries `$$`:
+    the echo prints it literally, the shell expands it to its pid, and only a
+    line that actually ran can match. The old probe ended in `echo BOOTED` and
+    `recover()` tested `"BOOTED" in p.stdout` - the word was always in the echo,
+    so a raw shell read as already-booted and the drill skipped the
+    `exec /sbin/init` that would have recovered the box (measured 2026-12-12).
+    """
+    if re.search(r"V5B_\d+", text):
+        return "already-booted"
+    if re.search(r"V5R_\d+", text):
+        return "raw-shell"
+    return "console-deaf"
 
 
 def recover(log):
@@ -176,11 +235,11 @@ def recover(log):
     absent from the image, so it separates a live system from the fallback
     shell (which has the rootfs mounted and no rcS).
     """
-    p = sh([sys.executable, "tools/devkit/serial_cmd.py", "-c",
-            "test -d /run/v5 && echo BOOTED || echo RAWSHELL"], log, 60)
-    if "BOOTED" in p.stdout:
+    p = sh([sys.executable, "tools/devkit/serial_cmd.py", "-c", RECOVER_PROBE], log, 60)
+    state = recover_state(p.stdout)
+    if state == "already-booted":
         return "already-booted"
-    if "RAWSHELL" not in p.stdout:
+    if state == "console-deaf":
         return "console-deaf"
     print("  recovering: handing the console shell back to /sbin/init", flush=True)
     sh([sys.executable, "tools/devkit/serial_cmd.py", "-c", "exec /sbin/init"], log, 90)
@@ -205,15 +264,43 @@ def slot_a_hashes(rootfs_size, log):
             "p26": vals[1] if len(vals) > 1 else "?"}
 
 
+def prepare_staging(log):
+    """Make the two /data directories a drill writes into, or refuse with the
+    command that would.
+
+    V5's image lays both out; the V6 prototype has no /data/v5 at all, and the
+    drill's first attempt there died inside push (`can't create .../x.part:
+    nonexistent directory`) with the directory made by hand under the lock
+    (measured 2026-12-12). A drill that needs hand-made preparation is not one
+    command, so it makes them itself - after the lock and before the first
+    byte - and a box that refuses says what to run. ssh's own exit status is
+    the answer: a marker would be in the command's echo, the mistake recover()
+    was fixed for.
+    """
+    p = ssh("mkdir -p %s && test -d %s && test -d %s"
+            % (" ".join(STAGING_DIRS), STAGING_DIRS[0], STAGING_DIRS[1]), log, 30)
+    if p.returncode != 0:
+        raise RuntimeError("cannot create the staging directories on the box; "
+                           "create them (mkdir -p %s) and rerun"
+                           % " ".join(STAGING_DIRS))
+
+
 def stage(local, log):
     """push.py owns the staging verification (key-only SSH, digest on both
     ends). It replaced the nc-on-port-80 path when ADR-0029 gave 80 to the
     GUI's redirect; --skip-if-match keeps the property that made that path
     cheap: a file already on /data with the same hash costs one hash, not one
-    transfer."""
+    transfer.
+
+    The user is named explicitly. Every other SSH call the drill makes is root
+    (boot_audit.ssh), and the V6 box authorises root only; push.py's `toor`
+    default is the V5 legacy and failed there with `Authentication failed`
+    (measured 2026-12-12).
+    """
     remote = "%s/%s" % (REMOTE_DIR, local.name)
     p = sh([sys.executable, "tools/devkit/push.py", "--local", str(local),
-            "--remote", remote, "--yes", "--skip-if-match"], log, 900)
+            "--remote", remote, "--user", PUSH_USER, "--yes", "--skip-if-match"],
+           log, 900)
     if p.returncode != 0:
         raise RuntimeError("push failed for %s" % local.name)
     return remote, "already staged" in p.stdout
@@ -329,7 +416,7 @@ def wait_boot(log, timeout_s=150.0):
                           ", eth0 bounced" if bounced else ""))
 
 
-def accept(boot_ok, root_ok, log, settle_s=600.0):
+def accept(boot_ok, root_ok, log, settle_s=600.0, skip_rows=()):
     """Five checks and, when the plane is the miss, the rows that are not ok.
 
     The judgement itself is boot_audit.audit at the `health` bar - the same five
@@ -343,9 +430,15 @@ def accept(boot_ok, root_ok, log, settle_s=600.0):
     The bound stayed a convergence above the worst of those; the latency was
     fixed in the plane's sampling (v5_health_sample_gap_ms) and in v5timed's
     pre-sync retry, not by shortening this.
+
+    skip_rows is the venue's exemption (--skip-rows): rows it cannot satisfy
+    tonight are passed to the audit, which leaves them out of the verdict and
+    prints them in its own line. The drill records the list in the report, so
+    a pass with an exemption never reads as a clean one.
     """
     result = boot_audit.audit(root_ok, boot_ok, log, bar="health",
-                              deadline_s=settle_s, hold_s=1e9)
+                              deadline_s=settle_s, hold_s=1e9,
+                              skip_rows=skip_rows)
     return result["checks"], result["rows"]
 
 
@@ -398,10 +491,15 @@ def main():
                     help="how long acceptance waits for the health plane to publish "
                          "a verdict (time.sync and uplink.login are the slow rows; "
                          "a measured slow boot took ~7 min)")
+    ap.add_argument("--skip-rows", default="",
+                    help="comma-separated health rows this venue cannot satisfy tonight "
+                         "(e.g. uplink.login,uplink.wire); they are left out of the "
+                         "verdict and recorded in the report as an exemption")
     ap.add_argument("--flash-timeout", type=float, default=420.0,
                     help="bound on the whole flash step; a stalled LK upload holds the console")
     args = ap.parse_args()
     PORT = args.port
+    skip_rows = [row.strip() for row in args.skip_rows.split(",") if row.strip()]
 
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     rootfs = pathlib.Path(args.rootfs) if args.rootfs else \
@@ -426,12 +524,13 @@ def main():
     plan = [
         ("preflight", "device lock, SSH, what slot A holds now (both partition hashes)"),
         ("decision", "flash or skip, from the slot's own hashes vs the local images"),
-        ("stage", "push.py %s + %s to %s (a file already there is not sent again)"
-         % (rootfs.name, boot.name, REMOTE_DIR)),
+        ("stage", "make %s, then push.py %s + %s to %s (a file already there is not "
+         "sent again)" % (" and ".join(STAGING_DIRS), rootfs.name, boot.name, REMOTE_DIR)),
         ("flash", "lk_flash: p26, p25, bootctrl a, reboot (behind its own gates; a "
          "partition that already matches is skipped after its pre-read)"),
         ("boot", "SSH first, the console only if SSH never arrives"),
-        ("accept", "health overall, release identity, p25/p26 hashes vs the local files"),
+        ("accept", "health overall, release identity, p25/p26 hashes vs the local files"
+         + ("; exempted rows: %s" % ", ".join(skip_rows) if skip_rows else "")),
         ("report", str(outdir / "report.md")),
     ]
     if args.dry_run:
@@ -456,6 +555,8 @@ def main():
         "steps": {},
         "result": None,
     }
+    if skip_rows:
+        state["skipped_rows"] = skip_rows
 
     resume_dir = None
     resume_note = ""
@@ -532,6 +633,7 @@ def main():
                 mark("flash", "skipped", 0.0, decision)
             else:
                 t0 = time.time()
+                prepare_staging(log)
                 remotes = {}
                 carried = []
                 for img in (rootfs, boot):
@@ -558,7 +660,7 @@ def main():
 
             current = "accept"
             t0 = time.time()
-            checks, plane_rows = accept(boot, rootfs, log, args.settle)
+            checks, plane_rows = accept(boot, rootfs, log, args.settle, skip_rows)
             verdict = judge_accept(checks)
             detail = "; ".join("%s %s" % (c[0], "==" if c[1] == c[2] else "!=")
                                for c in checks)
@@ -593,6 +695,9 @@ def main():
               ""]
     if decision:
         lines += ["Decision: %s." % decision, ""]
+    if skip_rows:
+        lines += ["Exempted rows: %s - the venue could not satisfy them tonight, so "
+                  "this pass is not a clean one." % ", ".join(skip_rows), ""]
     lines += ["", "| step | verdict | seconds | detail |", "|---|---|---|---|"]
     for name, verdict_, secs, detail in steps:
         lines.append("| %s | %s | %.1f | %s |"
