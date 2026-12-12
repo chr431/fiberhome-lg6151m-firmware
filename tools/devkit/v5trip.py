@@ -20,10 +20,11 @@ Replaces the separate legacy `to_v5.py` and `to_stock.py` tools under ADR-0051:
 - `status`           Read-only probe of current OS (V5 SSH vs Stock HTTP),
                      slot state, and `/data/v5/roundtrip` return ticket.
 
-Exit codes: 0 success; 2 usage or gate refusal before any write; 3 lock held or
-device/console unreachable; 4 verification / backup / web login mismatch;
-5 safety/identity refusal; 6 write or post-boot transition failed;
-7 raw-shell session ended stranded and needs physical power-cycle.
+Exit codes: 0 success; 1 an unexpected step failure (report.json says which);
+2 usage or gate refusal before any write; 3 lock held or device/console
+unreachable; 4 verification / backup / web login mismatch; 5 safety/identity
+refusal; 6 write or post-boot transition failed; 7 raw-shell session ended
+stranded and needs physical power-cycle.
 """
 from __future__ import annotations
 
@@ -1619,13 +1620,29 @@ def main(argv=None) -> int:
     except Refused as exc:
         print("REFUSED: %s" % exc, file=sys.stderr, flush=True)
         rc = 7 if report.get("box_needs_hand") else (exc.exit_code or STAGE_RC.get(report.get("stage"), 2))
+        report["error"] = str(exc)
     except SystemExit as exc:
         print("STOPPED: %s" % exc, file=sys.stderr, flush=True)
         rc = 7 if report.get("box_needs_hand") else STAGE_RC.get(report.get("stage"), 4)
+        report["error"] = "stopped: %s" % exc
+    except tripbackup.CommandError as exc:
+        # The capture raises this when a remote command fails; it used to escape
+        # after the finally wrote report.json, leaving "rc": 0 for a process
+        # that exited 1.
+        print("FAILED at stage %s: %s: %s" % (report.get("stage", "?"), type(exc).__name__, exc),
+              file=sys.stderr, flush=True)
+        rc = 7 if report.get("box_needs_hand") else 1
+        report["error"] = "%s: %s" % (type(exc).__name__, exc)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         print("FAILED at stage %s: %s: %s" % (report.get("stage", "?"), type(exc).__name__, exc),
               file=sys.stderr, flush=True)
         rc = 7 if report.get("box_needs_hand") else STAGE_RC.get(report.get("stage"), 2)
+        report["error"] = "%s: %s" % (type(exc).__name__, exc)
+    except Exception as exc:
+        print("FAILED at stage %s: %s: %s" % (report.get("stage", "?"), type(exc).__name__, exc),
+              file=sys.stderr, flush=True)
+        rc = 7 if report.get("box_needs_hand") else 1
+        report["error"] = "%s: %s" % (type(exc).__name__, exc)
     finally:
         heartbeat.__exit__(None, None, None)
         device_lock.release(OWNER)

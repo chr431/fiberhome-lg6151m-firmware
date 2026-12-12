@@ -9,6 +9,8 @@ import argparse
 import base64
 import hashlib
 import io
+import json
+import os
 import re
 import shlex
 import shutil
@@ -538,6 +540,22 @@ class V5TripTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as caught:
                     v5trip.main(argv)
             self.assertEqual(caught.exception.code, 2)
+
+    def test_backup_report_carries_the_real_rc_when_capture_raises(self):
+        out = self.dir / "backup"
+        log_dir = self.dir / "evidence"
+        error = v5trip.tripbackup.CommandError(
+            ["ssh", "dd if=/dev/mmcblk0p1 bs=1 skip=2060 count=10 | od -An -tx1"],
+            127, "ash: line 0: od: not found")
+        with (mock.patch.dict(os.environ, {"V5_LOCAL_DIR": str(self.dir / "local")}),
+              mock.patch.object(v5trip.tripbackup, "capture", side_effect=error),
+              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO())):
+            rc = v5trip.main(["backup", "--host", "192.0.2.10",
+                              "--out", str(out), "--log-dir", str(log_dir)])
+        self.assertEqual(rc, 1)
+        report = json.loads((log_dir / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["rc"], 1)
+        self.assertIn("od: not found", report["error"])
 
 
 if __name__ == "__main__":
