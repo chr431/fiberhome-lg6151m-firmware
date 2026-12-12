@@ -166,10 +166,13 @@ plus staging plus a reboot when nothing changed at all. Evidence:
   never be read as the answer. The old probe ended in `echo BOOTED`, and on
   2026-12-12 the echo of that command line made a raw shell read as
   already-booted - the `exec /sbin/init` was skipped and the box stayed at the
-  shell. A recovered box gets its slot-A hashes read into the failure detail,
-  so a half-written pair is visible in the report. The
-  [lk-raw-shell](lk-raw-shell.md) runbook covers the LK side of the same
-  visit.
+  shell. One Ctrl-C goes first: a line the console cut short leaves the shell
+  at a `>` continuation, and the probe would be swallowed into it (measured the
+  same day, after a 582-character decode line was cut at ~500); the Ctrl-C
+  aborts the line and brings the prompt back. A recovered box gets its slot-A
+  hashes read into the failure detail, so a half-written pair is visible in the
+  report. The [lk-raw-shell](lk-raw-shell.md) runbook covers the LK side of the
+  same visit.
 - **A health verdict needs a settling window.** A boot is not healthy the
   instant SSH answers: the plane publishes `ok` only after its rows converge
   (10 s after a flash boot on 2026-11-18, and `unknown` with 28/29 rows before

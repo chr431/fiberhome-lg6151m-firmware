@@ -130,6 +130,9 @@ def main() -> int:
     ap.add_argument("--tag", default="devsh")
     ap.add_argument("--capture", type=float, default=0.0,
                     help="only listen: drain the console for N seconds and print it")
+    ap.add_argument("--ctrl-c", action="store_true",
+                    help="send one Ctrl-C (0x03) and drain it before the commands; "
+                         "breaks a `>` continuation left by a truncated line")
     ap.add_argument("--break-ms", type=float, default=0.0,
                     help="send a real BREAK of N milliseconds (and nothing else)")
     ap.add_argument("--break-key", default="",
@@ -171,6 +174,15 @@ def main() -> int:
             body = text.strip()
             print(body[-6000:] if body else "[capture] nothing on the console")
             return 0
+        if args.ctrl_c:
+            # A truncated line leaves the shell at a `>` continuation, where the
+            # next line is swallowed into the same command (measured 2026-12-12:
+            # a probe and its marker both landed there). One Ctrl-C aborts the
+            # line and brings the prompt back; no newline, so the shell does not
+            # run an empty command.
+            dev.send("\x03")
+            text = dev.drain(0.5)
+            print("[ctrl-c] " + (text.strip()[-200:] or "sent"))
         for cmd in args.cmd:
             print("$ " + cmd)
             print(dev.run(cmd, wait=args.wait).strip())

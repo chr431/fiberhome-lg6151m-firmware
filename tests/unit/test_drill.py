@@ -338,6 +338,51 @@ class RecoverMarkerTest(unittest.TestCase):
         self.assertNotEqual(drill.recover(io.StringIO()), "already-booted")
 
 
+class RecoverContinuationTest(unittest.TestCase):
+    """A `>` continuation swallows the probe; one Ctrl-C first breaks it.
+
+    Measured 2026-12-12: a decode line the console cut short left the shell
+    waiting for the rest of the command, and the probe plus its marker were
+    typed into the continuation, so recover() read the box as console-deaf and
+    did nothing. The drill now sends one Ctrl-C before the probe.
+    """
+
+    def test_the_continuation_is_broken_before_the_probe(self):
+        drill = _drill()
+        calls = []
+        broken = {"value": False}
+
+        class Result:
+            returncode = 0
+
+            def __init__(self, stdout=""):
+                self.stdout = stdout
+
+        def fake_sh(argv, log, timeout):
+            args = [str(a) for a in argv]
+            calls.append(args)
+            if "serial_cmd.py" not in " ".join(args):
+                return Result()
+            if "--ctrl-c" in args:
+                broken["value"] = True
+                return Result("^C\n~ #\n")
+            if not broken["value"]:
+                # Still at the continuation: the typed line joins it and the
+                # shell answers nothing.
+                return Result("> \n> \n")
+            return Result(drill.RECOVER_PROBE + "\nV5R_4711\n")
+
+        real_sh, real_ssh = drill.sh, drill.ssh
+        drill.sh = fake_sh
+        drill.ssh = lambda cmd, *a, **k: Result("SSH_OK\n")
+        self.addCleanup(lambda: (setattr(drill, "sh", real_sh),
+                                 setattr(drill, "ssh", real_ssh)))
+        state = drill.recover(io.StringIO())
+        self.assertEqual(calls[0][-1], "--ctrl-c",
+                         "the Ctrl-C must go first, before the probe")
+        self.assertEqual(state, "raw-shell-recovered")
+
+
 class BootctrlReaderTest(unittest.TestCase):
     """The bootctrl read: hexdump first, od as the fallback (V6 has no od)."""
 
