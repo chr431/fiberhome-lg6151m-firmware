@@ -99,16 +99,33 @@ def main():
         sys.stdout.buffer.flush()
         return 0
 
+    if cmd.startswith("for c in v5update v5slot "):
+        sys.stdout.write("".join(name + "\n" for name in state.get("tools", [])))
+        return 0
+
     if cmd.startswith("dd if=/dev/mmcblk0p1"):
-        sys.stdout.write(state["bootctrl"])
+        if "hexdump" in cmd:
+            if not state.get("has_hexdump", True):
+                sys.stderr.write("hexdump: not found\n")
+                return 127
+            sys.stdout.write(state["bootctrl_hexdump"])
+        else:
+            if not state.get("has_od", True):
+                sys.stderr.write("od: not found\n")
+                return 127
+            sys.stdout.write(state["bootctrl_od"])
         return 0
 
     if cmd.startswith("date -u "):
-        sys.stdout.write(state["state"])
+        if "lg6151m-upgrade status" in cmd:
+            sys.stdout.write(state["state_v6"])
+        else:
+            sys.stdout.write(state["state_v5"])
         return 0
 
     if cmd.startswith("if [ -r /sys/block/mmcblk0/device/cid ]"):
-        sys.stdout.write(state["identity"] + "  /sys/block/mmcblk0/device/cid\n")
+        sys.stdout.write(state.get(
+            "identity_text", state["identity"] + "  /sys/block/mmcblk0/device/cid\n"))
         return 0
 
     if cmd.startswith("cd /data"):
@@ -216,8 +233,14 @@ class TripBackupTests(unittest.TestCase):
             "parts": dict(self.parts),
             "wrong": [],
             "present": ["v5/etc", "v5/cfg", "config"],
+            "tools": ["v5update", "v5slot"],
             "bootctrl": " 0e 00 01 00 00 0f 00 00 00 00\n",
+            "bootctrl_hexdump": " 0e 00 01 00 00 0f 00 00 00 00\n",
+            "bootctrl_od": " 0e 00 01 00 00 0f 00 00 00 00\n",
             "state": "2026-12-03T00:00:00Z\nLinux v5 6.18.44\nroot=/dev/mmcblk0p26\n",
+            "state_v5": "2026-12-03T00:00:00Z\nLinux v5 6.18.44\nroot=/dev/mmcblk0p26\n",
+            "state_v6": ("2026-12-12T00:00:00Z\nLinux lg6151m 6.18.44 aarch64\n"
+                         "root=/dev/mmcblk0p26\nrunning=6.0.0-alpha.3\n"),
             "identity": self.identity,
             "settings_v5_b64": self.settings_v5,
             "settings_stock_b64": self.settings_stock,
@@ -291,6 +314,110 @@ class TripBackupTests(unittest.TestCase):
         self.assertTrue((out / "SHA256SUMS").is_file())
 
         code, _stdout, stderr = self.call(tripbackup.verify, out)
+        self.assertEqual(code, 0, stderr)
+
+    def capture_without_partitions(self, out):
+        return self.call(tripbackup.capture, HOST, self.key, [], out)
+
+    def state_row(self, out):
+        rows = tripbackup.parse_manifest(
+            (out / "manifest.tsv").read_text(encoding="utf-8"))
+        return next(row for row in rows if row["name"] == "state.txt")
+
+    # --- a box that is not V5 ------------------------------------------------
+
+    def test_bootctrl_prefers_hexdump_and_normalises_the_bytes(self):
+        # V6's BusyBox has no od; hexdump prints the same ten bytes in another shape.
+        self.write_state(has_od=False,
+                         bootctrl_hexdump=" 0f 00 01 00 00 0e 00 01 00 00\n",
+                         bootctrl_od=" ff ff ff ff ff ff ff ff ff ff\n")
+        out = self.base / "hexdump"
+        code, _stdout, stderr = self.capture_without_partitions(out)
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual((out / "bootctrl.txt").read_text(encoding="utf-8"),
+                         " 0f 00 01 00 00 0e 00 01 00 00\n")
+        state = (out / "state.txt").read_text(encoding="utf-8")
+        self.assertIn("capture_bootctrl=", state)
+        self.assertIn("hexdump", state)
+
+    def test_bootctrl_falls_back_to_od_when_hexdump_is_absent(self):
+        self.write_state(has_hexdump=False,
+                         bootctrl_hexdump=" 00 00 00 00 00 00 00 00 00 00\n",
+                         bootctrl_od=" 0f 00 01 00 00 0e 00 01 00 00\n")
+        out = self.base / "od"
+        code, _stdout, stderr = self.capture_without_partitions(out)
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual((out / "bootctrl.txt").read_text(encoding="utf-8"),
+                         " 0f 00 01 00 00 0e 00 01 00 00\n")
+        state = (out / "state.txt").read_text(encoding="utf-8")
+        self.assertIn("capture_bootctrl=", state)
+        self.assertIn("od -An -tx1", state)
+
+    def test_state_records_the_v5_command_pair(self):
+        self.write_state(tools=["v5update", "v5slot"],
+                         state_v5="2026-12-03T00:00:00Z\nLinux v5\npending=none\n")
+        out = self.base / "state-v5"
+        code, _stdout, stderr = self.capture_without_partitions(out)
+        self.assertEqual(code, 0, stderr)
+        state = (out / "state.txt").read_text(encoding="utf-8")
+        self.assertIn("capture_state=v5update/v5slot", state)
+        self.assertIn("pending=none", state)
+        self.assertIn("v5update/v5slot", self.state_row(out)["source"])
+
+    def test_state_falls_back_to_the_v6_command_pair(self):
+        self.write_state(tools=["lg6151m-upgrade", "lg6151m-slot"],
+                         state_v6=("2026-12-12T00:00:00Z\nLinux lg6151m\n"
+                                   "running=6.0.0-alpha.3\n"))
+        out = self.base / "state-v6"
+        code, _stdout, stderr = self.capture_without_partitions(out)
+        self.assertEqual(code, 0, stderr)
+        state = (out / "state.txt").read_text(encoding="utf-8")
+        self.assertIn("capture_state=lg6151m-upgrade/lg6151m-slot", state)
+        self.assertIn("running=6.0.0-alpha.3", state)
+        self.assertIn("lg6151m-upgrade/lg6151m-slot", self.state_row(out)["source"])
+
+    def test_state_refuses_when_neither_command_pair_exists(self):
+        self.write_state(tools=[])
+        out = self.base / "state-none"
+        with self.assertRaises(tripbackup.ProbeError):
+            self.capture_without_partitions(out)
+        self.assertFalse((out / "state.txt").exists())
+        self.assertFalse((out / "manifest.tsv").exists())
+
+    def test_identity_records_whichever_release_file_exists(self):
+        for release in ("/etc/v5-release", "/etc/lg6151m-release"):
+            with self.subTest(release=release):
+                digest = hashlib.sha256(release.encode()).hexdigest()
+                self.write_state(identity=digest, identity_text=(
+                    digest + "  /sys/block/mmcblk0/device/cid\n"
+                    "release=" + release + "\n"
+                    "release_sha256=" + "b" * 64 + "\n"))
+                out = self.base / ("identity-" + release.rsplit("/", 1)[1])
+                code, _stdout, stderr = self.capture_without_partitions(out)
+                self.assertEqual(code, 0, stderr)
+                lines = (out / "identity.txt").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(lines[0], digest)
+                self.assertIn("release=" + release, lines)
+                self.assertIn("release_sha256=" + "b" * 64, lines)
+
+    def test_identity_records_that_no_release_file_exists(self):
+        self.write_state(identity_text=(
+            self.identity + "  /sys/block/mmcblk0/device/cid\nrelease=none\n"))
+        out = self.base / "identity-none"
+        code, _stdout, stderr = self.capture_without_partitions(out)
+        self.assertEqual(code, 0, stderr)
+        lines = (out / "identity.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[0], self.identity)
+        self.assertIn("release=none", lines)
+
+    def test_restore_accepts_identity_with_release_metadata(self):
+        self.write_state(identity_text=(
+            self.identity + "  /sys/block/mmcblk0/device/cid\n"
+            "release=/etc/lg6151m-release\nrelease_sha256=" + "b" * 64 + "\n"))
+        out = self.base / "restore-identity"
+        code, _stdout, stderr = self.capture_without_partitions(out)
+        self.assertEqual(code, 0, stderr)
+        code, _stdout, stderr = self.restore(out, yes=True)
         self.assertEqual(code, 0, stderr)
 
     # --- the refusals -------------------------------------------------------

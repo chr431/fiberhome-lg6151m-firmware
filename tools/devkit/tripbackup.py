@@ -4,9 +4,15 @@
 [ADR-0051](../../docs/adr/0051-stock-v5-round-trip.md) section 6 requires that a
 tool which moves the box between V5 and the vendor firmware holds a verified
 copy of every byte it is about to destroy, and refuses when the two ends
-disagree. This module is that copy: it reads a running V5 box over key-only
-SSH, writes a directory `verify` can re-judge without a device, and puts a
-settings archive back when asked.
+disagree. This module is that copy: it reads a running V5 or V6 box over
+key-only SSH, writes a directory `verify` can re-judge without a device, and
+puts a settings archive back when asked.
+
+V6 renamed two capabilities the capture needs: it has no `od` applet (but has
+`hexdump`), and its status commands are `lg6151m-upgrade`/`lg6151m-slot` where
+V5 has `v5update`/`v5slot`. The capture probes for each and records which one
+answered in `state.txt`; a box with neither status pair is refused before an
+empty state file can be written.
 
 Three subcommands, one contract:
 
@@ -93,16 +99,41 @@ SUMS_NAME = "SHA256SUMS"
 MANIFEST_HEADER = ("name", "kind", "bytes", "sha256", "source")
 MANIFEST_KINDS = ("partition", "state", "settings")
 
-BOOTCTRL_CMD = "dd if=/dev/mmcblk0p1 bs=1 skip=2060 count=10 | od -An -tx1"
+BOOTCTRL_BYTES = 10
+# V6's BusyBox has no od applet; both V5 and V6 carry hexdump, and its -e form
+# prints the same bytes od -An -tx1 prints. The readers are tried in order, and
+# the one that answered is recorded in state.txt.
+BOOTCTRL_CMD = ("dd if=/dev/mmcblk0p1 bs=1 skip=2060 count=10 | "
+                "hexdump -v -e '1/1 \" %02x\"'")
+BOOTCTRL_FALLBACK_CMD = "dd if=/dev/mmcblk0p1 bs=1 skip=2060 count=10 | od -An -tx1"
+BOOTCTRL_READERS = (
+    (BOOTCTRL_CMD, "hexdump -v -e '1/1 \" %02x\"'"),
+    (BOOTCTRL_FALLBACK_CMD, "od -An -tx1"),
+)
 DIGEST_CMD = "v5sha256 %s 2>/dev/null || sha256sum %s"
-STATE_CMD = ("date -u +%FT%TZ; uname -a; cat /proc/cmdline; "
-             "v5update status; v5slot status --hashes")
+# V5 and V6 name the same two status commands differently. The probe reports
+# which executables exist, so the capture can say which pair answered.
+STATE_PREFIX = "date -u +%FT%TZ; uname -a; cat /proc/cmdline; "
+STATE_V5_CMD = STATE_PREFIX + "v5update status; v5slot status --hashes"
+STATE_V6_CMD = STATE_PREFIX + "lg6151m-upgrade status; lg6151m-slot status --hashes"
+STATE_V5_LABEL = "v5update/v5slot"
+STATE_V6_LABEL = "lg6151m-upgrade/lg6151m-slot"
+STATE_PROBE_CMD = ("for c in v5update v5slot lg6151m-upgrade lg6151m-slot; do "
+                   "command -v $c >/dev/null 2>&1 && echo $c; done")
+STATE_CMD = STATE_V5_CMD
 # A digest of a hardware identity, never the identity: the CID is not readable
 # on every kernel, and eth0's address is a stable stand-in that is already in
-# every packet. Only its sha256 is written.
+# every packet. Only its sha256 is written. V5 writes /etc/v5-release; V6 writes
+# /etc/lg6151m-release. The path and digest are recorded, and `release=none`
+# says neither file exists rather than inventing one.
 IDENTITY_CMD = ("if [ -r /sys/block/mmcblk0/device/cid ]; then "
                 "sha256sum /sys/block/mmcblk0/device/cid; "
-                "else sha256sum /sys/class/net/eth0/address; fi")
+                "else sha256sum /sys/class/net/eth0/address; fi; "
+                "if [ -r /etc/v5-release ]; then echo release=/etc/v5-release; "
+                "printf 'release_sha256=%s\\n' \"$(sha256sum /etc/v5-release | cut -c1-64)\"; "
+                "elif [ -r /etc/lg6151m-release ]; then echo release=/etc/lg6151m-release; "
+                "printf 'release_sha256=%s\\n' \"$(sha256sum /etc/lg6151m-release | cut -c1-64)\"; "
+                "else echo release=none; fi")
 
 STAGE_DIR = "/data/v5/restore"
 DEFAULT_USER = "root"
@@ -309,6 +340,72 @@ def _digest_word(text: str) -> str:
     return ""
 
 
+def _hex_bytes(text: str) -> bytes:
+    """The byte values of an od/hexdump hex dump, in the order they were printed."""
+    return bytes(int(word, 16) for word in text.split()
+                 if re.fullmatch(r"[0-9a-fA-F]{2}", word))
+
+
+def format_bootctrl(data: bytes) -> str:
+    """The bootctrl bytes in the shape `od -An -tx1` writes: a leading space, one line."""
+    return " " + " ".join("%02x" % value for value in data) + "\n"
+
+
+def read_bootctrl(host: str, key) -> tuple[str, str]:
+    """Read the ten bootctrl bytes with the first reader the box can run.
+
+    V5's BusyBox has od; V6's has no od applet but does have hexdump. Both
+    forms are parsed to bytes and re-printed in od's shape, so bootctrl.txt is
+    the same file on either box. Returns the text and the reader that answered.
+    """
+    tried = []
+    for command, label in BOOTCTRL_READERS:
+        try:
+            text = run_text(ssh_argv(host, key, command))
+        except CommandError as exc:
+            tried.append("%s: %s" % (label, exc))
+            continue
+        data = _hex_bytes(text)
+        if len(data) == BOOTCTRL_BYTES:
+            return format_bootctrl(data), label
+        tried.append("%s returned %d byte(s), not %d"
+                     % (label, len(data), BOOTCTRL_BYTES))
+    raise ProbeError("the box answered neither bootctrl reader (%s)" % "; ".join(tried))
+
+
+def state_commands(host: str, key) -> tuple[str, str]:
+    """The V5 status pair, or the V6 pair when V5's commands are absent."""
+    tools = set(run_text(ssh_argv(host, key, STATE_PROBE_CMD)).split())
+    if {"v5update", "v5slot"} <= tools:
+        return STATE_V5_CMD, STATE_V5_LABEL
+    if {"lg6151m-upgrade", "lg6151m-slot"} <= tools:
+        return STATE_V6_CMD, STATE_V6_LABEL
+    raise ProbeError("the box has neither v5update/v5slot nor "
+                     "lg6151m-upgrade/lg6151m-slot; state was not captured")
+
+
+def identity_record(text: str) -> str:
+    """The identity digest first, then the release file it was read with, if any."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    digest = _digest_word(lines[0]) if lines else ""
+    if not digest:
+        raise ProbeError("the box printed no identity digest")
+    record = [digest]
+    for line in lines[1:]:
+        if line.startswith("release=") or line.startswith("release_sha256="):
+            record.append(line)
+    return "\n".join(record)
+
+
+def identity_digest(text: str) -> str:
+    """The identity digest from an identity.txt, old (one line) or new (plus release)."""
+    for line in text.splitlines():
+        word = line.strip()
+        if DIGEST_RE.match(word):
+            return word
+    return ""
+
+
 def _selected(names_spec: str) -> list[str]:
     if not names_spec.strip():
         return list(PARTITIONS)
@@ -421,21 +518,32 @@ def capture(host: str, key, names, out_dir) -> int:
                      "sha256": local, "source": device})
         print("capture: %-18s %10d B  %s  ok" % (name, written, local))
 
-    for filename, command, source in (
-            ("bootctrl.txt", BOOTCTRL_CMD, "/dev/mmcblk0p1[2060..2069]"),
-            ("state.txt", STATE_CMD, "ssh: date/uname/cmdline/v5update/v5slot"),
-            ("identity.txt", IDENTITY_CMD, "ssh: sha256 of cid or eth0 address")):
-        text = run_text(ssh_argv(host, key, command))
-        if filename == "identity.txt":
-            digest = _digest_word(text)
-            if not digest:
-                raise ProbeError("the box printed no identity digest")
-            text = digest
-        written = _write_text_file(root / filename, text)
-        digest = sha256_file(root / filename)
-        rows.append({"name": filename, "kind": "state", "bytes": written,
-                     "sha256": digest, "source": source})
-        print("capture: %-18s %10d B  %s  ok" % (filename, written, digest))
+    bootctrl_text, bootctrl_reader = read_bootctrl(host, key)
+    written = _write_text_file(root / "bootctrl.txt", bootctrl_text)
+    digest = sha256_file(root / "bootctrl.txt")
+    rows.append({"name": "bootctrl.txt", "kind": "state", "bytes": written,
+                 "sha256": digest,
+                 "source": "/dev/mmcblk0p1[2060..2069] via %s" % bootctrl_reader})
+    print("capture: %-18s %10d B  %s  ok" % ("bootctrl.txt", written, digest))
+
+    state_command, state_label = state_commands(host, key)
+    state_text = run_text(ssh_argv(host, key, state_command))
+    state_text = ("capture_bootctrl=%s\ncapture_state=%s\n"
+                  % (bootctrl_reader, state_label)) + state_text
+    written = _write_text_file(root / "state.txt", state_text)
+    digest = sha256_file(root / "state.txt")
+    rows.append({"name": "state.txt", "kind": "state", "bytes": written,
+                 "sha256": digest,
+                 "source": "ssh: date/uname/cmdline/%s" % state_label})
+    print("capture: %-18s %10d B  %s  ok" % ("state.txt", written, digest))
+
+    identity_text = identity_record(run_text(ssh_argv(host, key, IDENTITY_CMD)))
+    written = _write_text_file(root / "identity.txt", identity_text)
+    digest = sha256_file(root / "identity.txt")
+    rows.append({"name": "identity.txt", "kind": "state", "bytes": written,
+                 "sha256": digest,
+                 "source": "ssh: sha256 of cid or eth0 address, release file when present"})
+    print("capture: %-18s %10d B  %s  ok" % ("identity.txt", written, digest))
 
     _capture_settings(host, key, root, SETTINGS_V5_PATHS, "settings-v5.tgz", rows, failures)
     _capture_settings(host, key, root, SETTINGS_STOCK_PATHS, "settings-stock.tgz", rows, failures)
@@ -529,10 +637,7 @@ def verify(dir_path) -> int:
 
 def box_identity(host: str, key) -> str:
     """The box's current identity digest, computed as capture computes it."""
-    digest = _digest_word(run_text(ssh_argv(host, key, IDENTITY_CMD)))
-    if not digest:
-        raise ProbeError("the box printed no identity digest")
-    return digest
+    return identity_record(run_text(ssh_argv(host, key, IDENTITY_CMD))).splitlines()[0]
 
 
 def restore_settings(dir_path, target: str, host: str, key, yes: bool) -> int:
@@ -556,7 +661,9 @@ def restore_settings(dir_path, target: str, host: str, key, yes: bool) -> int:
         print("restore-settings: %s is not in %s" % (filename, root), file=sys.stderr)
         return 2
     want = sha256_file(archive)
-    saved = identity.read_text(encoding="utf-8").strip()
+    # identity.txt starts with the digest and may carry release metadata after
+    # it; a capture written before that only has the digest.
+    saved = identity_digest(identity.read_text(encoding="utf-8"))
     got = box_identity(host, key)
     if not saved or got != saved:
         print("restore-settings: this box's identity digest differs from the backup's.\n"
@@ -608,6 +715,10 @@ def selftest() -> int:
                                for name in PARTITIONS))
     ok("settings paths", SETTINGS_V5_PATHS ==
        ("v5/etc", "v5/secrets", "v5/plugins", "v5/cfg", "v5/dropbear", "v5/storage.pin"))
+
+    bootctrl = _hex_bytes("00000000  0f 00 01 00 00 0e 00 01  00 00  |..........|\n0000000a\n")
+    ok("bootctrl bytes from a hex dump", bootctrl == bytes.fromhex("0f000100000e00010000"))
+    ok("bootctrl is od-shaped", format_bootctrl(bootctrl) == " 0f 00 01 00 00 0e 00 01 00 00\n")
 
     argv = ssh_argv("192.0.2.10", "/tmp/agent-key", "sha256sum /dev/mmcblk0p25")
     ok("ssh argv ends with the command", argv[-1] == "sha256sum /dev/mmcblk0p25")
