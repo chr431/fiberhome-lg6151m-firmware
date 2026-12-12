@@ -1,6 +1,6 @@
 # ADR-0062: one platform source, a decoupled V5 service plane, and a naming contract
 
-Status: **proposed 2026-12-12**
+Status: **accepted 2026-12-12**
 
 ## Context
 

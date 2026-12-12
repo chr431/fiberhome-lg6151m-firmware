@@ -1,6 +1,6 @@
 # ADR-0064: the V6 security baseline - transport, first-boot access, the exposed set and DNS
 
-Status: **proposed 2026-12-12**
+Status: **accepted 2026-12-12**
 
 ## Context
 
