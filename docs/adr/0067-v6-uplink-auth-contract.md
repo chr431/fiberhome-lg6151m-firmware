@@ -1,6 +1,6 @@
 # ADR-0067: the V6 uplink authentication contract - a netifd protocol handler, version 3
 
-Status: **proposed 2026-12-12**
+Status: **accepted 2026-12-12**
 
 ## Context
 

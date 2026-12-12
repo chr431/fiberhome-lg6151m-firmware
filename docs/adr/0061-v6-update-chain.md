@@ -1,6 +1,6 @@
 # ADR-0061: the V6 update chain - one signed bundle, one trial, and a slot gate with a name
 
-Status: **proposed 2026-12-12**
+Status: **accepted 2026-12-12**
 
 ## Context
 
