@@ -2,6 +2,10 @@
 
 Status: **accepted 2026-12-12**
 
+> Amended by [ADR-0068](0068-v6-lead-rulings-on-stock-return-portal-and-scope.md):
+> V6 implements direct bidirectional V6 <-> stock switching (`stocktrip`),
+> overruling decision 11's V5-intermediate hop.
+
 ## Context
 
 V5's chain is [ADR-0025](0025-update-chain.md) as [ADR-0050](0050-dual-v5-ab-slots.md)
