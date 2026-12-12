@@ -137,7 +137,7 @@ path.
 | where | what | who calls it | bound | cost | verdict |
 |---|---|---|---|---|---|
 | [cred.c](../../src/v5webd/cred.c#L22-L233) | SHA-256 + HMAC + PBKDF2, a private copy | the sign-in KDF | 100000 iterations | 1.45 s | step 1 deletes it |
-| [v5hash.c](../../src/common/v5hash.c#L1-L395) | MD5, SHA-1, SHA-256 + HMAC | only the plugin host's Lua API ([pluginv5.c](../../src/v5plugin/pluginv5.c#L654-L715)): `md5`, `sha1`, `sha256`, `hmac_md5`, `hmac_sha1`, `hmac_sha256` | 1 MiB a call ([pluginhost.h](../../src/v5plugin/pluginhost.h#L38)) | ~15-20 us a short string, ~120 ms a MiB (estimated from this page's 7.25 us per compression: same block code, same `-Os`) | keep in-tree, fix its padding |
+| [v5hash.c](../../src/common/lg_hash.c#L1-L395) | MD5, SHA-1, SHA-256 + HMAC | only the plugin host's Lua API ([pluginv5.c](../../src/v5plugin/pluginv5.c#L654-L715)): `md5`, `sha1`, `sha256`, `hmac_md5`, `hmac_sha1`, `hmac_sha256` | 1 MiB a call ([pluginhost.h](../../src/v5plugin/pluginhost.h#L38)) | ~15-20 us a short string, ~120 ms a MiB (estimated from this page's 7.25 us per compression: same block code, same `-Os`) | keep in-tree, fix its padding |
 | [v5sha.c](../../src/v5sha/v5sha.c#L1-L36) | SHA-256 through AF_ALG | `v5slot`, `v5update` (~300 MB an apply) | - | 32 MiB in 0.29 s ([ADR-0025](../adr/0025-update-chain.md#L219-L220)) | already right |
 | [pluginbroker.c](../../src/v5uplink/pluginbroker.c#L1756) | `X509_digest(cert, EVP_sha256())` | the TLS certificate pin for a plugin | one certificate | OpenSSL | already right |
 | [S15netid](../../rootfs/etc/rc.d/S15netid#L65) | busybox `sha256sum` | the LAN MAC derivation, once a boot | ~40 bytes | microseconds | fine |
@@ -156,8 +156,8 @@ system path: the image ships no plugin at all (they arrive under
 the cap is 1 MiB, and a plugin's typical input is a challenge string.
 
 **It shares both defects with cred.c**: the scalar block function
-([v5hash.c](../../src/common/v5hash.c#L148-L193)) and the byte-at-a-time
-finaliser ([v5hash.c](../../src/common/v5hash.c#L297-L335)). The first is the
+([v5hash.c](../../src/common/lg_hash.c#L148-L193)) and the byte-at-a-time
+finaliser ([v5hash.c](../../src/common/lg_hash.c#L297-L335)). The first is the
 same trade-off as before, but the answer is different: linking OpenSSL into the
 sandbox would put a large library and its attack surface inside the process that
 is meant to hold nothing, to speed up a path no shipped plugin uses. The second
@@ -214,7 +214,7 @@ iteration count or the throttle.
 
 ### Step 1b - the plugin host's hashes: fix the padding, leave the library out
 
-- `v5hash_final` ([v5hash.c](../../src/common/v5hash.c#L297-L335)) pads one byte
+- `v5hash_final` ([v5hash.c](../../src/common/lg_hash.c#L297-L335)) pads one byte
   at a time, exactly as `cred.c` did: append `0x80`, then absorb the zeros up to
   the 56-byte boundary **in one call** (the boundary moves to 120 when the message
   ends past 56, and the block is compressed on the way), then the 8-byte length.

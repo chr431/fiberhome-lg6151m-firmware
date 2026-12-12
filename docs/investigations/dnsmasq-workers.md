@@ -77,7 +77,7 @@ sent one.
 ## What changed
 
 - **An instance is a match whose parent is not also a match**
-  ([v5proc.h](../../src/common/v5proc.h), `v5_proc_classify`). One `/proc`
+  ([v5proc.h](../../src/common/lg_proc.h), `v5_proc_classify`). One `/proc`
   walk, one `ppid` read per match, for both the roster and `v5ctl status`.
   A worker whose parent is gone is an instance again - an orphan that
   outlived its unit *is* something to report - and a match whose parent

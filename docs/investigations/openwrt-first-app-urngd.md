@@ -73,7 +73,7 @@ ip
 
 So the image carried **two `ip`s on two paths**, and `CONFIG_FEATURE_PREFER_APPLETS=y`
 (with `CONFIG_FEATURE_SH_STANDALONE=y`) made every `ash` script - including
-[v5modem-up.sh](../../src/v5modem/v5modem-up.sh), which sets the bearer's
+[v5modem-up.sh](../../src/lg6151m-modem/lg6151m-modem-up.sh), which sets the bearer's
 addresses and routes - run the *applet* while `/sbin/ip` was the real toolkit.
 That is the "two implementations, one fact" hazard this repository bans, and it
 is invisible from a diff: nothing in a script says which `ip` it got.
@@ -104,7 +104,7 @@ Consequences, decided rather than discovered:
   the one something better owns. The fragment comment is the record; the
   roadmap and the matrix say the same thing in one line each, without
   restating the reason.
-- **Scripts keep working.** [v5modem-up.sh](../../src/v5modem/v5modem-up.sh)
+- **Scripts keep working.** [v5modem-up.sh](../../src/lg6151m-modem/lg6151m-modem-up.sh)
   uses `ip link set`, `ip addr replace/flush` and `ip route replace ... onlink`,
   all standard iproute2 syntax; the device leg is what proves it rather than
   this sentence.

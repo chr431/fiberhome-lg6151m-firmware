@@ -62,7 +62,7 @@ checkable; one that says "the image" while the image is older is not.
 
 ## 4. Step 1 - the default, in `/data`
 
-[v5modem-up.sh](../../../src/v5modem/v5modem-up.sh) owns the decision. Its knobs, in
+[v5modem-up.sh](../../../src/lg6151m-modem/lg6151m-modem-up.sh) owns the decision. Its knobs, in
 increasing precedence: the script's own per-role default, `V5_DAEMONS` (both
 roles), `V5_RPCD_IMPL` / `V5_MDFS_IMPL` (one role each) - and anything that is
 not exactly `v5` means vendor, so a typo falls back to the measured binary.

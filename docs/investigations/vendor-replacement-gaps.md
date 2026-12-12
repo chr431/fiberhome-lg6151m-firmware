@@ -68,7 +68,7 @@ but it is the same class of gap: a vendor-side file we could honour and do not.
 
 `ccci_mdinit` imports `ccci_ccb_init_users` and `ccci_ccb_check_users`, i.e. it
 registers a user and refuses to run twice through a shared counter. V5 relies on
-`pidof` in the boot script instead (`src/v5modem/v5modem-up.sh`, `start_one`).
+`pidof` in the boot script instead (`src/lg6151m-modem/lg6151m-modem-up.sh`, `start_one`).
 That is a different guarantee: `pidof` cannot see a bootstrap that is mid-start
 but not yet named, so two starts in the same second are still possible.
 

@@ -9,7 +9,7 @@ read-only facts are [modem-api.md](modem-api.md)'s; the health rows are
 ## 1. The document
 
 `/data/v5/etc/modem.json`, `v5.modem.v1`, 0600, owned by
-[v5modemd](../../../src/v5modemd/v5modemd.c):
+[v5modemd](../../../src/lg6151m-modemd/lg6151m-modemd.c):
 
 ```json
 {

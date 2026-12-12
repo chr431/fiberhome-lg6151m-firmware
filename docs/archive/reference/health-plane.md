@@ -186,7 +186,7 @@ what makes the generation-gated snapshot re-read (ADR-0033) - without that, the
 alarm would land in the file and nobody would look.
 
 **The roster has one slot per process row, and a full roster is silent.**
-`V5_PROC_ROSTER_MAX` ([v5proc.h](../../../src/common/v5proc.h)) bounds it, and a
+`V5_PROC_ROSTER_MAX` ([v5proc.h](../../../src/common/lg_proc.h)) bounds it, and a
 row past the cap gets slot -1, which reads `unknown` - `no identity` -
 forever, with nothing else to say so. Measured 2026-11-18: `service.v5fw`
 became the 17th row needing a slot while the cap was 16, and

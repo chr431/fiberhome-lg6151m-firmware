@@ -14,7 +14,7 @@
 ## Context
 
 Two WANs, one default route. The 5G bearer's default is installed by the modem
-bring-up ([v5modem-up.sh](../../src/v5modem/v5modem-up.sh): `ip route replace
+bring-up ([v5modem-up.sh](../../src/lg6151m-modem/lg6151m-modem-up.sh): `ip route replace
 default via <gw> dev wwan0 onlink`) at metric 0. The uplink port's is installed
 from the plugin's plan at the plan's metric, 1..1000
 ([ADR-0019](../archive/adr/0019-uplink-plugin-boundary.md)). So the bearer always wins: a

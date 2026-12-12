@@ -92,7 +92,7 @@ The bus was brought up and the table was read back; both are tracked:
 - [configs/kernel/fragments/40-modem.conf](../../configs/kernel/fragments/40-modem.conf)
   enables `CONFIG_SPMI=m` and `CONFIG_SPMI_MTK_PMIF=m`, so nothing has to be
   flashed to try it.
-- [src/v5pmic](../../src/v5pmic/README.md) is the read-only probe that prints
+- [src/v5pmic](../../src/lg6151m-pmic/README.md) is the read-only probe that prints
   every enable register and the three modem selectors.
 
 Result: the controller probes, the MT6361 answers on USID 4, and the recovered

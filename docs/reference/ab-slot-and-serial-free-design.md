@@ -81,7 +81,7 @@ keeping Stage 1's diff small and 100% reusable for Stage 3.
      preserving AGENTS invariants 4 and 5).
    - Record its SHA-256 in [firmware.lock](../../firmware.lock) and register it
      under a pinned `v5disk` class (or `v5disk pin`).
-   - Update [v5modem-up.sh](../../src/v5modem/v5modem-up.sh) to mount
+   - Update [v5modem-up.sh](../../src/lg6151m-modem/lg6151m-modem-up.sh) to mount
      `${V5_MD_SQ:-/data/v5/firmware/vendor-md.sq}` read-only via loop
      (`CONFIG_BLK_DEV_LOOP=y` is already enabled in
      [base-6.18.44.config](../../configs/kernel/base-6.18.44.config)) onto

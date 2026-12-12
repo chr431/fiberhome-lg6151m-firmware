@@ -2672,7 +2672,7 @@ def scenario_power_key(s: Scenario) -> dict:
         out = []
         for f in sorted((base.parent / "logs").glob("v5keyd*.out")):
             out += [line.split(": ", 1)[-1] for line in read_text(f).splitlines()
-                    if line.startswith("v5keyd: ")]
+                    if line.startswith("lg6151m-keyd: ")]
         return out
 
     def collect() -> None:

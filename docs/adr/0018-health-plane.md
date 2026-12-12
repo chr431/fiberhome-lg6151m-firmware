@@ -165,7 +165,7 @@ single opener belongs to another component.
 
 The rule is not tidiness. The modem's RPC channel is owned by `v5rpcd`, and
 `v5mdboot` holds `/dev/ccci_monitor`, which is single-opener and whose release
-path stops the modem ([v5modem-up.sh](../../src/v5modem/v5modem-up.sh) sections
+path stops the modem ([v5modem-up.sh](../../src/lg6151m-modem/lg6151m-modem-up.sh) sections
 0-2). A judge that can wedge the modem is a judge that can cost a boot. The
 bearer's semantic facts - SIM, registration, call - can therefore only be
 published by whoever holds that channel: today `v5rpcd`, which replaced
