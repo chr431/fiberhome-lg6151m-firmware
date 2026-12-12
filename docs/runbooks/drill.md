@@ -26,10 +26,10 @@ afterwards.
 |---|---|---|
 | 1. preflight | takes the [device lock](../../tools/devkit/device_lock.py), reads kernel, both partition hashes (p25 whole, p26 image-sized prefix), `/etc/v5-release`, bootctrl bytes, the `/data` device and free space, whether `/data/v5/dev` carries dev-loop artifacts, and the health verdict | SSH is down, the lock is held, an image named on the command line is missing |
 | 2. decision | compares the slot's own hashes with the local images: flash, or skip the whole write | a hash that could not be read defaults to the write |
-| 3. stage | pushes both images to `/data/v5/update` over key-only SSH ([push.py](../../tools/devkit/push.py); measured 0.77 MiB/s paramiko, 3.0 MiB/s system ssh) and hashes them on the device; a file already there with the same hash is not sent | a transfer or the device-side hash disagrees |
+| 3. stage | makes `/data/v5/update` and `/data/v5/tmp` itself (V5's image lays them out; the V6 prototype has no `/data/v5`), then pushes both images to `/data/v5/update` over key-only SSH as `root` ([push.py](../../tools/devkit/push.py); measured 0.77 MiB/s paramiko, 3.0 MiB/s system ssh) and hashes them on the device; a file already there with the same hash is not sent | the directories cannot be made, a transfer or the device-side hash disagrees |
 | 4. flash | [lk_flash](../../tools/devkit/lk_flash.py) arms its Ctrl-C trap, the device is asked to `reboot`, and the plan writes p26, p25 and bootctrl behind its own gates; a partition whose pre-read already matches its digest is skipped | the trap never arms, a gate refuses, the upload stalls |
 | 5. boot | asks SSH whether the box is already up, otherwise waits on the console ([serial_boot](../../tools/devkit/serial_boot.py)) and then for SSH | SSH does not answer inside the deadline |
-| 6. accept | health `overall == ok` inside a settling window, `/etc/v5-release` version and `dirty`, whole-partition p25 sha256, p26 prefix sha256 | an identity check disagrees (exit 1); a plane-only miss is exit 3 with the not-ok rows listed |
+| 6. accept | health `overall == ok` inside a settling window, `/etc/v5-release` version and `dirty`, whole-partition p25 sha256, p26 prefix sha256; `--skip-rows` names rows the venue cannot satisfy and the report records the exemption | an identity check disagrees (exit 1); a plane-only miss is exit 3 with the not-ok rows listed |
 | 7. report | writes `_local/evidence/<stamp>-drill/report.md` with the step table, and the raw logs beside it | - |
 
 The lock is released in a `finally`, so a failing step - or Ctrl-C - never leaves
@@ -49,6 +49,10 @@ run toward images other than the ones it recorded; a plain rerun of the same
 command resumes too, because every step re-verifies what it was going to do.
 `--trap-timeout` and `--flash-timeout` bound the LK step: a stalled console
 upload is the one failure that can hold the port indefinitely.
+`--skip-rows uplink.login,uplink.wire` is the venue's exemption: the named
+health rows are left out of the verdict (boot_audit's own `--skip-rows`) and
+listed in the report as an exemption, so a pass on a network that cannot
+satisfy a row tonight never reads as a clean one.
 
 Exit codes: **0** green; **1** a step failed (the report says which);
 **2** wrong arguments; **3** the flash identity held - version, `dirty` and
@@ -156,9 +160,14 @@ plus staging plus a reboot when nothing changed at all. Evidence:
   LK's own prompt, and `exec /sbin/init` is correct only in the first case -
   on a booted box it would start a second init. So `recover()` probes first:
   `/run/v5` exists exactly when rcS has run (it is created by rcS and absent
-  from the image), and only a probe that says `RAWSHELL` gets the
-  `exec /sbin/init`. A recovered box gets its slot-A hashes read into the
-  failure detail, so a half-written pair is visible in the report. The
+  from the image), and only a probe that answers the raw-shell marker gets the
+  `exec /sbin/init`. The marker carries `$$`: the console echo prints it
+  literally and the shell expands it to its pid, so the echoed command line can
+  never be read as the answer. The old probe ended in `echo BOOTED`, and on
+  2026-12-12 the echo of that command line made a raw shell read as
+  already-booted - the `exec /sbin/init` was skipped and the box stayed at the
+  shell. A recovered box gets its slot-A hashes read into the failure detail,
+  so a half-written pair is visible in the report. The
   [lk-raw-shell](lk-raw-shell.md) runbook covers the LK side of the same
   visit.
 - **A health verdict needs a settling window.** A boot is not healthy the

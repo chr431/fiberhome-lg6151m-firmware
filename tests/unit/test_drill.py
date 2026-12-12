@@ -8,8 +8,10 @@
 # re-flash, and what a resumed session may and may not continue toward.
 import hashlib
 import inspect
+import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -259,6 +261,217 @@ class DrillImageVersionTest(unittest.TestCase):
         # A hand-copied image keeps the old behaviour rather than inventing one.
         want = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         self.assertEqual(_drill().image_version("/tmp/hand-rolled.img"), want)
+
+
+class RecoverMarkerTest(unittest.TestCase):
+    """recover() must read the console's answer, not its own echo (2026-12-12).
+
+    The console echoes the typed command line. The probe's marker carries `$$`,
+    which the echo prints literally and the shell expands to its pid, so only a
+    line that actually ran can match it.
+    """
+
+    def test_the_echo_of_the_probe_is_not_the_answer(self):
+        probe = _drill().RECOVER_PROBE
+        stream = ("$ tools/devkit/serial_cmd.py -c " + probe + "\n"
+                  "$ " + probe + "\n"
+                  + probe + "\n"
+                  "V5R_4711\n"
+                  "~ # echo M14375000135=$?\n"
+                  "M14375000135=0\n"
+                  "~ #\n")
+        # A substring test on the booted marker would be fooled by this stream.
+        self.assertIn("V5B_", stream)
+        self.assertEqual(_drill().recover_state(stream), "raw-shell")
+
+    def test_todays_false_already_booted_stream(self):
+        # 26-stage1-drill-internal.log lines 41-44, verbatim: the probe printed
+        # RAWSHELL, the echoed command line carried BOOTED, and the old
+        # `"BOOTED" in p.stdout` read the box as already booted - so the drill
+        # skipped the `exec /sbin/init` and left it at the raw shell.
+        stream = ("$ C:\\...\\serial_cmd.py -c test -d /run/v5 && echo BOOTED || echo RAWSHELL\n"
+                  "$ test -d /run/v5 && echo BOOTED || echo RAWSHELL\n"
+                  "test -d /run/v5 && echo BOOTED || echo RAWSHELL\n"
+                  "RAWSHELL\n"
+                  "~ # echo M14375000135=$?\n"
+                  "M14375000135=0\n"
+                  "~ #\n")
+        self.assertTrue("BOOTED" in stream, "the old substring rule is fooled by this stream")
+        self.assertNotEqual(_drill().recover_state(stream), "already-booted")
+        self.assertEqual(_drill().recover_state(stream), "console-deaf",
+                         "no marker of this probe's shape: say so, do not exec init")
+
+    def test_a_booted_answer_is_already_booted(self):
+        stream = "V5B_4711\n~ # echo M1=$?\nM1=0\n~ #\n"
+        self.assertEqual(_drill().recover_state(stream), "already-booted")
+
+    def test_an_echo_with_no_answer_is_not_a_verdict(self):
+        probe = _drill().RECOVER_PROBE
+        self.assertEqual(_drill().recover_state("$ " + probe + "\n" + probe + "\n"),
+                         "console-deaf")
+
+    def test_recover_does_not_call_todays_stream_already_booted(self):
+        # The same stream, through recover() itself with a stand-in serial
+        # driver: the old code answered "already-booted" here and skipped the
+        # exec /sbin/init, which is the 2026-12-12 failure reproduced.
+        drill = _drill()
+        stream = ("$ C:\\...\\serial_cmd.py -c test -d /run/v5 && echo BOOTED || echo RAWSHELL\n"
+                  "test -d /run/v5 && echo BOOTED || echo RAWSHELL\n"
+                  "RAWSHELL\n"
+                  "~ # echo M14375000135=$?\n"
+                  "M14375000135=0\n"
+                  "~ #\n")
+
+        class Result:
+            returncode = 0
+
+            def __init__(self, stdout):
+                self.stdout = stdout
+
+        def fake_sh(argv, log, timeout):
+            return Result(stream if "serial_cmd.py" in " ".join(str(a) for a in argv)
+                          else "SSH_OK\n")
+
+        real = drill.sh
+        drill.sh = fake_sh
+        self.addCleanup(lambda: setattr(drill, "sh", real))
+        self.assertNotEqual(drill.recover(io.StringIO()), "already-booted")
+
+
+class BootctrlReaderTest(unittest.TestCase):
+    """The bootctrl read: hexdump first, od as the fallback (V6 has no od)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.source = self.dir / "p1"
+        data = bytearray(2060 + 10)
+        data[2060:] = bytes.fromhex("0f000100000e00010000")
+        self.source.write_bytes(bytes(data))
+
+    def _run(self, names):
+        where = self.dir / ("bin-" + "-".join(names))
+        where.mkdir(exist_ok=True)
+        for name in names:
+            os.symlink(shutil.which(name), where / name)
+        return subprocess.run(["/bin/sh", "-c", _drill().bootctrl_read(str(self.source))],
+                              env={"PATH": str(where)}, capture_output=True, text=True,
+                              timeout=30)
+
+    def test_hexdump_is_tried_first(self):
+        p = self._run(["dd", "tr", "hexdump"])
+        self.assertIn("BC=0f000100000e00010000", p.stdout)
+
+    def test_od_is_the_fallback_when_hexdump_is_absent(self):
+        p = self._run(["dd", "tr", "od"])
+        self.assertIn("BC=0f000100000e00010000", p.stdout)
+
+    def test_no_reader_says_so_instead_of_inventing_bytes(self):
+        p = self._run(["dd", "tr"])
+        self.assertIn("BC=\n", p.stdout)
+
+    def test_the_pre_state_read_uses_the_same_reader(self):
+        # pre_state is where the field comes from; the old command asked only
+        # od, which V6 does not have.
+        drill = _drill()
+        seen = {}
+
+        class Result:
+            returncode = 0
+            stdout = "BC=0f000100000e00010000\n"
+
+        real_ssh, real_health = drill.ssh, drill.health_snapshot
+        drill.ssh = lambda cmd, log, timeout=60: (seen.setdefault("cmd", cmd), Result())[1]
+        drill.health_snapshot = lambda log: ("?", {})
+        self.addCleanup(lambda: (setattr(drill, "ssh", real_ssh),
+                                 setattr(drill, "health_snapshot", real_health)))
+        out = drill.pre_state(io.StringIO())
+        self.assertEqual(out["bootctrl"], "0f000100000e00010000")
+        self.assertIn("hexdump -v -e", seen["cmd"])
+        self.assertIn("od -An -tx1", seen["cmd"])
+
+
+class StagingDirsTest(unittest.TestCase):
+    """The drill makes /data/v5/update and /data/v5/tmp itself (V6 has neither)."""
+
+    class _Result:
+        def __init__(self, returncode):
+            self.returncode = returncode
+            self.stdout = ""
+
+    def setUp(self):
+        self.drill = _drill()
+        self.real_ssh = self.drill.ssh
+        self.addCleanup(lambda: setattr(self.drill, "ssh", self.real_ssh))
+
+    def test_both_directories_are_made_before_the_first_byte(self):
+        seen = []
+        self.drill.ssh = lambda cmd, log, timeout=30: (seen.append(cmd)
+                                                       or self._Result(0))
+        self.drill.prepare_staging(io.StringIO())
+        self.assertIn("mkdir -p /data/v5/update /data/v5/tmp", seen[0])
+        self.assertIn("test -d /data/v5/update", seen[0])
+        self.assertIn("test -d /data/v5/tmp", seen[0])
+
+    def test_a_refusal_names_the_command_to_run(self):
+        self.drill.ssh = lambda cmd, log, timeout=30: self._Result(1)
+        with self.assertRaises(RuntimeError) as caught:
+            self.drill.prepare_staging(io.StringIO())
+        self.assertIn("mkdir -p /data/v5/update /data/v5/tmp", str(caught.exception))
+
+
+class StageUserTest(unittest.TestCase):
+    """Staging names the SSH user; the V6 box authorises root only."""
+
+    def test_the_push_is_told_the_user(self):
+        drill = _drill()
+        seen = {}
+
+        class Result:
+            returncode = 0
+            stdout = ""
+
+        def fake_sh(argv, log, timeout):
+            seen["argv"] = argv
+            return Result()
+
+        real = drill.sh
+        drill.sh = fake_sh
+        self.addCleanup(lambda: setattr(drill, "sh", real))
+        with tempfile.NamedTemporaryFile(suffix=".img") as fh:
+            drill.stage(Path(fh.name), io.StringIO())
+        argv = " ".join(seen["argv"])
+        self.assertIn("--user root", argv)
+
+
+class SkipRowsTest(unittest.TestCase):
+    """--skip-rows is the venue's exemption: passed through, never silent."""
+
+    def setUp(self):
+        self.drill = _drill()
+        self.real = self.drill.boot_audit.audit
+        self.addCleanup(lambda: setattr(self.drill.boot_audit, "audit", self.real))
+
+    def test_the_exemption_reaches_the_audit(self):
+        seen = {}
+
+        def fake_audit(rootfs, boot, log, **kw):
+            seen.update(kw)
+            return {"checks": [], "rows": [], "skipped": ["uplink.login"],
+                    "verdict": "ok"}
+
+        self.drill.boot_audit.audit = fake_audit
+        checks, rows = self.drill.accept(b"", b"", io.StringIO(),
+                                         skip_rows=["uplink.login"])
+        self.assertEqual(seen["skip_rows"], ["uplink.login"])
+        self.assertEqual(seen["bar"], "health")
+        self.assertEqual((checks, rows), ([], []))
+
+    def test_help_names_the_exemption(self):
+        p = subprocess.run([sys.executable, str(TOOL), "--help"], cwd=str(ROOT),
+                           capture_output=True, text=True, timeout=60)
+        self.assertIn("--skip-rows", p.stdout)
 
 
 if __name__ == "__main__":

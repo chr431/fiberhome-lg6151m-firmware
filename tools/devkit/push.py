@@ -27,6 +27,9 @@ path: no credential environment variable, no secrets module imported at run
 time, and no fallback that retries with a password once a key has been
 refused. A passphrase-protected key is refused rather than prompted for, and
 LG_HOST_KEY_FP pins the device host key's md5 fingerprint and fails closed.
+The account is --user, else LG_TOOR_USER, else `toor`; the V6 prototype
+authorises `root` only (measured 2026-12-12), so a caller that knows the box
+names it instead of relying on the default.
 """
 from __future__ import annotations
 
@@ -156,11 +159,15 @@ def default_key() -> Path:
     return REPO / DEFAULT_KEY
 
 
-def load_config(key: str | None = None, host: str | None = None) -> dict:
+def load_config(key: str | None = None, host: str | None = None,
+                user: str | None = None) -> dict:
     """Host, user, host-key pin and the key file - the whole of what authenticates.
 
     There is deliberately no fourth field: a password is not one of the ways in,
     so a caller cannot supply one and this function never looks for one.
+    `user` is the explicit form of LG_TOOR_USER: a caller that knows the box's
+    account (the drill knows every other call it makes is root) names it here
+    instead of relying on an environment variable and a default.
     """
     path = Path(key).expanduser() if key else default_key()
     if not path.is_file():
@@ -168,7 +175,7 @@ def load_config(key: str | None = None, host: str | None = None) -> dict:
                          % (path, DEFAULT_KEY))
     return {
         "host": host or os.environ.get("LG_HOST", "") or DEFAULT_HOST,
-        "user": os.environ.get("LG_TOOR_USER", "") or DEFAULT_USER,
+        "user": user or os.environ.get("LG_TOOR_USER", "") or DEFAULT_USER,
         "pin": os.environ.get("LG_HOST_KEY_FP", ""),
         "key": path,
     }
@@ -341,6 +348,9 @@ def main() -> int:
     ap.add_argument("--mode", help="octal mode applied before rename")
     ap.add_argument("--key", help="private key file (default %s, the agent key)" % DEFAULT_KEY)
     ap.add_argument("--host", default="", help="device host IP/hostname (default from sshopts / LG_HOST; use 169.254.9.1 over usb0)")
+    ap.add_argument("--user", default="",
+                    help="SSH user (default LG_TOOR_USER, else %s); a caller that "
+                         "knows the box's account names it here" % DEFAULT_USER)
     ap.add_argument("--yes", action="store_true", help="confirm the device write")
     ap.add_argument("--skip-if-match", action="store_true",
                     help="ask the box first: a remote file with the same sha256 is not sent again")
@@ -359,7 +369,7 @@ def main() -> int:
         ap.error("--mode must be octal")
 
     want = sha256_file(args.local)
-    cfg = load_config(args.key, host=args.host or None)
+    cfg = load_config(args.key, host=args.host or None, user=args.user or None)
     audit = PushAudit(cfg, args.local, args.remote, want)
     transport = choose_transport(args.transport, cfg)
     # The small control calls (sha256sum, mv, chmod, rm) stay on paramiko in both

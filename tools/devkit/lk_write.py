@@ -18,7 +18,9 @@ D. Each file is sent as base64, one line per command, and every line carries
    the marker `__WOK<n>_$?`. The shell's echo of the command line contains the
    literal `$?`, so only a genuinely executed line can produce `__WOK<n>_0`.
    A line that never confirms is retried three times; if it was in fact applied
-   twice the trailing md5 comparison fails and nothing is rebooted.
+   twice the trailing md5 comparison fails and nothing is rebooted. The staged
+   base64 is decoded with the first decoder the box has - `openssl`, BusyBox
+   `base64`, or BusyBox `awk` (V6 has only the last one, measured 2026-12-12).
 E. `sync`, and `reboot -f` only when every file matched its md5.
 
 Hard-won rules encoded here (see docs/runbooks/lk-raw-shell.md)
@@ -62,6 +64,24 @@ DATA_ROOT = "/mnt/data"
 STAGING = "/mnt/w.b64"
 MARK_RE = re.compile(r"__WOK(\d+)_(\d+)")
 
+# The payload arrives base64-encoded and is decoded on the box. The V5 raw shell
+# has `openssl base64 -d`; some images carry BusyBox `base64 -d`; V6's BusyBox
+# (OpenWrt, measured 2026-12-12) has neither and does have `awk`. The decoders
+# are tried in that order, and each writes the destination itself: a decoder
+# that fails truncates its own attempt, so a partial write from one is never
+# left standing as another's output. The awk form is plain arithmetic and
+# `printf "%c"` - no `and()`/`lshift()` and no `ord()` - because that is the
+# subset the measured BusyBox awk has; the alphabet is looked up with `index()`,
+# and a `=` (index 0, minus one) ends the group.
+B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+AWK_B64 = ("BEGIN{b=\"%s\"}"
+           "{for(i=1;i<=length($0);i+=4){"
+           "a=index(b,substr($0,i,1))-1;c=index(b,substr($0,i+1,1))-1;"
+           "e=index(b,substr($0,i+2,1))-1;d=index(b,substr($0,i+3,1))-1;"
+           "if(a<0||c<0)continue;printf \"%%c\",a*4+int(c/16);"
+           "if(e<0)break;printf \"%%c\",(c%%16)*16+int(e/4);"
+           "if(d<0)break;printf \"%%c\",(e%%4)*64+d}}" % B64_ALPHABET)
+
 
 # ---------------------------------------------------------------- pure helpers
 def b64_lines(data: bytes) -> list[str]:
@@ -100,12 +120,19 @@ def data_path(remote: str) -> str:
     return "%s/%s" % (DATA_ROOT, safe_remote(remote))
 
 
+def decode_shell(staging: str, dest: str) -> str:
+    """One shell line that decodes |staging| into |dest| with the first decoder
+    the box has: `openssl`, then `base64`, then `awk`."""
+    return ("(openssl base64 -d < %s > %s || base64 -d < %s > %s "
+            "|| awk '%s' %s > %s)" % (staging, dest, staging, dest, AWK_B64,
+                                      staging, dest))
+
+
 def decode_command(remote: str) -> str:
     """Decode the staged base64 into its final place and hash it in one round trip."""
     dest = data_path(remote)
     parent = dest.rsplit("/", 1)[0]
-    return ("mkdir -p %s; (openssl base64 -d < %s || base64 -d < %s) > %s; md5sum %s"
-            % (parent, STAGING, STAGING, dest, dest))
+    return "mkdir -p %s; %s; md5sum %s" % (parent, decode_shell(STAGING, dest), dest)
 
 
 def parse_md5(text: str) -> str | None:
