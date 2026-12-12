@@ -234,7 +234,13 @@ def recover(log):
     second init. /run/v5 is user space's scratch directory, created by rcS and
     absent from the image, so it separates a live system from the fallback
     shell (which has the rootfs mounted and no rcS).
+
+    One Ctrl-C goes first. A line the console cut short leaves the shell at a
+    `>` continuation, and the probe would be swallowed into it (measured
+    2026-12-12: the probe and its marker both landed there and the box read as
+    console-deaf); the Ctrl-C aborts the line and brings the prompt back.
     """
+    sh([sys.executable, "tools/devkit/serial_cmd.py", "--ctrl-c"], log, 30)
     p = sh([sys.executable, "tools/devkit/serial_cmd.py", "-c", RECOVER_PROBE], log, 60)
     state = recover_state(p.stdout)
     if state == "already-booted":

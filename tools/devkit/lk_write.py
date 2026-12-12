@@ -20,7 +20,8 @@ D. Each file is sent as base64, one line per command, and every line carries
    A line that never confirms is retried three times; if it was in fact applied
    twice the trailing md5 comparison fails and nothing is rebooted. The staged
    base64 is decoded with the first decoder the box has - `openssl`, BusyBox
-   `base64`, or BusyBox `awk` (V6 has only the last one, measured 2026-12-12).
+   `base64`, or BusyBox `awk` (V6 has only the last one, measured 2026-12-12) -
+   in short lines, with the awk program written to its own file first.
 E. `sync`, and `reboot -f` only when every file matched its md5.
 
 Hard-won rules encoded here (see docs/runbooks/lk-raw-shell.md)
@@ -31,6 +32,9 @@ Hard-won rules encoded here (see docs/runbooks/lk-raw-shell.md)
 3. The raw rootfs is read-only with no /dev/null: no redirection, no 2>&1.
 4. Partition minors drift between boots: read /proc/partitions, never hard-code.
 5. md5 is a one-vote veto. A single mismatch means no reboot, console left open.
+6. A typed line beyond ~500 characters loses its tail (measured 2026-11-12 and
+   2026-12-12). Every emitted line stays far below that; the awk program is a
+   file, not a command-line argument.
 
 Scope and safety
 ----------------
@@ -62,25 +66,39 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 DATA_ROOT = "/mnt/data"
 STAGING = "/mnt/w.b64"
+AWK_STAGING = "/mnt/w.awk"
 MARK_RE = re.compile(r"__WOK(\d+)_(\d+)")
 
 # The payload arrives base64-encoded and is decoded on the box. The V5 raw shell
 # has `openssl base64 -d`; some images carry BusyBox `base64 -d`; V6's BusyBox
 # (OpenWrt, measured 2026-12-12) has neither and does have `awk`. The decoders
-# are tried in that order, and each writes the destination itself: a decoder
-# that fails truncates its own attempt, so a partial write from one is never
-# left standing as another's output. The awk form is plain arithmetic and
-# `printf "%c"` - no `and()`/`lshift()` and no `ord()` - because that is the
-# subset the measured BusyBox awk has; the alphabet is looked up with `index()`,
-# and a `=` (index 0, minus one) ends the group.
+# are tried in that order, each writing the destination itself, so a decoder
+# that fails truncates its own attempt instead of leaving a partial file for the
+# next one.
+#
+# A raw-shell line loses its tail beyond ~500 characters (measured 2026-11-12,
+# and again 2026-12-12: the one-line decoder was cut mid-`awk` and the shell sat
+# at a `>` continuation). So the decode is a handful of short lines, and the awk
+# program is written to its own file first, in short `printf` appends. The
+# program is split only at statement boundaries (`;`, `}`), because each append
+# adds a newline and awk would reject a line broken inside an expression. It is
+# plain arithmetic and `printf "%c"` - no `and()`/`lshift()` and no `ord()` -
+# because that is the subset the measured BusyBox awk has; the alphabet is
+# looked up with `index()`, and a `=` (index 0, minus one) ends the group.
 B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-AWK_B64 = ("BEGIN{b=\"%s\"}"
-           "{for(i=1;i<=length($0);i+=4){"
-           "a=index(b,substr($0,i,1))-1;c=index(b,substr($0,i+1,1))-1;"
-           "e=index(b,substr($0,i+2,1))-1;d=index(b,substr($0,i+3,1))-1;"
-           "if(a<0||c<0)continue;printf \"%%c\",a*4+int(c/16);"
-           "if(e<0)break;printf \"%%c\",(c%%16)*16+int(e/4);"
-           "if(d<0)break;printf \"%%c\",(e%%4)*64+d}}" % B64_ALPHABET)
+AWK_B64_LINES = (
+    'BEGIN{b="%s"}' % B64_ALPHABET,
+    "{for(i=1;i<=length($0);i+=4){",
+    "a=index(b,substr($0,i,1))-1;c=index(b,substr($0,i+1,1))-1;",
+    "e=index(b,substr($0,i+2,1))-1;d=index(b,substr($0,i+3,1))-1;",
+    'if(a<0||c<0)continue;printf "%c",a*4+int(c/16);',
+    'if(e<0)break;printf "%c",(c%16)*16+int(e/4);',
+    'if(d<0)break;printf "%c",(e%4)*64+d}}',
+)
+AWK_B64 = "".join(AWK_B64_LINES)
+# The measured limit with margin: a test asserts every emitted line stays under
+# this, with a path longer than anything the tool has been given.
+LINE_LIMIT = 400
 
 
 # ---------------------------------------------------------------- pure helpers
@@ -120,19 +138,63 @@ def data_path(remote: str) -> str:
     return "%s/%s" % (DATA_ROOT, safe_remote(remote))
 
 
-def decode_shell(staging: str, dest: str) -> str:
-    """One shell line that decodes |staging| into |dest| with the first decoder
-    the box has: `openssl`, then `base64`, then `awk`."""
-    return ("(openssl base64 -d < %s > %s || base64 -d < %s > %s "
-            "|| awk '%s' %s > %s)" % (staging, dest, staging, dest, AWK_B64,
-                                      staging, dest))
+def awk_append(index: int, chunk: str, path: str = AWK_STAGING) -> str:
+    """One short command that appends a chunk of the awk program and proves it ran.
+
+    `printf '%s\\n'` and not `echo`: the chunk contains `%`, `"` and `$0`, which
+    are data inside single quotes, and the format string is the literal
+    `%s\\n` - the shell hands both through unchanged. The `__WAK` marker is
+    echo-immune for the same reason `__WOK` is: the echo shows `$?`.
+    """
+    return "printf '%%s\\n' '%s' >>%s; echo __WAK%d_$?" % (chunk, path, index)
+
+
+def awk_marker_ok(index: int) -> str:
+    return "__WAK%d_0" % index
+
+
+def awk_stage_lines(path: str = AWK_STAGING) -> list[str]:
+    """The short lines that write the decoder file, from a clean file."""
+    return ["rm -f %s" % path] + [awk_append(index, chunk, path)
+                                  for index, chunk in enumerate(AWK_B64_LINES)]
+
+
+def decode_first_lines(staging: str, dest: str) -> list[str]:
+    """The short lines that decode with openssl, then BusyBox base64.
+
+    The first line makes the destination's directory and lets openssl write
+    `dest` (the redirection truncates it even when openssl is missing, so a
+    stale file is never mistaken for this attempt's output). The third line
+    takes base64 only when the first left nothing.
+    """
+    parent = dest.rsplit("/", 1)[0]
+    return [
+        "mkdir -p %s" % parent,
+        "(openssl base64 -d < %s > %s)" % (staging, dest),
+        "[ -s %s ] || (base64 -d < %s > %s)" % (dest, staging, dest),
+    ]
+
+
+def decode_awk_line(staging: str, dest: str, awk_file: str = AWK_STAGING) -> str:
+    """The awk fallback, short: the program is a file already on the box."""
+    return "[ -s %s ] || awk -f %s %s > %s" % (dest, awk_file, staging, dest)
+
+
+def decode_lines(staging: str, dest: str, awk_file: str = AWK_STAGING) -> list[str]:
+    """The whole decode as short shell lines, in order."""
+    return decode_first_lines(staging, dest) + [
+        decode_awk_line(staging, dest, awk_file),
+        "md5sum %s" % dest,
+    ]
 
 
 def decode_command(remote: str) -> str:
-    """Decode the staged base64 into its final place and hash it in one round trip."""
-    dest = data_path(remote)
-    parent = dest.rsplit("/", 1)[0]
-    return "mkdir -p %s; %s; md5sum %s" % (parent, decode_shell(STAGING, dest), dest)
+    """The decode as one multi-line string, one short command per line.
+
+    `paced()` sends the newlines as typed characters, so the shell executes
+    each line on its own and no line can lose its tail to the console's limit.
+    """
+    return "\n".join(decode_lines(STAGING, data_path(remote)))
 
 
 def parse_md5(text: str) -> str | None:
@@ -223,6 +285,26 @@ def prepare(con) -> None:
     print("%s mounted and writable" % DATA_ROOT, flush=True)
 
 
+def stage_awk(con, path: str = AWK_STAGING) -> bool:
+    """Write the base64 decoder to the box as its own file, in short lines.
+
+    Each append is confirmed, so a lost line is retried instead of leaving a
+    program that fails only when it is first used; the decoded file's md5 is
+    still the judge. The cost is paid only when the first two decoders left
+    nothing (V6), never on the openssl path (V5).
+    """
+    con.paced("rm -f %s" % path, 2)
+    missed = 0
+    for index, chunk in enumerate(AWK_B64_LINES):
+        if not con.confirmed(awk_append(index, chunk, path), awk_marker_ok(index),
+                             wait=1.0, tries=3):
+            missed += 1
+    if missed:
+        print("  awk decoder: %d chunk(s) unconfirmed (md5 will decide)" % missed,
+              flush=True)
+    return not missed
+
+
 def send_file(con, local: Path, remote: str, pace_wait: float) -> bool:
     data = local.read_bytes()
     if b"\r\n" in data:
@@ -238,7 +320,14 @@ def send_file(con, local: Path, remote: str, pace_wait: float) -> bool:
             print("  line %d unconfirmed after 3 tries (md5 will decide)" % index, flush=True)
         if index and index % 200 == 0:
             print("  %s: %d/%d lines" % (local.name, index, len(lines)), flush=True)
-    out = con.paced(decode_command(remote), wait=8)
+    dest = data_path(remote)
+    out = con.paced("\n".join(decode_first_lines(STAGING, dest)), wait=6)
+    # The awk decoder is staged only when openssl and base64 both left nothing.
+    # `NE_0` is echo-immune: the echoed line carries the literal `$?`.
+    if "NE_0" not in con.paced("[ -s %s ]; echo NE_$?" % dest, wait=3):
+        stage_awk(con)
+        out += con.paced(decode_awk_line(STAGING, dest), wait=8)
+    out += con.paced("md5sum %s" % dest, wait=4)
     got = parse_md5(out)
     good = got == want
     print("%s -> %s : %s%s" % (local, data_path(remote),
