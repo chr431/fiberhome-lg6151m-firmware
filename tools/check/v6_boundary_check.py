@@ -27,9 +27,8 @@ PLATFORM_PATHS = Path("openwrt") / "platform-paths.txt"
 INTEROP_TSV = Path("openwrt") / "interop-surface.tsv"
 INTEROP_HEADER = ("item", "v5_string", "reader", "reason", "absent_behaviour")
 
-# Transitional V5-only files that leave main with V5 userspace (ADR-0063).
+# Transitional V5-only shim that leaves main with V5 userspace (ADR-0063).
 TRANSITIONAL_V5_FILES = {
-    "src/common/lg_sink_v5.c",
     "src/lg6151m-modem/lg6151m-modem-up.sh",
 }
 

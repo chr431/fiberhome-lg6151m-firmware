@@ -21,7 +21,7 @@ mkdir -p "$OUT"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_ipc.c" -o "$OUT/v5ipc_fan.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_sink_v5.c" -o "$OUT/lg_sink_v5_fan.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/v5state/v5_sink.c" -o "$OUT/lg_sink_v5_fan.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_json.c" -o "$OUT/v5json_fan.o"
 # shellcheck disable=SC2086

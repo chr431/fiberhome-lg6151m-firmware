@@ -31,7 +31,7 @@ mkdir -p "$OUT"
 PIDS=""
 
 $CC $CFLAGS $INC -Wl,--gc-sections $LD_EXTRA -o "$OUT/v5modemd" \
-    "$ROOT/src/common/lg_ipc.c" "$ROOT/src/common/lg_sink_v5.c" "$ROOT/src/common/lg_util.c" "$ROOT/src/common/lg_json.c" \
+    "$ROOT/src/common/lg_ipc.c" "$ROOT/src/v5state/v5_sink.c" "$ROOT/src/common/lg_util.c" "$ROOT/src/common/lg_json.c" \
     "$ROOT/src/libmipc/mipc_ccci.c" "$ROOT/src/libmipc/mipc_chan.c" \
     "$ROOT/src/libmipc/mipc_datacall.c" "$ROOT/src/libmipc/mipc_frame.c" \
     "$ROOT/src/libmipc/mipc_port.c" \

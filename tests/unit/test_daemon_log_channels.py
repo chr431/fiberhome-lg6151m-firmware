@@ -91,7 +91,7 @@ class DaemonLogChannelTests(unittest.TestCase):
             (SRC / "v5logd" / "v5logd.c").read_text(encoding="utf-8"), "socket_path")
         self.assertEqual(len(listener), 1,
                          "v5logd must bind one socket path: %r" % listener)
-        sink_text = (SRC / "common" / "lg_sink_v5.c").read_text(encoding="utf-8")
+        sink_text = (SRC / "v5state" / "v5_sink.c").read_text(encoding="utf-8")
         for name, rel_src in LOGGING_DAEMONS:
             with self.subTest(daemon=name):
                 text = (SRC / rel_src).read_text(encoding="utf-8")
