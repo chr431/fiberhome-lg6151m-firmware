@@ -2,6 +2,10 @@
 
 Status: **accepted 2026-12-12**
 
+> Amended by [ADR-0068](0068-v6-lead-rulings-on-stock-return-portal-and-scope.md):
+> `v3` permits broader helper permissions and session-only / captive-portal
+> handling for future WiFi bridging.
+
 ## Context
 
 [ADR-0054](0054-uplink-plugin-is-a-script-on-a-link.md) replaced V5's root

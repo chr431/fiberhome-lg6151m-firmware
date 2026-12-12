@@ -2,6 +2,9 @@
 
 Status: **accepted 2026-12-12**
 
+> Amended by [ADR-0068](0068-v6-lead-rulings-on-stock-return-portal-and-scope.md):
+> confirms HSTS `max-age` at `600` seconds in decision 3.
+
 ## Context
 
 V5's final decision on the management plane is
