@@ -18,7 +18,8 @@ This tool runs seven steps, in this order, and writes one evidence file:
   4. flash      lk_flash's LK trap: p26, p25, bootctrl, reboot, every write
                 gated, and a partition that already matches its --sum is
                 skipped after a pre-read that *is* the proof
-  5. boot       poll SSH, then the console only if SSH never arrives
+  5. boot       drop the host-key pin the replaced image wrote, then poll SSH,
+                and the console only if SSH never arrives
   6. accept     the health plane's overall verdict, the release identity, and
                 the device's own hashes against the local files; --skip-rows
                 names rows the venue cannot satisfy tonight, and the report
@@ -62,7 +63,9 @@ import time
 
 import boot_audit
 import device_lock
+import sshopts
 from boot_audit import health_snapshot, image_version, sha256_file, sh, ssh
+from v5trip import clear_known_host
 
 # The five checks and their verdict live in boot_audit.py, because the update
 # chain's deploy path (deploy.py) asks the same question at a lighter bar. The
@@ -422,6 +425,32 @@ def wait_boot(log, timeout_s=150.0):
                           ", eth0 bounced" if bounced else ""))
 
 
+def boot_step(log, repin=False, timeout_s=150.0, known_hosts=None):
+    """Drop the pin the replaced image wrote, then wait for the box to answer.
+
+    A flash replaces the image that owns the box's dropbear identity: V6 and V5
+    present different host keys (measured 2026-12-12 - the flash said `ALL OK`,
+    the box came back on 5.0.0-beta.1, and the boot step spent its window on
+    `Host key for 192.168.9.1 has changed` while the box was already up).
+    sshopts pins trust-on-first-use, so a changed identity stays a refusal; what
+    changes here is that this session knows the identity changed, because it
+    wrote the image. Dropping the entry immediately before the first SSH makes
+    that connection record the new key - the step v5trip takes by hand before
+    its Hop 1.
+
+    `repin` is false when this session wrote nothing (--skip-flash, or a slot
+    already holding both images): the pin then still describes the running
+    image, and clearing it would trade a real check for a fresh one.
+    """
+    if repin:
+        clear_known_host(HOST, known_hosts if known_hosts is not None
+                         else sshopts.KNOWN_HOSTS)
+        log.write("host key: dropped the stale pin for %s; the first SSH after "
+                  "the reboot records the new image's key\n" % HOST)
+        log.flush()
+    return wait_boot(log, timeout_s)
+
+
 def accept(boot_ok, root_ok, log, settle_s=600.0, skip_rows=()):
     """Five checks and, when the plane is the miss, the rows that are not ok.
 
@@ -534,7 +563,8 @@ def main():
          "sent again)" % (" and ".join(STAGING_DIRS), rootfs.name, boot.name, REMOTE_DIR)),
         ("flash", "lk_flash: p26, p25, bootctrl a, reboot (behind its own gates; a "
          "partition that already matches is skipped after its pre-read)"),
-        ("boot", "SSH first, the console only if SSH never arrives"),
+        ("boot", "drop the replaced image's host-key pin, then SSH first, the "
+         "console only if SSH never arrives"),
         ("accept", "health overall, release identity, p25/p26 hashes vs the local files"
          + ("; exempted rows: %s" % ", ".join(skip_rows) if skip_rows else "")),
         ("report", str(outdir / "report.md")),
@@ -631,6 +661,7 @@ def main():
             print("  decision: %s" % decision, flush=True)
 
             current = "stage"
+            flashed = False
             if args.skip_flash:
                 mark("stage", "skipped", 0.0, "--skip-flash")
                 mark("flash", "skipped", 0.0, "--skip-flash")
@@ -656,12 +687,13 @@ def main():
                 flash(remotes[boot.name], remotes[rootfs.name], local["p25"],
                       local["p26"], rootfs.stat().st_size, log,
                       args.trap_timeout, args.flash_timeout)
+                flashed = True
                 mark("flash", "ok", time.time() - t0,
                      "p26 + p25 + bootctrl a (per-partition skip-if-match)")
 
             current = "boot"
             t0 = time.time()
-            how = wait_boot(log)
+            how = boot_step(log, repin=flashed)
             mark("boot", "ok", time.time() - t0, how)
 
             current = "accept"

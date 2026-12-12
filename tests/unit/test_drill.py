@@ -519,6 +519,53 @@ class SkipRowsTest(unittest.TestCase):
         self.assertIn("--skip-rows", p.stdout)
 
 
+class BootHostKeyTest(unittest.TestCase):
+    """A flash replaces the dropbear identity; the pin must go before the first SSH.
+
+    Measured 2026-12-12: the flash said `ALL OK`, the box came back on
+    5.0.0-beta.1, and the boot step spent its window on `Host key for
+    192.168.9.1 has changed` while the box was already up - the V6 pin was
+    still in _local/known_hosts. The drill now drops the entry itself,
+    immediately before the first probe, so that probe records the new key.
+    """
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen not installed")
+    def test_the_stale_pin_is_dropped_before_the_first_post_reboot_ssh(self):
+        drill = _drill()
+        with tempfile.TemporaryDirectory() as tmp:
+            known_hosts = Path(tmp) / "known_hosts"
+            known_hosts.write_text(
+                "192.168.9.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIV6oldkey\n"
+                "192.168.9.2 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherkey\n",
+                encoding="utf-8")
+            self.assertIn("192.168.9.1", known_hosts.read_text(encoding="utf-8"))
+            seen = []
+
+            class Result:
+                returncode = 0
+                stdout = "SSH_OK\n"
+
+            def fake_ssh(cmd, log, timeout=20):
+                seen.append((cmd, known_hosts.read_text(encoding="utf-8")))
+                return Result()
+
+            real_ssh = drill.ssh
+            drill.ssh = fake_ssh
+            self.addCleanup(lambda: setattr(drill, "ssh", real_ssh))
+            log = io.StringIO()
+            how = drill.boot_step(log, repin=True, known_hosts=known_hosts)
+
+        self.assertEqual(len(seen), 1, "the fake answered the first probe")
+        cmd, pin = seen[0]
+        self.assertEqual(cmd, "echo SSH_OK")
+        self.assertNotIn("192.168.9.1", pin,
+                         "the first SSH after the reboot still saw the stale pin")
+        self.assertIn("192.168.9.2", pin,
+                      "clearing one host must not forget another")
+        self.assertIn("dropped the stale pin", log.getvalue())
+        self.assertIn("SSH after", how)
+
+
 if __name__ == "__main__":
     unittest.main()
 
