@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 REGISTER = ROOT / "docs" / "reference" / "board-io-registry.md"
 DTS = ROOT / "board" / "lg6151m" / "mt6990-fiberhome-lg6151m.dts"
-V5LED = ROOT / "src" / "v5led" / "lg6151m-led.c"
+V5LED = ROOT / "src" / "lg6151m-led" / "lg6151m-led.c"
 NL = chr(10)
 
 # sha256 of "<id>|<name>|<position>" per row plus a trailing newline, in table
