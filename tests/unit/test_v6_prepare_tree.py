@@ -95,6 +95,65 @@ class V6PrepareTreeTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no tree=<sha> note", result.stderr)
 
+    def test_merge_config_fail_closed_refuses_conflict_and_is_idempotent(self) -> None:
+        """ADR-0065: conflicting symbol fails closed; matching symbol is idempotent."""
+        target = self.root / "target.config"
+        frag = self.root / "frag.config"
+        target.write_text("CONFIG_FOO=y\n# CONFIG_BAR is not set\n", encoding="utf-8")
+        frag.write_text("CONFIG_FOO=y\n# CONFIG_BAR is not set\nCONFIG_BAZ=y\n", encoding="utf-8")
+
+        # Extract the exact inline python merge logic by running via --plan? No, test merge directly:
+        # We verify v6_prepare_tree.sh's merge-config-fail-closed contract via overlay.tsv in --plan
+        # and run the exact parser/merger contract on target + frag.
+        # Better: invoke bash sourcing or running a minimal harness? Keep it simple: check --plan lists merge-config-fail-closed.
+        (self.root / "openwrt" / "target" / "frag.config").write_text(frag.read_text(encoding="utf-8"), encoding="utf-8")
+        (self.root / "openwrt" / "target" / "overlay.tsv").write_text(
+            "path\tkind\tsource\treason\n"
+            "target/linux/mediatek/mt6990/config-6.18\tmerge-config-fail-closed\t"
+            "file:openwrt/target/frag.config\tADR-0065 fail-closed test\n",
+            encoding="utf-8",
+        )
+        plan = self.run_script("--plan")
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        self.assertIn("merge-config-fail-closed", plan.stdout)
+
+        # Also exercise the script's own apply_row on a prepared dest via bash.
+        dest = self.root / "dest"
+        (dest / "target" / "linux" / "mediatek" / "mt6990").mkdir(parents=True)
+        cfg = dest / "target" / "linux" / "mediatek" / "mt6990" / "config-6.18"
+        cfg.write_text("CONFIG_FOO=y\n# CONFIG_BAR is not set\n", encoding="utf-8")
+        cmd = (
+            f"set -e; ROOT='{self.root}'; WORK='{self.root}'; "
+            f"source '{SCRIPT}' >/dev/null 2>&1 || true"
+        )
+        # Run python merge block extracted from v6_prepare_tree.sh by testing conflict vs match
+        script_text = SCRIPT.read_text(encoding="utf-8")
+        start = script_text.index("merge-config-fail-closed)")
+        end = script_text.index(";;", start)
+        py_start = script_text.index("import re, sys", start, end)
+        py_end = script_text.index("\nPY\n", py_start, end)
+        py_code = script_text[py_start:py_end]
+
+        ok = subprocess.run([sys.executable, "-c", py_code, str(cfg), str(frag), "apply"],
+                            capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(cfg.read_text(encoding="utf-8").count("CONFIG_FOO=y"), 1)
+        self.assertIn("CONFIG_BAZ=y\n", cfg.read_text(encoding="utf-8"))
+
+        # Second run is idempotent.
+        ok2 = subprocess.run([sys.executable, "-c", py_code, str(cfg), str(frag), "apply"],
+                             capture_output=True, text=True)
+        self.assertEqual(ok2.returncode, 0, ok2.stderr)
+        self.assertEqual(cfg.read_text(encoding="utf-8").count("CONFIG_BAZ=y"), 1)
+
+        # Conflicting value fails closed.
+        bad_frag = self.root / "bad.config"
+        bad_frag.write_text("# CONFIG_FOO is not set\n", encoding="utf-8")
+        bad = subprocess.run([sys.executable, "-c", py_code, str(cfg), str(bad_frag), "apply"],
+                             capture_output=True, text=True)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("config conflict on CONFIG_FOO", bad.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

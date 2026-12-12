@@ -61,6 +61,7 @@ Start here:
 - [ADR-0062: one platform source, a decoupled V5 service plane, and a naming contract](adr/0062-platform-layer-and-naming.md)
 - [ADR-0063: generations are separated by git ref, not by directory or build flag](adr/0063-generation-model-by-reference.md)
 - [ADR-0064: the V6 security baseline - transport, first-boot access, the exposed set and DNS](adr/0064-v6-security-baseline.md)
+- [ADR-0065: the V6 kernel profile - one field profile, carried hardening, fail-closed merge, and DTS convergence](adr/0065-v6-kernel-profile.md)
 - [ADR-0066: the V6 base tree is a pin plus a declarative overlay, and "reproducible" means identical content, not identical bytes](adr/0066-base-tree-pin-and-declarative-overlay.md)
 - [ADR-0067: the V6 uplink authentication contract - a netifd protocol handler, version 3](adr/0067-v6-uplink-auth-contract.md)
 - [ADR-0068: V6 Lead rulings on stock round-trip, portal uplink permissions, and native OpenWrt scope](adr/0068-v6-lead-rulings-on-stock-return-portal-and-scope.md)

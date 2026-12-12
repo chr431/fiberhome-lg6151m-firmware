@@ -2,7 +2,7 @@
 
 Status: **accepted 2026-11-25**
 
-> V6 applicability: V6 decision pending - ADR-0065 settles the V6 kernel profile that replaces g18.
+> V6 applicability: [ADR-0065](0065-v6-kernel-profile.md) settles the V6 kernel profile that replaces g18.
 
 ## Context
 
