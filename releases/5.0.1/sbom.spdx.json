@@ -1,0 +1,300 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "name": "fiberhome-lg6151m-v5",
+  "documentNamespace": "https://example.invalid/spdx/fiberhome-lg6151m-v5-20261211T184212Z",
+  "creationInfo": {
+    "created": "2026-12-11T18:42:12Z",
+    "creators": [
+      "Tool: tools/build/sbom.py"
+    ]
+  },
+  "packages": [
+    {
+      "name": "openwrt-mt6990",
+      "version": "a40df9a5afb46716dea799acea69f17480df4d82",
+      "downloadLocation": "https://github.com/13179415360/openwrt-mt6990-lg6851f",
+      "licenseConcluded": "GPL-2.0",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "68e1be16009a98baf6577b8522f42cca5fe2fe8d7b189ee6eccf0833c1c131a3"
+      },
+      "sourceInfo": "codeload tar.gz; 36,640,559 B; 535 patches; lab v3.1 baseline; OpenWrt tree only - the vendor sign-tool subtree is the vendor-sign-tool row"
+    },
+    {
+      "name": "vendor-sign-tool",
+      "version": "a40df9a5afb46716dea799acea69f17480df4d82",
+      "downloadLocation": "https://github.com/13179415360/openwrt-mt6990-lg6851f",
+      "licenseConcluded": "NOASSERTION",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "68e1be16009a98baf6577b8522f42cca5fe2fe8d7b189ee6eccf0833c1c131a3"
+      },
+      "sourceInfo": "subtree lg6851f_sign_tool/ in the openwrt-mt6990 tarball: MediaTek sign_flow.py, certificates, hsm_test_keys/*_prvk.pem private test keys and reference/boot_b-reference.img; proprietary, no licence file, local-only, not part of the source offer and never shipped; used only by the lab p25 signing step (docs/reference/boot-image-signing.md)"
+    },
+    {
+      "name": "linux-6.18.44",
+      "version": "6.18.44",
+      "downloadLocation": "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.44.tar.xz",
+      "licenseConcluded": "GPL-2.0",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "0f72d938f06828e82c90405174fe572287db7bfe089e2fc46572a99a7f240d43"
+      },
+      "sourceInfo": "openwrt mirror hash-pinned match; lab v3.1 baseline"
+    },
+    {
+      "name": "busybox-1.36.1",
+      "version": "1.36.1",
+      "downloadLocation": "https://busybox.net/downloads/busybox-1.36.1.tar.bz2",
+      "licenseConcluded": "GPL-2.0",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314"
+      },
+      "sourceInfo": "upstream tarball; 2,525,473 B; SHA-256 equal to the published .sha256 (read 2026-12-09); LICENSE is GPL-2.0 only, not or-later; built by tools/build/busybox_build.sh into the 417-applet image binary"
+    },
+    {
+      "name": "dropbear-2026.91",
+      "version": "2026.91",
+      "downloadLocation": "https://dropbear.nl/mirror/releases/dropbear-2026.91.tar.bz2",
+      "licenseConcluded": "MIT",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "defa924475abf6bc1e74abc00173e46bfdc804bd47caafa14f5a4ef0cc76da34"
+      },
+      "sourceInfo": "upstream tarball; 2,382,176 B; SHA-256 equal to the openwrt-mt6990 package pin (PKG_HASH, read 2026-12-09); LICENSE + libtomcrypt/LICENSE + libtommath/LICENSE; built by tools/build/dropbear_build.sh into usr/sbin/dropbear"
+    },
+    {
+      "name": "wireless-regdb-2026.09.03",
+      "version": "2026.09.03",
+      "downloadLocation": "https://cdn.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-2026.09.03.tar.xz",
+      "licenseConcluded": "ISC",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "b22e0901227b820cd1c280abe681a15b773a5103a5e10dc442e94ebb34cbf58d"
+      },
+      "sourceInfo": "upstream tarball; 32,056 B; regulatory.db 7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641 and regulatory.db.p7s 50332f0db09b8bcc719235ec4985c27377f2cc2f42abb7b5dcf951866c5a888a pinned by tools/build/wifi_overlay.py; staged by tools/build/stage_inputs.py into _local/sources/regdb/"
+    },
+    {
+      "name": "hostapd-2.12",
+      "version": "2.12",
+      "downloadLocation": "https://w1.fi/releases/hostapd-2.12.tar.gz",
+      "licenseConcluded": "BSD-3-Clause",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "f43502561c28ba47ab77e18e1a973d07361c68cc8b14178e619bd5796b70eabd"
+      },
+      "sourceInfo": "upstream tarball; SHA-256 verified from downloaded official archive; pinned-source only"
+    },
+    {
+      "name": "hostapd-mlo-2026.08.07",
+      "version": "openwrt-master-pins + 148 openwrt patches",
+      "downloadLocation": "https://w1.fi/hostap.git @ 831364bf02710ad09c2f27d3efa92abeeb5634c0",
+      "licenseConcluded": "BSD-3-Clause",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "082b2dcebf2b73082d5afbf345bcce67ca930c77122c4444e637bb8ea79887c6"
+      },
+      "sourceInfo": "git snapshot pinned by openwrt master PKG_SOURCE_VERSION; + openwrt hostapd patch series subset (dropped: mbedtls backend, interworking, SCS/MSCS/DSCP QoS chain, TTLM trio - creators fail on this snapshot); sha256 = patch-set digest over _local/work/wifi/openwrt-hostapd-patches/_applied.txt; built by tools/build/hostapd_build.py (audit W15); WPA2-PSK profile (internal crypto has no EC in this snapshot)"
+    },
+    {
+      "name": "dnsmasq-2.93",
+      "version": "2.93",
+      "downloadLocation": "https://thekelleys.org.uk/dnsmasq/dnsmasq-2.93.tar.xz",
+      "licenseConcluded": "GPL-2.0-or-later",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "0c00d4e5c97c8306e5fb932b348b34269c9c29a0e7df0e8e82958b407092bc19"
+      },
+      "sourceInfo": "upstream tarball; SHA-256 verified and matches OpenWrt PKG_HASH; pinned-source only"
+    },
+    {
+      "name": "nftables-1.1.7",
+      "version": "1.1.7",
+      "downloadLocation": "https://www.netfilter.org/projects/nftables/files/nftables-1.1.7.tar.xz",
+      "licenseConcluded": "GPL-2.0-or-later",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "a6fbf060d8d4fff001517a2b94f356bb4366bfbf0ba366366f9d27cc38caa58f"
+      },
+      "sourceInfo": "upstream tarball; SHA-256 verified and published on official downloads page; pinned-source only"
+    },
+    {
+      "name": "libmnl-1.0.5",
+      "version": "1.0.5",
+      "downloadLocation": "https://www.netfilter.org/projects/libmnl/files/libmnl-1.0.5.tar.bz2",
+      "licenseConcluded": "LGPL-2.1-or-later",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "274b9b919ef3152bfb3da3a13c950dd60d6e2bcd54230ffeca298d03b40d0525"
+      },
+      "sourceInfo": "nftables build input (libmnl); SHA-256 computed from the official tarball 2026-12-09"
+    },
+    {
+      "name": "libnftnl-1.3.2",
+      "version": "1.3.2",
+      "downloadLocation": "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libn/libnftnl/libnftnl_1.3.2.orig.tar.xz",
+      "licenseConcluded": "GPL-2.0-or-later",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "c97abc3409f8fa396b4462b2bb7f147a3a47a4ddc97cfa0b2f18890c9cfde8b0"
+      },
+      "sourceInfo": "nftables build input (libnftnl); SHA-256 computed from the Debian source tarball 2026-12-09"
+    },
+    {
+      "name": "libnl-3.7.0",
+      "version": "3.7.0",
+      "downloadLocation": "https://github.com/thom311/libnl/releases/download/libnl3_7_0/libnl-3.7.0.tar.gz",
+      "licenseConcluded": "LGPL-2.1",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "9fe43ccbeeea72c653bdcf8c93332583135cda46a79507bfd0a483bb57f65939"
+      },
+      "sourceInfo": "hostapd build input (static libnl-3.0); SHA-256 computed from the upstream release tarball 2026-12-09"
+    },
+    {
+      "name": "openssl-3.5.9",
+      "version": "3.5.9",
+      "downloadLocation": "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz",
+      "licenseConcluded": "Apache-2.0",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a"
+      },
+      "sourceInfo": "upstream tarball from the official GitHub release (openssl.org redirects here); sha256 is the published .sha256; static aarch64 build by tools/build/openssl_build.sh (ADR-0028); the GUI's TLS backend and the future SAE-capable crypto class"
+    },
+    {
+      "name": "libubox-1fe93d2f",
+      "version": "1fe93d2fefb213ec987763e7e94ce5eaa757bfc3",
+      "downloadLocation": "https://codeload.github.com/openwrt/libubox/tar.gz/1fe93d2fefb213ec987763e7e94ce5eaa757bfc3",
+      "licenseConcluded": "ISC",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "27d830dabbfb05cb6371740eabfe586a818eece96205c8d6a8a3514eb538976b"
+      },
+      "sourceInfo": "commit = openwrt-mt6990 fork package/libs/libubox PKG_SOURCE_VERSION; built by tools/build/openwrt_plane_build.sh (ADR-0024)"
+    },
+    {
+      "name": "ubus-24864e78",
+      "version": "24864e7840b3a02a9ef76284a373f6b2f00b8a9b",
+      "downloadLocation": "https://codeload.github.com/openwrt/ubus/tar.gz/24864e7840b3a02a9ef76284a373f6b2f00b8a9b",
+      "licenseConcluded": "LGPL-2.1",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "227ea7f94126bd0dfc688b62575fd0270ca64f9e67413dccaf998e9c2664120c"
+      },
+      "sourceInfo": "commit = fork package/system/ubus PKG_SOURCE_VERSION; ubusd + libubus for the ADR-0024 plane; the build patches UBUS_UNIX_SOCKET to /run/v5/ubus.sock (no /var in the image)"
+    },
+    {
+      "name": "uci-66127cd7",
+      "version": "66127cd76c5d0bd46d5a90302cc6110f53a4e2f8",
+      "downloadLocation": "https://codeload.github.com/openwrt/uci/tar.gz/66127cd76c5d0bd46d5a90302cc6110f53a4e2f8",
+      "licenseConcluded": "LGPL-2.1",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "3c29f63e67c548e2662c77814e1c692cef99926ebe135fc6a185ca925d4b0abe"
+      },
+      "sourceInfo": "commit = fork package/system/uci PKG_SOURCE_VERSION; libuci + uci for the ADR-0024 plane"
+    },
+    {
+      "name": "json-c-0.18",
+      "version": "0.18",
+      "downloadLocation": "https://s3.amazonaws.com/json-c_releases/releases/json-c-0.18-nodoc.tar.gz",
+      "licenseConcluded": "MIT",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "602cdefc1d2aab8318fc0814b7ce7d59e72514d4276ca3eff92f35f86cf1c160"
+      },
+      "sourceInfo": "libubox 1fe93d2f requires json-c (PKG_SEARCH_MODULE json-c REQUIRED); version+hash = fork package/libs/libjson-c"
+    },
+    {
+      "name": "ca-certificates-20260601",
+      "version": "20260601",
+      "downloadLocation": "https://deb.debian.org/debian/pool/main/c/ca-certificates/ca-certificates_20260601.tar.xz",
+      "licenseConcluded": "GPL-2.0-or-later AND MPL-2.0",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "7ab6301f7f34eef90a4d278647c260bc0762e0e14561f4649854cf4b0d4bea21"
+      },
+      "sourceInfo": "version+hash = fork package/system/ca-certificates; PEM bundle staged by tools/build/ca_certificates_build.sh (ADR-0024)"
+    },
+    {
+      "name": "iproute2-6.18.0",
+      "version": "6.18.0",
+      "downloadLocation": "https://mirrors.edge.kernel.org/pub/linux/utils/net/iproute2/iproute2-6.18.0.tar.xz",
+      "licenseConcluded": "GPL-2.0",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "6ba520e1975e4c50dc931eeae91ea37c198b8a173744885f8895b84325f9d456"
+      },
+      "sourceInfo": "version+hash = fork package/network/utils/iproute2; full toolkit staged static by tools/build/iproute2_build.sh (ADR-0024)"
+    },
+    {
+      "name": "urngd-2025.10.03",
+      "version": "f17e33d9942750edbd73124e6f03118a98abb402",
+      "downloadLocation": "https://sources.openwrt.org/urngd-2025.10.03~f17e33d9.tar.zst",
+      "licenseConcluded": "GPL-2.0",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "7ca9e2e796b28df27b9b1ecd35987fe6e0ae2425e4ec92dff420386572dbbdc9"
+      },
+      "sourceInfo": "commit and mirror hash = openwrt-mt6990 fork package/system/urngd PKG_SOURCE_VERSION/PKG_MIRROR_HASH; OpenWrt source mirror (the codeload tar.gz carries no jitterentropy submodule); built by tools/build/openwrt_app_build.sh; first application admitted under ADR-0024 rule 5"
+    },
+    {
+      "name": "usign-c4c72b1b",
+      "version": "c4c72b1b07945ee192361dc751291a7c98d6adcd",
+      "downloadLocation": "https://codeload.github.com/openwrt/usign/tar.gz/c4c72b1b07945ee192361dc751291a7c98d6adcd",
+      "licenseConcluded": "ISC",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "d647f4978f56a159fe29c6888fadb1c008d0be52168c3215338f14bc47a3ae25"
+      },
+      "sourceInfo": "commit = openwrt-mt6990 fork package/system/usign PKG_SOURCE_VERSION; the fork's PKG_MIRROR_HASH (889e58b2...) was never cached on the OpenWrt mirror (404 on every naming variant, 2026-11-19), so the pinned artifact is the codeload tar.gz of that exact commit; usign vendors its ed25519 (f25519/edsign) in-tree, no submodules; cross-static + host builds by tools/build/usign_build.sh; the update chain's sign/verify tool (ADR-0025)"
+    },
+    {
+      "name": "kernel-base-6.18.44-mt6990",
+      "version": "linux-6.18.44+a40df9a5afb46716dea799acea69f17480df4d82",
+      "downloadLocation": "https://github.com/13179415360/openwrt-mt6990-lg6851f",
+      "licenseConcluded": "GPL-2.0",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "9a01129e9c79f6fb8636da5f688d5ff3599b6e78d415f0997956a49fb66d2c75"
+      },
+      "sourceInfo": "derived archive, not a download: linux-6.18.44 plus this fork's overlaid files and patches, by tools/build/kernel_base.py derive from the two rows above; 2 difference(s) against the lab tree of 2026-11-01, each attributed in configs/kernel/base-derivation.tsv"
+    },
+    {
+      "name": "lua-5.4.9",
+      "version": "5.4.9",
+      "downloadLocation": "https://www.lua.org/ftp/lua-5.4.9.tar.gz",
+      "licenseConcluded": "MIT",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6"
+      },
+      "sourceInfo": "upstream tarball; 373,429 B; SHA-256 equal to the listing on lua.org (read 2026-12-04); the interpreter of the plugin host (ADR-0054), built static for aarch64 and for the workstation by tools/build/lua_build.sh, which reads this row and pins nothing itself"
+    },
+    {
+      "name": "lineage-apn-2842825e",
+      "version": "2842825e44b5ad6e247467bd7a16c1d8bf80407f",
+      "downloadLocation": "https://codeload.github.com/LineageOS/android_vendor_apn/tar.gz/2842825e44b5ad6e247467bd7a16c1d8bf80407f",
+      "licenseConcluded": "Apache-2.0",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "df8964756b49cef073a8f0c2785c165d3ed51599ca8c0689558ef01fda25caa8"
+      },
+      "sourceInfo": "LineageOS android_vendor_apn snapshot (upstream AOSP apns-conf.xml + country overrides); public APN database input for tools/build/md_data_build.py (credentials stripped at build time)"
+    },
+    {
+      "name": "mbpi-20261111",
+      "version": "20261111",
+      "downloadLocation": "https://gitlab.gnome.org/GNOME/mobile-broadband-provider-info/-/archive/20261111/mobile-broadband-provider-info-20261111.tar.gz",
+      "licenseConcluded": "CC0-1.0",
+      "checksum": {
+        "algorithm": "SHA256",
+        "value": "9b9987ba6d1cafb7fece86ee5b500a74fe093436878c201ee1f8a8909ff9ec01"
+      },
+      "sourceInfo": "GNOME mobile-broadband-provider-info release 20261111; PLMN MCC/MNC operator name table input for tools/build/md_data_build.py"
+    }
+  ]
+}
