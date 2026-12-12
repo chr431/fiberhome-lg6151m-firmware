@@ -6,7 +6,7 @@
 #define _GNU_SOURCE
 #include "web_core.h"
 
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,42 +36,42 @@ static int parse(const char *raw, struct v5web_req *r)
     return v5web_parse_request(raw, strlen(raw), "", 0, r);
 }
 
-static int stub_snapshot(struct v5web_app *app, struct v5_buf *out)
+static int stub_snapshot(struct v5web_app *app, struct lg_buf *out)
 {
     (void)app;
-    return v5_buf_puts(out, "{\"schema\":\"v5.web.snapshot.v1\",\"stub\":true}") == 0 ? 0 : -1;
+    return lg_buf_puts(out, "{\"schema\":\"v5.web.snapshot.v1\",\"stub\":true}") == 0 ? 0 : -1;
 }
 
-static int stub_ssh_keys(struct v5web_app *app, struct v5_buf *out)
+static int stub_ssh_keys(struct v5web_app *app, struct lg_buf *out)
 {
     (void)app;
-    return v5_buf_puts(out, "{\"schema\":\"v5.web.ssh.v1\",\"keys\":[\"ssh-ed25519 AAAA\"]}") == 0 ? 0 : -1;
+    return lg_buf_puts(out, "{\"schema\":\"v5.web.ssh.v1\",\"keys\":[\"ssh-ed25519 AAAA\"]}") == 0 ? 0 : -1;
 }
 
 static int stub_ssh_write(struct v5web_app *app, const char *body, size_t len,
-                          struct v5_buf *out, int *status)
+                          struct lg_buf *out, int *status)
 {
     (void)app; (void)body; (void)len;
     *status = 200;
-    return v5_buf_puts(out, "{\"schema\":\"v5.web.ssh.v1\",\"applied\":true}") == 0 ? 0 : -1;
+    return lg_buf_puts(out, "{\"schema\":\"v5.web.ssh.v1\",\"applied\":true}") == 0 ? 0 : -1;
 }
 
 static int stub_action(struct v5web_app *app, const char *unit, const char *action,
-                       struct v5_buf *out, int *status)
+                       struct lg_buf *out, int *status)
 {
     (void)app;
     if (strcmp(unit, "v5state") == 0 && strcmp(action, "stop") == 0) {
         *status = 403;
-        (void)v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"core_unit\"}}");
+        (void)lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"core_unit\"}}");
         return -1;
     }
     if (strcmp(unit, "nope") == 0) {
         *status = 404;
-        (void)v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"not_found\"}}");
+        (void)lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"not_found\"}}");
         return -1;
     }
     *status = 200;
-    (void)v5_buf_puts(out, "{\"schema\":\"v5.web.action.v1\",\"accepted\":true}");
+    (void)lg_buf_puts(out, "{\"schema\":\"v5.web.action.v1\",\"accepted\":true}");
     return 0;
 }
 
@@ -133,7 +133,7 @@ static int write_cred_file(const char *path, const char *pw, int must_change)
 {
     unsigned char salt[V5CRED_SALT_BYTES];
     struct v5cred rec;
-    struct v5_buf b;
+    struct lg_buf b;
     FILE *fp;
     int rc = -1;
 
@@ -143,18 +143,18 @@ static int write_cred_file(const char *path, const char *pw, int must_change)
     if (v5cred_make(&rec, pw, strlen(pw), must_change, salt, 1700000000000ULL) != 0) {
         return -1;
     }
-    v5_buf_init(&b);
+    lg_buf_init(&b);
     if (v5cred_format(&rec, &b) == 0) {
         fp = fopen(path, "w");
         if (fp != NULL) {
-            if (fwrite(v5_buf_cstr(&b), 1, b.len, fp) == b.len) {
+            if (fwrite(lg_buf_cstr(&b), 1, b.len, fp) == b.len) {
                 rc = 0;
             }
             fclose(fp);
             (void)chmod(path, 0600);
         }
     }
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return rc;
 }
 
@@ -382,7 +382,7 @@ static void test_handle(void)
     struct v5web_app app;
     struct v5web_req r;
     struct v5web_buf_scratch { int unused; } scratch;
-    struct v5_buf out;
+    struct lg_buf out;
     struct v5web_result res;
     char sid[V5WEB_SID_HEX + 1];
     char csrf[V5WEB_CSRF_HEX + 1];
@@ -411,38 +411,38 @@ static void test_handle(void)
     app.src.snapshot = stub_snapshot;
     app.src.service_action = stub_action;
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse(REQ_GET, &r);
     app.peer = "10.0.0.1";
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "401") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "401") != NULL,
           "handle: snapshot without a session is 401");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse("GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL,
           "handle: healthz is 200 without a session");
-    CHECK(strstr(v5_buf_cstr(&out), "alive") != NULL, "handle: healthz carries no device fact");
-    v5_buf_free(&out);
+    CHECK(strstr(lg_buf_cstr(&out), "alive") != NULL, "handle: healthz carries no device fact");
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse("GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n", &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "421") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "421") != NULL,
           "handle: a foreign Host is 421");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse(REQ_GET_LOCAL, &r);
     CHECK(v5web_handle(&app, &r, &out, &res) == 0 && res.kind == 1 &&
               strcmp(res.ctype, "text/html; charset=utf-8") == 0,
           "handle: / resolves to the static document");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse("GET /nope.exe HTTP/1.1\r\nHost: gateway\r\n\r\n", &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "404") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "404") != NULL,
           "handle: an unserved extension is 404");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     CHECK(v5web_login(&auth, pw, strlen(pw), "10.0.0.1", 6000, sid, sizeof(sid), csrf,
                       sizeof(csrf), err, sizeof(err)) == 0,
@@ -451,72 +451,72 @@ static void test_handle(void)
         char head[512];
         snprintf(head, sizeof(head),
                  "GET /api/v1/snapshot HTTP/1.1\r\nHost: gateway\r\nCookie: v5s=%s\r\n\r\n", sid);
-        v5_buf_init(&out);
+        lg_buf_init(&out);
         parse(head, &r);
-        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL,
+        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL,
               "handle: snapshot with a session is 200");
-        CHECK(strstr(v5_buf_cstr(&out), "v5.web.snapshot.v1") != NULL,
+        CHECK(strstr(lg_buf_cstr(&out), "v5.web.snapshot.v1") != NULL,
               "handle: the provider's envelope is passed through");
-        v5_buf_free(&out);
+        lg_buf_free(&out);
     }
     {
         char head[512];
         snprintf(head, sizeof(head),
                  "POST /api/v1/services/v5state/stop HTTP/1.1\r\nHost: gateway\r\nCookie: v5s=%s\r\n"
                  "Content-Length: 0\r\n\r\n", sid);
-        v5_buf_init(&out);
+        lg_buf_init(&out);
         parse(head, &r);
-        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "403") != NULL,
+        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "403") != NULL,
               "handle: a mutation without csrf is 403 before the provider runs");
-        v5_buf_free(&out);
+        lg_buf_free(&out);
     }
     {
         char head[640];
         snprintf(head, sizeof(head),
                  "POST /api/v1/services/v5state/stop HTTP/1.1\r\nHost: gateway\r\nCookie: v5s=%s\r\n"
                  "X-V5-CSRF: %s\r\nContent-Length: 0\r\n\r\n", sid, csrf);
-        v5_buf_init(&out);
+        lg_buf_init(&out);
         parse(head, &r);
-        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "403") != NULL,
+        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "403") != NULL,
               "handle: a core-unit stop keeps the provider's 403 and its body");
-        CHECK(strstr(v5_buf_cstr(&out), "core_unit") != NULL, "handle: the refusal names its code");
-        v5_buf_free(&out);
+        CHECK(strstr(lg_buf_cstr(&out), "core_unit") != NULL, "handle: the refusal names its code");
+        lg_buf_free(&out);
     }
     {
         char head[640];
         snprintf(head, sizeof(head),
                  "POST /api/v1/services/nope/restart HTTP/1.1\r\nHost: gateway\r\nCookie: v5s=%s\r\n"
                  "X-V5-CSRF: %s\r\nContent-Length: 0\r\n\r\n", sid, csrf);
-        v5_buf_init(&out);
+        lg_buf_init(&out);
         parse(head, &r);
-        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "404") != NULL,
+        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "404") != NULL,
               "handle: an unknown unit is 404");
-        v5_buf_free(&out);
+        lg_buf_free(&out);
     }
     {
         char head[640];
         snprintf(head, sizeof(head),
                  "POST /api/v1/services/dnsmasq/restart HTTP/1.1\r\nHost: gateway\r\nCookie: v5s=%s\r\n"
                  "X-V5-CSRF: %s\r\nContent-Length: 0\r\n\r\n", sid, csrf);
-        v5_buf_init(&out);
+        lg_buf_init(&out);
         parse(head, &r);
-        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL,
+        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL,
               "handle: an action on a normal unit is 200");
-        v5_buf_free(&out);
+        lg_buf_free(&out);
     }
     {
-        v5_buf_init(&out);
+        lg_buf_init(&out);
         parse("DELETE /api/v1/session HTTP/1.1\r\nHost: gateway\r\n\r\n", &r);
-        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "401") != NULL,
+        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "401") != NULL,
               "handle: a DELETE without a session is 401 like every fact endpoint");
-        v5_buf_free(&out);
+        lg_buf_free(&out);
     }
     {
-        struct v5_buf body;
-        v5_buf_init(&body);
+        struct lg_buf body;
+        lg_buf_init(&body);
         v5web_error(&body, "not_found", "no such endpoint", 0);
-        CHECK(strstr(v5_buf_cstr(&body), "v5.web.error.v1") != NULL, "envelope: error schema");
-        v5_buf_free(&body);
+        CHECK(strstr(lg_buf_cstr(&body), "v5.web.error.v1") != NULL, "envelope: error schema");
+        lg_buf_free(&body);
     }
     (void)unlink(credpath);
     (void)rmdir(dir);
@@ -546,7 +546,7 @@ static void test_pending(void)
     struct v5web_auth auth;
     struct v5web_app app;
     struct v5web_req r;
-    struct v5_buf out;
+    struct lg_buf out;
     struct v5web_result res;
     char err[96];
     char dir[] = "/tmp/v5web-pending-XXXXXX";
@@ -584,47 +584,47 @@ static void test_pending(void)
     snprintf(head, sizeof(head),
              "POST /api/v1/session HTTP/1.1\r\nHost: gateway\r\nContent-Length: %zu\r\n\r\n",
              strlen(body));
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse_with(head, body, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL,
           "pending: the image default still signs in");
-    CHECK(strstr(v5_buf_cstr(&out), "\"must_change\":true") != NULL,
+    CHECK(strstr(lg_buf_cstr(&out), "\"must_change\":true") != NULL,
           "pending: the sign-in answer says the default must go");
     /* ADR-0039: this fixture is the cleartext plane (app.tls stays 0), so the
      * answer must promise nothing it cannot keep: no HSTS, no Secure cookie. */
-    CHECK(strstr(v5_buf_cstr(&out), "Strict-Transport-Security") == NULL &&
-              strstr(v5_buf_cstr(&out), "Secure;") == NULL,
+    CHECK(strstr(lg_buf_cstr(&out), "Strict-Transport-Security") == NULL &&
+              strstr(lg_buf_cstr(&out), "Secure;") == NULL,
           "pending: a cleartext answer carries no HSTS and no Secure cookie");
     {
-        const char *c = strstr(v5_buf_cstr(&out), "v5s=");
+        const char *c = strstr(lg_buf_cstr(&out), "v5s=");
         if (c != NULL) {
             snprintf(sid, sizeof(sid), "%.*s", V5WEB_SID_HEX, c + 4);
         }
     }
-    v5_buf_free(&out);
+    lg_buf_free(&out);
     CHECK(strlen(sid) == V5WEB_SID_HEX, "pending: the sign-in set a session cookie");
 
     snprintf(head, sizeof(head),
              "GET /api/v1/snapshot HTTP/1.1\r\nHost: gateway\r\nCookie: v5s=%s\r\n\r\n", sid);
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "403") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "403") != NULL,
           "pending: data is refused before the change");
-    CHECK(strstr(v5_buf_cstr(&out), "password_change_required") != NULL,
+    CHECK(strstr(lg_buf_cstr(&out), "password_change_required") != NULL,
           "pending: the refusal names the reason");
-    CHECK(strstr(v5_buf_cstr(&out), "stub") == NULL, "pending: the provider never ran");
-    v5_buf_free(&out);
+    CHECK(strstr(lg_buf_cstr(&out), "stub") == NULL, "pending: the provider never ran");
+    lg_buf_free(&out);
 
     snprintf(body, sizeof(body), "{\"current\":\"%s\",\"new\":\"%s\"}", dflt, next);
     snprintf(head, sizeof(head),
              "POST /api/v1/password HTTP/1.1\r\nHost: gateway\r\nCookie: v5s=%s\r\n"
              "Content-Length: %zu\r\n\r\n", sid, strlen(body));
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse_with(head, body, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "403") != NULL &&
-              strstr(v5_buf_cstr(&out), "csrf") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "403") != NULL &&
+              strstr(lg_buf_cstr(&out), "csrf") != NULL,
           "pending: the change itself needs the csrf header");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     {
         char with_csrf[640];
@@ -640,25 +640,25 @@ static void test_pending(void)
                 memcpy(at, s->csrf, V5WEB_CSRF_HEX);
             }
         }
-        v5_buf_init(&out);
+        lg_buf_init(&out);
         parse_with(with_csrf, body, &r);
-        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "204") != NULL,
+        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "204") != NULL,
               "pending: a good change answers 204");
         CHECK(g_stored_calls == 1 && strstr(g_stored, "\"must_change\":0") != NULL,
               "pending: the new record is persisted with the flag cleared");
-        v5_buf_free(&out);
+        lg_buf_free(&out);
     }
     CHECK(v5web_must_change(&auth) == 0, "pending: the daemon adopted the new record");
     CHECK(v5web_session_count(&auth) == 1, "pending: the caller keeps the one session");
 
     snprintf(head, sizeof(head),
              "GET /api/v1/snapshot HTTP/1.1\r\nHost: gateway\r\nCookie: v5s=%s\r\n\r\n", sid);
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
-              strstr(v5_buf_cstr(&out), "stub") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
+              strstr(lg_buf_cstr(&out), "stub") != NULL,
           "pending: the same session reads data once the password is set");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     (void)unlink(credpath);
     (void)rmdir(dir);
@@ -764,56 +764,56 @@ static void test_redirect(void)
 }
 
 
-static int stub_facts(struct v5web_app *app, struct v5_buf *out)
+static int stub_facts(struct v5web_app *app, struct lg_buf *out)
 {
     (void)app;
-    return v5_buf_puts(out, "{\"schema\":\"v5.web.facts.v1\",\"facts\":{}}") == 0 ? 0 : -1;
+    return lg_buf_puts(out, "{\"schema\":\"v5.web.facts.v1\",\"facts\":{}}") == 0 ? 0 : -1;
 }
 
-static int stub_logs(struct v5web_app *app, const char *file, int n, struct v5_buf *out,
+static int stub_logs(struct v5web_app *app, const char *file, int n, struct lg_buf *out,
                      int *status)
 {
     (void)app;
     (void)n;
     (void)status;
-    v5_buf_puts(out, "{\"schema\":\"v5.web.logs.v1\",\"file\":");
-    v5_buf_put_json_string(out, file);
-    return v5_buf_puts(out, "}") == 0 ? 0 : -1;
+    lg_buf_puts(out, "{\"schema\":\"v5.web.logs.v1\",\"file\":");
+    lg_buf_put_json_string(out, file);
+    return lg_buf_puts(out, "}") == 0 ? 0 : -1;
 }
 
-static int stub_control_list(struct v5web_app *app, struct v5_buf *out)
+static int stub_control_list(struct v5web_app *app, struct lg_buf *out)
 {
     (void)app;
-    return v5_buf_puts(out, "{\"schema\":\"v5.web.control.v1\",\"version\":1,"
+    return lg_buf_puts(out, "{\"schema\":\"v5.web.control.v1\",\"version\":1,"
                             "\"domains\":[{\"name\":\"wifi\"}]}") == 0
                ? 0
                : -1;
 }
 
-static int stub_control_get(struct v5web_app *app, const char *domain, struct v5_buf *out,
+static int stub_control_get(struct v5web_app *app, const char *domain, struct lg_buf *out,
                             int *status)
 {
     (void)app;
     if (strcmp(domain, "nope") == 0) {
         *status = 404;
-        (void)v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":"
+        (void)lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":"
                                "\"not_found\"}}");
         return -1;
     }
-    v5_buf_puts(out, "{\"schema\":\"v5.control.view.v1\",\"version\":1,\"name\":");
-    v5_buf_put_json_string(out, domain);
+    lg_buf_puts(out, "{\"schema\":\"v5.control.view.v1\",\"version\":1,\"name\":");
+    lg_buf_put_json_string(out, domain);
     *status = 200;
-    return v5_buf_puts(out, "}") == 0 ? 0 : -1;
+    return lg_buf_puts(out, "}") == 0 ? 0 : -1;
 }
 
 static int stub_control_post(struct v5web_app *app, const char *domain, const char *body,
-                             size_t len, struct v5_buf *out, int *status)
+                             size_t len, struct lg_buf *out, int *status)
 {
     (void)app;
     (void)domain;
     if (len > 0 && strstr(body, "\"refuse\"") != NULL) {
         *status = 400;
-        (void)v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":"
+        (void)lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":"
                                "\"invalid\",\"message\":\"the checker's own words\"}}");
         return 0;
     }
@@ -824,29 +824,29 @@ static int stub_control_post(struct v5web_app *app, const char *domain, const ch
         return 0;
     }
     *status = 200;
-    return v5_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,"
+    return lg_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,"
                             "\"applied\":true}") == 0
                ? 0
                : -1;
 }
 
-static int stub_control_reset(struct v5web_app *app, const char *domain, struct v5_buf *out,
+static int stub_control_reset(struct v5web_app *app, const char *domain, struct lg_buf *out,
                               int *status)
 {
     (void)app;
     (void)domain;
     *status = 200;
-    return v5_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,"
+    return lg_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,"
                             "\"applied\":true}") == 0
                ? 0
                : -1;
 }
 
-static int stub_reboot(struct v5web_app *app, struct v5_buf *out, int *status)
+static int stub_reboot(struct v5web_app *app, struct lg_buf *out, int *status)
 {
     (void)app;
     *status = 202;
-    return v5_buf_puts(out, "{\"schema\":\"v5.web.reboot.v1\",\"ok\":true}") == 0 ? 0 : -1;
+    return lg_buf_puts(out, "{\"schema\":\"v5.web.reboot.v1\",\"ok\":true}") == 0 ? 0 : -1;
 }
 
 /* What the confirm route handed the engine, for the test to judge. */
@@ -854,7 +854,7 @@ static char stub_confirm_domain[V5WEB_DOMAIN_MAX + 1];
 static char stub_confirm_body[256];
 
 static int stub_control_confirm(struct v5web_app *app, const char *domain, const char *body,
-                                size_t len, struct v5_buf *out, int *status)
+                                size_t len, struct lg_buf *out, int *status)
 {
     (void)app;
     snprintf(stub_confirm_domain, sizeof(stub_confirm_domain), "%s", domain);
@@ -862,13 +862,13 @@ static int stub_control_confirm(struct v5web_app *app, const char *domain, const
              body);
     if (strcmp(domain, "qos") == 0) {
         *status = 409;
-        return v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":"
+        return lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":"
                                "\"no_trial\",\"message\":\"no trial is open\"}}") == 0
                    ? 0
                    : -1;
     }
     *status = 200;
-    return v5_buf_puts(out, strstr(body, "true") != NULL
+    return lg_buf_puts(out, strstr(body, "true") != NULL
                                    ? "{\"schema\":\"v5.control.confirm.v1\",\"ok\":true,"
                                      "\"kept\":true}"
                                    : "{\"schema\":\"v5.control.confirm.v1\",\"ok\":true,"
@@ -884,7 +884,7 @@ static void test_control(void)
     struct v5web_auth auth;
     struct v5web_app app;
     struct v5web_req r;
-    struct v5_buf out;
+    struct lg_buf out;
     struct v5web_result res;
     char sid[V5WEB_SID_HEX + 1];
     char csrf[V5WEB_CSRF_HEX + 1];
@@ -925,39 +925,39 @@ static void test_control(void)
     app.src.logs = stub_logs;
     app.peer = "10.0.0.1";
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse("GET /api/v1/control HTTP/1.1\r\nHost: gateway\r\n\r\n", &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "401") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "401") != NULL,
           "control: the list needs a session");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     CHECK(v5web_login(&auth, pw, strlen(pw), "10.0.0.1", 6000, sid, sizeof(sid), csrf,
                       sizeof(csrf), err, sizeof(err)) == 0,
           "control: login");
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/control HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
-              strstr(v5_buf_cstr(&out), "v5.web.control.v1") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
+              strstr(lg_buf_cstr(&out), "v5.web.control.v1") != NULL,
           "control: the list is 200 with a session");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* The operator SSH keys route (ADR-0058): GET lists, POST is the one
      * writer and needs the CSRF token the shell holds; PUT is not a verb. */
     app.src.ssh_keys = stub_ssh_keys;
     app.src.ssh_keys_write = stub_ssh_write;
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/ssh HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
-              strstr(v5_buf_cstr(&out), "v5.web.ssh.v1") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
+              strstr(lg_buf_cstr(&out), "v5.web.ssh.v1") != NULL,
           "ssh: GET lists the keys with a session");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"schema\":\"v5.ssh.v1\",\"keys\":[\"ssh-ed25519 AAAA\"]}";
         snprintf(head, sizeof(head), "POST /api/v1/ssh HTTP/1.1\r\nHost: gateway\r\n"
@@ -965,11 +965,11 @@ static void test_control(void)
                  sid, strlen(body));
         parse_with(head, body, &r);
     }
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "403") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "403") != NULL,
           "ssh: a POST without CSRF is 403");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"schema\":\"v5.ssh.v1\",\"keys\":[\"ssh-ed25519 AAAA\"]}";
         snprintf(head, sizeof(head), "POST /api/v1/ssh HTTP/1.1\r\nHost: gateway\r\n"
@@ -977,21 +977,21 @@ static void test_control(void)
                                      "Content-Length: %zu\r\n\r\n", sid, csrf, strlen(body));
         parse_with(head, body, &r);
     }
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
-              strstr(v5_buf_cstr(&out), "applied") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
+              strstr(lg_buf_cstr(&out), "applied") != NULL,
           "ssh: a POST with CSRF reaches the writer");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "PUT /api/v1/ssh HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\nX-V5-CSRF: %s\r\n\r\n", sid, csrf);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "405") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "405") != NULL,
           "ssh: PUT is 405");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* A POST without the CSRF header is refused, and the engine never runs. */
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"schema\":\"v5.control.v1\",\"version\":1,\"data\":{}}";
         snprintf(head, sizeof(head), "POST /api/v1/control/wifi HTTP/1.1\r\nHost: gateway\r\n"
@@ -999,11 +999,11 @@ static void test_control(void)
                  sid, strlen(body));
         parse_with(head, body, &r);
     }
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "403") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "403") != NULL,
           "control: a POST without CSRF is 403");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"schema\":\"v5.control.v1\",\"version\":1,\"data\":{}}";
         snprintf(head, sizeof(head), "POST /api/v1/control/wifi HTTP/1.1\r\nHost: gateway\r\n"
@@ -1011,14 +1011,14 @@ static void test_control(void)
                                      "Content-Length: %zu\r\n\r\n", sid, csrf, strlen(body));
         parse_with(head, body, &r);
     }
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
-              strstr(v5_buf_cstr(&out), "applied") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
+              strstr(lg_buf_cstr(&out), "applied") != NULL,
           "control: a POST with CSRF reaches the engine");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* A domain's refusal is passed through unchanged: the checker's words, its
      * status, not a second opinion from the core. */
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"schema\":\"v5.control.v1\",\"version\":1,\"data\":{\"refuse\":1}}";
         snprintf(head, sizeof(head), "POST /api/v1/control/wifi HTTP/1.1\r\nHost: gateway\r\n"
@@ -1026,16 +1026,16 @@ static void test_control(void)
                                      "Content-Length: %zu\r\n\r\n", sid, csrf, strlen(body));
         parse_with(head, body, &r);
     }
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "400") != NULL &&
-              strstr(v5_buf_cstr(&out), "the checker's own words") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "400") != NULL &&
+              strstr(lg_buf_cstr(&out), "the checker's own words") != NULL,
           "control: a refusal is the domain's own words at its own status");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* The deferred sentinel (ADR-0034): status 0 with an empty body means
      * the adapter forked the engine and parked the connection - the core
      * emits nothing, and the daemon's loop writes the answer when the job
      * lands. A core that answered here would race the loop. */
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"schema\":\"v5.control.v1\",\"version\":1,\"data\":{\"defer\":1}}";
         snprintf(head, sizeof(head), "POST /api/v1/control/wifi HTTP/1.1\r\nHost: gateway\r\n"
@@ -1045,38 +1045,38 @@ static void test_control(void)
     }
     CHECK(v5web_handle(&app, &r, &out, &res) == 0 && out.len == 0,
           "control: the deferred sentinel emits nothing - the loop owns the answer");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/control/Bad.Name HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "404") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "404") != NULL,
           "control: a name that is not a domain is 404");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "DELETE /api/v1/control/dhcp HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\nX-V5-CSRF: %s\r\n\r\n", sid, csrf);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL,
           "control: DELETE resets a domain");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "PUT /api/v1/control/dhcp HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\nX-V5-CSRF: %s\r\n\r\n", sid, csrf);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "405") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "405") != NULL,
           "control: PUT is 405");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* The confirm route (ADR-0055): POST /api/v1/control/<domain>/confirm.
      * The name before "/confirm" is the domain; the body and the trial are
      * the engine's, and a refusal is passed through at its own status. */
     app.src.control_confirm = stub_control_confirm;
     stub_confirm_domain[0] = '\0';
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"keep\":true}";
         snprintf(head, sizeof(head), "POST /api/v1/control/uplink/confirm HTTP/1.1\r\n"
@@ -1084,15 +1084,15 @@ static void test_control(void)
                                      "Content-Length: %zu\r\n\r\n", sid, csrf, strlen(body));
         parse_with(head, body, &r);
     }
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
-              strstr(v5_buf_cstr(&out), "\"kept\":true") != NULL &&
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
+              strstr(lg_buf_cstr(&out), "\"kept\":true") != NULL &&
               strcmp(stub_confirm_domain, "uplink") == 0 &&
               strcmp(stub_confirm_body, "{\"keep\":true}") == 0,
           "control: a confirm reaches the engine with the domain before /confirm and the body");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     stub_confirm_domain[0] = '\0';
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"keep\":false}";
         snprintf(head, sizeof(head), "POST /api/v1/control/uplink/confirm HTTP/1.1\r\n"
@@ -1100,12 +1100,12 @@ static void test_control(void)
                                      "Content-Length: %zu\r\n\r\n", sid, strlen(body));
         parse_with(head, body, &r);
     }
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "403") != NULL &&
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "403") != NULL &&
               stub_confirm_domain[0] == '\0',
           "control: a confirm without CSRF is 403, and the engine is not asked");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"keep\":true}";
         snprintf(head, sizeof(head), "POST /api/v1/control/qos/confirm HTTP/1.1\r\n"
@@ -1113,20 +1113,20 @@ static void test_control(void)
                                      "Content-Length: %zu\r\n\r\n", sid, csrf, strlen(body));
         parse_with(head, body, &r);
     }
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "409") != NULL &&
-              strstr(v5_buf_cstr(&out), "no trial is open") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "409") != NULL &&
+              strstr(lg_buf_cstr(&out), "no trial is open") != NULL,
           "control: a confirm the engine refuses is its own words at its own status");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/control/uplink/confirm HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "404") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "404") != NULL,
           "control: only POST is the confirm route");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"keep\":true}";
         snprintf(head, sizeof(head), "POST /api/v1/control/Bad.Name/confirm HTTP/1.1\r\n"
@@ -1134,11 +1134,11 @@ static void test_control(void)
                                      "Content-Length: %zu\r\n\r\n", sid, csrf, strlen(body));
         parse_with(head, body, &r);
     }
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "404") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "404") != NULL,
           "control: a name before /confirm that is not a domain is 404");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *body = "{\"keep\":true}";
         snprintf(head, sizeof(head), "POST /api/v1/control//confirm HTTP/1.1\r\nHost: gateway\r\n"
@@ -1146,38 +1146,38 @@ static void test_control(void)
                                      "Content-Length: %zu\r\n\r\n", sid, csrf, strlen(body));
         parse_with(head, body, &r);
     }
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "404") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "404") != NULL,
           "control: a confirm with no domain before it is 404");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "POST /api/v1/system/reboot HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\nX-V5-CSRF: %s\r\n\r\n", sid, csrf);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "202") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "202") != NULL,
           "control: a reboot is answered 202");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* Downloads: the same body, one header that keeps it. */
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/facts?download=1 HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
     CHECK(v5web_handle(&app, &r, &out, &res) == 0 &&
-              strstr(v5_buf_cstr(&out), "Content-Disposition: attachment") != NULL &&
-              strstr(v5_buf_cstr(&out), "v5-facts.json") != NULL,
+              strstr(lg_buf_cstr(&out), "Content-Disposition: attachment") != NULL &&
+              strstr(lg_buf_cstr(&out), "v5-facts.json") != NULL,
           "control: facts?download=1 is an attachment");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/logs?file=boot.log&download=1 HTTP/1.1\r\n"
                                  "Host: gateway\r\nCookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
     CHECK(v5web_handle(&app, &r, &out, &res) == 0 &&
-              strstr(v5_buf_cstr(&out), "Content-Disposition: attachment") != NULL &&
-              strstr(v5_buf_cstr(&out), "boot.log") != NULL,
+              strstr(lg_buf_cstr(&out), "Content-Disposition: attachment") != NULL &&
+              strstr(lg_buf_cstr(&out), "boot.log") != NULL,
           "control: a log download names the file");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 }
 
 /* The statistics plane's one route: the closed sets are the core's business, so
@@ -1187,7 +1187,7 @@ static char traffic_by[8];
 static int traffic_fail;
 
 static int stub_traffic(struct v5web_app *app, const char *range, const char *by,
-                        struct v5_buf *out)
+                        struct lg_buf *out)
 {
     (void)app;
     snprintf(traffic_range, sizeof(traffic_range), "%s", range);
@@ -1195,14 +1195,14 @@ static int stub_traffic(struct v5web_app *app, const char *range, const char *by
     if (traffic_fail) {
         return -1;
     }
-    return v5_buf_puts(out, "{\"schema\":\"v5.stats.query.v1\",\"stub\":true}") == 0 ? 0 : -1;
+    return lg_buf_puts(out, "{\"schema\":\"v5.stats.query.v1\",\"stub\":true}") == 0 ? 0 : -1;
 }
 
 static void test_traffic_route(void)
 {
     struct v5web_app app;
     struct v5web_req r;
-    struct v5_buf out;
+    struct lg_buf out;
     struct v5web_result res;
     struct v5web_auth auth;
     char sid[V5WEB_SID_HEX + 1];
@@ -1235,45 +1235,45 @@ static void test_traffic_route(void)
                       sizeof(csrf), err, sizeof(err)) == 0, "traffic: login");
 
     traffic_fail = 0;
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/traffic HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
-              strstr(v5_buf_cstr(&out), "v5.stats.query.v1") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
+              strstr(lg_buf_cstr(&out), "v5.stats.query.v1") != NULL,
           "traffic: the default query is week/egress");
     CHECK(strcmp(traffic_range, "week") == 0 && strcmp(traffic_by, "egress") == 0,
           "traffic: ...and the adapter was told so");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/traffic?range=month&by=device HTTP/1.1\r\n"
                                  "Host: gateway\r\nCookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
               strcmp(traffic_range, "month") == 0 && strcmp(traffic_by, "device") == 0,
           "traffic: month/device is passed through");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/traffic?range=year HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "400") != NULL &&
-              strstr(v5_buf_cstr(&out), "week or month") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "400") != NULL &&
+              strstr(lg_buf_cstr(&out), "week or month") != NULL,
           "traffic: an unknown range is a 400 with words");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/traffic?by=ssid HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "400") != NULL &&
-              strstr(v5_buf_cstr(&out), "egress or device") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "400") != NULL &&
+              strstr(lg_buf_cstr(&out), "egress or device") != NULL,
           "traffic: an unknown dimension is a 400");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     /* With the CSRF header the core lets the write through to the route, which
      * is where "this is a read" belongs: a missing CSRF would have been 403 and
      * said nothing about the endpoint's own method set. */
@@ -1281,18 +1281,18 @@ static void test_traffic_route(void)
                                  "Cookie: v5s=%s\r\nX-V5-CSRF: %s\r\n"
                                  "Content-Length: 0\r\n\r\n", sid, csrf);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "405") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "405") != NULL,
           "traffic: it is a read, so POST is 405");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     traffic_fail = 1;
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/traffic HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "502") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "502") != NULL,
           "traffic: a reader that does not answer is 502, never an empty chart");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
     traffic_fail = 0;
 }
 
@@ -1300,34 +1300,34 @@ static int sms_fail;
 static int sms_defer;
 static char sms_last_body[256];
 
-static int fake_sms_list(struct v5web_app *a, struct v5_buf *o, int *st)
+static int fake_sms_list(struct v5web_app *a, struct lg_buf *o, int *st)
 {
     (void)a;
     if (sms_defer) { *st = 0; return 0; }
     if (sms_fail) { *st = 502; return -1; }
     *st = 200;
-    v5_buf_puts(o, "{\"schema\":\"v5.sms.list.v1\",\"ok\":true,\"messages\":[]}");
+    lg_buf_puts(o, "{\"schema\":\"v5.sms.list.v1\",\"ok\":true,\"messages\":[]}");
     return 0;
 }
 
-static int fake_sms_send(struct v5web_app *a, const char *b, size_t l, struct v5_buf *o, int *st)
+static int fake_sms_send(struct v5web_app *a, const char *b, size_t l, struct lg_buf *o, int *st)
 {
     (void)a;
     snprintf(sms_last_body, sizeof(sms_last_body), "%.*s", (int)l, b ? b : "");
     if (sms_defer) { *st = 0; return 0; }
     if (sms_fail) { *st = 502; return -1; }
     *st = 200;
-    v5_buf_puts(o, "{\"schema\":\"v5.sms.send.v1\",\"ok\":true}");
+    lg_buf_puts(o, "{\"schema\":\"v5.sms.send.v1\",\"ok\":true}");
     return 0;
 }
 
-static int fake_sms_delete(struct v5web_app *a, const char *b, size_t l, struct v5_buf *o, int *st)
+static int fake_sms_delete(struct v5web_app *a, const char *b, size_t l, struct lg_buf *o, int *st)
 {
     (void)a;
     snprintf(sms_last_body, sizeof(sms_last_body), "%.*s", (int)l, b ? b : "");
     if (sms_defer) { *st = 0; return 0; }
     *st = 200;
-    v5_buf_puts(o, "{\"schema\":\"v5.sms.delete.v1\",\"ok\":true,\"deleted\":[1]}");
+    lg_buf_puts(o, "{\"schema\":\"v5.sms.delete.v1\",\"ok\":true,\"deleted\":[1]}");
     return 0;
 }
 
@@ -1337,7 +1337,7 @@ static void test_sms_routes(void)
     struct v5web_app app;
     struct v5web_req r;
     struct v5web_result res;
-    struct v5_buf out;
+    struct lg_buf out;
     char sid[V5WEB_SID_HEX + 1], csrf[V5WEB_CSRF_HEX + 1], err[128], head[512];
     char dir[] = "/tmp/v5web-sms-XXXXXX";
     char credpath[256];
@@ -1365,88 +1365,88 @@ static void test_sms_routes(void)
 
     /* GET /api/v1/sms */
     sms_fail = 0; sms_defer = 0;
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/sms HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
-              strstr(v5_buf_cstr(&out), "v5.sms.list.v1") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
+              strstr(lg_buf_cstr(&out), "v5.sms.list.v1") != NULL,
           "sms: GET /api/v1/sms answers 200");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* Unauthenticated -> 401 */
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     parse("GET /api/v1/sms HTTP/1.1\r\nHost: gateway\r\n\r\n", &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "401") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "401") != NULL,
           "sms: unauthenticated GET is 401");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* POST /api/v1/sms/send without CSRF -> 403 */
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "POST /api/v1/sms/send HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\nContent-Length: 2\r\n\r\n", sid);
     v5web_parse_request(head, strlen(head), "{}", 2, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "403") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "403") != NULL,
           "sms: send without CSRF is 403");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* POST /api/v1/sms/send empty body -> 400 */
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "POST /api/v1/sms/send HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\nX-V5-CSRF: %s\r\nContent-Length: 0\r\n\r\n",
              sid, csrf);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "400") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "400") != NULL,
           "sms: send empty body is 400");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* POST /api/v1/sms/send valid -> 200 */
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *jb = "{\"to\":\"10086\",\"text\":\"hi\"}";
         snprintf(head, sizeof(head), "POST /api/v1/sms/send HTTP/1.1\r\nHost: gateway\r\n"
                                      "Cookie: v5s=%s\r\nX-V5-CSRF: %s\r\nContent-Length: %zu\r\n\r\n",
                  sid, csrf, strlen(jb));
         v5web_parse_request(head, strlen(head), jb, strlen(jb), &r);
-        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
+        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
                   strcmp(sms_last_body, jb) == 0,
               "sms: send passes body and answers 200");
     }
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* POST /api/v1/sms/delete valid -> 200 */
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     {
         const char *jb = "{\"indices\":[1]}";
         snprintf(head, sizeof(head), "POST /api/v1/sms/delete HTTP/1.1\r\nHost: gateway\r\n"
                                      "Cookie: v5s=%s\r\nX-V5-CSRF: %s\r\nContent-Length: %zu\r\n\r\n",
                  sid, csrf, strlen(jb));
         v5web_parse_request(head, strlen(head), jb, strlen(jb), &r);
-        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "200") != NULL &&
-                  strstr(v5_buf_cstr(&out), "v5.sms.delete.v1") != NULL,
+        CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
+                  strstr(lg_buf_cstr(&out), "v5.sms.delete.v1") != NULL,
               "sms: delete answers 200");
     }
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 
     /* Deferred answer (ADR-0034) leaves out empty */
     sms_defer = 1;
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/sms HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
     CHECK(v5web_handle(&app, &r, &out, &res) == 0 && out.len == 0,
           "sms: deferred job leaves response empty for loop");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
     sms_defer = 0;
 
     /* Wrong method -> 405 */
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     snprintf(head, sizeof(head), "GET /api/v1/sms/send HTTP/1.1\r\nHost: gateway\r\n"
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
-    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(v5_buf_cstr(&out), "405") != NULL,
+    CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "405") != NULL,
           "sms: GET on /sms/send is 405");
-    v5_buf_free(&out);
+    lg_buf_free(&out);
 }
 
 int main(void)

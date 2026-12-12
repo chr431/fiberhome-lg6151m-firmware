@@ -1,7 +1,7 @@
 /* v5cfg - versioned JSON configuration core. */
 #define _GNU_SOURCE
 #include "v5cfg.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -28,7 +28,7 @@ void v5_cfg_init_doc(struct v5_cfg_doc *doc)
     }
     memset(doc, 0, sizeof(*doc));
     doc->version = V5_CFG_VERSION;
-    doc->data = v5_json_new_obj();
+    doc->data = lg_json_new_obj();
 }
 
 void v5_cfg_free_doc(struct v5_cfg_doc *doc)
@@ -36,7 +36,7 @@ void v5_cfg_free_doc(struct v5_cfg_doc *doc)
     if (doc == NULL) {
         return;
     }
-    v5_json_free(doc->data);
+    lg_json_free(doc->data);
     doc->data = NULL;
 }
 
@@ -79,9 +79,9 @@ static int read_whole(const char *path, char **out)
 int v5_cfg_load(const char *path, struct v5_cfg_doc *doc, char *err, size_t errsz)
 {
     char *body = NULL;
-    struct v5_json *root;
+    struct lg_json *root;
     char jerr[128];
-    const struct v5_json *data;
+    const struct lg_json *data;
     const char *schema;
 
     if (doc == NULL || path == NULL) {
@@ -95,47 +95,47 @@ int v5_cfg_load(const char *path, struct v5_cfg_doc *doc, char *err, size_t errs
         set_err(err, errsz, "cannot read configuration file");
         return -1;
     }
-    root = v5_json_parse(body, jerr, sizeof(jerr));
+    root = lg_json_parse(body, jerr, sizeof(jerr));
     free(body);
-    if (root == NULL || root->type != V5_JSON_OBJ) {
-        v5_json_free(root);
+    if (root == NULL || root->type != LG_JSON_OBJ) {
+        lg_json_free(root);
         set_err(err, errsz, "invalid JSON in configuration file");
         return -1;
     }
-    schema = v5_json_get_str(root, "schema", "");
-    data = v5_json_obj_get(root, "data");
+    schema = lg_json_get_str(root, "schema", "");
+    data = lg_json_obj_get(root, "data");
     if (strcmp(schema, V5_CFG_SCHEMA) == 0) {
-        struct v5_buf b;
-        struct v5_json *copy;
+        struct lg_buf b;
+        struct lg_json *copy;
         char cerr[96];
-        if (data == NULL || data->type != V5_JSON_OBJ) {
-            v5_json_free(root);
+        if (data == NULL || data->type != LG_JSON_OBJ) {
+            lg_json_free(root);
             set_err(err, errsz, "envelope has no data object");
             return -1;
         }
-        v5_buf_init(&b);
-        if (v5_json_serialize(data, &b) != 0) {
-            v5_buf_free(&b);
-            v5_json_free(root);
+        lg_buf_init(&b);
+        if (lg_json_serialize(data, &b) != 0) {
+            lg_buf_free(&b);
+            lg_json_free(root);
             set_err(err, errsz, "cannot copy data object");
             return -1;
         }
-        copy = v5_json_parse(v5_buf_cstr(&b), cerr, sizeof(cerr));
-        v5_buf_free(&b);
-        if (copy == NULL || copy->type != V5_JSON_OBJ) {
-            v5_json_free(copy);
-            v5_json_free(root);
+        copy = lg_json_parse(lg_buf_cstr(&b), cerr, sizeof(cerr));
+        lg_buf_free(&b);
+        if (copy == NULL || copy->type != LG_JSON_OBJ) {
+            lg_json_free(copy);
+            lg_json_free(root);
             set_err(err, errsz, "cannot copy data object");
             return -1;
         }
-        doc->version = (unsigned long long)v5_json_get_int(root, "version", 0);
+        doc->version = (unsigned long long)lg_json_get_int(root, "version", 0);
         {
-            const char *stamp = v5_json_get_str(root, "updated_at", "");
+            const char *stamp = lg_json_get_str(root, "updated_at", "");
             snprintf(doc->updated_at, sizeof(doc->updated_at), "%.31s", stamp);
         }
-        v5_json_free(doc->data);
+        lg_json_free(doc->data);
         doc->data = copy;
-        v5_json_free(root);
+        lg_json_free(root);
         if (doc->version == 0) {
             doc->version = V5_CFG_VERSION; /* migrated legacy envelope */
         }
@@ -143,14 +143,14 @@ int v5_cfg_load(const char *path, struct v5_cfg_doc *doc, char *err, size_t errs
     }
     /* Legacy bare object: it is the data; migrate to the current version. */
     doc->version = 0;
-    v5_json_free(doc->data);
+    lg_json_free(doc->data);
     doc->data = root;
     return 1;
 }
 
 int v5_cfg_save(const char *path, struct v5_cfg_doc *doc, char *err, size_t errsz)
 {
-    struct v5_buf b;
+    struct lg_buf b;
     char dir[512];
     const char *slash;
     int rc;
@@ -168,25 +168,25 @@ int v5_cfg_save(const char *path, struct v5_cfg_doc *doc, char *err, size_t errs
         }
         memcpy(dir, path, n);
         dir[n] = '\0';
-        if (v5_mkdir_p(dir, 0755) != 0) {
+        if (lg_mkdir_p(dir, 0755) != 0) {
             set_err(err, errsz, "cannot create configuration directory");
             return -1;
         }
     }
     (void)v5_cfg_backup(path, NULL, 0);
     doc->version = doc->version == 0 ? V5_CFG_VERSION : doc->version;
-    v5_iso8601(doc->updated_at, sizeof(doc->updated_at));
-    v5_buf_init(&b);
-    if (v5_buf_putf(&b, "{\"schema\":\"%s\",\"version\":%llu,\"updated_at\":\"%s\",\"data\":",
+    lg_iso8601(doc->updated_at, sizeof(doc->updated_at));
+    lg_buf_init(&b);
+    if (lg_buf_putf(&b, "{\"schema\":\"%s\",\"version\":%llu,\"updated_at\":\"%s\",\"data\":",
                     V5_CFG_SCHEMA, doc->version, doc->updated_at) != 0 ||
-        v5_json_serialize(doc->data, &b) != 0 ||
-        v5_buf_puts(&b, "}\n") != 0) {
-        v5_buf_free(&b);
+        lg_json_serialize(doc->data, &b) != 0 ||
+        lg_buf_puts(&b, "}\n") != 0) {
+        lg_buf_free(&b);
         set_err(err, errsz, "cannot serialize configuration");
         return -1;
     }
-    rc = v5_atomic_write_path(path, v5_buf_cstr(&b), b.len);
-    v5_buf_free(&b);
+    rc = lg_atomic_write_path(path, lg_buf_cstr(&b), b.len);
+    lg_buf_free(&b);
     if (rc != 0) {
         set_err(err, errsz, "cannot write configuration atomically");
     }
@@ -279,8 +279,8 @@ int v5_cfg_backup(const char *path, char *err, size_t errsz)
     if (read_whole(path, &body) != 0) {
         return -1;
     }
-    snprintf(dst, sizeof(dst), "%s/%s.bak.%llu", dir, base, v5_now_ms());
-    if (v5_atomic_write_path(dst, body, strlen(body)) != 0) {
+    snprintf(dst, sizeof(dst), "%s/%s.bak.%llu", dir, base, lg_now_ms());
+    if (lg_atomic_write_path(dst, body, strlen(body)) != 0) {
         free(body);
         set_err(err, errsz, "cannot write configuration backup");
         return -1;
@@ -314,7 +314,7 @@ static int preserve_pre_restore(const char *path)
         return -1;
     }
     snprintf(keep, sizeof(keep), "%.400s/%.300s.pre-restore", dir, base);
-    rc = v5_atomic_write_path(keep, body, strlen(body));
+    rc = lg_atomic_write_path(keep, body, strlen(body));
     free(body);
     return rc;
 }
@@ -335,21 +335,21 @@ int v5_cfg_restore(const char *path, char *err, size_t errsz)
     for (int i = count - 1; i >= 0; i--) {
         char candidate[800];
         char *body = NULL;
-        struct v5_json *root;
+        struct lg_json *root;
         char jerr[96];
 
         snprintf(candidate, sizeof(candidate), "%.400s/%.300s", dir, names[i]);
         if (read_whole(candidate, &body) != 0) {
             continue;
         }
-        root = v5_json_parse(body, jerr, sizeof(jerr));
+        root = lg_json_parse(body, jerr, sizeof(jerr));
         if (root == NULL) {
             free(body);
             continue;
         }
-        v5_json_free(root);
+        lg_json_free(root);
         (void)preserve_pre_restore(path);
-        if (v5_atomic_write_path(path, body, strlen(body)) != 0) {
+        if (lg_atomic_write_path(path, body, strlen(body)) != 0) {
             free(body);
             set_err(err, errsz, "restore: cannot write the restored file");
             return -1;
@@ -361,7 +361,7 @@ int v5_cfg_restore(const char *path, char *err, size_t errsz)
     return -1;
 }
 
-const struct v5_json *v5_cfg_get_node(const struct v5_cfg_doc *doc, const char *dotted)
+const struct lg_json *v5_cfg_get_node(const struct v5_cfg_doc *doc, const char *dotted)
 {
     if (doc == NULL || doc->data == NULL || dotted == NULL) {
         return NULL;
@@ -369,7 +369,7 @@ const struct v5_json *v5_cfg_get_node(const struct v5_cfg_doc *doc, const char *
     if (dotted[0] == '\0') {
         return doc->data;
     }
-    return v5_json_obj_get_path(doc->data, dotted);
+    return lg_json_obj_get_path(doc->data, dotted);
 }
 
 static int split_path(const char *dotted, char seg[][96], int max, int *count)
@@ -396,7 +396,7 @@ int v5_cfg_delete(struct v5_cfg_doc *doc, const char *dotted, char *err, size_t 
 {
     char seg[CFG_MAX_SEGMENTS][96];
     int n = 0;
-    struct v5_json *cur;
+    struct lg_json *cur;
 
     if (doc == NULL || doc->data == NULL || dotted == NULL ||
         split_path(dotted, seg, CFG_MAX_SEGMENTS, &n) != 0) {
@@ -405,30 +405,30 @@ int v5_cfg_delete(struct v5_cfg_doc *doc, const char *dotted, char *err, size_t 
     }
     cur = doc->data;
     for (int i = 0; i < n - 1; i++) {
-        const struct v5_json *child = v5_json_obj_get(cur, seg[i]);
-        if (child == NULL || child->type != V5_JSON_OBJ) {
+        const struct lg_json *child = lg_json_obj_get(cur, seg[i]);
+        if (child == NULL || child->type != LG_JSON_OBJ) {
             set_err(err, errsz, "configuration key does not exist");
             return -1;
         }
-        cur = (struct v5_json *)child;
+        cur = (struct lg_json *)child;
     }
-    if (v5_json_obj_del(cur, seg[n - 1]) != 0) {
+    if (lg_json_obj_del(cur, seg[n - 1]) != 0) {
         set_err(err, errsz, "configuration key does not exist");
         return -1;
     }
     return 0;
 }
 
-static struct v5_json *json_from_text(const char *value)
+static struct lg_json *json_from_text(const char *value)
 {
-    struct v5_json *parsed;
+    struct lg_json *parsed;
     char err[64];
 
-    parsed = v5_json_parse(value, err, sizeof(err));
+    parsed = lg_json_parse(value, err, sizeof(err));
     if (parsed != NULL) {
         return parsed;
     }
-    return v5_json_new_str(value);
+    return lg_json_new_str(value);
 }
 
 int v5_cfg_set_text(struct v5_cfg_doc *doc, const char *dotted, const char *value,
@@ -436,7 +436,7 @@ int v5_cfg_set_text(struct v5_cfg_doc *doc, const char *dotted, const char *valu
 {
     char seg[CFG_MAX_SEGMENTS][96];
     int n = 0;
-    struct v5_json *cur;
+    struct lg_json *cur;
 
     if (doc == NULL || doc->data == NULL || dotted == NULL || value == NULL ||
         split_path(dotted, seg, CFG_MAX_SEGMENTS, &n) != 0) {
@@ -445,26 +445,26 @@ int v5_cfg_set_text(struct v5_cfg_doc *doc, const char *dotted, const char *valu
     }
     cur = doc->data;
     for (int i = 0; i < n - 1; i++) {
-        const struct v5_json *child = v5_json_obj_get(cur, seg[i]);
-        if (child == NULL || child->type != V5_JSON_OBJ) {
-            struct v5_json *created = v5_json_new_obj();
-            if (created == NULL || v5_json_obj_set(cur, seg[i], created) != 0) {
-                v5_json_free(created);
+        const struct lg_json *child = lg_json_obj_get(cur, seg[i]);
+        if (child == NULL || child->type != LG_JSON_OBJ) {
+            struct lg_json *created = lg_json_new_obj();
+            if (created == NULL || lg_json_obj_set(cur, seg[i], created) != 0) {
+                lg_json_free(created);
                 set_err(err, errsz, "cannot create configuration object");
                 return -1;
             }
             child = created;
         }
-        cur = (struct v5_json *)child;
+        cur = (struct lg_json *)child;
     }
     {
-        struct v5_json *node = json_from_text(value);
+        struct lg_json *node = json_from_text(value);
         if (node == NULL) {
             set_err(err, errsz, "cannot encode configuration value");
             return -1;
         }
-        if (v5_json_obj_set(cur, seg[n - 1], node) != 0) {
-            v5_json_free(node);
+        if (lg_json_obj_set(cur, seg[n - 1], node) != 0) {
+            lg_json_free(node);
             set_err(err, errsz, "cannot store configuration value");
             return -1;
         }
@@ -474,7 +474,7 @@ int v5_cfg_set_text(struct v5_cfg_doc *doc, const char *dotted, const char *valu
 
 int v5_cfg_validate(const struct v5_cfg_doc *doc, char *err, size_t errsz)
 {
-    if (doc == NULL || doc->data == NULL || doc->data->type != V5_JSON_OBJ) {
+    if (doc == NULL || doc->data == NULL || doc->data->type != LG_JSON_OBJ) {
         set_err(err, errsz, "configuration data is not an object");
         return -1;
     }

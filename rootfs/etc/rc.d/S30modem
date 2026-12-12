@@ -1,7 +1,7 @@
 #!/bin/sh
 # S30modem - start the 5G data path.
 #
-# Ownership: /usr/sbin/v5modem-up.sh owns the modem bring-up since
+# Ownership: /usr/sbin/lg6151m-modem-up.sh owns the modem bring-up since
 # 2026-11-12: it starts the CCCI bootstrap daemons, waits for md1:4, dials
 # over MIPC with v5modemd and configures the bearer. It mounts no vendor
 # rootfs and runs no vendor client.
@@ -20,9 +20,9 @@ log() { printf '%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo -)" "$*" >> "$
 # (2026-11-16). Derive it, and name the two outcomes apart.
 MODEM_WAIT=${V5_MODEM_WAIT:-120}
 MODEM_TIMEOUT=${V5_MODEM_TIMEOUT:-$((MODEM_WAIT + 60))}
-if [ -x /usr/sbin/v5modem-up.sh ]; then
-    log "modem: running /usr/sbin/v5modem-up.sh (budget ${MODEM_TIMEOUT}s, window ${MODEM_WAIT}s)"
-    timeout "$MODEM_TIMEOUT" /usr/sbin/v5modem-up.sh >>"$LOG" 2>&1
+if [ -x /usr/sbin/lg6151m-modem-up.sh ]; then
+    log "modem: running /usr/sbin/lg6151m-modem-up.sh (budget ${MODEM_TIMEOUT}s, window ${MODEM_WAIT}s)"
+    timeout "$MODEM_TIMEOUT" /usr/sbin/lg6151m-modem-up.sh >>"$LOG" 2>&1
     rc=$?
     [ "$rc" -eq 0 ] || log "modem: bring-up exited $rc$([ "$rc" -eq 124 ] && echo ' (budget)')"
 elif [ -f /data/v5/etc/modem.up ] && [ -x /data/v5/etc/modem.up ]; then

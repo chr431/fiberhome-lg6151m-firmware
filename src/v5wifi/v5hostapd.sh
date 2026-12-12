@@ -11,7 +11,7 @@
 # replay its exact argv and a kill is forwarded to the hostapd child.
 #
 # stdout is the record stream; diagnostics from this wrapper go to the caller's
-# log (the boot log / wifi-apply log). The line limit is v5_log_line's 800-byte
+# log (the boot log / wifi-apply log). The line limit is lg_log_line's 800-byte
 # cap; hostapd lines are far shorter.
 set -u
 

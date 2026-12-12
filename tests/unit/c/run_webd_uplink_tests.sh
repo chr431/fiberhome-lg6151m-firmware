@@ -41,8 +41,8 @@ WEBD_SOURCES=$(cd "$ROOT" && python3 -c 'import sys; sys.path.insert(0, "tests/u
     "$ROOT/src/v5uplink/uplinkplan.c" "$ROOT/src/v5uplink/pluginproto.c" \
     "$ROOT/src/v5uplink/pluginseccomp.c" "$ROOT/src/v5uplink/pluginsandbox.c" \
     "$ROOT/src/v5uplink/pluginmanifest.c" "$ROOT/src/v5uplink/pluginredact.c" \
-    "$ROOT/src/v5uplink/pluginbroker.c" "$ROOT/src/common/v5codec.c" \
-    "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/v5util.c" "$ROOT/src/common/v5ipc.c" \
-    "$ROOT/src/common/v5json.c" $SSL_CFLAGS $SSL_LIBS -o "$OUT/v5uplink-uplink" &
+    "$ROOT/src/v5uplink/pluginbroker.c" "$ROOT/src/common/lg_codec.c" \
+    "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/lg_util.c" "$ROOT/src/common/lg_ipc.c" \
+    "$ROOT/src/common/lg_json.c" $SSL_CFLAGS $SSL_LIBS -o "$OUT/v5uplink-uplink" &
 wait
 python3 "$ROOT/tests/unit/webd_uplink_test.py" "$OUT/v5webd-uplink" "$OUT/v5uplink-uplink"

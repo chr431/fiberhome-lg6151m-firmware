@@ -42,11 +42,11 @@ mkdir -p "$BIN"
     "$ROOT/src/v5uplink/uplinkplan.c" "$ROOT/src/v5uplink/pluginproto.c" \
     "$ROOT/src/v5uplink/pluginseccomp.c" "$ROOT/src/v5uplink/pluginsandbox.c" "$ROOT/src/v5uplink/pluginmanifest.c" \
     "$ROOT/src/v5uplink/pluginredact.c" "$ROOT/src/v5uplink/pluginbroker.c" \
-    "$ROOT/src/common/v5codec.c" \
-    "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/v5util.c" \
-    "$ROOT/src/common/v5ipc.c" "$ROOT/src/common/v5json.c" \
+    "$ROOT/src/common/lg_codec.c" \
+    "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/lg_util.c" \
+    "$ROOT/src/common/lg_ipc.c" "$ROOT/src/common/lg_json.c" \
     $SSL_CFLAGS $SSL_LIBS -o "$BIN/v5uplink-host"
-"$CC" $CFLAGS -static $INC "$ROOT/tests/unit/c/plugin_plan_host.c"     "$ROOT/src/v5uplink/pluginproto.c" "$ROOT/src/v5uplink/pluginseccomp.c"     "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/v5util.c" -o "$BIN/plugin-plan-host"
+"$CC" $CFLAGS -static $INC "$ROOT/tests/unit/c/plugin_plan_host.c"     "$ROOT/src/v5uplink/pluginproto.c" "$ROOT/src/v5uplink/pluginseccomp.c"     "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/lg_util.c" -o "$BIN/plugin-plan-host"
 TOOL="$BIN/v5uplink-host"
 # The supervisor waits for the state bus before its first look, to carry
 # the boot verdict: a venue with a bus that answers gives it that look at

@@ -10,40 +10,40 @@
 
 #include <stddef.h>
 
-#include "v5json.h"
+#include "lg_json.h"
 
 struct fw_verdict fw_judge(const char *status_json)
 {
     struct fw_verdict v = {FW_UNJUDGED, "unjudged"};
-    struct v5_json *doc;
-    const struct v5_json *converged;
+    struct lg_json *doc;
+    const struct lg_json *converged;
     const char *error;
     char err[128] = "";
 
     if (status_json == NULL) {
         return v;
     }
-    doc = v5_json_parse(status_json, err, sizeof(err));
-    if (doc == NULL || doc->type != V5_JSON_OBJ) {
-        v5_json_free(doc);
+    doc = lg_json_parse(status_json, err, sizeof(err));
+    if (doc == NULL || doc->type != LG_JSON_OBJ) {
+        lg_json_free(doc);
         return v;
     }
 
-    error = v5_json_get_str(doc, "error", "");
+    error = lg_json_get_str(doc, "error", "");
     /* Order matters: an absent nft binary is a different failure from an
      * absent table, and neither is drift. The log says which. */
-    if (!v5_json_get_bool(doc, "nft_present", 0)) {
+    if (!lg_json_get_bool(doc, "nft_present", 0)) {
         v.state = FW_NO_NFT;
         v.code = "no-nft";
     } else if (error != NULL && error[0] != '\0') {
         v.state = FW_ERROR;
         v.code = "error";
-    } else if (!v5_json_get_bool(doc, "table_present", 0)) {
+    } else if (!lg_json_get_bool(doc, "table_present", 0)) {
         v.state = FW_MISSING;
         v.code = "missing";
     } else {
-        converged = v5_json_obj_get_path(doc, "diff.converged");
-        if (converged == NULL || converged->type != V5_JSON_BOOL) {
+        converged = lg_json_obj_get_path(doc, "diff.converged");
+        if (converged == NULL || converged->type != LG_JSON_BOOL) {
             /* status without --config: nothing compares the set to the model. */
             v.state = FW_NO_FIELD;
             v.code = "no-field";
@@ -55,7 +55,7 @@ struct fw_verdict fw_judge(const char *status_json)
             v.code = "drift";
         }
     }
-    v5_json_free(doc);
+    lg_json_free(doc);
     return v;
 }
 

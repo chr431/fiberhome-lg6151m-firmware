@@ -14,7 +14,7 @@ mkdir -p "$OUT"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/v5fw/fw_core.c" -o "$OUT/fw_core.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5json.c" -o "$OUT/v5json_fw.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_json.c" -o "$OUT/v5json_fw.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC "$ROOT/tests/unit/c/test_v5fw.c" "$OUT/fw_core.o" \
     "$OUT/v5json_fw.o" -o "$OUT/test_v5fw"
@@ -23,9 +23,9 @@ mkdir -p "$OUT"
 # judgement and the exit code are proved on the host, not first on a device.
 # (The verdicts themselves are test_v5fw's business; this proves plumbing.)
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5ipc.c" -o "$OUT/v5ipc_fw.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_ipc.c" -o "$OUT/v5ipc_fw.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5util.c" -o "$OUT/v5util_fw.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_util.c" -o "$OUT/v5util_fw.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/v5fw/v5fw.c" -o "$OUT/v5fw_main.o"
 # shellcheck disable=SC2086

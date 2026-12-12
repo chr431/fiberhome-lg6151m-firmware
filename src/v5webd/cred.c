@@ -84,16 +84,16 @@ static void hex_from(const unsigned char *in, size_t len, char *out)
 
 /* The record carries must_change as 0/1 (the shape the reference documents),
  * but a hand-edited file may hold true/false: accept both, fail closed. */
-static int json_flag(const struct v5_json *obj, const char *key, int dflt)
+static int json_flag(const struct lg_json *obj, const char *key, int dflt)
 {
-    const struct v5_json *v = v5_json_obj_get(obj, key);
+    const struct lg_json *v = lg_json_obj_get(obj, key);
     if (v == NULL) {
         return dflt;
     }
-    if (v->type == V5_JSON_BOOL) {
+    if (v->type == LG_JSON_BOOL) {
         return v->boolean ? 1 : 0;
     }
-    if (v->type == V5_JSON_NUM) {
+    if (v->type == LG_JSON_NUM) {
         return v->num != 0.0 ? 1 : 0;
     }
     return dflt;
@@ -101,7 +101,7 @@ static int json_flag(const struct v5_json *obj, const char *key, int dflt)
 
 int v5cred_parse(const char *text, size_t len, struct v5cred *c, char *err, size_t errsz)
 {
-    struct v5_json *root;
+    struct lg_json *root;
     const char *schema;
     const char *user;
     const char *algo;
@@ -115,75 +115,75 @@ int v5cred_parse(const char *text, size_t len, struct v5cred *c, char *err, size
         snprintf(err, errsz, "credential file is not a bounded document");
         return -1;
     }
-    root = v5_json_parse(text, perr, sizeof(perr));
-    if (root == NULL || root->type != V5_JSON_OBJ) {
-        v5_json_free(root);
+    root = lg_json_parse(text, perr, sizeof(perr));
+    if (root == NULL || root->type != LG_JSON_OBJ) {
+        lg_json_free(root);
         snprintf(err, errsz, "credential is not a JSON object: %s", perr);
         return -1;
     }
-    schema = v5_json_get_str(root, "schema", "");
-    user = v5_json_get_str(root, "user", "");
-    algo = v5_json_get_str(root, "algo", "");
-    salt = v5_json_get_str(root, "salt", "");
-    hash = v5_json_get_str(root, "hash", "");
-    iters = v5_json_get_int(root, "iterations", 0);
+    schema = lg_json_get_str(root, "schema", "");
+    user = lg_json_get_str(root, "user", "");
+    algo = lg_json_get_str(root, "algo", "");
+    salt = lg_json_get_str(root, "salt", "");
+    hash = lg_json_get_str(root, "hash", "");
+    iters = lg_json_get_int(root, "iterations", 0);
     /* must_change and changed_ms are read before the root is freed below. */
     c->must_change = json_flag(root, "must_change", 1);
-    c->changed_ms = (unsigned long long)v5_json_get_int(root, "changed_ms", 0);
+    c->changed_ms = (unsigned long long)lg_json_get_int(root, "changed_ms", 0);
     if (strcmp(schema, V5CRED_SCHEMA) != 0) {
         snprintf(err, errsz, "schema is not %s", V5CRED_SCHEMA);
-        v5_json_free(root);
+        lg_json_free(root);
         return -1;
     }
     if (strcmp(user, V5CRED_USER) != 0) {
         snprintf(err, errsz, "user is not %s", V5CRED_USER);
-        v5_json_free(root);
+        lg_json_free(root);
         return -1;
     }
     if (strcmp(algo, V5CRED_ALGO) != 0) {
         snprintf(err, errsz, "algo is not %s", V5CRED_ALGO);
-        v5_json_free(root);
+        lg_json_free(root);
         return -1;
     }
     if (iters < 1000 || iters > V5CRED_ITERS_MAX) {
         snprintf(err, errsz, "iterations %lld outside 1000..%d", iters, V5CRED_ITERS_MAX);
-        v5_json_free(root);
+        lg_json_free(root);
         return -1;
     }
     if (strlen(salt) != V5CRED_SALT_HEX || hex_to(salt, c->salt, V5CRED_SALT_BYTES) != 0) {
         snprintf(err, errsz, "salt must be %d hex characters", V5CRED_SALT_HEX);
-        v5_json_free(root);
+        lg_json_free(root);
         return -1;
     }
     if (strlen(hash) != V5CRED_HASH_HEX || hex_to(hash, c->hash, V5CRED_HASH_BYTES) != 0) {
         snprintf(err, errsz, "hash must be %d hex characters", V5CRED_HASH_HEX);
-        v5_json_free(root);
+        lg_json_free(root);
         return -1;
     }
     c->iterations = (unsigned long)iters;
-    v5_json_free(root);
+    lg_json_free(root);
     return 0;
 }
 
-int v5cred_format(const struct v5cred *c, struct v5_buf *out)
+int v5cred_format(const struct v5cred *c, struct lg_buf *out)
 {
     char salt[V5CRED_SALT_HEX + 1];
     char hash[V5CRED_HASH_HEX + 1];
 
     hex_from(c->salt, V5CRED_SALT_BYTES, salt);
     hex_from(c->hash, V5CRED_HASH_BYTES, hash);
-    v5_buf_puts(out, "{\"schema\":\"" V5CRED_SCHEMA "\",\"user\":\"" V5CRED_USER
+    lg_buf_puts(out, "{\"schema\":\"" V5CRED_SCHEMA "\",\"user\":\"" V5CRED_USER
                      "\",\"algo\":\"" V5CRED_ALGO "\",\"iterations\":");
-    v5_buf_put_json_int(out, (long long)c->iterations);
-    v5_buf_puts(out, ",\"salt\":");
-    v5_buf_put_json_string(out, salt);
-    v5_buf_puts(out, ",\"hash\":");
-    v5_buf_put_json_string(out, hash);
-    v5_buf_puts(out, ",\"must_change\":");
-    v5_buf_put_json_int(out, c->must_change ? 1 : 0);
-    v5_buf_puts(out, ",\"changed_ms\":");
-    v5_buf_put_json_int(out, (long long)c->changed_ms);
-    v5_buf_puts(out, "}\n");
+    lg_buf_put_json_int(out, (long long)c->iterations);
+    lg_buf_puts(out, ",\"salt\":");
+    lg_buf_put_json_string(out, salt);
+    lg_buf_puts(out, ",\"hash\":");
+    lg_buf_put_json_string(out, hash);
+    lg_buf_puts(out, ",\"must_change\":");
+    lg_buf_put_json_int(out, c->must_change ? 1 : 0);
+    lg_buf_puts(out, ",\"changed_ms\":");
+    lg_buf_put_json_int(out, (long long)c->changed_ms);
+    lg_buf_puts(out, "}\n");
     return out->failed ? -1 : 0;
 }
 

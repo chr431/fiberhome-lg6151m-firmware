@@ -25,11 +25,11 @@
 #define _GNU_SOURCE
 #include "v5health.h"
 #include "snapshot.h"
-#include "v5ipc.h"
-#include "v5manifest.h"
-#include "v5proc.h"
-#include "v5util.h"
-#include "v5json.h"
+#include "lg_ipc.h"
+#include "lg_manifest.h"
+#include "lg_proc.h"
+#include "lg_util.h"
+#include "lg_json.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -177,7 +177,7 @@ struct ctx {
     unsigned long long next_due[V5_HEALTH_MAX_CHECKS];
     /* the state snapshot: the bus as a file, re-parsed only when the plane's
      * live generation moves (ADR-0033) */
-    struct v5_json *state_root;
+    struct lg_json *state_root;
     int snapshot_valid;
     unsigned long long state_generation;
     char state_boot_id[40];
@@ -187,14 +187,14 @@ struct ctx {
     unsigned long long snapshot_parses;
     unsigned long long roster_scans;
     /* one /proc walk for every process row, and the manifests it judges */
-    struct v5_proc_roster roster;
-    struct v5_manifest man;
+    struct lg_proc_roster roster;
+    struct lg_manifest man;
     unsigned long long man_ms;
     unsigned long long roster_ms;
     int roster_valid;
     /* identity and misc */
     char boot_short[16];
-    struct v5_buf last_written;
+    struct lg_buf last_written;
     unsigned long long last_write_ms;
     unsigned long long last_publish_ms;
     unsigned long long next_retention_ms;
@@ -229,7 +229,7 @@ static unsigned long long uptime_ms(void)
     char buf[64];
     double up = 0.0;
 
-    if (v5_read_file("/proc/uptime", buf, sizeof(buf), NULL) != 0) {
+    if (lg_read_file("/proc/uptime", buf, sizeof(buf), NULL) != 0) {
         return 0;
     }
     if (sscanf(buf, "%lf", &up) != 1) {
@@ -245,7 +245,7 @@ static void read_boot_id(struct ctx *c)
 
     if (c->snapshot_valid && c->state_boot_id[0] != '\0') {
         src = c->state_boot_id;
-    } else if (v5_read_file("/proc/sys/kernel/random/boot_id", buf, sizeof(buf), NULL) == 0) {
+    } else if (lg_read_file("/proc/sys/kernel/random/boot_id", buf, sizeof(buf), NULL) == 0) {
         src = buf;
     }
     c->boot_short[0] = '\0';
@@ -317,10 +317,10 @@ static long long ledger_append(struct ctx *c, const struct v5_health_row_input *
         return -1;
     }
     if (ledger_size(c->opt.incident_file) == 0) {
-        (void)v5_write_all(fd, header, sizeof(header) - 1);
+        (void)lg_write_all(fd, header, sizeof(header) - 1);
     }
     offset = (long long)ledger_size(c->opt.incident_file);
-    if (v5_write_all(fd, line, (size_t)len) != 0) {
+    if (lg_write_all(fd, line, (size_t)len) != 0) {
         offset = -1;
     } else if (line_out != NULL && (size_t)len < line_outsz) {
         memcpy(line_out, line, (size_t)len);
@@ -353,7 +353,7 @@ static int ledger_bump_repeat(struct ctx *c, struct check_rt *rt)
     if (body == NULL) {
         return -1;
     }
-    if (v5_read_file(c->opt.incident_file, body, LEDGER_READ_CAP, &len) != 0 ||
+    if (lg_read_file(c->opt.incident_file, body, LEDGER_READ_CAP, &len) != 0 ||
         len <= rt->last_row_offset + rt->last_line_len + 1) {
         free(body);
         return -1;
@@ -371,9 +371,9 @@ static int ledger_bump_repeat(struct ctx *c, struct check_rt *rt)
         free(body);
         return -1;
     }
-    ok = v5_write_all(fd, body, (size_t)rt->last_row_offset) == 0;
-    ok = ok && v5_write_all(fd, new_line, (size_t)new_len) == 0;
-    ok = ok && v5_write_all(fd, body + rt->last_row_offset + rt->last_line_len + 1,
+    ok = lg_write_all(fd, body, (size_t)rt->last_row_offset) == 0;
+    ok = ok && lg_write_all(fd, new_line, (size_t)new_len) == 0;
+    ok = ok && lg_write_all(fd, body + rt->last_row_offset + rt->last_line_len + 1,
                             len - rt->last_row_offset - rt->last_line_len - 1) == 0;
     (void)close(fd);
     if (!ok || rename(tmp, c->opt.incident_file) != 0) {
@@ -406,13 +406,13 @@ static void snapshot_refresh(struct ctx *c)
     char path[512];
     char *body;
     char err[96];
-    struct v5_json *root;
-    unsigned long long now = v5_mono_ms();
+    struct lg_json *root;
+    unsigned long long now = lg_mono_ms();
     unsigned long long gen = 0;
     char reply[64];
     int alive = 0;
 
-    if (v5_request(c->opt.state_socket, "DUMP", reply, sizeof(reply),
+    if (lg_request(c->opt.state_socket, "DUMP", reply, sizeof(reply),
                    STATE_QUERY_TIMEOUT_MS) == 0 &&
         sscanf(reply, "OK %llu", &gen) == 1) {
         c->state_alive = 1;
@@ -431,24 +431,24 @@ static void snapshot_refresh(struct ctx *c)
     }
     c->snapshot_valid = 0;
     if (c->state_root != NULL) {
-        v5_json_free(c->state_root);
+        lg_json_free(c->state_root);
         c->state_root = NULL;
     }
-    if (v5_path_join(path, sizeof(path), c->opt.state_dir, "state.json") != 0) {
+    if (lg_path_join(path, sizeof(path), c->opt.state_dir, "state.json") != 0) {
         return;
     }
     body = malloc(STATE_READ_CAP);
     if (body == NULL) {
         return;
     }
-    if (v5_read_file(path, body, STATE_READ_CAP, NULL) != 0) {
+    if (lg_read_file(path, body, STATE_READ_CAP, NULL) != 0) {
         free(body);
         return;
     }
-    root = v5_json_parse(body, err, sizeof(err));
+    root = lg_json_parse(body, err, sizeof(err));
     free(body);
-    if (root == NULL || root->type != V5_JSON_OBJ) {
-        v5_json_free(root);
+    if (root == NULL || root->type != LG_JSON_OBJ) {
+        lg_json_free(root);
         return;
     }
     c->state_root = root;
@@ -457,25 +457,25 @@ static void snapshot_refresh(struct ctx *c)
     /* The cache adopts the generation embedded in the file: if a debounced
      * publish is still in flight the live counter stays ahead, and the next
      * tick re-reads - the gate converges instead of skipping. */
-    c->state_generation = (unsigned long long)v5_json_get_int(root, "generation", 0);
+    c->state_generation = (unsigned long long)lg_json_get_int(root, "generation", 0);
     {
-        const char *bid = v5_json_get_str(root, "boot_id", "");
+        const char *bid = lg_json_get_str(root, "boot_id", "");
         snprintf(c->state_boot_id, sizeof(c->state_boot_id), "%s", bid != NULL ? bid : "");
     }
 }
 
 static const char *snapshot_fact(const struct ctx *c, const char *key)
 {
-    const struct v5_json *facts;
+    const struct lg_json *facts;
 
     if (!c->snapshot_valid || c->state_root == NULL) {
         return NULL;
     }
-    facts = v5_json_obj_get(c->state_root, "facts");
-    if (facts == NULL || facts->type != V5_JSON_OBJ) {
+    facts = lg_json_obj_get(c->state_root, "facts");
+    if (facts == NULL || facts->type != LG_JSON_OBJ) {
         return NULL;
     }
-    return v5_json_str(v5_json_obj_get(facts, key));
+    return lg_json_str(lg_json_obj_get(facts, key));
 }
 
 /* Freshness is the plane answering, not the file's birth time: a state that
@@ -483,7 +483,7 @@ static const char *snapshot_fact(const struct ctx *c, const char *key)
  * bounds - the time since the last successful DUMP answer. */
 static unsigned long long snapshot_age_ms(const struct ctx *c)
 {
-    unsigned long long now = v5_mono_ms();
+    unsigned long long now = lg_mono_ms();
 
     if (!c->state_alive || c->state_alive_ms == 0 || now < c->state_alive_ms) {
         return STATE_UNANSWERED_MS;
@@ -519,7 +519,7 @@ static int roster_row_due(const struct ctx *c, unsigned long long now)
 
 static void roster_refresh(struct ctx *c)
 {
-    unsigned long long now = v5_mono_ms();
+    unsigned long long now = lg_mono_ms();
     char err[96];
     int need_manifest = 0;
 
@@ -534,7 +534,7 @@ static void roster_refresh(struct ctx *c)
     if (c->roster_valid && !roster_row_due(c, now)) {
         return;
     }
-    v5_proc_roster_init(&c->roster);
+    lg_proc_roster_init(&c->roster);
     for (size_t i = 0; i < c->table.count; i++) {
         if (c->rt[i].kind == OB_PROC) {
             need_manifest = 1;
@@ -542,8 +542,8 @@ static void roster_refresh(struct ctx *c)
         }
     }
     if (need_manifest && (c->man_ms == 0 || now - c->man_ms >= MANIFEST_MAX_AGE_MS)) {
-        v5_manifest_init(&c->man);
-        if (v5_manifest_load_dir(c->opt.services_dir, &c->man, err, sizeof(err)) != 0 &&
+        lg_manifest_init(&c->man);
+        if (lg_manifest_load_dir(c->opt.services_dir, &c->man, err, sizeof(err)) != 0 &&
             c->man.count == 0 && c->opt.verbose) {
             fprintf(stderr, "v5health: manifests %s: %s\n", c->opt.services_dir, err);
         }
@@ -551,25 +551,25 @@ static void roster_refresh(struct ctx *c)
     }
     for (size_t i = 0; i < c->table.count; i++) {
         struct check_rt *rt = &c->rt[i];
-        struct v5_cmdline want;
-        const struct v5_service_spec *spec;
+        struct lg_cmdline want;
+        const struct lg_service_spec *spec;
 
         rt->proc_slot = -1;
         if (rt->kind == OB_PROC) {
-            spec = v5_manifest_find(&c->man, rt->ob_arg1);
+            spec = lg_manifest_find(&c->man, rt->ob_arg1);
             if (spec == NULL || spec->exec[0] == '\0') {
                 continue;
             }
-            v5_service_cmdline(spec, &want);
-            rt->proc_slot = v5_proc_roster_add(&c->roster, &want, V5_PROC_MATCH_EXACT);
+            lg_service_cmdline(spec, &want);
+            rt->proc_slot = lg_proc_roster_add(&c->roster, &want, LG_PROC_MATCH_EXACT);
         } else if (rt->kind == OB_ARGV0) {
             memset(&want, 0, sizeof(want));
             snprintf(want.argv[0], sizeof(want.argv[0]), "%s", rt->ob_arg1);
             want.argc = 1;
-            rt->proc_slot = v5_proc_roster_add(&c->roster, &want, V5_PROC_MATCH_ARGV0);
+            rt->proc_slot = lg_proc_roster_add(&c->roster, &want, LG_PROC_MATCH_ARGV0);
         }
     }
-    if (v5_proc_roster_scan(&c->roster, err, sizeof(err)) == 0) {
+    if (lg_proc_roster_scan(&c->roster, err, sizeof(err)) == 0) {
         c->roster_ms = now;
         c->roster_valid = 1;
         c->roster_scans++;
@@ -612,13 +612,13 @@ static enum v5_health_value observe(struct ctx *c, size_t i, unsigned long long 
             snprintf(detail, sizeof(detail), "roster unreadable");
             break;
         }
-        n = v5_proc_roster_count(&c->roster, rt->proc_slot);
+        n = lg_proc_roster_count(&c->roster, rt->proc_slot);
         v = v5_health_judge_proc(n, row->expect);
         /* matches counts instances. A worker an instance forked carries the
          * same argv, so it is named when there is one, and never counted
-         * (v5proc.h, v5_proc_classify): "matches=3" for one dnsmasq with two
+         * (lg_proc.h, lg_proc_classify): "matches=3" for one dnsmasq with two
          * TCP queries in flight was the 2026-11-25 false down. */
-        workers = v5_proc_roster_workers(&c->roster, rt->proc_slot);
+        workers = lg_proc_roster_workers(&c->roster, rt->proc_slot);
         if (workers > 0) {
             snprintf(detail, sizeof(detail), "%s %.40s matches=%d workers=%d",
                      rt->kind == OB_PROC ? "unit" : "argv0", rt->ob_arg1, n, workers);
@@ -662,8 +662,8 @@ static enum v5_health_value observe(struct ctx *c, size_t i, unsigned long long 
          * marker between a clock read and this stat() carries an mtime newer
          * than that read, and the look could not place it (v5health.h,
          * measured on the box 2026-11-23). */
-        seen_ms = v5_mono_ms();
-        wall_off_ms = (long long)v5_now_ms() - (long long)seen_ms;
+        seen_ms = lg_mono_ms();
+        wall_off_ms = (long long)lg_now_ms() - (long long)seen_ms;
         if (!v5_health_age_of(&rt->age, mtime_ms, seen_ms, wall_off_ms, &age)) {
             v = V5_HV_UNKNOWN;
             snprintf(detail, sizeof(detail), "age %s: stamped by a clock this plane never saw",
@@ -761,14 +761,14 @@ static enum v5_health_value observe(struct ctx *c, size_t i, unsigned long long 
             v = V5_HV_UNKNOWN;
             snprintf(detail, sizeof(detail), "state.json unreadable");
         } else {
-            long long rejected = v5_json_get_int(c->state_root, rt->ob_arg1, -1);
+            long long rejected = lg_json_get_int(c->state_root, rt->ob_arg1, -1);
 
             if (rejected < 0) {
                 v = V5_HV_UNKNOWN;
                 snprintf(detail, sizeof(detail), "stats.%s absent", rt->ob_arg1);
             } else {
                 char value[32];
-                const char *err = v5_json_get_str(c->state_root, "error", "");
+                const char *err = lg_json_get_str(c->state_root, "error", "");
 
                 rt->observed_num = (unsigned long long)rejected;
                 snprintf(value, sizeof(value), "%lld", rejected);
@@ -801,7 +801,7 @@ static int state_set(struct ctx *c, const char *key, const char *value)
 
     keys[0] = key;
     values[0] = value;
-    return v5_state_push_many(c->opt.state_socket, keys, values, 1, 300);
+    return lg_state_push_many(c->opt.state_socket, keys, values, 1, 300);
 }
 
 static int state_del(struct ctx *c, const char *key)
@@ -810,7 +810,7 @@ static int state_del(struct ctx *c, const char *key)
     char reply[64];
 
     snprintf(cmd, sizeof(cmd), "DEL %s", key);
-    if (v5_request(c->opt.state_socket, cmd, reply, sizeof(reply), 300) != 0 ||
+    if (lg_request(c->opt.state_socket, cmd, reply, sizeof(reply), 300) != 0 ||
         strncmp(reply, "OK", 2) != 0) {
         return -1;
     }
@@ -821,7 +821,7 @@ static void fire_verb(struct ctx *c, size_t i, int render_only)
 {
     struct check_rt *rt = &c->rt[i];
     const struct v5_health_check *row = &c->table.rows[i];
-    unsigned long long now = v5_mono_ms();
+    unsigned long long now = lg_mono_ms();
     struct v5_health_row_input in;
 
     if (strncmp(row->verb, "restart:", 8) == 0 && !render_only) {
@@ -848,7 +848,7 @@ static void fire_verb(struct ctx *c, size_t i, int render_only)
         in.category = "verb";
         in.component = row->id;
         in.evidence_ref = "health.json";
-        if (v5_request(c->opt.super_socket, cmd, reply, sizeof(reply), 400) == 0 &&
+        if (lg_request(c->opt.super_socket, cmd, reply, sizeof(reply), 400) == 0 &&
             strncmp(reply, "OK", 2) == 0) {
             in.detail = "restart requested";
         } else {
@@ -1282,12 +1282,12 @@ static void retention_pass(struct ctx *c)
     char *body;
     char *kept;
     size_t len;
-    long long now_epoch = (long long)(v5_now_ms() / 1000ULL);
+    long long now_epoch = (long long)(lg_now_ms() / 1000ULL);
     int sane = v5_health_clock_sane(now_epoch);
     size_t kept_len = 0;
     int dropped = 0;
 
-    c->next_retention_ms = v5_mono_ms() + 3600ULL * 1000ULL;
+    c->next_retention_ms = lg_mono_ms() + 3600ULL * 1000ULL;
     if (c->opt.incident_file == NULL || c->opt.incident_file[0] == '\0') {
         return;
     }
@@ -1317,7 +1317,7 @@ static void retention_pass(struct ctx *c)
         free(kept);
         return;
     }
-    if (v5_read_file(c->opt.incident_file, body, LEDGER_READ_CAP, &len) != 0) {
+    if (lg_read_file(c->opt.incident_file, body, LEDGER_READ_CAP, &len) != 0) {
         free(body);
         free(kept);
         return;
@@ -1370,7 +1370,7 @@ static void retention_pass(struct ctx *c)
         snprintf(tmp, sizeof(tmp), "%s.new", c->opt.incident_file);
         fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0640);
         if (fd >= 0) {
-            if (v5_write_all(fd, kept, kept_len) == 0 && rename(tmp, c->opt.incident_file) == 0) {
+            if (lg_write_all(fd, kept, kept_len) == 0 && rename(tmp, c->opt.incident_file) == 0) {
                 ledger_forget_rows(c);
             } else {
                 (void)unlink(tmp);
@@ -1386,7 +1386,7 @@ static int retention_audit(struct ctx *c)
 {
     char *body;
     size_t len;
-    long long now_epoch = (long long)(v5_now_ms() / 1000ULL);
+    long long now_epoch = (long long)(lg_now_ms() / 1000ULL);
     int sane = v5_health_clock_sane(now_epoch);
     long long oldest[3] = {-1, -1, -1};
     unsigned long long rows[3] = {0, 0, 0};
@@ -1403,7 +1403,7 @@ static int retention_audit(struct ctx *c)
     if (body == NULL) {
         return 1;
     }
-    if (v5_read_file(c->opt.incident_file, body, LEDGER_READ_CAP, &len) != 0) {
+    if (lg_read_file(c->opt.incident_file, body, LEDGER_READ_CAP, &len) != 0) {
         free(body);
         return 1;
     }
@@ -1491,14 +1491,14 @@ static enum v5_health_value fold_overall(const struct ctx *c, unsigned counts[4]
     return overall;
 }
 
-static void build_health_json(struct ctx *c, struct v5_buf *outbuf,
+static void build_health_json(struct ctx *c, struct lg_buf *outbuf,
                               enum v5_health_value overall, const unsigned counts[4])
 {
     char stamp[32];
     unsigned long long up = uptime_ms();
 
-    v5_iso8601(stamp, sizeof(stamp));
-    (void)v5_buf_putf(outbuf,
+    lg_iso8601(stamp, sizeof(stamp));
+    (void)lg_buf_putf(outbuf,
                       "{\"schema\":\"%s\",\"ts\":\"%s\",\"ts_ms\":%llu,\"boot_id\":\"%s\","
                       "\"uptime_ms\":%llu,\"overall\":\"%s\",\"cycle\":%llu,"
                       "\"counts\":{\"ok\":%u,\"degraded\":%u,\"down\":%u,\"unknown\":%u},"
@@ -1507,7 +1507,7 @@ static void build_health_json(struct ctx *c, struct v5_buf *outbuf,
                       "\"parses\":%llu},"
                       "\"roster\":{\"scans\":%llu},"
                       "\"checks\":{",
-                      HEALTH_SCHEMA, stamp, v5_now_ms(), c->boot_short, up,
+                      HEALTH_SCHEMA, stamp, lg_now_ms(), c->boot_short, up,
                       v5_health_value_name(overall), c->cycles, counts[V5_HV_OK],
                       counts[V5_HV_DEGRADED], counts[V5_HV_DOWN], counts[V5_HV_UNKNOWN],
                       c->opt.checks_path, c->table.count, c->snapshot_valid ? "true" : "false",
@@ -1520,7 +1520,7 @@ static void build_health_json(struct ctx *c, struct v5_buf *outbuf,
         char detail[160];
 
         if (i > 0) {
-            (void)v5_buf_putc(outbuf, ',');
+            (void)lg_buf_putc(outbuf, ',');
         }
         v5_health_budget_json(&rt->budget, budget, sizeof(budget));
         snprintf(detail, sizeof(detail), "%s", rt->detail);
@@ -1529,8 +1529,8 @@ static void build_health_json(struct ctx *c, struct v5_buf *outbuf,
                 *p = ' ';
             }
         }
-        (void)v5_buf_put_json_string(outbuf, row->id);
-        (void)v5_buf_putf(outbuf,
+        (void)lg_buf_put_json_string(outbuf, row->id);
+        (void)lg_buf_putf(outbuf,
                           ":{\"kind\":\"%s\",\"level\":\"%s\",\"value\":\"%s\","
                           "\"since_ms\":%llu,\"sev\":\"%s\",\"verb\":\"%s\","
                           "\"verb_exhausted\":%s,\"budget\":%s,\"detail\":\"%s\"}",
@@ -1539,7 +1539,7 @@ static void build_health_json(struct ctx *c, struct v5_buf *outbuf,
                           detail);
     }
     /* one brace closes "checks", the second closes the document */
-    (void)v5_buf_puts(outbuf, "}}\n");
+    (void)lg_buf_puts(outbuf, "}}\n");
 }
 
 static void publish_facts(struct ctx *c, enum v5_health_value overall, const unsigned counts[4])
@@ -1618,7 +1618,7 @@ static void publish_facts(struct ctx *c, enum v5_health_value overall, const uns
     keys[n] = keybuf[n];
     values[n] = valbuf[n];
     n++;
-    if (v5_state_push_many(c->opt.state_socket, keys, values, n, 300) == 0) {
+    if (lg_state_push_many(c->opt.state_socket, keys, values, n, 300) == 0) {
         c->publish_ok = 1;
     }
 }
@@ -1690,7 +1690,7 @@ static int preparse_row(struct ctx *c, size_t i)
         }
         *c2 = '\0';
         snprintf(window, sizeof(window), "%s", c2 + 1);
-        if (v5_parse_u64(window, &rt->ob_arg3) != 0 || rt->ob_arg3 == 0) {
+        if (lg_parse_u64(window, &rt->ob_arg3) != 0 || rt->ob_arg3 == 0) {
             return -1;
         }
         c1 = strrchr(arg, ':');
@@ -1718,7 +1718,7 @@ static int preparse_row(struct ctx *c, size_t i)
         return -1;
     }
     if (strncmp(row->expect, "lt:", 3) == 0) {
-        if (v5_parse_u64(row->expect + 3, &rt->expect_bound) != 0) {
+        if (lg_parse_u64(row->expect + 3, &rt->expect_bound) != 0) {
             return -1;
         }
     }
@@ -1734,7 +1734,7 @@ static int preparse_row(struct ctx *c, size_t i)
         rt->verb_set_have = 1;
     }
     v5_health_budget_init(&rt->budget, row->verb_budget_max, row->verb_budget_window_s,
-                          v5_mono_ms());
+                          lg_mono_ms());
     rt->is_data_free = strcmp(row->id, "data.free") == 0;
     return 0;
 }
@@ -1749,7 +1749,7 @@ static int load_table(struct ctx *c)
         fprintf(stderr, "v5health: out of memory\n");
         return -1;
     }
-    if (v5_read_file(c->opt.checks_path, body, STATE_READ_CAP, NULL) != 0) {
+    if (lg_read_file(c->opt.checks_path, body, STATE_READ_CAP, NULL) != 0) {
         fprintf(stderr, "v5health: cannot read %s\n", c->opt.checks_path);
         free(body);
         return -1;
@@ -1806,7 +1806,7 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--intake") == 0 && i + 1 < argc) {
             c.opt.intake = argv[++i];
         } else if (strcmp(argv[i], "--tick-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &c.opt.tick_ms) != 0 || c.opt.tick_ms < 100) {
+            if (lg_parse_u64(argv[++i], &c.opt.tick_ms) != 0 || c.opt.tick_ms < 100) {
                 fprintf(stderr, "v5health: invalid --tick-ms\n");
                 return 2;
             }
@@ -1843,14 +1843,14 @@ int main(int argc, char **argv)
     (void)sigaction(SIGINT, &sa, NULL);
     sa.sa_handler = SIG_IGN;
     (void)sigaction(SIGPIPE, &sa, NULL);
-    v5_buf_init(&c.last_written);
+    lg_buf_init(&c.last_written);
 
     /* Seed (rule 10): evaluate every check once, take the values, write one
      * plane.started row, and mark the render markers for reconciliation - a
      * start may inherit a fault, and it renders it, but it never restarts
      * anything: only a committed transition spends a verb. */
     {
-        unsigned long long now = v5_mono_ms();
+        unsigned long long now = lg_mono_ms();
         struct v5_health_row_input in;
         char detail[96];
 
@@ -1888,10 +1888,10 @@ int main(int argc, char **argv)
     }
 
     while (!stop_requested) {
-        unsigned long long now = v5_mono_ms();
+        unsigned long long now = lg_mono_ms();
         unsigned counts[4];
         enum v5_health_value overall;
-        struct v5_buf current;
+        struct lg_buf current;
 
         snapshot_refresh(&c);
         roster_refresh(&c);
@@ -1927,25 +1927,25 @@ int main(int argc, char **argv)
         c.cycles++;
         overall = fold_overall(&c, counts);
 
-        v5_buf_init(&current);
+        lg_buf_init(&current);
         build_health_json(&c, &current, overall, counts);
-        if (strcmp(v5_buf_cstr(&c.last_written), v5_buf_cstr(&current)) != 0 ||
+        if (strcmp(lg_buf_cstr(&c.last_written), lg_buf_cstr(&current)) != 0 ||
             now - c.last_write_ms >= 5000) {
-            (void)v5_atomic_write_path(c.opt.health_file, v5_buf_cstr(&current), current.len);
-            v5_buf_free(&c.last_written);
+            (void)lg_atomic_write_path(c.opt.health_file, lg_buf_cstr(&current), current.len);
+            lg_buf_free(&c.last_written);
             c.last_written = current;
-            v5_buf_init(&current);
+            lg_buf_init(&current);
             c.last_write_ms = now;
         }
-        v5_buf_free(&current);
+        lg_buf_free(&current);
 
         if (now >= c.last_publish_ms + PUBLISH_PERIOD_MS) {
             publish_facts(&c, overall, counts);
             c.last_publish_ms = now;
         }
         if (c.opt.once) {
-            printf("%s", v5_buf_cstr(&c.last_written));
-            v5_buf_free(&c.last_written);
+            printf("%s", lg_buf_cstr(&c.last_written));
+            lg_buf_free(&c.last_written);
             return overall == V5_HV_DOWN ? 1 : 0;
         }
         if (now >= c.next_retention_ms) {
@@ -1967,7 +1967,7 @@ int main(int argc, char **argv)
                 deadline = earliest;
             }
             while (!stop_requested) {
-                unsigned long long t = v5_mono_ms();
+                unsigned long long t = lg_mono_ms();
 
                 if (t >= deadline) {
                     break;
@@ -1976,9 +1976,9 @@ int main(int argc, char **argv)
             }
         }
     }
-    v5_buf_free(&c.last_written);
+    lg_buf_free(&c.last_written);
     if (c.state_root != NULL) {
-        v5_json_free(c.state_root);
+        lg_json_free(c.state_root);
     }
     return 0;
 }

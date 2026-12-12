@@ -22,8 +22,8 @@ from _c_suite import ROOT, have_cc, text_of
 SOURCES = [
     "tests/unit/c/test_stats_core.c",
     "src/v5statsd/stats_core.c",
-    "src/common/v5json.c",
-    "src/common/v5util.c",
+    "src/common/lg_json.c",
+    "src/common/lg_util.c",
 ]
 CFLAGS = "-std=c11 -O1 -g -Wall -Wextra -Werror".split()
 INC = "-I src/v5statsd -I src/common".split()

@@ -33,7 +33,7 @@
  */
 #define _GNU_SOURCE
 #include "wdog_core.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -259,7 +259,7 @@ int main(int argc, char **argv)
     const char *super_sock = "/run/v5/super.sock";
     const char *netd_sock = "/run/v5netd.sock";
     const char *panic_streak = "/data/v5/logs/panic-streak";
-    const char *ssh_port_file = V5_SSH_PORT_FILE;
+    const char *ssh_port_file = LG_SSH_PORT_FILE;
     int ssh_port_default = 22;
     int ssh_port = 0;
     int interval = 0;
@@ -335,7 +335,7 @@ int main(int argc, char **argv)
 
         /* Where dropbear listens is S40ssh's to decide (ssh.conf); a probe
          * fixed to 22 withholds the dog on a box that serves another port. */
-        port = v5_ssh_port(ssh_port_file, ssh_port_default);
+        port = lg_ssh_port(ssh_port_file, ssh_port_default);
         if (port != ssh_port) {
             logmsg(6, "ssh probe on port %d", port);
             ssh_port = port;

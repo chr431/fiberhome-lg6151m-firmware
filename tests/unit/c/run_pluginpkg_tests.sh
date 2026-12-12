@@ -34,7 +34,7 @@ rm -f "$OUT/test-pluginpkg.probe" "$OUT/test-pluginpkg.need"
     "$ROOT/tests/unit/c/test_pluginpkg.c" "$ROOT/src/v5uplink/pluginsandbox.c" \
     "$ROOT/src/v5uplink/pluginmanifest.c" "$ROOT/src/v5uplink/pluginproto.c" \
     "$ROOT/src/v5uplink/pluginseccomp.c" "$ROOT/src/v5netd/netjson.c" \
-    "$ROOT/src/common/v5util.c"
+    "$ROOT/src/common/lg_util.c"
 venue=$(mktemp -d "${TMPDIR:-/tmp}/pluginpkg.XXXXXX")
 trap 'rm -rf "$venue"' EXIT
 "$OUT/test-pluginpkg" "$venue"

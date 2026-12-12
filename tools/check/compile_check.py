@@ -41,22 +41,22 @@ from _common import ROOT, lua_headers
 # Sources that are not userspace translation units. Every entry carries its
 # reason here, in the gate's output, and nowhere else silently.
 KERNEL_MODULE_SOURCES = {
-    "src/v5pmic/mt6361-peek.c": (
+    "src/lg6151m-pmic/mt6361-peek.c": (
         "out-of-tree kernel module (linux/module.h, insmod/rmmod per its "
         "header comment); built against the kernel tree, see "
         "docs/reference/mt6361-regulator.md"
     ),
-    "src/v5pmic/mt6685-peek.c": (
+    "src/lg6151m-pmic/mt6685-peek.c": (
         "out-of-tree kernel module (linux/module.h, insmod/rmmod per its "
         "header comment); built against the same kernel tree, see "
         "docs/investigations/rtc-hardware.md"
     ),
-    "src/v5pmic/mt6361-keys-peek.c": (
+    "src/lg6151m-pmic/mt6361-keys-peek.c": (
         "out-of-tree kernel module (linux/module.h, insmod/rmmod per its "
         "header comment); built against the same kernel tree, see "
         "docs/adr/0044-power-key.md"
     ),
-    "src/v5pmic/mt6361-pwrkey.c": (
+    "src/lg6151m-pmic/mt6361-pwrkey.c": (
         "out-of-tree kernel module (linux/module.h, insmod/rmmod per its "
         "header comment); built against the same kernel tree, see "
         "docs/adr/0044-power-key.md"

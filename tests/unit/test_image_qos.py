@@ -43,8 +43,8 @@ def check_row(row_id: str) -> list[str]:
 
 
 def pushed_facts() -> set[str]:
-    """The fact names the daemon publishes: what its v5_state_push calls name."""
-    return set(re.findall(r'v5_state_push\([^,]+,\s*"([A-Za-z0-9_.]+)"',
+    """The fact names the daemon publishes: what its lg_state_push calls name."""
+    return set(re.findall(r'lg_state_push\([^,]+,\s*"([A-Za-z0-9_.]+)"',
                           DAEMON.read_text(encoding="utf-8")))
 
 
@@ -102,7 +102,7 @@ class QosImageTests(unittest.TestCase):
         # is the file the GUI reads.
         pushed = pushed_facts()
         observed = registered_facts("v5qos")
-        self.assertTrue(pushed, "the daemon's v5_state_push calls are not visible")
+        self.assertTrue(pushed, "the daemon's lg_state_push calls are not visible")
         self.assertLessEqual(pushed, observed,
                              "pushed with no health row to judge it: %s"
                              % sorted(pushed - observed))

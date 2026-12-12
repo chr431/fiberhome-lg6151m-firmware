@@ -33,7 +33,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "../common/v5util.h"
+#include "../common/lg_util.h"
 #include "journal.h"
 #include "open_files.h"
 #include "pin_file.h"
@@ -208,7 +208,7 @@ static unsigned long long tree_bytes(const char *path, int depth)
         if (de->d_name[0] == '.') {
             continue;
         }
-        if (v5_path_join(full, sizeof(full), path, de->d_name) != 0) {
+        if (lg_path_join(full, sizeof(full), path, de->d_name) != 0) {
             continue;
         }
         if (lstat(full, &st) != 0) {
@@ -247,7 +247,7 @@ static int remove_entry(const struct v5_store_entry *e)
         if (de->d_name[0] == '.') {
             continue;
         }
-        if (v5_path_join(full, sizeof(full), e->path, de->d_name) != 0) {
+        if (lg_path_join(full, sizeof(full), e->path, de->d_name) != 0) {
             continue;
         }
         if (lstat(full, &st) != 0) {
@@ -296,7 +296,7 @@ static void scan(struct world *w)
             if (v5_store_class_of(w->cls, w->ncls, w->cls[i].path, de->d_name) != (int)i) {
                 continue;
             }
-            if (v5_path_join(full, sizeof(full), w->cls[i].path, de->d_name) != 0) {
+            if (lg_path_join(full, sizeof(full), w->cls[i].path, de->d_name) != 0) {
                 continue;
             }
             if (lstat(full, &st) != 0) {
@@ -589,7 +589,7 @@ int main(int argc, char **argv)
             return 0;
         }
     }
-    if (v5_dir_free_bytes("/data", &w.free_bytes) != 0) {
+    if (lg_dir_free_bytes("/data", &w.free_bytes) != 0) {
         w.free_bytes = 0;
     }
     w.pins_ok = load_pins(&w) == 0;
@@ -618,7 +618,7 @@ int main(int argc, char **argv)
                 req_path = argv[i + 1];
             }
         }
-        if (v5_parse_size(argv[3], &bytes) != 0 || bytes == 0) {
+        if (lg_parse_size(argv[3], &bytes) != 0 || bytes == 0) {
             fprintf(stderr, "%s: size %s: use bytes or a suffix (e.g. 32M)\n", prog, argv[3]);
             return 2;
         }

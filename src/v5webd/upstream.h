@@ -9,7 +9,7 @@
 
 #include <stddef.h>
 
-#include "v5json.h"
+#include "lg_json.h"
 
 #define V5WEB_JSON_MAX (128 * 1024)
 
@@ -53,30 +53,30 @@ struct v5web_up {
 
 /* Read a JSON file, validate it, and re-serialize it compactly.
  * *age_ms is the file's age (0 when the clock says nothing sensible). */
-int up_json_file(const char *path, struct v5_buf *out, long long *age_ms, char *err,
+int up_json_file(const char *path, struct lg_buf *out, long long *age_ms, char *err,
                  size_t errsz);
 
 /* v5netd's reply is "OK <len>\n" followed by <len> bytes of JSON. */
-int up_unix_json(const char *sock, const char *verb, struct v5_buf *out, char *err,
+int up_unix_json(const char *sock, const char *verb, struct lg_buf *out, char *err,
                  size_t errsz);
-int up_unix_json_timeout(const char *sock, const char *verb, struct v5_buf *out, char *err,
+int up_unix_json_timeout(const char *sock, const char *verb, struct lg_buf *out, char *err,
                          size_t errsz, int reply_timeout_ms);
 /* One line request, one line reply (supervisor). */
 int up_unix_line(const char *sock, const char *line, char *out, size_t outsz, int timeout_ms);
 
 /* Tail of a whitelisted log file: JSON array of lines, newest last. */
-int up_log_tail(const char *dir, const char *file, int n, struct v5_buf *out, char *err,
+int up_log_tail(const char *dir, const char *file, int n, struct lg_buf *out, char *err,
                 size_t errsz);
-int up_incident_tail(const char *path, int n, struct v5_buf *out, char *err, size_t errsz);
-int up_lease_tail(const char *path, int n, struct v5_buf *out, char *err, size_t errsz);
+int up_incident_tail(const char *path, int n, struct lg_buf *out, char *err, size_t errsz);
+int up_lease_tail(const char *path, int n, struct lg_buf *out, char *err, size_t errsz);
 
 /* The uplink plugin's own status, composed from its files - never by running it. */
-int up_uplink_status(const struct v5web_up *up, struct v5_buf *out);
+int up_uplink_status(const struct v5web_up *up, struct lg_buf *out);
 
 /* v5cfg document, image defaults and the declared schema in one view. */
-int up_config_view(const struct v5web_up *up, struct v5_buf *out);
+int up_config_view(const struct v5web_up *up, struct lg_buf *out);
 int up_config_write(const struct v5web_up *up, const char *body, int reset,
-                    struct v5_buf *out, int *status);
+                    struct lg_buf *out, int *status);
 
 /* Append one lag row, rotating at 4 MiB and keeping two older files. */
 int up_lag_append(const char *path, const char *line);

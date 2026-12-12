@@ -1,4 +1,4 @@
-/* Host unit tests for src/v5modemd/netagent.c (ADR-0047). Original code, MIT.
+/* Host unit tests for src/lg6151m-modemd/netagent.c (ADR-0047). Original code, MIT.
  *
  * The frames are shaped as MD1 sends them (tags with bit 15 clear, the
  * address blocks behind a 4-byte head), which is what the vendor netagent

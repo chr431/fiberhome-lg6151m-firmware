@@ -36,17 +36,17 @@ PRODUCER_KEYS = {
     # network: converged, generation, links, ops_last, path, updated_at, wire_probe, eth0_heals
     "v5netd": (8, "src/v5netd/v5netd.c publish_facts"),
     # hw: fan_ok, fan_pwm, fan_rpm, temp_max, temp_ok, zones
-    "v5hwmon": (6, "src/v5hwmon/v5hwmon.c publish_facts"),
+    "v5hwmon": (6, "src/lg6151m-hwmon/lg6151m-hwmon.c publish_facts"),
     # key: stuck, presses, panel
-    "v5keyd": (4, "src/v5keyd/v5keyd.c publish"),
+    "v5keyd": (4, "src/lg6151m-keyd/lg6151m-keyd.c publish"),
     # led: bound, driven, errors, signal, why
-    "v5led": (5, "src/v5led/v5led.c publish_facts"),
+    "v5led": (5, "src/lg6151m-led/lg6151m-led.c publish_facts"),
     # super: services.* comes from the manifests; these are its own
     "v5super": (4, "src/v5super/v5super.c boot/proc counters"),
     # modem: state md1 md1_name md3 boot port port_name ports ccmni reg
     # registered rssi act sim path_active ccmni_count data_if_up bearer_rx
     # bearer_tx
-    "v5modemd": (19, "src/v5modemd/v5modemd.c publish"),
+    "v5modemd": (19, "src/lg6151m-modemd/lg6151m-modemd.c publish"),
     # time: synced, offset_ms, source, stratum, updated
     "v5timed": (5, "src/v5timed/v5timed.c publish"),
     # uplink: state
@@ -54,7 +54,7 @@ PRODUCER_KEYS = {
     # web: state, serving, sessions, auth_failures, render_age_ms, version
     "v5webd": (6, "src/v5webd/v5webd.c publish"),
     # fan: level, mode, pwm (the duty the ladder wants), write_ok
-    "v5fan": (4, "src/v5fan/v5fan.c the four pushes of a pass"),
+    "v5fan": (4, "src/lg6151m-fan/lg6151m-fan.c the four pushes of a pass"),
 }
 
 HEADROOM_NUM, HEADROOM_DEN = 3, 2  # demand * 1.5 <= cap

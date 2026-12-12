@@ -16,7 +16,7 @@
 #include <stddef.h>
 
 #include "cred.h"
-#include "v5json.h"
+#include "lg_json.h"
 
 #define V5WEB_VERSION "0.3.0"
 
@@ -108,33 +108,33 @@ struct v5web_result {
 struct v5web_app;
 
 struct v5web_sources {
-    int (*snapshot)(struct v5web_app *app, struct v5_buf *out);
-    int (*facts)(struct v5web_app *app, struct v5_buf *out);
-    int (*doc)(struct v5web_app *app, const char *src, const char *verb, struct v5_buf *out);
-    int (*net)(struct v5web_app *app, struct v5_buf *out);
-    int (*dhcp)(struct v5web_app *app, struct v5_buf *out);
+    int (*snapshot)(struct v5web_app *app, struct lg_buf *out);
+    int (*facts)(struct v5web_app *app, struct lg_buf *out);
+    int (*doc)(struct v5web_app *app, const char *src, const char *verb, struct lg_buf *out);
+    int (*net)(struct v5web_app *app, struct lg_buf *out);
+    int (*dhcp)(struct v5web_app *app, struct lg_buf *out);
     /* The statistics plane (ADR-0035 phase 2): one query answered by the
      * reader daemon. range ("week"|"month") and by ("egress"|"device") have
      * already been checked against the closed sets, so an adapter cannot be
      * talked into a different verb. */
     int (*traffic)(struct v5web_app *app, const char *range, const char *by,
-                   struct v5_buf *out);
-    int (*forwards)(struct v5web_app *app, struct v5_buf *out);
+                   struct lg_buf *out);
+    int (*forwards)(struct v5web_app *app, struct lg_buf *out);
     /* Replace the overlay: the callback validates and applies it, and
      * answers with its own body and status (200 saved, 400 refused).
      * It may also answer *status = 0 with an empty body: deferred - the
      * adapter forked the engine and parked the connection, and v5webd.c
      * owns the answer when the job lands (ADR-0034). */
     int (*forwards_write)(struct v5web_app *app, const char *body, size_t len,
-                          struct v5_buf *out, int *status);
+                          struct lg_buf *out, int *status);
     /* The operator authorized_keys: GET lists it, POST replaces it (validated,
      * 0600 atomic, staged into the dropbear paths). */
-    int (*ssh_keys)(struct v5web_app *app, struct v5_buf *out);
+    int (*ssh_keys)(struct v5web_app *app, struct lg_buf *out);
     int (*ssh_keys_write)(struct v5web_app *app, const char *body, size_t len,
-                          struct v5_buf *out, int *status);
-    int (*config)(struct v5web_app *app, struct v5_buf *out);
+                          struct lg_buf *out, int *status);
+    int (*config)(struct v5web_app *app, struct lg_buf *out);
     int (*config_write)(struct v5web_app *app, const char *body, int reset,
-                        struct v5_buf *out, int *status);
+                        struct lg_buf *out, int *status);
     /* The control plane (ADR-0030): the compiled-in domain table and each
      * domain's last result; one domain's view; the apply that stages, checks,
      * renames, applies, verifies and reverts; and the reset that removes the
@@ -143,12 +143,12 @@ struct v5web_sources {
      * body: deferred - the adapter forked the engine and parked the
      * connection, and v5webd.c owns the answer when the job lands
      * (ADR-0034). */
-    int (*control_list)(struct v5web_app *app, struct v5_buf *out);
-    int (*control_get)(struct v5web_app *app, const char *domain, struct v5_buf *out,
+    int (*control_list)(struct v5web_app *app, struct lg_buf *out);
+    int (*control_get)(struct v5web_app *app, const char *domain, struct lg_buf *out,
                        int *status);
     int (*control_post)(struct v5web_app *app, const char *domain, const char *body,
-                        size_t len, struct v5_buf *out, int *status);
-    int (*control_reset)(struct v5web_app *app, const char *domain, struct v5_buf *out,
+                        size_t len, struct lg_buf *out, int *status);
+    int (*control_reset)(struct v5web_app *app, const char *domain, struct lg_buf *out,
                          int *status);
     /* POST /api/v1/control/<domain>/confirm {"keep":true|false} (ADR-0055): keep
      * a trial, or undo it. The route has split the name before "/confirm" and
@@ -156,26 +156,26 @@ struct v5web_sources {
      * passed through (200 kept, 409 no trial, 400 a body that is not the
      * contract's); it answers in the serve loop, so it never defers. */
     int (*control_confirm)(struct v5web_app *app, const char *domain, const char *body,
-                           size_t len, struct v5_buf *out, int *status);
+                           size_t len, struct lg_buf *out, int *status);
     /* POST /api/v1/system/reboot: answered 202 here, acted on by the poll loop. */
-    int (*system_reboot)(struct v5web_app *app, struct v5_buf *out, int *status);
-    int (*services)(struct v5web_app *app, struct v5_buf *out);
+    int (*system_reboot)(struct v5web_app *app, struct lg_buf *out, int *status);
+    int (*services)(struct v5web_app *app, struct lg_buf *out);
     int (*service_action)(struct v5web_app *app, const char *unit, const char *action,
-                          struct v5_buf *out, int *status);
-    int (*logs)(struct v5web_app *app, const char *file, int n, struct v5_buf *out, int *status);
-    int (*incidents)(struct v5web_app *app, int n, struct v5_buf *out);
+                          struct lg_buf *out, int *status);
+    int (*logs)(struct v5web_app *app, const char *file, int n, struct lg_buf *out, int *status);
+    int (*incidents)(struct v5web_app *app, int n, struct lg_buf *out);
     int (*render)(struct v5web_app *app, const char *body, const char *src,
-                  struct v5_buf *out, int *status);
+                  struct lg_buf *out, int *status);
     /* Persist a serialized credential record (0600, atomic). 0 ok. */
     int (*cred_store)(struct v5web_app *app, const char *text, size_t len, int *status);
     /* SMS over v5modemd: list inbox, send one message, delete slots.
      * Any of the three may answer *status = 0 with an empty body: deferred
      * (ADR-0034), parked on the connection until the forked job answers. */
-    int (*sms_list)(struct v5web_app *app, struct v5_buf *out, int *status);
+    int (*sms_list)(struct v5web_app *app, struct lg_buf *out, int *status);
     int (*sms_send)(struct v5web_app *app, const char *body, size_t len,
-                    struct v5_buf *out, int *status);
+                    struct lg_buf *out, int *status);
     int (*sms_delete)(struct v5web_app *app, const char *body, size_t len,
-                      struct v5_buf *out, int *status);
+                      struct lg_buf *out, int *status);
 };
 
 struct v5web_app {
@@ -242,14 +242,14 @@ int v5web_random_bytes(void *out, size_t n);
 
 /* --- responses -------------------------------------------------------- */
 const char *v5web_status_text(int status);
-void v5web_head(struct v5_buf *b, int status, const char *ctype, size_t len,
+void v5web_head(struct lg_buf *b, int status, const char *ctype, size_t len,
                 int no_store, const char *etag, int keep_alive, int tls);
 /* The same head with up to two extra header lines (Location, Allow). A value
  * carrying a control byte is dropped, never written: a header is a line. */
-void v5web_head_extra(struct v5_buf *b, int status, const char *ctype, size_t len,
+void v5web_head_extra(struct lg_buf *b, int status, const char *ctype, size_t len,
                       int no_store, const char *etag, int keep_alive, int tls,
                       const char *h1, const char *v1, const char *h2, const char *v2);
-void v5web_error(struct v5_buf *body, const char *code, const char *msg, int retry_s);
+void v5web_error(struct lg_buf *body, const char *code, const char *msg, int retry_s);
 /* Resolve a request path under www. 0 ok (out + ctype), -1 refused (reason). */
 int v5web_static_path(const char *www, const char *req_path, char *out, size_t outsz,
                       const char **ctype, char *reason, size_t reasonsz);
@@ -257,7 +257,7 @@ int v5web_etag_for(const char *path, long long size, long long mtime_s, char *ou
                    size_t outsz);
 
 /* --- the decision ----------------------------------------------------- */
-int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf *out,
+int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct lg_buf *out,
                  struct v5web_result *res);
 
 /* --- the cleartext redirect (ADR-0029) --------------------------------- */

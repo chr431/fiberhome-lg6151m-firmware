@@ -12,7 +12,7 @@ $CC -std=c11 -Wall -Wextra -Werror -O2 \
     tests/c/p3net_selftest.c \
     src/v5netd/netjson.c src/v5netd/netmodel.c src/v5netd/wanmode.c src/v5netd/eth_heal.c src/v5netd/nl.c src/v5netd/probe.c \
     src/v5nft/nftmodel.c src/v5dhcp/dhcpgen.c src/v5wan/wanplan.c \
-    src/common/v5util.c \
+    src/common/lg_util.c \
     -o "$OUT"
 
 "$OUT"

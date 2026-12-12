@@ -19,7 +19,7 @@
 
 #include <stddef.h>
 
-#include "v5json.h"
+#include "lg_json.h"
 
 #define V5CRED_SCHEMA "v5.gui.credential.v1"
 #define V5CRED_USER "admin"
@@ -57,7 +57,7 @@ void v5cred_hash_pw(const char *pw, size_t len, const unsigned char *salt, size_
 /* 0 ok; -1 refused with a reason. Text is bounded by V5CRED_FILE_MAX. */
 int v5cred_parse(const char *text, size_t len, struct v5cred *c, char *err, size_t errsz);
 /* Serialize with a trailing newline. */
-int v5cred_format(const struct v5cred *c, struct v5_buf *out);
+int v5cred_format(const struct v5cred *c, struct lg_buf *out);
 /* Fill a record from a password the operator supplied. must_change is stored
  * as given. The salt comes from the caller (entropy is the adapter's). */
 int v5cred_make(struct v5cred *c, const char *pw, size_t len, int must_change,

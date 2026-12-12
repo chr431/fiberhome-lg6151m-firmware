@@ -10,7 +10,7 @@
 #include "netmodel.h"
 #include "nftmodel.h"
 #include "nl.h"
-#include "v5util.h"
+#include "lg_util.h"
 #include "wanplan.h"
 
 #include <stdio.h>
@@ -962,7 +962,7 @@ static void test_link_plans(void)
     int na, nb;
 
     snprintf(dir, sizeof(dir), "/tmp/p3net-selftest-%ld/uplink.d", (long)getpid());
-    CHECK(v5_mkdir_p(dir, 0755) == 0);
+    CHECK(lg_mkdir_p(dir, 0755) == 0);
     snprintf(path, sizeof(path), "%s/wifi.plan.json", dir);
     CHECK(write_text_file(path, "{}") == 0);
     snprintf(path, sizeof(path), "%s/wan.plan.json", dir);
@@ -1029,11 +1029,11 @@ static void test_sysctls(void)
 
     snprintf(root, sizeof(root), "/tmp/p3net-selftest-%ld", (long)getpid());
     snprintf(path, sizeof(path), "%s/net/ipv4", root);
-    CHECK(v5_mkdir_p(path, 0755) == 0);
+    CHECK(lg_mkdir_p(path, 0755) == 0);
     snprintf(path, sizeof(path), "%s/net/ipv4/ip_forward", root);
     CHECK(write_text_file(path, "0\n") == 0);
     snprintf(path, sizeof(path), "%s/kernel", root);
-    CHECK(v5_mkdir_p(path, 0755) == 0);
+    CHECK(lg_mkdir_p(path, 0755) == 0);
     snprintf(path, sizeof(path), "%s/kernel/print-fatal-signals", root);
     CHECK(write_text_file(path, "0\n") == 0);
 

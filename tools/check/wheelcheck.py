@@ -3,9 +3,9 @@
 
 Two high-consequence rules only (low-cost defense against regressions):
   1. No hand-rolled hash/HMAC/PBKDF2/constant-time-compare primitives in
-     src/**/*.c outside the explicit allowlist (src/common/v5hash.c for the
+     src/**/*.c outside the explicit allowlist (src/common/lg_hash.c for the
      seccomp-isolated v5plugin host).
-  2. No new build target in tools/build/build_*.sh links both v5json.c and
+  2. No new build target in tools/build/build_*.sh links both lg_json.c and
      netjson.c into the same binary outside the frozen legacy allowlist.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import ROOT  # noqa: E402
 
 CRYPTO_ALLOWED = {
-    "src/common/v5hash.c": "ADR-0054 seccomp sandbox host (no OpenSSL, 1 MiB cap)",
+    "src/common/lg_hash.c": "ADR-0054 seccomp sandbox host (no OpenSSL, 1 MiB cap)",
 }
 
 DOUBLE_JSON_ALLOWED = {
@@ -100,10 +100,10 @@ def scan_double_json(root: Path) -> list[str]:
                     target = om.group(1)
             if not target:
                 continue
-            if "v5json.c" in expanded and "netjson.c" in expanded:
+            if "lg_json.c" in expanded and "netjson.c" in expanded:
                 if target not in DOUBLE_JSON_ALLOWED:
                     findings.append(
-                        f"{rel}:{lineno}: binary `{target}` links both v5json.c and netjson.c "
+                        f"{rel}:{lineno}: binary `{target}` links both lg_json.c and netjson.c "
                         f"outside DOUBLE_JSON_ALLOWED"
                     )
     return findings

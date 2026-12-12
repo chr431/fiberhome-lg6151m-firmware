@@ -33,7 +33,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-SCRIPT = REPO / "src/v5modem/v5modem-up.sh"
+SCRIPT = REPO / "src/lg6151m-modem/lg6151m-modem-up.sh"
 SH = shutil.which("sh")
 
 # The device has these; the host must not be asked to. Each pair is re-rooted
@@ -152,7 +152,7 @@ grep() {
 '''
 
 MODEMD_STUB = r'''#!/bin/sh
-# v5modemd, in the only form a host can have: record the argv, answer the one
+# lg6151m-modemd, in the only form a host can have: record the argv, answer the one
 # question asked. The dial fails while the counter is under V5T_DIAL_FAILS.
 a=
 for x in "$@"; do a="$a[$x]"; done
@@ -210,7 +210,7 @@ MDBOOT_STUB = r'''#!/bin/sh
 a=
 for x in "$@"; do a="$a[$x]"; done
 printf '%s\n' "mdboot$a" >> "$V5T_EV"
-printf 'v5mdboot\n' >> "$V5T_RUNNING"
+printf 'lg6151m-mdboot\n' >> "$V5T_RUNNING"
 exit 0
 '''
 
@@ -265,17 +265,17 @@ class Venue:
         self.clock.write_text("1000", encoding="utf-8")
         self.running_path.write_text("", encoding="utf-8")
         self.md1("4")
-        self.tool(self.bin / "v5modemd", MODEMD_STUB)
-        self.tool(self.bin / "v5modem-nvram", NVRAM_STUB)
-        self.tool(self.bin / "v5mdboot", MDBOOT_STUB)
-        self.daemon("v5rpcd", self.bin / "v5rpcd")
-        self.daemon("v5mdfs", self.bin / "v5mdfs")
+        self.tool(self.bin / "lg6151m-modemd", MODEMD_STUB)
+        self.tool(self.bin / "lg6151m-modem-nvram", NVRAM_STUB)
+        self.tool(self.bin / "lg6151m-mdboot", MDBOOT_STUB)
+        self.daemon("lg6151m-rpcd", self.bin / "lg6151m-rpcd")
+        self.daemon("lg6151m-mdfs", self.bin / "lg6151m-mdfs")
         for name in ("ccci_rpcd_com", "ccci_fsd", "ccci_mdinit", "nvram_daemon"):
             self.daemon(name, self.modem / name)
         # The copy of the script and its harness are written on first use: a
         # slice venue needs the roots and the tools, not a whole second script,
         # and the module's budget is a wall-clock one.
-        self.copy = tmp / "v5modem-up.sh"
+        self.copy = tmp / "lg6151m-modem-up.sh"
         self.harness = tmp / "harness.sh"
 
     def write_copy(self):
@@ -354,17 +354,17 @@ class Venue:
             "V5T_DIAL_FAILS": str(dial_fails),
             "V5T_CGDCONT": cgdcnt,
             "V5T_NVRAM_RC": "0",
-            "V5_MODEM_DIR": self.modem.as_posix(),
-            "V5_MODEMD": (self.bin / "v5modemd").as_posix(),
-            "V5_MDBOOT": (self.bin / "v5mdboot").as_posix(),
-            "V5_NVRAM_SHIM": (self.bin / "v5modem-nvram").as_posix(),
-            "V5_IMAGE_BIN": self.bin.as_posix(),
-            "V5_MODEM_WAIT": str(wait),
-            "V5_MODEM_BLOCK": "1" if block else "0",
-            "V5_LOG_GUARD": "1" if guard else "0",
+            "LG_MODEM_DIR": self.modem.as_posix(),
+            "LG_MODEMD": (self.bin / "lg6151m-modemd").as_posix(),
+            "LG_MDBOOT": (self.bin / "lg6151m-mdboot").as_posix(),
+            "LG_NVRAM_SHIM": (self.bin / "lg6151m-modem-nvram").as_posix(),
+            "LG_IMAGE_BIN": self.bin.as_posix(),
+            "LG_MODEM_WAIT": str(wait),
+            "LG_MODEM_BLOCK": "1" if block else "0",
+            "LG_LOG_GUARD": "1" if guard else "0",
         })
         if not block:
-            del full["V5_MODEM_BLOCK"]
+            del full["LG_MODEM_BLOCK"]
         full.update(env or {})
         return full
 
@@ -495,7 +495,7 @@ class ModemUpScriptTest(VenueTest):
         0x10 is an IA/initial-attach type - the modem answers result 0 and the
         context does not forward.
         """
-        source = (REPO / "src/v5modemd/v5modemd.c").read_text(encoding="utf-8")
+        source = (REPO / "src/lg6151m-modemd/lg6151m-modemd.c").read_text(encoding="utf-8")
         values = [int(raw.rstrip("uU"), 0) for raw in
                   re.findall(r"\.apn_type\s*=\s*([^;]+);", source)]
         self.assertTrue(values, "the dial message builder sets no apn_type")
@@ -565,7 +565,7 @@ class ModemUpScriptTest(VenueTest):
         md = v.root / "vendor-etc-md"
         (p39 / "vendor/etc/md").mkdir(parents=True)
         md.mkdir()
-        result = v.run(env={"V5_P39_MNT": p39.as_posix(), "V5_MD_DIR": md.as_posix()})
+        result = v.run(env={"LG_P39_MNT": p39.as_posix(), "LG_MD_DIR": md.as_posix()})
         self.assertEqual(result.returncode, self.happy()[1].returncode, result.stderr)
         self.assertTrue(v.said("operator data (R:) served"), v.says())
         mounts = v.calls("mount")
@@ -589,7 +589,7 @@ class ModemUpScriptTest(VenueTest):
         md = v.root / "vendor-etc-md"
         p39.mkdir()
         md.mkdir()
-        result = v.run(env={"V5_P39_MNT": p39.as_posix(), "V5_MD_DIR": md.as_posix()})
+        result = v.run(env={"LG_P39_MNT": p39.as_posix(), "LG_MD_DIR": md.as_posix()})
         self.assertEqual(result.returncode, self.happy()[1].returncode, result.stderr)
         self.assertTrue(v.said("operator data (R:) absent"), v.says())
         self.assertFalse([m for m in v.calls("mount") if "[bind]" in m], v.calls("mount"))
@@ -606,7 +606,7 @@ class ModemUpScriptTest(VenueTest):
         sq.write_bytes(b"hsqs" + b"\x00" * 64)
         md = v.root / "vendor-etc-md"
         md.mkdir()
-        result = v.run(env={"V5_MD_SQ": sq.as_posix(), "V5_MD_DIR": md.as_posix()})
+        result = v.run(env={"LG_MD_SQ": sq.as_posix(), "LG_MD_DIR": md.as_posix()})
         self.assertEqual(result.returncode, self.happy()[1].returncode, result.stderr)
         self.assertTrue(v.said("operator data (R:) served"), v.says())
         mounts = v.calls("mount")
@@ -623,7 +623,7 @@ class ModemUpScriptTest(VenueTest):
         v.netdev("ccmni0")
         md = v.root / "vendor-etc-md"
         (md / "apncfg").mkdir(parents=True)
-        result = v.run(env={"V5_MD_DIR": md.as_posix()})
+        result = v.run(env={"LG_MD_DIR": md.as_posix()})
         self.assertEqual(result.returncode, self.happy()[1].returncode, result.stderr)
         self.assertTrue(v.said("operator data (R:) served"), v.says())
         mounts = v.calls("mount")
@@ -636,7 +636,7 @@ class ModemUpScriptTest(VenueTest):
         v.netdev("ccmni0")
         cmdline = v.root / "cmdline"
         cmdline.write_text("console=ttyS0 bootslot=b root=/dev/mmcblk0p39\n", encoding="utf-8")
-        result = v.run(env={"V5_CMDLINE": cmdline.as_posix()})
+        result = v.run(env={"LG_CMDLINE": cmdline.as_posix()})
         self.assertEqual(result.returncode, self.happy()[1].returncode, result.stderr)
         linked = sorted(p.name for p in (v.root / "dev/block").iterdir())
         self.assertIn("md1img_b", linked)
@@ -681,7 +681,7 @@ class ModemUpScriptTest(VenueTest):
         """A second MIPC channel after the bearer killed a working call.
 
         Measured 2026-11-23: `doc apply` opens one for its read-back. The
-        control plane applies the document and runs `v5modemd reattach`; the
+        control plane applies the document and runs `lg6151m-modemd reattach`; the
         boot path only has to dial. So every MIPC call here is a query or a
         dial, and there is exactly one dial on a healthy bearer.
         """
@@ -707,17 +707,17 @@ class ModemUpScriptTest(VenueTest):
     def test_identity_is_read_from_proc_not_from_a_log(self):
         """The record names the binary that took the role, from /proc/PID/exe."""
         v, _ = self.happy()
-        idents = [l for l in v.says() if l.startswith("ident v5rpcd ")]
+        idents = [l for l in v.says() if l.startswith("ident lg6151m-rpcd ")]
         self.assertEqual(len(idents), 1, v.says())
-        self.assertRegex(idents[0], r"^ident v5rpcd pid=\d+ exe=/")
+        self.assertRegex(idents[0], r"^ident lg6151m-rpcd pid=\d+ exe=/")
 
     def test_the_guard_starts_before_any_daemon_does(self):
         """The log budget exists before the first daemon can write past it."""
         v, _ = self.happy()
         says = v.says()
         guard = next(i for i, l in enumerate(says) if l.startswith("log guard up"))
-        rpcd = next(i for i, l in enumerate(says) if l.startswith("started v5rpcd"))
-        mdfs = next(i for i, l in enumerate(says) if l.startswith("started v5mdfs"))
+        rpcd = next(i for i, l in enumerate(says) if l.startswith("started lg6151m-rpcd"))
+        mdfs = next(i for i, l in enumerate(says) if l.startswith("started lg6151m-mdfs"))
         self.assertLess(guard, rpcd)
         self.assertLess(guard, mdfs)
 
@@ -743,14 +743,14 @@ class ModemUpScriptTest(VenueTest):
         """E13: a role that dies falls back in the same boot, and says so."""
         v = self.venue()
         v.conf("apn=synthetic.op\n")
-        v.daemon("v5rpcd", v.bin / "v5rpcd", crashed=True)
+        v.daemon("lg6151m-rpcd", v.bin / "lg6151m-rpcd", crashed=True)
         v.run()
         says = v.says()
-        dead = next(i for i, l in enumerate(says) if "FAIL v5rpcd did not stay up" in l)
+        dead = next(i for i, l in enumerate(says) if "FAIL lg6151m-rpcd did not stay up" in l)
         started = next(i for i, l in enumerate(says)
                        if l.startswith("started ccci_rpcd_com"))
         self.assertLess(dead, started, "the vendor binary takes the role in this boot")
-        self.assertFalse([l for l in says if l.startswith("ident v5rpcd")],
+        self.assertFalse([l for l in says if l.startswith("ident lg6151m-rpcd")],
                          "a daemon that died has no identity to record")
         self.assertTrue(any(e.startswith("started ccci_rpcd_com[0]")
                             for e in v.started()), v.started())
@@ -759,10 +759,10 @@ class ModemUpScriptTest(VenueTest):
     def test_a_dead_file_daemon_falls_back_to_the_vendor_one(self):
         v = self.venue()
         v.conf("apn=synthetic.op\n")
-        v.daemon("v5mdfs", v.bin / "v5mdfs", crashed=True)
+        v.daemon("lg6151m-mdfs", v.bin / "lg6151m-mdfs", crashed=True)
         v.run()
         says = v.says()
-        dead = next(i for i, l in enumerate(says) if "FAIL v5mdfs did not stay up" in l)
+        dead = next(i for i, l in enumerate(says) if "FAIL lg6151m-mdfs did not stay up" in l)
         started = next(i for i, l in enumerate(says)
                        if l.startswith("started ccci_fsd"))
         self.assertLess(dead, started, "the vendor binary takes the role in this boot")
@@ -773,8 +773,8 @@ class ModemUpScriptTest(VenueTest):
         """Clearing it there would retry the same broken cell every reboot."""
         v = self.venue()
         v.conf("apn=synthetic.op\n")
-        v.daemon("v5rpcd", v.bin / "v5rpcd", crashed=True)
-        v.run(env={"V5_MDFS_IMPL": "vendor"})
+        v.daemon("lg6151m-rpcd", v.bin / "lg6151m-rpcd", crashed=True)
+        v.run(env={"LG_MDFS_IMPL": "vendor"})
         self.assertEqual(v.counter(), "1")
         self.assertTrue(v.said("cell fell back to vendor; attempt counter kept"),
                         v.says())
@@ -784,12 +784,12 @@ class DialLadderTest(unittest.TestCase):
     """The APN ladder and the dial, run out of the script's own section 3-4.
 
     The section is sliced by anchor and handed to a shell with `say` (the log
-    is not what this judges), `sleep` and a `v5modemd` that records its argv
+    is not what this judges), `sleep` and a `lg6151m-modemd` that records its argv
     and answers the one question asked. A case costs one shell and no boot, so
     every branch of the ladder gets its own.
     """
 
-    DEFAULTS_START = "M=${V5_MODEM_DIR:-"
+    DEFAULTS_START = "M=${LG_MODEM_DIR:-"
     AT_LINE = 'at() { "$MODEMD" --port wwan'
     LADDER_START = 'at "AT+CFUN=1"'
     LADDER_END = "# --- 5. configure it"
@@ -824,7 +824,7 @@ class DialLadderTest(unittest.TestCase):
         return Venue(Path(tempfile.mkdtemp(prefix="visit-", dir=str(self.tmp))))
 
     def test_the_apn_comes_from_the_device_config(self):
-        """Nothing sets V5_MODEM_CONF: the script has to find modem.conf at its
+        """Nothing sets LG_MODEM_CONF: the script has to find modem.conf at its
         own default path and dial what that file says."""
         v, done = self.dial("apn=synthetic.op\nip_type=1\n")
         args = tokens(v.dials()[0])
@@ -835,7 +835,7 @@ class DialLadderTest(unittest.TestCase):
         other = self.tmp / "bench.conf"
         other.write_text("apn=bench.op\n", encoding="utf-8")
         v, done = self.dial("apn=default.op\n",
-                            env={"V5_MODEM_CONF": other.as_posix()})
+                            env={"LG_MODEM_CONF": other.as_posix()})
         args = tokens(v.dials()[0])
         self.assertEqual(args[args.index("--apn") + 1], "bench.op")
 
@@ -1012,13 +1012,13 @@ class DaemonSelectionTest(VenueTest):
     modem.env may never start an unproved replacement on the boot path.
     """
 
-    SELECTION_START = "DAEMONS=${V5_DAEMONS:-}"
+    SELECTION_START = "DAEMONS=${LG_DAEMONS:-}"
     SELECTION_END = '[ "$MDFS_IMPL" = v5 ] || MDFS_IMPL=vendor'
 
     def _resolution(self, extra):
         """Run the script's own selection lines and read the answer."""
         program = "\n".join([
-            "IMAGE_BIN=${V5_IMAGE_BIN:-/usr/sbin}",
+            "IMAGE_BIN=${LG_IMAGE_BIN:-/usr/sbin}",
             between(SCRIPT.read_text(encoding="utf-8"),
                     self.SELECTION_START, self.SELECTION_END),
             'echo "rpcd=$RPCD_IMPL mdfs=$MDFS_IMPL"',
@@ -1037,18 +1037,18 @@ class DaemonSelectionTest(VenueTest):
         round sixty, whose third part - an in-situ boot that holds - is the cold
         boot to `md1:4` with 2,602 requests and none failed
         (docs/investigations/ccci-rpcd-fsd.md). Each role still carries its own
-        default and V5_DAEMONS still overrides both, because a bench tests one
+        default and LG_DAEMONS still overrides both, because a bench tests one
         component at a time.
         """
         cases = [
             ({}, "rpcd=v5 mdfs=v5"),
-            ({"V5_DAEMONS": "v5"}, "rpcd=v5 mdfs=v5"),
-            ({"V5_DAEMONS": "vendor"}, "rpcd=vendor mdfs=vendor"),
-            ({"V5_MDFS_IMPL": "vendor"}, "rpcd=v5 mdfs=vendor"),
-            ({"V5_RPCD_IMPL": "vendor"}, "rpcd=vendor mdfs=v5"),
-            ({"V5_DAEMONS": "v5", "V5_MDFS_IMPL": "vendor"}, "rpcd=v5 mdfs=vendor"),
-            ({"V5_RPCD_IMPL": "yes"}, "rpcd=vendor mdfs=v5"),
-            ({"V5_MDFS_IMPL": "V5"}, "rpcd=v5 mdfs=vendor"),
+            ({"LG_DAEMONS": "v5"}, "rpcd=v5 mdfs=v5"),
+            ({"LG_DAEMONS": "vendor"}, "rpcd=vendor mdfs=vendor"),
+            ({"LG_MDFS_IMPL": "vendor"}, "rpcd=v5 mdfs=vendor"),
+            ({"LG_RPCD_IMPL": "vendor"}, "rpcd=vendor mdfs=v5"),
+            ({"LG_DAEMONS": "v5", "LG_MDFS_IMPL": "vendor"}, "rpcd=v5 mdfs=vendor"),
+            ({"LG_RPCD_IMPL": "yes"}, "rpcd=vendor mdfs=v5"),
+            ({"LG_MDFS_IMPL": "V5"}, "rpcd=v5 mdfs=vendor"),
         ]
         for extra, want in cases:
             with self.subTest(env=extra):
@@ -1061,8 +1061,8 @@ class DaemonSelectionTest(VenueTest):
         daemon records is its own name plus the flags it was handed.
         """
         cases = [
-            ({"V5_DAEMONS": "vendor"}, ["ccci_rpcd_com", "ccci_fsd"]),
-            ({"V5_MDFS_IMPL": "vendor"}, ["v5rpcd", "ccci_fsd"]),
+            ({"LG_DAEMONS": "vendor"}, ["ccci_rpcd_com", "ccci_fsd"]),
+            ({"LG_MDFS_IMPL": "vendor"}, ["lg6151m-rpcd", "ccci_fsd"]),
         ]
         for extra, want in cases:
             with self.subTest(env=extra):
@@ -1087,7 +1087,7 @@ class CellGuardTest(unittest.TestCase):
     script by anchor and run, with a counter in a temporary directory.
     """
 
-    GUARD_START = "ATT=${V5_CELL_ATTEMPTS:-/data/v5/run/cell-attempts}"
+    GUARD_START = "ATT=${LG_CELL_ATTEMPTS:-/data/v5/run/cell-attempts}"
     GUARD_END = "\nCELL_FALLBACK=0"
 
     def setUp(self):
@@ -1098,23 +1098,23 @@ class CellGuardTest(unittest.TestCase):
     def _block(self):
         body = self.text.split(self.GUARD_START, 1)[1].split(self.GUARD_END, 1)[0]
         return "\n".join([
-            "DAEMONS=${V5_DAEMONS:-}",
+            "DAEMONS=${LG_DAEMONS:-}",
             "SHIPPED_RPCD=v5",
             "SHIPPED_MDFS=v5",
             "RPCD_DEFAULT=${DAEMONS:-$SHIPPED_RPCD}",
             "MDFS_DEFAULT=${DAEMONS:-$SHIPPED_MDFS}",
-            "IMAGE_BIN=${V5_IMAGE_BIN:-/usr/sbin}",
+            "IMAGE_BIN=${LG_IMAGE_BIN:-/usr/sbin}",
             # The script's own test, not an emulation of it: _run_full gives
             # the venue's image copies mode 0755, so Linux reads the bit that
             # MSYS would grant every regular file and both hosts take the same
             # branch. Emulating this with -f is what let the revert's Linux
             # failure through.
-            "RPCD=${V5_RPCD:-$IMAGE_BIN/v5rpcd}",
-            '[ -x "$RPCD" ] || RPCD=/data/v5/bin/v5rpcd',
-            "MDFS=${V5_MDFS:-$IMAGE_BIN/v5mdfs}",
-            '[ -x "$MDFS" ] || MDFS=/data/v5/bin/v5mdfs',
-            "RPCD_IMPL=${V5_RPCD_IMPL:-$RPCD_DEFAULT}",
-            "MDFS_IMPL=${V5_MDFS_IMPL:-$MDFS_DEFAULT}",
+            "RPCD=${LG_RPCD:-$IMAGE_BIN/lg6151m-rpcd}",
+            '[ -x "$RPCD" ] || RPCD=/data/v5/bin/lg6151m-rpcd',
+            "MDFS=${LG_MDFS:-$IMAGE_BIN/lg6151m-mdfs}",
+            '[ -x "$MDFS" ] || MDFS=/data/v5/bin/lg6151m-mdfs',
+            "RPCD_IMPL=${LG_RPCD_IMPL:-$RPCD_DEFAULT}",
+            "MDFS_IMPL=${LG_MDFS_IMPL:-$MDFS_DEFAULT}",
             '[ "$RPCD_IMPL" = v5 ] || RPCD_IMPL=vendor',
             '[ "$MDFS_IMPL" = v5 ] || MDFS_IMPL=vendor',
             'say() { echo "$*"; }',
@@ -1139,15 +1139,15 @@ class CellGuardTest(unittest.TestCase):
         env.update(extra)
         # A POSIX path: the shell here is MSYS on one host and dash on the
         # other, and a Windows path with backslashes is an escape to both.
-        env["V5_CELL_ATTEMPTS"] = att.as_posix()
+        env["LG_CELL_ATTEMPTS"] = att.as_posix()
         if image_bin:
             img = self.tmp / "image"
             img.mkdir(exist_ok=True)
-            for name in ("v5rpcd", "v5mdfs"):
+            for name in ("lg6151m-rpcd", "lg6151m-mdfs"):
                 copy = img / name
                 copy.write_text("#!/bin/sh\n", encoding="utf-8")
                 copy.chmod(0o755)
-            env["V5_IMAGE_BIN"] = img.as_posix()
+            env["LG_IMAGE_BIN"] = img.as_posix()
         done = subprocess.run(["sh", "-c", self._block()], capture_output=True,
                               text=True, env=env, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -1166,7 +1166,7 @@ class CellGuardTest(unittest.TestCase):
         self.assertEqual(self._run({}), "rpcd=v5 mdfs=v5 tries=-")
 
     def test_the_vendor_pair_is_not_a_cell_either(self):
-        self.assertEqual(self._run({"V5_DAEMONS": "vendor"}),
+        self.assertEqual(self._run({"LG_DAEMONS": "vendor"}),
                          "rpcd=vendor mdfs=vendor tries=-")
 
     def test_the_shipped_pair_is_not_a_cell_with_its_own_binaries(self):
@@ -1175,7 +1175,7 @@ class CellGuardTest(unittest.TestCase):
 
     def test_a_cell_counts_its_attempt_with_its_own_binaries(self):
         """A role swapped away from the shipped pair, on the image's binaries."""
-        self.assertEqual(self._run({"V5_MDFS_IMPL": "vendor"}, image_bin=True),
+        self.assertEqual(self._run({"LG_MDFS_IMPL": "vendor"}, image_bin=True),
                          "rpcd=v5 mdfs=vendor tries=1")
 
     def test_an_rpcd_only_cell_counts_too(self):
@@ -1186,7 +1186,7 @@ class CellGuardTest(unittest.TestCase):
         pair, and a cell by the same rule.
         """
         self.assertEqual(
-            self._run({"V5_RPCD_IMPL": "vendor", "V5_MDFS_IMPL": "v5"},
+            self._run({"LG_RPCD_IMPL": "vendor", "LG_MDFS_IMPL": "v5"},
                       image_bin=True),
             "rpcd=vendor mdfs=v5 tries=1")
 
@@ -1197,9 +1197,9 @@ class CellGuardTest(unittest.TestCase):
         at "v5", so a boot that runs that copy is an experiment the old rule
         could not see - and the one the guard exists for.
         """
-        lines = self._run_full({"V5_RPCD": "/data/v5/bin/v5rpcd"}, image_bin=True)
+        lines = self._run_full({"LG_RPCD": "/data/v5/bin/lg6151m-rpcd"}, image_bin=True)
         self.assertEqual(lines[-1], "rpcd=v5 mdfs=v5 tries=1")
-        self.assertIn("rpcd=/data/v5/bin/v5rpcd", lines[-2])
+        self.assertIn("rpcd=/data/v5/bin/lg6151m-rpcd", lines[-2])
 
     def test_a_spent_staged_cell_runs_the_image_copy(self):
         """The revert restores the binary, not only the role name.
@@ -1210,43 +1210,43 @@ class CellGuardTest(unittest.TestCase):
         check instead (this is the assertion that first ran on Linux and
         failed there: MSYS reports every regular file executable).
         """
-        lines = self._run_full({"V5_RPCD": "/data/v5/bin/v5rpcd"}, seeded=2,
+        lines = self._run_full({"LG_RPCD": "/data/v5/bin/lg6151m-rpcd"}, seeded=2,
                                image_bin=True)
         self.assertEqual(lines[-1], "rpcd=v5 mdfs=v5 tries=2")
         self.assertIn("bin rpcd=", lines[-2])
-        self.assertNotIn("/data/v5/bin/v5rpcd", lines[-2],
+        self.assertNotIn("/data/v5/bin/lg6151m-rpcd", lines[-2],
                          "the revert must run the image's copy, not the staged one")
 
     def test_the_second_attempt_is_still_the_cell(self):
         """One attempt spent, one left: the boundary the budget is made of."""
-        self.assertEqual(self._run({"V5_MDFS_IMPL": "vendor"}, seeded=1),
+        self.assertEqual(self._run({"LG_MDFS_IMPL": "vendor"}, seeded=1),
                          "rpcd=v5 mdfs=vendor tries=2")
 
     def test_a_cell_counts_its_attempt(self):
-        self.assertEqual(self._run({"V5_MDFS_IMPL": "vendor"}),
+        self.assertEqual(self._run({"LG_MDFS_IMPL": "vendor"}),
                          "rpcd=v5 mdfs=vendor tries=1")
 
     def test_a_spent_cell_reverts_to_the_shipped_pair(self):
         """Two attempts is the budget: the third boot runs the proved pair."""
-        self.assertEqual(self._run({"V5_MDFS_IMPL": "vendor"}, seeded=2),
+        self.assertEqual(self._run({"LG_MDFS_IMPL": "vendor"}, seeded=2),
                          "rpcd=v5 mdfs=v5 tries=2",
                          "the cell role returns to the pair the image ships")
 
     def test_a_counter_that_is_not_a_number_starts_from_zero(self):
-        self.assertEqual(self._run({"V5_MDFS_IMPL": "vendor"}, seeded="junk"),
+        self.assertEqual(self._run({"LG_MDFS_IMPL": "vendor"}, seeded="junk"),
                          "rpcd=v5 mdfs=vendor tries=1")
 
     def test_the_counter_defaults_to_the_data_partition(self):
         """`/run` does not survive a panic; `/data` does, so the default is there.
 
-        No V5_CELL_ATTEMPTS here: the block's own default is what is judged,
+        No LG_CELL_ATTEMPTS here: the block's own default is what is judged,
         with /data re-rooted into the venue it writes to.
         """
         root = self.tmp / "venue"
         (root / "data/v5/run").mkdir(parents=True)
         program = self._block().replace("/data/", (root / "data").as_posix() + "/")
         env = {k: v for k, v in dict(os.environ).items() if not k.startswith("V5_")}
-        env["V5_MDFS_IMPL"] = "vendor"
+        env["LG_MDFS_IMPL"] = "vendor"
         done = subprocess.run(["sh", "-c", program], capture_output=True, text=True,
                               env=env, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -1264,18 +1264,18 @@ class FileServiceArgsTest(unittest.TestCase):
     twice would be a different argument list than the one measured.
     """
 
-    START = 'case " ${V5_MDFS_ARGS:-} " in'
-    END = 'start_v5 v5mdfs "$MDFS" $MDFS_ARGS'
+    START = 'case " ${LG_MDFS_ARGS:-} " in'
+    END = 'start_v5 lg6151m-mdfs "$MDFS" $MDFS_ARGS'
 
     def _start(self, args):
         program = "\n".join([
             'start_v5() { a=; for x in "$@"; do a="$a[$x]"; done;'
             ' printf "started %s%s\\n" "$1" "$a"; }',
-            "MDFS=/usr/sbin/v5mdfs",
+            "MDFS=/usr/sbin/lg6151m-mdfs",
             between(SCRIPT.read_text(encoding="utf-8"), self.START, self.END),
         ])
         env = {k: v for k, v in dict(os.environ).items() if not k.startswith("V5_")}
-        env["V5_MDFS_ARGS"] = args
+        env["LG_MDFS_ARGS"] = args
         result = subprocess.run(["sh", "-c", program], capture_output=True,
                                 text=True, env=env, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1283,9 +1283,9 @@ class FileServiceArgsTest(unittest.TestCase):
 
     def test_the_file_service_always_gets_serve(self):
         cases = [
-            ("", ["v5mdfs", "/usr/sbin/v5mdfs", "--serve"]),
-            ("--debug", ["v5mdfs", "/usr/sbin/v5mdfs", "--serve", "--debug"]),
-            ("--serve --debug", ["v5mdfs", "/usr/sbin/v5mdfs", "--serve", "--debug"]),
+            ("", ["lg6151m-mdfs", "/usr/sbin/lg6151m-mdfs", "--serve"]),
+            ("--debug", ["lg6151m-mdfs", "/usr/sbin/lg6151m-mdfs", "--serve", "--debug"]),
+            ("--serve --debug", ["lg6151m-mdfs", "/usr/sbin/lg6151m-mdfs", "--serve", "--debug"]),
         ]
         for args, want in cases:
             with self.subTest(args=args):
@@ -1393,7 +1393,7 @@ class ApnLadderRunTest(unittest.TestCase):
 class LogBudgetTest(unittest.TestCase):
     """A daemon log must stay inside a budget the /data partition can carry.
 
-    v5mdfs writes one line per request while the modem runs its NVRAM pass;
+    lg6151m-mdfs writes one line per request while the modem runs its NVRAM pass;
     measured 2026-11-16, one boot's share was 18 MB in six minutes, and an
     unbounded log had already filled /data once. The guard truncates in place,
     so the daemon's own O_APPEND descriptor keeps working and nothing restarts.
@@ -1401,9 +1401,9 @@ class LogBudgetTest(unittest.TestCase):
     three guarded logs are real files there.
     """
 
-    SECTION_START = "LOG_MAX=${V5_LOG_MAX:-8388608}"
-    SECTION_END = "trim_log /data/v5/logs/v5mdboot.log"
-    GUARD_START = "if [ \"${V5_LOG_GUARD:-1}\" != \"0\" ]; then"
+    SECTION_START = "LOG_MAX=${LG_LOG_MAX:-8388608}"
+    SECTION_END = "trim_log /data/v5/logs/lg6151m-mdboot.log"
+    GUARD_START = "if [ \"${LG_LOG_GUARD:-1}\" != \"0\" ]; then"
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="log-budget-"))
@@ -1412,7 +1412,7 @@ class LogBudgetTest(unittest.TestCase):
         self.logs.mkdir()
 
     def _seed(self):
-        for name in ("v5mdfs.log", "v5rpcd.log", "v5mdboot.log"):
+        for name in ("lg6151m-mdfs.log", "lg6151m-rpcd.log", "lg6151m-mdboot.log"):
             (self.logs / name).write_bytes(b"x" * (200 * 1024) + b"TAIL\n")
 
     def _section(self):
@@ -1444,8 +1444,8 @@ class LogBudgetTest(unittest.TestCase):
     def test_the_budget_has_one_owner_and_two_knobs(self):
         """One default cap, one keep size; both honour their knob."""
         says = []
-        for extra, trimmed in (({}, False), ({"V5_LOG_MAX": "65536",
-                                              "V5_LOG_KEEP": "8192"}, True)):
+        for extra, trimmed in (({}, False), ({"LG_LOG_MAX": "65536",
+                                              "LG_LOG_KEEP": "8192"}, True)):
             self._seed()
             done = self._run(
                 'say() { echo "$*"; }\n' +
@@ -1454,8 +1454,8 @@ class LogBudgetTest(unittest.TestCase):
                 extra)
             self.assertEqual(done.returncode, 0, done.stderr)
             says.append(done.stdout)
-            size = (self.logs / "v5mdfs.log").stat().st_size
-            kept = self.logs / "v5mdfs.log.1"
+            size = (self.logs / "lg6151m-mdfs.log").stat().st_size
+            kept = self.logs / "lg6151m-mdfs.log.1"
             self.assertEqual(kept.is_file(), trimmed, extra)
             self.assertEqual(size, 0 if trimmed else 200 * 1024 + 5, extra)
         self.assertEqual(says[0].strip(), "",
@@ -1477,9 +1477,9 @@ class LogBudgetTest(unittest.TestCase):
         guarded = [l.split(" ", 1)[1] for l in
                    (self.tmp / "events").read_text(encoding="utf-8").splitlines()
                    if l.startswith("trim ")]
-        self.assertEqual(guarded, ["/data/v5/logs/v5mdfs.log",
-                                   "/data/v5/logs/v5rpcd.log",
-                                   "/data/v5/logs/v5mdboot.log"])
+        self.assertEqual(guarded, ["/data/v5/logs/lg6151m-mdfs.log",
+                                   "/data/v5/logs/lg6151m-rpcd.log",
+                                   "/data/v5/logs/lg6151m-mdboot.log"])
 
     def test_a_second_boot_does_not_start_a_second_guard(self):
         """The pid file is the whole memory: one guard per boot chain.
@@ -1499,13 +1499,13 @@ class LogBudgetTest(unittest.TestCase):
             'log_guard() { printf \'guard\\n\' >> "$V5T_EV"; }',
             self._guard().replace("/run/", (self.tmp / "run").as_posix() + "/"),
         ])
-        done = self._run(program, {"V5_LOG_EVERY": "7"})
+        done = self._run(program, {"LG_LOG_EVERY": "7"})
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("log guard up", done.stdout)
         self.assertIn("check every 7s", done.stdout)
         pid = pid_file.read_text(encoding="utf-8").strip()
         self.assertRegex(pid, r"^\d+$", "the boot chain publishes the guard's pid")
-        second = self._run(program, {"V5T_ALIVE": "1", "V5_LOG_EVERY": "7"})
+        second = self._run(program, {"V5T_ALIVE": "1", "LG_LOG_EVERY": "7"})
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertIn("log guard already up pid %s" % pid, second.stdout)
 
@@ -1522,7 +1522,7 @@ class BootCheckWindowTest(unittest.TestCase):
     are compared.
     """
 
-    WINDOW_START = "WAIT=${V5_MODEM_WAIT"
+    WINDOW_START = "WAIT=${LG_MODEM_WAIT"
     # The detached window's real-time bound, in seconds. Every run here ends
     # in well under a second; the bound is for the harness a killed test
     # leaves.
@@ -1582,9 +1582,9 @@ class BootCheckWindowTest(unittest.TestCase):
             "V5T_BOUND": str(self.BOUND),
         })
         if block:
-            env["V5_MODEM_BLOCK"] = "1"
+            env["LG_MODEM_BLOCK"] = "1"
         if not default_wait:
-            env["V5_MODEM_WAIT"] = str(wait)
+            env["LG_MODEM_WAIT"] = str(wait)
         env.update(extra_env or {})
         # A detached window outlives the shell that forked it, so the run is
         # started in a group of its own: `communicate` returns when that
@@ -1647,7 +1647,7 @@ class BootCheckWindowTest(unittest.TestCase):
             time.sleep(0.02)
 
     def test_the_window_defaults_to_two_minutes(self):
-        """V5_MODEM_WAIT unset: the window the box runs is the documented 120 s.
+        """LG_MODEM_WAIT unset: the window the box runs is the documented 120 s.
 
         The clock runs fast so one round exhausts it; what is judged is the
         window the block computed, which is the number it reports on failure.

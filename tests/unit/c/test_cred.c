@@ -44,7 +44,7 @@ int main(void)
     char got[65];
     char err[96];
     struct v5cred c, back;
-    struct v5_buf buf;
+    struct lg_buf buf;
     unsigned char salt[V5CRED_SALT_BYTES];
     char dflt[64];
     char text[V5CRED_FILE_MAX];
@@ -87,10 +87,10 @@ int main(void)
     CHECK(v5cred_verify(&c, "a-long-enough-secret", 20) == 1, "the right password verifies");
     CHECK(v5cred_verify(&c, "a-long-enough-secreT", 20) == 0, "one wrong byte does not");
     CHECK(v5cred_verify(&c, "a-long-enough-secret!", 21) == 0, "a longer password does not");
-    v5_buf_init(&buf);
+    lg_buf_init(&buf);
     CHECK(v5cred_format(&c, &buf) == 0, "format a record");
-    snprintf(text, sizeof(text), "%s", v5_buf_cstr(&buf));
-    v5_buf_free(&buf);
+    snprintf(text, sizeof(text), "%s", lg_buf_cstr(&buf));
+    lg_buf_free(&buf);
     CHECK(strstr(text, "\"schema\":\"" V5CRED_SCHEMA "\"") != NULL, "the record names its schema");
     CHECK(strstr(text, "must_change\":1") != NULL, "the record carries the change request");
     memset(&back, 0xaa, sizeof(back));
@@ -102,14 +102,14 @@ int main(void)
     CHECK(v5cred_verify(&back, "a-long-enough-secret", 20) == 1, "the parsed record verifies");
     {
         struct v5cred off;
-        struct v5_buf b2;
+        struct lg_buf b2;
         CHECK(v5cred_make(&off, "another-long-secret", 20, 0, salt, 7) == 0, "a settled record");
-        v5_buf_init(&b2);
+        lg_buf_init(&b2);
         CHECK(v5cred_format(&off, &b2) == 0, "format it");
-        CHECK(v5cred_parse(v5_buf_cstr(&b2), b2.len, &back, err, sizeof(err)) == 0 &&
+        CHECK(v5cred_parse(lg_buf_cstr(&b2), b2.len, &back, err, sizeof(err)) == 0 &&
                   back.must_change == 0,
               "must_change=0 survives the round trip");
-        v5_buf_free(&b2);
+        lg_buf_free(&b2);
     }
 
     /* ---- refusals ------------------------------------------------------ */

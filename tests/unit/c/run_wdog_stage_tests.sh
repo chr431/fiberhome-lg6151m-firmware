@@ -13,12 +13,12 @@ TEST="$OUT_DIR/wdog_stage_test"
 $CC -std=c11 -Wall -Wextra -Werror -O2 -Isrc/v5wdog -Isrc/common \
     src/v5wdog/wdog_core.c \
     src/v5wdog/v5wdog.c \
-    src/common/v5util.c \
+    src/common/lg_util.c \
     -o "$BIN"
 
 $CC -std=c11 -Wall -Wextra -Werror -O2 -Isrc/common \
     tests/c/wdog_stage_test.c \
-    src/common/v5util.c \
+    src/common/lg_util.c \
     -o "$TEST"
 
 "$TEST" "$BIN"

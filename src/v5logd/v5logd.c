@@ -18,8 +18,8 @@
  */
 #define _GNU_SOURCE
 #include "v5logd.h"
-#include "v5ipc.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_util.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -38,7 +38,7 @@
 #include <unistd.h>
 
 #define MAX_CLIENTS 8
-/* The producer caps a message at 1536 bytes (v5ipc), so 4096 holds the whole
+/* The producer caps a message at 1536 bytes (lg_ipc), so 4096 holds the whole
  * v5.log.v1 envelope with room for a foreign producer's longer line; a line
  * that still does not fit is counted and cut, never silently dropped. */
 #define MAX_LINE 4096
@@ -98,10 +98,10 @@ static void usage(const char *argv0)
 
 static int send_line(int fd, const char *text)
 {
-    if (v5_write_all(fd, text, strlen(text)) != 0) {
+    if (lg_write_all(fd, text, strlen(text)) != 0) {
         return -1;
     }
-    return v5_write_all(fd, "\n", 1);
+    return lg_write_all(fd, "\n", 1);
 }
 
 static int rotate(const char *dir, const char *name, unsigned keep)
@@ -133,7 +133,7 @@ static int append_json(const char *dir, const char *name, unsigned long long max
     int fd;
     ssize_t written;
 
-    if (v5_path_join(path, sizeof(path), dir, name) != 0) {
+    if (lg_path_join(path, sizeof(path), dir, name) != 0) {
         return -1;
     }
     if (stat(path, &st) == 0 &&
@@ -285,7 +285,7 @@ static int append_line(struct logd *ld, const char *json)
  * (not a per-iteration zero), otherwise a healthy disk looks full. */
 static void refresh_free(struct logd *ld)
 {
-    if (v5_dir_free_bytes(ld->dir, &ld->free_bytes) == 0) {
+    if (lg_dir_free_bytes(ld->dir, &ld->free_bytes) == 0) {
         ld->free_valid = 1;
     } else {
         ld->free_valid = 0;
@@ -303,7 +303,7 @@ static void publish_disk(struct logd *ld, const char *value, unsigned long long 
     char free_text[32];
     const char *keys[3] = { "health.logd_disk", "health.logd_free_bytes", "health.logd_event" };
     const char *values[3];
-    unsigned long long now = v5_mono_ms();
+    unsigned long long now = lg_mono_ms();
 
     snprintf(ld->disk_state, sizeof(ld->disk_state), "%s", value);
     snprintf(ld->disk_event, sizeof(ld->disk_event), "%s", event);
@@ -319,37 +319,37 @@ static void publish_disk(struct logd *ld, const char *value, unsigned long long 
     /* One bounded attempt per call; the once-a-second loop retries while the
      * fact is dirty. A 2 s blocking loop here would stop log ingestion for
      * the whole alert window and, with no v5state yet, spin against ENOENT. */
-    ld->disk_dirty = v5_state_push_many(ld->state_socket, keys, values, 3, 300) != 0;
-    ld->stats.alert_latency_ms = v5_mono_ms() - now;
+    ld->disk_dirty = lg_state_push_many(ld->state_socket, keys, values, 3, 300) != 0;
+    ld->stats.alert_latency_ms = lg_mono_ms() - now;
 }
 
 static void raise_alert(struct logd *ld, unsigned long long freeb, const char *value,
                         const char *event)
 {
 
-    struct v5_buf buf;
-    unsigned long long now = v5_mono_ms();
+    struct lg_buf buf;
+    unsigned long long now = lg_mono_ms();
     unsigned long long latency = ld->alert_since_ms != 0 ? now - ld->alert_since_ms : 0;
 
     ld->stats.alerts++;
     ld->last_alert_ms = now;
     ld->stats.last_alert_ms = now;
-    v5_buf_init(&buf);
+    lg_buf_init(&buf);
     if (v5_log_alert_json(&buf, event, freeb, ld->min_free, latency) != 0) {
-        v5_buf_free(&buf);
+        lg_buf_free(&buf);
         return;
     }
     /* The alert belongs to the record, not only to tmpfs: /run disappears on
      * reboot, and an operator reading v5ctl logs or the GUI must see the same
      * low-disk moment the alert file carried. */
-    (void)append_line(ld, v5_buf_cstr(&buf));
+    (void)append_line(ld, lg_buf_cstr(&buf));
     if (ld->alert_file != NULL && ld->alert_file[0] != '\0') {
-        (void)v5_atomic_write_path(ld->alert_file, v5_buf_cstr(&buf), buf.len);
+        (void)lg_atomic_write_path(ld->alert_file, lg_buf_cstr(&buf), buf.len);
     }
     publish_disk(ld, value, freeb, event);
     fprintf(stderr, "v5logd: alert %s free=%llu min=%llu latency_ms=%llu\n",
             event, freeb, ld->min_free, latency);
-    v5_buf_free(&buf);
+    lg_buf_free(&buf);
 }
 
 
@@ -375,22 +375,22 @@ static void log_self(struct logd *ld, const char *level, const char *event,
                      const char *detail)
 {
     char stamp[32];
-    struct v5_buf b;
+    struct lg_buf b;
 
-    v5_iso8601(stamp, sizeof(stamp));
-    v5_buf_init(&b);
-    if (v5_buf_putf(&b, "{\"schema\":\"v5.log.v1\",\"ts\":") == 0 &&
-        v5_buf_put_json_string(&b, stamp) == 0 &&
-        v5_buf_putf(&b, ",\"ts_ms\":%llu,\"level\":\"%s\",\"src\":\"v5logd\","
+    lg_iso8601(stamp, sizeof(stamp));
+    lg_buf_init(&b);
+    if (lg_buf_putf(&b, "{\"schema\":\"v5.log.v1\",\"ts\":") == 0 &&
+        lg_buf_put_json_string(&b, stamp) == 0 &&
+        lg_buf_putf(&b, ",\"ts_ms\":%llu,\"level\":\"%s\",\"src\":\"v5logd\","
                         "\"pid\":%ld,\"event\":",
-                    v5_now_ms(), level, (long)getpid()) == 0 &&
-        v5_buf_put_json_string(&b, event) == 0 &&
-        v5_buf_puts(&b, ",\"detail\":") == 0 &&
-        v5_buf_put_json_string(&b, detail == NULL ? "" : detail) == 0 &&
-        v5_buf_putc(&b, '}') == 0) {
-        (void)append_line(ld, v5_buf_cstr(&b));
+                    lg_now_ms(), level, (long)getpid()) == 0 &&
+        lg_buf_put_json_string(&b, event) == 0 &&
+        lg_buf_puts(&b, ",\"detail\":") == 0 &&
+        lg_buf_put_json_string(&b, detail == NULL ? "" : detail) == 0 &&
+        lg_buf_putc(&b, '}') == 0) {
+        (void)append_line(ld, lg_buf_cstr(&b));
     }
-    v5_buf_free(&b);
+    lg_buf_free(&b);
 }
 
 /* Recover lines a producer spooled while this sink was absent (boot window,
@@ -424,7 +424,7 @@ static void ingest_spool(struct logd *ld)
         if (nlen < 7 || strcmp(de->d_name + nlen - 6, ".jsonl") != 0) {
             continue;
         }
-        if (v5_path_join(path, sizeof(path), ld->spool_dir, de->d_name) != 0) {
+        if (lg_path_join(path, sizeof(path), ld->spool_dir, de->d_name) != 0) {
             continue;
         }
         fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
@@ -452,19 +452,19 @@ static void ingest_spool(struct logd *ld)
         body[got] = '\0';
         for (line = strtok_r(body, "\n", &save); line != NULL;
              line = strtok_r(NULL, "\n", &save)) {
-            struct v5_buf normalized;
+            struct lg_buf normalized;
 
             if (line[0] == '\0') {
                 continue;
             }
-            v5_buf_init(&normalized);
+            lg_buf_init(&normalized);
             if (v5_log_normalize(line, &normalized) == 0 &&
-                append_line(ld, v5_buf_cstr(&normalized)) == 0) {
+                append_line(ld, lg_buf_cstr(&normalized)) == 0) {
                 ld->stats.ingested++;
             } else {
                 ok = 0;
             }
-            v5_buf_free(&normalized);
+            lg_buf_free(&normalized);
             if (!ok) {
                 break;
             }
@@ -509,7 +509,7 @@ static void kmsg_cursor_flush(struct logd *ld)
         return;
     }
     if (v5_logd_cursor_format(text, sizeof(text), ld->boot_id, ld->kmsg.cursor) == 0 &&
-        v5_atomic_write_path_mode(ld->cursor_path, text, strlen(text), 0640) == 0) {
+        lg_atomic_write_path_mode(ld->cursor_path, text, strlen(text), 0640) == 0) {
         ld->cursor_dirty = 0;
     }
 }
@@ -536,7 +536,7 @@ static int kmsg_cursor_load(struct logd *ld)
         snprintf(ld->cursor_note, sizeof(ld->cursor_note), "boot id unreadable");
         return -1;
     }
-    if (v5_read_file(ld->cursor_path, text, sizeof(text), NULL) != 0) {
+    if (lg_read_file(ld->cursor_path, text, sizeof(text), NULL) != 0) {
         snprintf(ld->cursor_note, sizeof(ld->cursor_note), "read: %s", strerror(errno));
         return -1;
     }
@@ -558,51 +558,51 @@ static int kmsg_cursor_load(struct logd *ld)
 static void kmsg_emit(struct logd *ld, const struct v5_kmsg_record *rec, const char *level,
                       int ctx)
 {
-    struct v5_buf b;
+    struct lg_buf b;
     char stamp[32];
     char cut[V5_LOG_MAX_PAYLOAD + 1];
-    size_t keep = v5_utf8_prefix(rec->text, V5_LOG_MAX_PAYLOAD);
+    size_t keep = lg_utf8_prefix(rec->text, V5_LOG_MAX_PAYLOAD);
     int ok;
 
     memcpy(cut, rec->text, keep);
     cut[keep] = '\0';
-    v5_iso8601(stamp, sizeof(stamp));
-    v5_buf_init(&b);
-    ok = v5_buf_putf(&b, "{\"schema\":\"v5.log.v1\",\"ts\":") == 0 &&
-         v5_buf_put_json_string(&b, stamp) == 0 &&
-         v5_buf_putf(&b, ",\"ts_ms\":%llu,\"level\":\"%s\",\"src\":\"kernel\","
+    lg_iso8601(stamp, sizeof(stamp));
+    lg_buf_init(&b);
+    ok = lg_buf_putf(&b, "{\"schema\":\"v5.log.v1\",\"ts\":") == 0 &&
+         lg_buf_put_json_string(&b, stamp) == 0 &&
+         lg_buf_putf(&b, ",\"ts_ms\":%llu,\"level\":\"%s\",\"src\":\"kernel\","
                         "\"klevel\":%d,\"kseq\":%llu,\"kts\":%llu.%06llu,\"msg\":",
-                     v5_now_ms(), level, rec->level, rec->seq,
+                     lg_now_ms(), level, rec->level, rec->seq,
                      rec->ts_us / 1000000ULL, rec->ts_us % 1000000ULL) == 0 &&
-         v5_buf_put_json_string(&b, cut) == 0;
+         lg_buf_put_json_string(&b, cut) == 0;
     if (ok && keep < rec->text_len) {
-        ok = v5_buf_puts(&b, ",\"truncated\":true") == 0;
+        ok = lg_buf_puts(&b, ",\"truncated\":true") == 0;
     }
     if (ok && ctx) {
-        ok = v5_buf_puts(&b, ",\"ctx\":true") == 0;
+        ok = lg_buf_puts(&b, ",\"ctx\":true") == 0;
     }
-    if (ok && v5_buf_putc(&b, '}') != 0) {
+    if (ok && lg_buf_putc(&b, '}') != 0) {
         ok = 0;
     }
     if (!ok) {
         ld->stats.dropped++;
-    } else if (append_guarded(ld, v5_buf_cstr(&b)) == 0) {
+    } else if (append_guarded(ld, lg_buf_cstr(&b)) == 0) {
         ld->stats.kmsg++;
         ld->stats.kmsg_ctx += ctx != 0;
         ld->cursor_dirty = 1;
         /* A crash signature is the ledger's to hear about too, once a minute
          * however many follow: a storm of oopses is one incident. */
         if (v5_logd_kmsg_is_trigger(rec->text) && ld->intake != NULL &&
-            (ld->last_intake_ms == 0 || v5_mono_ms() - ld->last_intake_ms >= INTAKE_GAP_MS)) {
+            (ld->last_intake_ms == 0 || lg_mono_ms() - ld->last_intake_ms >= INTAKE_GAP_MS)) {
             char head[128];
 
             snprintf(head, sizeof(head), "%.120s", cut);
-            (void)v5_incident_intake(ld->intake, "SEV1", "system", "kernel.oops", 0,
+            (void)lg_incident_intake(ld->intake, "SEV1", "system", "kernel.oops", 0,
                                      "critical.log", head);
-            ld->last_intake_ms = v5_mono_ms();
+            ld->last_intake_ms = lg_mono_ms();
         }
     }
-    v5_buf_free(&b);
+    lg_buf_free(&b);
 }
 
 /* Read what the ring holds, a bounded number of reads per pass, so a kernel
@@ -658,7 +658,7 @@ static int kmsg_pump(struct logd *ld)
                 continue;
             }
             covered = ld->kmsg.have_cursor && !rec.cont && rec.seq <= ld->kmsg.cursor;
-            if (v5_logd_kmsg_decide(&ld->kmsg, &rec, v5_mono_ms(), &level, &ctx) == 1) {
+            if (v5_logd_kmsg_decide(&ld->kmsg, &rec, lg_mono_ms(), &level, &ctx) == 1) {
                 kmsg_emit(ld, &rec, level, ctx);
             } else if (covered) {
                 ld->stats.kmsg_skipped++;
@@ -791,7 +791,7 @@ static unsigned long long retention_generation(struct logd *ld, const char *path
     }
     if (kept_len == 0) {
         (void)unlink(path);
-    } else if (v5_atomic_write_path_mode(path, kept, kept_len, 0640) != 0) {
+    } else if (lg_atomic_write_path_mode(path, kept, kept_len, 0640) != 0) {
         expired = 0; /* nothing was changed: say so by counting nothing */
     }
     free(kept);
@@ -803,14 +803,14 @@ static unsigned long long retention_generation(struct logd *ld, const char *path
  * answer of a boot steps it there), and then once a day. */
 static void retention_pass(struct logd *ld)
 {
-    long long now_s = (long long)(v5_now_ms() / 1000ULL);
+    long long now_s = (long long)(lg_now_ms() / 1000ULL);
     const char *sinks[2] = { IMPORTANT_NAME, CRITICAL_NAME };
     unsigned keeps[2];
     unsigned long long expired = 0;
     char detail[96];
 
-    ld->next_retention_ms = v5_mono_ms() + RETENTION_PERIOD_MS;
-    ld->clock_sane = v5_clock_sane(now_s);
+    ld->next_retention_ms = lg_mono_ms() + RETENTION_PERIOD_MS;
+    ld->clock_sane = lg_clock_sane(now_s);
     if (!ld->clock_sane) {
         return;
     }
@@ -822,11 +822,11 @@ static void retention_pass(struct logd *ld)
 
         for (unsigned gen = keeps[s] - 1; gen >= 1; gen--) {
             snprintf(name, sizeof(name), "%s.%u", sinks[s], gen);
-            if (v5_path_join(path, sizeof(path), ld->dir, name) == 0) {
+            if (lg_path_join(path, sizeof(path), ld->dir, name) == 0) {
                 expired += retention_generation(ld, path, now_s);
             }
         }
-        if (v5_path_join(path, sizeof(path), ld->dir, sinks[s]) == 0) {
+        if (lg_path_join(path, sizeof(path), ld->dir, sinks[s]) == 0) {
             expired += retention_generation(ld, path, now_s);
         }
     }
@@ -859,7 +859,7 @@ static void publish_loss(struct logd *ld)
     }
     snprintf(lost_text, sizeof(lost_text), "%llu", lost);
     values[0] = lost_text;
-    if (v5_state_push_many(ld->state_socket, keys, values, 1, 300) == 0) {
+    if (lg_state_push_many(ld->state_socket, keys, values, 1, 300) == 0) {
         ld->last_pub_lost = lost;
         ld->loss_published = 1;
     }
@@ -870,7 +870,7 @@ static void publish_loss(struct logd *ld)
 static int process_line(struct logd *ld, struct client *cl, char *line, char *reply,
                         size_t replysz)
 {
-    struct v5_buf payload;
+    struct lg_buf payload;
 
     reply[0] = '\0';
     if (line[0] == '\0') {
@@ -893,22 +893,22 @@ static int process_line(struct logd *ld, struct client *cl, char *line, char *re
         if (strcmp(line, "V5 STATS") == 0) {
             char stats[900];
             unsigned long long free_now = 0;
-            (void)v5_dir_free_bytes(ld->dir, &free_now);
+            (void)lg_dir_free_bytes(ld->dir, &free_now);
             v5_logd_stats_json(&ld->stats, free_now, ld->min_free, stats, sizeof(stats));
             snprintf(reply, replysz, "OK %s", stats);
             return 1;
         }
     }
-    v5_buf_init(&payload);
+    lg_buf_init(&payload);
     if (v5_log_normalize(line, &payload) != 0) {
         snprintf(reply, replysz, "ERR encode");
         ld->stats.dropped++;
-    } else if (append_guarded(ld, v5_buf_cstr(&payload)) != 0) {
+    } else if (append_guarded(ld, lg_buf_cstr(&payload)) != 0) {
         snprintf(reply, replysz, "ERR guard");
     } else {
         snprintf(reply, replysz, "OK");
     }
-    v5_buf_free(&payload);
+    lg_buf_free(&payload);
     return 1;
 }
 
@@ -950,12 +950,12 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--socket") == 0 && i + 1 < argc) {
             socket_arg = argv[++i];
         } else if (strcmp(argv[i], "--max-bytes") == 0 && i + 1 < argc) {
-            if (v5_parse_size(argv[++i], &ld.max_bytes) != 0 || ld.max_bytes < 4096) {
+            if (lg_parse_size(argv[++i], &ld.max_bytes) != 0 || ld.max_bytes < 4096) {
                 fprintf(stderr, "v5logd: invalid --max-bytes\n");
                 return 2;
             }
         } else if (strcmp(argv[i], "--min-free") == 0 && i + 1 < argc) {
-            if (v5_parse_size(argv[++i], &ld.min_free) != 0) {
+            if (lg_parse_size(argv[++i], &ld.min_free) != 0) {
                 fprintf(stderr, "v5logd: invalid --min-free\n");
                 return 2;
             }
@@ -999,7 +999,7 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    if (v5_mkdir_p(ld.dir, 0750) != 0) {
+    if (lg_mkdir_p(ld.dir, 0750) != 0) {
         fprintf(stderr, "v5logd: mkdir %s: %s\n", ld.dir, strerror(errno));
         return 1;
     }
@@ -1024,7 +1024,7 @@ int main(int argc, char **argv)
     sigaction(SIGPIPE, &sa, NULL);
     {
         char err[160];
-        listen_fd = v5_unix_listen(socket_path, 8, err, sizeof(err));
+        listen_fd = lg_unix_listen(socket_path, 8, err, sizeof(err));
         if (listen_fd < 0) {
             fprintf(stderr, "v5logd: %s\n", err);
             return 1;
@@ -1042,7 +1042,7 @@ int main(int argc, char **argv)
         clients[i].discarding = 0;
     }
     set_spool_dir(&ld, socket_path);
-    (void)v5_mkdir_p(ld.spool_dir, 0750);
+    (void)lg_mkdir_p(ld.spool_dir, 0750);
     printf("v5logd: dir=%s socket=%s min_free=%llu max_bytes=%llu spool=%s\n",
            ld.dir, socket_path, ld.min_free, ld.max_bytes, ld.spool_dir);
     fflush(stdout);
@@ -1050,8 +1050,8 @@ int main(int argc, char **argv)
      * component reads only the device it is given). Non-blocking, always: the
      * device blocks a reader that has caught up, and a blocked sink is no
      * sink. A ring that cannot be opened costs its lines, not the log. */
-    (void)v5_path_join(ld.cursor_path, sizeof(ld.cursor_path), ld.dir, CURSOR_NAME);
-    (void)v5_boot_id(ld.boot_id, sizeof(ld.boot_id));
+    (void)lg_path_join(ld.cursor_path, sizeof(ld.cursor_path), ld.dir, CURSOR_NAME);
+    (void)lg_boot_id(ld.boot_id, sizeof(ld.boot_id));
     if (ld.kmsg_path != NULL && ld.kmsg_path[0] != '\0') {
         ld.kmsg_fd = open(ld.kmsg_path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (ld.kmsg_fd < 0) {
@@ -1087,7 +1087,7 @@ int main(int argc, char **argv)
     while (!stop_requested) {
         struct pollfd pfds[MAX_CLIENTS + 2];
         int nfds = 1;
-        unsigned long long now = v5_mono_ms();
+        unsigned long long now = lg_mono_ms();
         int timeout = 500;
 
         if (now - last_disk_check >= 1000) {

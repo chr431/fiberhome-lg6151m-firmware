@@ -3,8 +3,8 @@
 #include "upstream.h"
 
 #include "v5cfg.h"
-#include "v5ipc.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -24,7 +24,7 @@
 static long long file_age_ms(const char *path)
 {
     struct stat st;
-    unsigned long long now = v5_now_ms();
+    unsigned long long now = lg_now_ms();
     if (stat(path, &st) != 0) {
         return -1;
     }
@@ -34,12 +34,12 @@ static long long file_age_ms(const char *path)
     }
 }
 
-int up_json_file(const char *path, struct v5_buf *out, long long *age_ms, char *err,
+int up_json_file(const char *path, struct lg_buf *out, long long *age_ms, char *err,
                  size_t errsz)
 {
     char *raw = malloc(V5WEB_JSON_MAX + 1);
     size_t len = 0;
-    struct v5_json *doc;
+    struct lg_json *doc;
     char jerr[96];
 
     if (age_ms != NULL) {
@@ -49,24 +49,24 @@ int up_json_file(const char *path, struct v5_buf *out, long long *age_ms, char *
         snprintf(err, errsz, "out of memory");
         return -1;
     }
-    if (v5_read_file(path, raw, V5WEB_JSON_MAX + 1, &len) != 0) {
+    if (lg_read_file(path, raw, V5WEB_JSON_MAX + 1, &len) != 0) {
         snprintf(err, errsz, "cannot read %s: %s", path, strerror(errno));
         free(raw);
         return -1;
     }
     raw[len] = '\0';
-    doc = v5_json_parse(raw, jerr, sizeof(jerr));
+    doc = lg_json_parse(raw, jerr, sizeof(jerr));
     free(raw);
     if (doc == NULL) {
         snprintf(err, errsz, "%s: %s", path, jerr);
         return -1;
     }
-    if (v5_json_serialize(doc, out) != 0) {
-        v5_json_free(doc);
+    if (lg_json_serialize(doc, out) != 0) {
+        lg_json_free(doc);
         snprintf(err, errsz, "cannot serialize %s", path);
         return -1;
     }
-    v5_json_free(doc);
+    lg_json_free(doc);
     if (age_ms != NULL) {
         *age_ms = file_age_ms(path);
     }
@@ -75,21 +75,21 @@ int up_json_file(const char *path, struct v5_buf *out, long long *age_ms, char *
 
 /* Read one line without ever taking a byte past its terminator.
  *
- * v5_recv_line() may over-read into its caller's buffer and discard the rest,
+ * lg_recv_line() may over-read into its caller's buffer and discard the rest,
  * which is harmless for a one-line reply and fatal for the "OK <len>" + body
  * shape v5netd uses: measured on the box 2026-11-19, STATUS arrived as
  * "truncated reply" while DUMP worked, purely by packet timing. */
 static int read_line_exact(int fd, char *out, size_t outsz, int timeout_ms)
 {
     size_t used = 0;
-    unsigned long long deadline = v5_mono_ms() + (unsigned long long)timeout_ms;
+    unsigned long long deadline = lg_mono_ms() + (unsigned long long)timeout_ms;
 
     if (out == NULL || outsz == 0) {
         return -1;
     }
     while (used + 1 < outsz) {
         struct pollfd pfd;
-        unsigned long long now = v5_mono_ms();
+        unsigned long long now = lg_mono_ms();
         int rc;
         ssize_t n;
         char c;
@@ -123,15 +123,15 @@ static int read_line_exact(int fd, char *out, size_t outsz, int timeout_ms)
 static int read_exact(int fd, char *buf, size_t len, int timeout_ms)
 {
     size_t got = 0;
-    unsigned long long deadline = v5_mono_ms() + (unsigned long long)timeout_ms;
+    unsigned long long deadline = lg_mono_ms() + (unsigned long long)timeout_ms;
     while (got < len) {
         struct pollfd p;
         int rc;
         unsigned long long left;
-        if (v5_mono_ms() >= deadline) {
+        if (lg_mono_ms() >= deadline) {
             return -1;
         }
-        left = deadline - v5_mono_ms();
+        left = deadline - lg_mono_ms();
         p.fd = fd;
         p.events = POLLIN;
         p.revents = 0;
@@ -150,7 +150,7 @@ static int read_exact(int fd, char *buf, size_t len, int timeout_ms)
     return 0;
 }
 
-int up_unix_json_timeout(const char *sock, const char *verb, struct v5_buf *out, char *err,
+int up_unix_json_timeout(const char *sock, const char *verb, struct lg_buf *out, char *err,
                          size_t errsz, int reply_timeout_ms)
 {
     int fd;
@@ -163,12 +163,12 @@ int up_unix_json_timeout(const char *sock, const char *verb, struct v5_buf *out,
         snprintf(err, errsz, "no socket configured");
         return -1;
     }
-    fd = v5_unix_connect(sock, 500, serr, sizeof(serr));
+    fd = lg_unix_connect(sock, 500, serr, sizeof(serr));
     if (fd < 0) {
         snprintf(err, errsz, "%s: %s", sock, serr);
         return -1;
     }
-    if (v5_send_line(fd, verb) != 0) {
+    if (lg_send_line(fd, verb) != 0) {
         snprintf(err, errsz, "send failed");
         (void)close(fd);
         return -1;
@@ -203,7 +203,7 @@ int up_unix_json_timeout(const char *sock, const char *verb, struct v5_buf *out,
     }
     (void)close(fd);
     body[len] = '\0';
-    if (v5_buf_puts(out, body) != 0) {
+    if (lg_buf_puts(out, body) != 0) {
         free(body);
         snprintf(err, errsz, "out of memory");
         return -1;
@@ -212,7 +212,7 @@ int up_unix_json_timeout(const char *sock, const char *verb, struct v5_buf *out,
     return 0;
 }
 
-int up_unix_json(const char *sock, const char *verb, struct v5_buf *out, char *err,
+int up_unix_json(const char *sock, const char *verb, struct lg_buf *out, char *err,
                  size_t errsz)
 {
     return up_unix_json_timeout(sock, verb, out, err, errsz, 800);
@@ -221,15 +221,15 @@ int up_unix_json(const char *sock, const char *verb, struct v5_buf *out, char *e
 int up_unix_line(const char *sock, const char *line, char *out, size_t outsz, int timeout_ms)
 {
     char serr[96];
-    int fd = v5_unix_connect(sock, timeout_ms, serr, sizeof(serr));
+    int fd = lg_unix_connect(sock, timeout_ms, serr, sizeof(serr));
     if (fd < 0) {
         return -1;
     }
-    if (v5_send_line(fd, line) != 0) {
+    if (lg_send_line(fd, line) != 0) {
         (void)close(fd);
         return -1;
     }
-    if (v5_recv_line(fd, out, outsz, timeout_ms) != 0) {
+    if (lg_recv_line(fd, out, outsz, timeout_ms) != 0) {
         (void)close(fd);
         return -1;
     }
@@ -254,7 +254,7 @@ static int name_ok(const char *name)
     return strstr(name, "..") == NULL;
 }
 
-static int tail_lines(const char *path, int want, struct v5_buf *out,
+static int tail_lines(const char *path, int want, struct lg_buf *out,
                       char *err, size_t errsz)
 {
     int fd;
@@ -312,7 +312,7 @@ static int tail_lines(const char *path, int want, struct v5_buf *out,
             }
         }
     }
-    if (v5_buf_putc(out, '[') != 0) {
+    if (lg_buf_putc(out, '[') != 0) {
         free(buf);
         return -1;
     }
@@ -324,12 +324,12 @@ static int tail_lines(const char *path, int want, struct v5_buf *out,
                 *nl = '\0';
             }
             if (*p != '\0') {
-                if (!first && v5_buf_putc(out, ',') != 0) {
+                if (!first && lg_buf_putc(out, ',') != 0) {
                     free(buf);
                     return -1;
                 }
                 first = 0;
-                if (v5_buf_put_json_string(out, p) != 0) {
+                if (lg_buf_put_json_string(out, p) != 0) {
                     free(buf);
                     return -1;
                 }
@@ -337,12 +337,12 @@ static int tail_lines(const char *path, int want, struct v5_buf *out,
             p = nl != NULL ? nl + 1 : NULL;
         }
     }
-    v5_buf_putc(out, ']');
+    lg_buf_putc(out, ']');
     free(buf);
     return 0;
 }
 
-int up_log_tail(const char *dir, const char *file, int n, struct v5_buf *out, char *err,
+int up_log_tail(const char *dir, const char *file, int n, struct lg_buf *out, char *err,
                 size_t errsz)
 {
     char path[512];
@@ -350,19 +350,19 @@ int up_log_tail(const char *dir, const char *file, int n, struct v5_buf *out, ch
         snprintf(err, errsz, "file name refused");
         return -1;
     }
-    if (v5_path_join(path, sizeof(path), dir, file) != 0) {
+    if (lg_path_join(path, sizeof(path), dir, file) != 0) {
         snprintf(err, errsz, "path too long");
         return -1;
     }
     return tail_lines(path, n, out, err, errsz);
 }
 
-int up_incident_tail(const char *path, int n, struct v5_buf *out, char *err, size_t errsz)
+int up_incident_tail(const char *path, int n, struct lg_buf *out, char *err, size_t errsz)
 {
     return tail_lines(path, n, out, err, errsz);
 }
 
-int up_lease_tail(const char *path, int n, struct v5_buf *out, char *err, size_t errsz)
+int up_lease_tail(const char *path, int n, struct lg_buf *out, char *err, size_t errsz)
 {
     char *buf;
     size_t len = 0;
@@ -395,7 +395,7 @@ int up_lease_tail(const char *path, int n, struct v5_buf *out, char *err, size_t
     (void)close(fd);
     len = (size_t)st.st_size;
     buf[len] = '\0';
-    v5_buf_putc(out, '[');
+    lg_buf_putc(out, '[');
     {
         char *save = NULL;
         char *line = strtok_r(buf, "\n", &save);
@@ -405,25 +405,25 @@ int up_lease_tail(const char *path, int n, struct v5_buf *out, char *err, size_t
             mac[0] = ip[0] = host[0] = cid[0] = '\0';
             if (sscanf(line, "%llu %31s %63s %127s %127s", &expiry, mac, ip, host, cid) >= 3) {
                 if (!first) {
-                    v5_buf_putc(out, ',');
+                    lg_buf_putc(out, ',');
                 }
                 first = 0;
-                v5_buf_puts(out, "{\"expiry\":");
-                v5_buf_put_json_int(out, (long long)expiry);
-                v5_buf_puts(out, ",\"mac\":");
-                v5_buf_put_json_string(out, mac);
-                v5_buf_puts(out, ",\"ip\":");
-                v5_buf_put_json_string(out, ip);
-                v5_buf_puts(out, ",\"host\":");
-                v5_buf_put_json_string(out, host);
-                v5_buf_puts(out, ",\"client_id\":");
-                v5_buf_put_json_string(out, cid);
-                v5_buf_putc(out, '}');
+                lg_buf_puts(out, "{\"expiry\":");
+                lg_buf_put_json_int(out, (long long)expiry);
+                lg_buf_puts(out, ",\"mac\":");
+                lg_buf_put_json_string(out, mac);
+                lg_buf_puts(out, ",\"ip\":");
+                lg_buf_put_json_string(out, ip);
+                lg_buf_puts(out, ",\"host\":");
+                lg_buf_put_json_string(out, host);
+                lg_buf_puts(out, ",\"client_id\":");
+                lg_buf_put_json_string(out, cid);
+                lg_buf_putc(out, '}');
             }
             line = strtok_r(NULL, "\n", &save);
         }
     }
-    v5_buf_putc(out, ']');
+    lg_buf_putc(out, ']');
     free(buf);
     (void)n;
     return 0;
@@ -437,13 +437,13 @@ static void conf_key(const char *path, const char *key, char *out, size_t outsz)
     size_t len = 0;
     char *save = NULL;
     out[0] = '\0';
-    if (v5_read_file(path, buf, sizeof(buf), &len) != 0) {
+    if (lg_read_file(path, buf, sizeof(buf), &len) != 0) {
         return;
     }
     buf[len] = '\0';
     for (char *line = strtok_r(buf, "\n", &save); line != NULL; line = strtok_r(NULL, "\n", &save)) {
         char *eq;
-        v5_trim(line);
+        lg_trim(line);
         if (line[0] == '#' || line[0] == '\0') {
             continue;
         }
@@ -452,21 +452,21 @@ static void conf_key(const char *path, const char *key, char *out, size_t outsz)
             continue;
         }
         *eq = '\0';
-        if (strcmp(v5_trim(line), key) == 0) {
-            snprintf(out, outsz, "%s", v5_trim(eq + 1));
+        if (strcmp(lg_trim(line), key) == 0) {
+            snprintf(out, outsz, "%s", lg_trim(eq + 1));
             return;
         }
     }
 }
 
-int up_uplink_status(const struct v5web_up *up, struct v5_buf *out)
+int up_uplink_status(const struct v5web_up *up, struct lg_buf *out)
 {
     char cmd[128] = "";
     char enabled[16] = "";
     char plugin[512];
     int plugin_ok = 0;
     struct stat st;
-    struct v5_buf last;
+    struct lg_buf last;
     long long age = -1;
     char err[96];
 
@@ -478,73 +478,73 @@ int up_uplink_status(const struct v5web_up *up, struct v5_buf *out)
     }
     plugin[0] = '\0';
     if (cmd[0] != '\0' && strchr(cmd, '/') == NULL && strstr(cmd, "..") == NULL) {
-        if (v5_path_join(plugin, sizeof(plugin), up->uplink_dir, cmd) == 0 &&
+        if (lg_path_join(plugin, sizeof(plugin), up->uplink_dir, cmd) == 0 &&
             lstat(plugin, &st) == 0 && S_ISDIR(st.st_mode)) {
             char manifest[PATH_MAX];
-            if (v5_path_join(manifest, sizeof(manifest), plugin, "plugin.json") == 0 &&
+            if (lg_path_join(manifest, sizeof(manifest), plugin, "plugin.json") == 0 &&
                 lstat(manifest, &st) == 0 && S_ISREG(st.st_mode)) {
                 plugin_ok = 1;
             }
         }
     }
-    v5_buf_init(&last);
-    v5_buf_puts(out, "{\"schema\":\"v5.web.uplink.v1\",");
-    v5_buf_puts(out, "\"conf_present\":");
-    v5_buf_puts(out, (up->uplink_env != NULL && access(up->uplink_env, R_OK) == 0) ? "true" : "false");
-    v5_buf_puts(out, ",\"enabled\":");
-    v5_buf_puts(out, (enabled[0] == '\0' || strcmp(enabled, "0") != 0) ? "true" : "false");
-    v5_buf_puts(out, ",\"cmd\":");
-    v5_buf_put_json_string(out, cmd);
-    v5_buf_puts(out, ",\"plugin_ok\":");
-    v5_buf_puts(out, plugin_ok ? "true" : "false");
-    v5_buf_puts(out, ",\"plan_present\":");
-    v5_buf_puts(out, access(up->uplink_plan, R_OK) == 0 ? "true" : "false");
-    v5_buf_puts(out, ",\"last\":");
+    lg_buf_init(&last);
+    lg_buf_puts(out, "{\"schema\":\"v5.web.uplink.v1\",");
+    lg_buf_puts(out, "\"conf_present\":");
+    lg_buf_puts(out, (up->uplink_env != NULL && access(up->uplink_env, R_OK) == 0) ? "true" : "false");
+    lg_buf_puts(out, ",\"enabled\":");
+    lg_buf_puts(out, (enabled[0] == '\0' || strcmp(enabled, "0") != 0) ? "true" : "false");
+    lg_buf_puts(out, ",\"cmd\":");
+    lg_buf_put_json_string(out, cmd);
+    lg_buf_puts(out, ",\"plugin_ok\":");
+    lg_buf_puts(out, plugin_ok ? "true" : "false");
+    lg_buf_puts(out, ",\"plan_present\":");
+    lg_buf_puts(out, access(up->uplink_plan, R_OK) == 0 ? "true" : "false");
+    lg_buf_puts(out, ",\"last\":");
     if (up_json_file(up->uplink_state, &last, &age, err, sizeof(err)) == 0) {
-        v5_buf_puts(out, v5_buf_cstr(&last));
-        v5_buf_putf(out, ",\"last_age_ms\":%lld", age);
+        lg_buf_puts(out, lg_buf_cstr(&last));
+        lg_buf_putf(out, ",\"last_age_ms\":%lld", age);
     } else {
-        v5_buf_puts(out, "null");
-        v5_buf_putf(out, ",\"last_age_ms\":-1,\"error\":");
-        v5_buf_put_json_string(out, err);
+        lg_buf_puts(out, "null");
+        lg_buf_putf(out, ",\"last_age_ms\":-1,\"error\":");
+        lg_buf_put_json_string(out, err);
     }
-    v5_buf_puts(out, ",\"editable\":false,\"why\":");
-    v5_buf_put_json_string(out,
+    lg_buf_puts(out, ",\"editable\":false,\"why\":");
+    lg_buf_put_json_string(out,
                            "the package is installed over SSH; the WAN page chooses it and edits "
                            "its declared settings, while the runner keeps passwords in secret files");
-    v5_buf_puts(out, "}");
-    v5_buf_free(&last);
+    lg_buf_puts(out, "}");
+    lg_buf_free(&last);
     return 0;
 }
 
 /* ---- configuration --------------------------------------------------- */
 
-static const char *json_type_name(const struct v5_json *v)
+static const char *json_type_name(const struct lg_json *v)
 {
     switch (v->type) {
-    case V5_JSON_BOOL: return "boolean";
-    case V5_JSON_NUM: return "number";
-    case V5_JSON_STR: return "string";
-    case V5_JSON_ARR: return "array";
-    case V5_JSON_OBJ: return "object";
+    case LG_JSON_BOOL: return "boolean";
+    case LG_JSON_NUM: return "number";
+    case LG_JSON_STR: return "string";
+    case LG_JSON_ARR: return "array";
+    case LG_JSON_OBJ: return "object";
     default: return "null";
     }
 }
 
-static void emit_node(struct v5_buf *out, const struct v5_json *v)
+static void emit_node(struct lg_buf *out, const struct lg_json *v)
 {
     if (v == NULL) {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
         return;
     }
-    (void)v5_json_serialize(v, out);
+    (void)lg_json_serialize(v, out);
 }
 
-int up_config_view(const struct v5web_up *up, struct v5_buf *out)
+int up_config_view(const struct v5web_up *up, struct lg_buf *out)
 {
     struct v5_cfg_doc doc;
-    struct v5_json *schema = NULL;
-    struct v5_json *defs = NULL;
+    struct lg_json *schema = NULL;
+    struct lg_json *defs = NULL;
     char *buf = malloc(V5WEB_JSON_MAX + 1);
     char err[96];
     size_t len = 0;
@@ -559,102 +559,102 @@ int up_config_view(const struct v5web_up *up, struct v5_buf *out)
         v5_cfg_free_doc(&doc);
         return -1;
     }
-    if (v5_read_file(up->config_schema, buf, V5WEB_JSON_MAX + 1, &len) == 0) {
+    if (lg_read_file(up->config_schema, buf, V5WEB_JSON_MAX + 1, &len) == 0) {
         buf[len] = '\0';
-        schema = v5_json_parse(buf, err, sizeof(err));
+        schema = lg_json_parse(buf, err, sizeof(err));
     }
     len = 0;
-    if (v5_read_file(up->config_default, buf, V5WEB_JSON_MAX + 1, &len) == 0) {
+    if (lg_read_file(up->config_default, buf, V5WEB_JSON_MAX + 1, &len) == 0) {
         buf[len] = '\0';
-        defs = v5_json_parse(buf, err, sizeof(err));
+        defs = lg_json_parse(buf, err, sizeof(err));
     }
     free(buf);
 
-    v5_buf_puts(out, "{\"schema\":\"v5.web.config.v1\",\"document_version\":");
-    v5_buf_put_json_int(out, (long long)doc.version);
-    v5_buf_puts(out, ",\"updated_at\":");
-    v5_buf_put_json_string(out, doc.updated_at);
-    v5_buf_puts(out, ",\"consumed_by_daemon\":false,\"why\":");
-    v5_buf_put_json_string(out,
+    lg_buf_puts(out, "{\"schema\":\"v5.web.config.v1\",\"document_version\":");
+    lg_buf_put_json_int(out, (long long)doc.version);
+    lg_buf_puts(out, ",\"updated_at\":");
+    lg_buf_put_json_string(out, doc.updated_at);
+    lg_buf_puts(out, ",\"consumed_by_daemon\":false,\"why\":");
+    lg_buf_put_json_string(out,
                            "no daemon reads /data/v5/cfg/v5.json yet (P3.7b); every key is "
                            "read-only here and editable over SSH with v5ctl config");
-    v5_buf_puts(out, ",\"keys\":[");
+    lg_buf_puts(out, ",\"keys\":[");
     {
-        const struct v5_json *keys = schema != NULL ? v5_json_obj_get(schema, "keys") : NULL;
-        for (size_t i = 0; keys != NULL && i < v5_json_len(keys); i++) {
-            const char *key = v5_json_key_at(keys, i);
-            const struct v5_json *spec = v5_json_at(keys, i);
-            const struct v5_json *def = NULL;
-            const struct v5_json *user = NULL;
+        const struct lg_json *keys = schema != NULL ? lg_json_obj_get(schema, "keys") : NULL;
+        for (size_t i = 0; keys != NULL && i < lg_json_len(keys); i++) {
+            const char *key = lg_json_key_at(keys, i);
+            const struct lg_json *spec = lg_json_at(keys, i);
+            const struct lg_json *def = NULL;
+            const struct lg_json *user = NULL;
             if (!first) {
-                v5_buf_putc(out, ',');
+                lg_buf_putc(out, ',');
             }
             first = 0;
             if (defs != NULL) {
-                def = v5_json_obj_get_path(defs, key);
+                def = lg_json_obj_get_path(defs, key);
             }
             user = v5_cfg_get_node(&doc, key);
-            v5_buf_puts(out, "{\"key\":");
-            v5_buf_put_json_string(out, key);
-            v5_buf_puts(out, ",\"type\":");
-            v5_buf_put_json_string(out, spec != NULL ? json_type_name(spec) : "unknown");
-            v5_buf_puts(out, ",\"format\":");
-            v5_buf_put_json_string(out, spec != NULL ? v5_json_get_str(spec, "format", "") : "");
-            v5_buf_puts(out, ",\"enum\":");
+            lg_buf_puts(out, "{\"key\":");
+            lg_buf_put_json_string(out, key);
+            lg_buf_puts(out, ",\"type\":");
+            lg_buf_put_json_string(out, spec != NULL ? json_type_name(spec) : "unknown");
+            lg_buf_puts(out, ",\"format\":");
+            lg_buf_put_json_string(out, spec != NULL ? lg_json_get_str(spec, "format", "") : "");
+            lg_buf_puts(out, ",\"enum\":");
             {
-                const struct v5_json *en = spec != NULL ? v5_json_obj_get(spec, "enum") : NULL;
+                const struct lg_json *en = spec != NULL ? lg_json_obj_get(spec, "enum") : NULL;
                 emit_node(out, en);
             }
-            v5_buf_puts(out, ",\"default\":");
+            lg_buf_puts(out, ",\"default\":");
             emit_node(out, def);
-            v5_buf_puts(out, ",\"user\":");
+            lg_buf_puts(out, ",\"user\":");
             emit_node(out, user);
-            v5_buf_puts(out, ",\"effective\":");
+            lg_buf_puts(out, ",\"effective\":");
             emit_node(out, user != NULL ? user : def);
-            v5_buf_puts(out, ",\"source\":");
-            v5_buf_put_json_string(out, user != NULL ? "user_document" : "image_default");
-            v5_buf_puts(out, ",\"writable\":false");
-            v5_buf_puts(out, ",\"why\":\"no consumer yet\"}");
+            lg_buf_puts(out, ",\"source\":");
+            lg_buf_put_json_string(out, user != NULL ? "user_document" : "image_default");
+            lg_buf_puts(out, ",\"writable\":false");
+            lg_buf_puts(out, ",\"why\":\"no consumer yet\"}");
         }
     }
-    v5_buf_puts(out, "]}");
-    v5_json_free(schema);
-    v5_json_free(defs);
+    lg_buf_puts(out, "]}");
+    lg_json_free(schema);
+    lg_json_free(defs);
     v5_cfg_free_doc(&doc);
     return 0;
 }
 
 int up_config_write(const struct v5web_up *up, const char *body, int reset,
-                    struct v5_buf *out, int *status)
+                    struct lg_buf *out, int *status)
 {
-    struct v5_json *root;
+    struct lg_json *root;
     const char *path;
     char pathbuf[160];
     char err[128];
 
     (void)reset;
     (void)up;
-    root = v5_json_parse(body != NULL ? body : "", err, sizeof(err));
-    if (root == NULL || root->type != V5_JSON_OBJ) {
-        v5_json_free(root);
+    root = lg_json_parse(body != NULL ? body : "", err, sizeof(err));
+    if (root == NULL || root->type != LG_JSON_OBJ) {
+        lg_json_free(root);
         *status = 400;
-        v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"bad_request\","
+        lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"bad_request\","
                          "\"message\":\"body must be a JSON object\"}}");
         return -1;
     }
-    path = v5_json_get_str(root, "path", "");
+    path = lg_json_get_str(root, "path", "");
     snprintf(pathbuf, sizeof(pathbuf), "%s", path);
     path = pathbuf;
-    v5_json_free(root);
+    lg_json_free(root);
     *status = 409;
-    v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"not_consumed\","
+    lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"not_consumed\","
                      "\"message\":");
-    v5_buf_put_json_string(out,
+    lg_buf_put_json_string(out,
                            "no daemon reads /data/v5/cfg/v5.json yet, so a write here could not "
                            "take effect; use v5ctl config over SSH until P3.7b lands");
-    v5_buf_puts(out, ",\"path\":");
-    v5_buf_put_json_string(out, path);
-    v5_buf_puts(out, "}}");
+    lg_buf_puts(out, ",\"path\":");
+    lg_buf_put_json_string(out, path);
+    lg_buf_puts(out, "}}");
     return -1;
 }
 
@@ -675,7 +675,7 @@ int up_lag_append(const char *path, const char *line)
     if (fd < 0) {
         return -1;
     }
-    if (v5_write_all(fd, line, strlen(line)) != 0) {
+    if (lg_write_all(fd, line, strlen(line)) != 0) {
         (void)close(fd);
         return -1;
     }

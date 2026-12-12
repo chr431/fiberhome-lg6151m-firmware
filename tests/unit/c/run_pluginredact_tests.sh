@@ -16,6 +16,6 @@ INC="-I$ROOT/src/common -I$ROOT/src/v5netd -I$ROOT/src/v5uplink"
 mkdir -p "$OUT"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC "$ROOT/tests/unit/c/test_pluginredact.c" "$ROOT/src/v5uplink/pluginredact.c" \
-    "$ROOT/src/common/v5codec.c" -o "$OUT/test_pluginredact"
+    "$ROOT/src/common/lg_codec.c" -o "$OUT/test_pluginredact"
 
 "$OUT/test_pluginredact"

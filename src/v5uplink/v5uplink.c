@@ -26,9 +26,9 @@
 #include "uplinkplan.h"
 
 #include "netjson.h"
-#include "v5codec.h"
-#include "v5ipc.h"
-#include "v5util.h"
+#include "lg_codec.h"
+#include "lg_ipc.h"
+#include "lg_util.h"
 
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -241,7 +241,7 @@ static long uptime_s(void)
     static char raw[128];
     size_t len = 0;
 
-    if (v5_read_file("/proc/uptime", raw, sizeof(raw), &len) != 0) {
+    if (lg_read_file("/proc/uptime", raw, sizeof(raw), &len) != 0) {
         return -1;
     }
     return (long)strtod(raw, NULL);
@@ -271,7 +271,7 @@ static void state_read(struct state_view *v)
             v->age_s = up;
         }
     }
-    if (v5_read_file(g_paths.state, raw, sizeof(raw), &len) != 0) {
+    if (lg_read_file(g_paths.state, raw, sizeof(raw), &len) != 0) {
         return;
     }
     raw[len] = '\0';
@@ -320,8 +320,8 @@ static void audit_append(const char *line)
     fd = open(g_log, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0640);
     if (fd >= 0) {
         /* The row's end is the writer's: the caller flattened its content. */
-        (void)v5_write_all(fd, line, strlen(line));
-        (void)v5_write_all(fd, "\n", 1);
+        (void)lg_write_all(fd, line, strlen(line));
+        (void)lg_write_all(fd, "\n", 1);
         close(fd);
     }
 }
@@ -334,7 +334,7 @@ static void audit_plugin_line(const char *plugin, const char *version, const cha
     char ts[32];
     char line[512];
 
-    v5_iso8601(ts, sizeof(ts));
+    lg_iso8601(ts, sizeof(ts));
     snprintf(line, sizeof(line), "%s link=%s plugin=%s version=%s log=%.400s", ts, g_link, plugin,
              version, text);
     one_line(line);
@@ -366,7 +366,7 @@ static void audit(const struct run_result *r)
         }
         break;
     }
-    v5_iso8601(ts, sizeof(ts));
+    lg_iso8601(ts, sizeof(ts));
     len = (size_t)snprintf(line, sizeof(line),
              "%s link=%s plugin=%s version=%s exit=%d state=%s why=%s reason=%s note=%s plan=%s "
              "tls=%s http=%d ms=%d",
@@ -398,7 +398,7 @@ static void write_state(const struct run_result *r)
     char text[1024];
     char fact[32];
 
-    v5_iso8601(ts, sizeof(ts));
+    lg_iso8601(ts, sizeof(ts));
     jb_init(&b);
     jb_obj(&b);
     jb_kv_str(&b, "schema", "v5.uplink.state.v1");
@@ -431,11 +431,11 @@ static void write_state(const struct run_result *r)
     memset(&g_pub, 0, sizeof(g_pub));
     jb_obj_end(&b);
     if (!b.err && (size_t)snprintf(text, sizeof(text), "%s", jb_cstr(&b)) < sizeof(text)) {
-        (void)v5_atomic_write_path(g_paths.state, text, strlen(text));
+        (void)lg_atomic_write_path(g_paths.state, text, strlen(text));
     }
     jb_free(&b);
     snprintf(fact, sizeof(fact), "uplink.%s.state", g_link);
-    (void)v5_state_push(g_state_sock, fact, fact_word(r->state), 500);
+    (void)lg_state_push(g_state_sock, fact, fact_word(r->state), 500);
 }
 
 /* The supervisor's own word about when it runs next, added to the state file
@@ -447,7 +447,7 @@ static void state_note_next(int wait_s)
     size_t len = 0;
     char *end;
 
-    if (wait_s < 0 || v5_read_file(g_paths.state, raw, sizeof(raw), &len) != 0) {
+    if (wait_s < 0 || lg_read_file(g_paths.state, raw, sizeof(raw), &len) != 0) {
         return;
     }
     raw[len] = '\0';
@@ -460,7 +460,7 @@ static void state_note_next(int wait_s)
         return;
     }
     (void)snprintf(end - 1, sizeof(raw) - (size_t)(end - 1 - raw), ",\"next_in_s\":%d}\n", wait_s);
-    (void)v5_atomic_write_path(g_paths.state, raw, strlen(raw));
+    (void)lg_atomic_write_path(g_paths.state, raw, strlen(raw));
 }
 
 /* A login that is configured but silent still owns its interface: the plan it
@@ -479,10 +479,10 @@ static void drop_plan(const char *owner)
      * the file goes and the operator's configuration stands. */
     if (owner != NULL && owner[0] != '\0' && access(g_paths.pre, R_OK) != 0) {
         uplink_env(&env);
-        v5_iso8601(ts, sizeof(ts));
+        lg_iso8601(ts, sizeof(ts));
         if (uplink_plan_render_withdraw(&env, owner, ts, text, sizeof(text), err,
                                         sizeof(err)) == 0 &&
-            v5_atomic_write_path(g_paths.plan, text, strlen(text)) == 0) {
+            lg_atomic_write_path(g_paths.plan, text, strlen(text)) == 0) {
             return;
         }
     }
@@ -493,7 +493,7 @@ static void drop_plan(const char *owner)
  * all say the same thing. Returns the process's exit status. */
 static int finish(struct run_result *r, const char *owner, int code)
 {
-    r->ms = (int)(v5_mono_ms() - g_run_t0);
+    r->ms = (int)(lg_mono_ms() - g_run_t0);
     if (r->plan == PLAN_DROP || r->plan == PLAN_SESSION) {
         drop_plan(owner);
     }
@@ -567,7 +567,7 @@ static void route_gateway(char *out, size_t outsz)
     size_t devlen = strlen(g_device);
 
     out[0] = '\0';
-    if (v5_read_file("/proc/net/route", raw, sizeof(raw), &len) != 0) {
+    if (lg_read_file("/proc/net/route", raw, sizeof(raw), &len) != 0) {
         return;
     }
     raw[len] = '\0';
@@ -640,7 +640,7 @@ static void link_facts(struct link_facts *f)
     f->carrier = sysfs_carrier();
     route_gateway(f->gateway, sizeof(f->gateway));
     /* The resolvers the boot path recorded for this link. */
-    if (v5_read_file(g_paths.resolv, raw, sizeof(raw), &len) == 0) {
+    if (lg_read_file(g_paths.resolv, raw, sizeof(raw), &len) == 0) {
         raw[len] = '\0';
         for (line = raw; line != NULL && *line != '\0' && f->ndns < UPLINK_DNS_MAX;
              line = next) {
@@ -759,7 +759,7 @@ static int doc_load(struct doc_src *ds, int adopt)
     ds->err[0] = '\0';
     memset(&ds->doc, 0, sizeof(ds->doc));
     uplink_env(&env);
-    if (v5_read_file(g_doc, text, sizeof(text), &len) == 0) {
+    if (lg_read_file(g_doc, text, sizeof(text), &len) == 0) {
         if (uplink_doc_parse(&ds->doc, text, len, &env, ds->err, sizeof(ds->err)) != 0) {
             ds->kind = DOC_REFUSED;
         } else {
@@ -774,12 +774,12 @@ static int doc_load(struct doc_src *ds, int adopt)
     if (!adopt) {
         return ds->kind = DOC_NONE;
     }
-    have_wan = v5_read_file(g_wan_env, wan, sizeof(wan), &len) == 0;
+    have_wan = lg_read_file(g_wan_env, wan, sizeof(wan), &len) == 0;
     if (!have_wan && errno != ENOENT && errno != ENOTDIR) {
         snprintf(ds->err, sizeof(ds->err), "%.180s: %s", g_wan_env, strerror(errno));
         return ds->kind = DOC_REFUSED;
     }
-    have_conf = v5_read_file(g_old_conf, conf, sizeof(conf), &len) == 0;
+    have_conf = lg_read_file(g_old_conf, conf, sizeof(conf), &len) == 0;
     if (!have_conf && errno != ENOENT && errno != ENOTDIR) {
         snprintf(ds->err, sizeof(ds->err), "%.180s: %s", g_old_conf, strerror(errno));
         return ds->kind = DOC_REFUSED;
@@ -826,7 +826,7 @@ static int judge_output(struct run_result *r, const char *owner, const char *out
         r->ttl_s = plan.ttl_s;
         return finish(r, "", 0);
     }
-    v5_iso8601(ts, sizeof(ts));
+    lg_iso8601(ts, sizeof(ts));
     if (uplink_plan_render(&plan, env, owner, ts, rendered, sizeof(rendered), err,
                            sizeof(err)) != 0) {
         if (red != NULL) {
@@ -852,7 +852,7 @@ static int judge_output(struct run_result *r, const char *owner, const char *out
         r->plan = PLAN_UNCHANGED;
         return finish(r, owner, 0);
     }
-    if (v5_atomic_write_path(g_paths.plan, rendered, strlen(rendered)) != 0) {
+    if (lg_atomic_write_path(g_paths.plan, rendered, strlen(rendered)) != 0) {
         snprintf(reason, sizeof(reason), "%.180s: %s", g_paths.plan, strerror(errno));
         verdict(r, "failed", reason);
         return finish(r, owner, 1);
@@ -884,7 +884,7 @@ static int clock_synced(void)
 {
     char reply[64];
 
-    return v5_request(g_state_sock, "GET time.synced", reply, sizeof(reply), 500) == 0 &&
+    return lg_request(g_state_sock, "GET time.synced", reply, sizeof(reply), 500) == 0 &&
            strcmp(reply, "OK 1") == 0;
 }
 
@@ -967,7 +967,7 @@ static int read_secret(char *out, size_t outsz, const char *plugin, const char *
 
     *have = 0;
     snprintf(path, sizeof(path), "%s/uplink/%s/%s/%s", g_secrets, g_link, plugin, key);
-    if (v5_read_file(path, raw, sizeof(raw), &len) != 0) {
+    if (lg_read_file(path, raw, sizeof(raw), &len) != 0) {
         if (errno == ENOENT || errno == ENOTDIR) {
             return 0;
         }
@@ -1075,7 +1075,7 @@ static int compose_input(struct plugin_input *in, const struct uplink_login *log
     /* The state: the last run's, if it left one that is an object. */
     snprintf(in->state_path, sizeof(in->state_path), "%s/uplink/%s/%s/" UPLINK_STATE_NAME,
              g_secrets, g_link, plugin);
-    if (v5_read_file(in->state_path, in->state, sizeof(in->state), &len) == 0) {
+    if (lg_read_file(in->state_path, in->state, sizeof(in->state), &len) == 0) {
         in->state[len] = '\0';
         jdoc_free(doc);
         doc = jparse(in->state, len, jerr, sizeof(jerr));
@@ -1098,11 +1098,11 @@ static void plugin_state_write(const struct plugin_input *in, const struct call_
     char dir[512];
 
     snprintf(dir, sizeof(dir), "%s/uplink/%s/%s", g_secrets, g_link, plugin);
-    if (v5_mkdir_p(dir, 0700) != 0) {
+    if (lg_mkdir_p(dir, 0700) != 0) {
         say("v5uplink: %s: the plugin's state could not be kept: %s", g_link, strerror(errno));
         return;
     }
-    if (v5_atomic_write_path_mode(in->state_path, spent->state, strlen(spent->state), 0600) != 0) {
+    if (lg_atomic_write_path_mode(in->state_path, spent->state, strlen(spent->state), 0600) != 0) {
         say("v5uplink: %s: the plugin's state could not be written: %s", g_link, strerror(errno));
     }
 }
@@ -1158,7 +1158,7 @@ static void broker_env(struct plugin_input *in, const struct link_facts *facts)
                  g_bearer);
     } else if (broker_net_add_subnet(&in->net, g_lan, "the LAN's", err, sizeof(err)) != 0) {
         snprintf(in->model_err, sizeof(in->model_err), "the LAN's subnet is not one: %.100s", g_lan);
-    } else if (v5_read_file(g_net_model, model, sizeof(model) - 1, &len) != 0) {
+    } else if (lg_read_file(g_net_model, model, sizeof(model) - 1, &len) != 0) {
         snprintf(in->model_err, sizeof(in->model_err), "%.150s cannot be read", g_net_model);
     } else {
         model[len] = '\0';
@@ -1486,7 +1486,7 @@ static int run_package(struct run_result *r, const struct uplink_link *l, const 
     char dir[PATH_MAX];
     char rootdir[300];
     const char *name = l->login.plugin;
-    unsigned long long deadline = v5_mono_ms() + (unsigned long long)g_timeout_ms;
+    unsigned long long deadline = lg_mono_ms() + (unsigned long long)g_timeout_ms;
     size_t plan_len;
     size_t len;
     long long remaining;
@@ -1564,7 +1564,7 @@ static int run_package(struct run_result *r, const struct uplink_link *l, const 
         verdict(r, "failed", err);
         return finish(r, "", 1);
     }
-    if (v5_mkdir_p(rootdir, 0700) != 0) {
+    if (lg_mkdir_p(rootdir, 0700) != 0) {
         snprintf(reason, sizeof(reason), "%.180s: %s", rootdir, strerror(errno));
         verdict(r, "failed", reason);
         return finish(r, "", 1);
@@ -1579,7 +1579,7 @@ static int run_package(struct run_result *r, const struct uplink_link *l, const 
     /* The runner listens, and answers each call under its limit. */
     if (plugin_send(sb.chan, record, strlen(record)) == 0) {
         while (outcome == 0) {
-            now_ms = v5_mono_ms();
+            now_ms = lg_mono_ms();
             if (now_ms >= deadline) {
                 outcome = 3;
                 break;
@@ -1722,7 +1722,7 @@ static int run_link(const char *event, struct run_result *r)
         derive_bearer(g_bearer, sizeof(g_bearer));
     }
     uplink_env(&env);
-    g_run_t0 = v5_mono_ms();
+    g_run_t0 = lg_mono_ms();
     state_read(&prev);
 
     kind = doc_load(&ds, 1);
@@ -1778,12 +1778,12 @@ static int cmd_status(void)
     const struct uplink_link *l =
         kind == DOC_FILE || kind == DOC_ADOPTED ? uplink_doc_get(&ds.doc, g_link) : NULL;
 
-    if (v5_read_file(g_paths.state, state_raw, sizeof(state_raw), &len) == 0) {
+    if (lg_read_file(g_paths.state, state_raw, sizeof(state_raw), &len) == 0) {
         state_raw[len] = '\0';
         state = jparse(state_raw, len, jerr, sizeof(jerr));
         last = state != NULL ? jroot(state) : NULL;
     }
-    v5_iso8601(ts, sizeof(ts));
+    lg_iso8601(ts, sizeof(ts));
     jb_init(&b);
     jb_obj(&b);
     jb_kv_str(&b, "schema", "v5.uplink.status.v2");
@@ -1968,11 +1968,11 @@ static int write_if_changed(const char *path, const char *data, size_t len, mode
     static char have[UPLINK_DOC_MAX + 1];
     size_t have_len = 0;
 
-    if (v5_read_file(path, have, sizeof(have), &have_len) == 0 && have_len == len &&
+    if (lg_read_file(path, have, sizeof(have), &have_len) == 0 && have_len == len &&
         memcmp(have, data, len) == 0) {
         return 0;
     }
-    return v5_atomic_write_path_mode(path, data, len, mode);
+    return lg_atomic_write_path_mode(path, data, len, mode);
 }
 
 static int cmd_render(void)
@@ -1999,7 +1999,7 @@ static int cmd_render(void)
         say("v5uplink: no document at %s, and no older file to adopt one from", g_doc);
         return 0;
     }
-    if (v5_read_file(g_wan_env, old, sizeof(old), &len) == 0) {
+    if (lg_read_file(g_wan_env, old, sizeof(old), &len) == 0) {
         old_wan = old;
     } else if (errno != ENOENT && errno != ENOTDIR) {
         say("v5uplink: %.180s: %s", g_wan_env, strerror(errno));
@@ -2150,7 +2150,7 @@ static void supervise_tick(struct loop_state *ls)
         ls->started = 1;
         link_facts(&ls->last);
         ls->last_wait_s = UPLINK_RUN_MIN_S;
-        now_ms = (long long)v5_mono_ms();
+        now_ms = (long long)lg_mono_ms();
         ls->last_run_ms = sv.age_s >= 0 ? now_ms - (long long)sv.age_s * 1000
                                         : now_ms - (long long)UPLINK_RUN_MIN_S * 1000;
         ls->next_run_ms = sv.age_s >= 0 && sv.age_s < (long)interval
@@ -2173,7 +2173,7 @@ static void supervise_tick(struct loop_state *ls)
         }
         ls->last = now;
     }
-    now_ms = (long long)v5_mono_ms();
+    now_ms = (long long)lg_mono_ms();
     if (event == NULL && now_ms >= ls->next_run_ms) {
         event = "timer";
     }
@@ -2224,7 +2224,7 @@ static int cmd_supervise(void)
     state_read(&boot);
     if (boot.have && boot.state[0] != '\0') {
         snprintf(fact, sizeof(fact), "uplink.%s.state", g_link);
-        if (v5_state_push_when_ready(g_state_sock, fact, fact_word(boot.state), 500, 15000) != 0) {
+        if (lg_state_push_when_ready(g_state_sock, fact, fact_word(boot.state), 500, 15000) != 0) {
             say("v5uplink: the boot verdict never reached %s; the next round carries it",
                 g_state_sock);
         }
@@ -2294,7 +2294,7 @@ static int listing_one(const char *dir, const char *id, struct plugin_listing *i
          * carries, bounds, a default: the page renders them and derives none. */
         n = snprintf(path, sizeof(path), "%.*s/plugin.json", (int)sizeof(path) - 16, dir);
         if (n > 0 && (size_t)n < sizeof(path) &&
-            v5_read_file(path, text, sizeof(text) - 1, &len) == 0) {
+            lg_read_file(path, text, sizeof(text) - 1, &len) == 0) {
             text[len] = '\0';
             doc = jparse(text, len, jerr, sizeof(jerr));
             fields = doc != NULL ? jobj_get(jroot(doc), "fields") : NULL;
@@ -2500,7 +2500,7 @@ static int cmd_confirm(void)
         say("v5uplink: no trial is open at %s", g_doc);
         return 1;
     }
-    if (v5_request(g_web_sock, "CONFIRM uplink", reply, sizeof(reply), g_wait_ms) == 0) {
+    if (lg_request(g_web_sock, "CONFIRM uplink", reply, sizeof(reply), g_wait_ms) == 0) {
         say("v5uplink: the engine keeps the trial: %.32s", reply);
         return strncmp(reply, "OK", 2) == 0 ? 0 : 1;
     }
@@ -2549,7 +2549,7 @@ static int record_add_flag(const char *path, const char *key)
     size_t len = 0;
     char *end;
 
-    if (v5_read_file(path, raw, sizeof(raw) - 48, &len) != 0) {
+    if (lg_read_file(path, raw, sizeof(raw) - 48, &len) != 0) {
         return -1;
     }
     raw[len] = '\0';
@@ -2563,7 +2563,7 @@ static int record_add_flag(const char *path, const char *key)
     }
     (void)snprintf(end - 1, sizeof(raw) - (size_t)(end - 1 - raw), ",\"%s\":true}\n", key);
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    if (v5_atomic_write_path(tmp, raw, strlen(raw)) != 0) {
+    if (lg_atomic_write_path(tmp, raw, strlen(raw)) != 0) {
         (void)unlink(tmp);
         return -1;
     }
@@ -2611,7 +2611,7 @@ static int cmd_undo_pending(void)
     }
     if (!no_previous) {
         secrets_prev("back");
-        if (v5_read_file(pending, record, sizeof(record) - 1, &len) == 0) {
+        if (lg_read_file(pending, record, sizeof(record) - 1, &len) == 0) {
             record[len] = '\0';
             doc = jparse(record, len, jerr, sizeof(jerr));
         }
@@ -2808,11 +2808,11 @@ int main(int argc, char **argv)
         derive_bearer(g_bearer, sizeof(g_bearer));
     }
     if (strcmp(command, "run") == 0) {
-        (void)v5_mkdir_p(g_rundir, 0755);
+        (void)lg_mkdir_p(g_rundir, 0755);
         return run_link(g_event, &(struct run_result){0});
     }
     if (strcmp(command, "supervise") == 0) {
-        (void)v5_mkdir_p(g_rundir, 0755);
+        (void)lg_mkdir_p(g_rundir, 0755);
         return cmd_supervise();
     }
     if (strcmp(command, "status") == 0) {

@@ -13,9 +13,9 @@
  */
 #define _GNU_SOURCE
 #include "time_core.h"
-#include "v5ipc.h"
-#include "v5json.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_json.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <netdb.h>
@@ -100,30 +100,30 @@ static int bearer_up(const char *state_dir, char *body)
 {
     char path[512];
     char err[96];
-    struct v5_json *root;
-    const struct v5_json *facts;
+    struct lg_json *root;
+    const struct lg_json *facts;
     const char *reg;
     const char *difu;
     int up = 0;
 
-    if (v5_path_join(path, sizeof(path), state_dir, "state.json") != 0) {
+    if (lg_path_join(path, sizeof(path), state_dir, "state.json") != 0) {
         return 0;
     }
-    if (v5_read_file(path, body, STATE_READ_CAP, NULL) != 0) {
+    if (lg_read_file(path, body, STATE_READ_CAP, NULL) != 0) {
         return 0;
     }
-    root = v5_json_parse(body, err, sizeof(err));
-    if (root == NULL || root->type != V5_JSON_OBJ) {
-        v5_json_free(root);
+    root = lg_json_parse(body, err, sizeof(err));
+    if (root == NULL || root->type != LG_JSON_OBJ) {
+        lg_json_free(root);
         return 0;
     }
-    facts = v5_json_obj_get(root, "facts");
-    if (facts != NULL && facts->type == V5_JSON_OBJ) {
-        reg = v5_json_str(v5_json_obj_get(facts, "modem.registered"));
-        difu = v5_json_str(v5_json_obj_get(facts, "modem.data_if_up"));
+    facts = lg_json_obj_get(root, "facts");
+    if (facts != NULL && facts->type == LG_JSON_OBJ) {
+        reg = lg_json_str(lg_json_obj_get(facts, "modem.registered"));
+        difu = lg_json_str(lg_json_obj_get(facts, "modem.data_if_up"));
         up = (reg != NULL && strcmp(reg, "1") == 0 && difu != NULL && difu[0] == '1');
     }
-    v5_json_free(root);
+    lg_json_free(root);
     return up;
 }
 
@@ -163,7 +163,7 @@ static int ask_server(const char *host, int port, unsigned long long timeout_ms,
         return -1;
     }
     v5_ntp_request(req);
-    t1 = v5_now_ms();
+    t1 = lg_now_ms();
     /* The offset bound exists to reject a wrong answer against a clock we
      * trust. A 1970 boot clock makes every honest answer look decades off,
      * so while the local clock is unsane the bound is the century and the
@@ -181,7 +181,7 @@ static int ask_server(const char *host, int port, unsigned long long timeout_ms,
             pfd.events = POLLIN;
             if (poll(&pfd, 1, (int)timeout_ms) > 0 && (pfd.revents & POLLIN)) {
                 ssize_t n = recv(fd, rsp, sizeof(rsp), 0);
-                t4 = v5_now_ms();
+                t4 = lg_now_ms();
                 if (n > 0 &&
                     v5_ntp_parse(rsp, (size_t)n, t1, t4, bound, ans, &why) == 0) {
                     rc = 0;
@@ -223,7 +223,7 @@ static void publish(struct timed_cfg *cfg, int synced, long long offset_ms,
     vals[3] = str;
     keys[4] = "time.epoch_ms";
     vals[4] = ep;
-    (void)v5_state_push_many(cfg->state_socket, keys, vals, 5, 400);
+    (void)lg_state_push_many(cfg->state_socket, keys, vals, 5, 400);
 }
 
 static int load_servers(struct timed_cfg *cfg)
@@ -240,7 +240,7 @@ static int load_servers(struct timed_cfg *cfg)
     if (body == NULL) {
         return -1;
     }
-    if (v5_read_file(cfg->servers_file, body, 4096, &len) != 0) {
+    if (lg_read_file(cfg->servers_file, body, 4096, &len) != 0) {
         free(body);
         return -1;
     }
@@ -296,19 +296,19 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--log-socket") == 0 && i + 1 < argc) {
             cfg.log_socket = argv[++i];
         } else if (strcmp(argv[i], "--interval-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &cfg.interval_ms) != 0 || cfg.interval_ms < 4000 ||
+            if (lg_parse_u64(argv[++i], &cfg.interval_ms) != 0 || cfg.interval_ms < 4000 ||
                 cfg.interval_ms > 3600000) {
                 fprintf(stderr, "v5timed: invalid --interval-ms\n");
                 return 2;
             }
         } else if (strcmp(argv[i], "--retry-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &cfg.retry_ms) != 0 || cfg.retry_ms < 500 ||
+            if (lg_parse_u64(argv[++i], &cfg.retry_ms) != 0 || cfg.retry_ms < 500 ||
                 cfg.retry_ms > 60000) {
                 fprintf(stderr, "v5timed: invalid --retry-ms\n");
                 return 2;
             }
         } else if (strcmp(argv[i], "--timeout-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &cfg.timeout_ms) != 0 || cfg.timeout_ms < 500 ||
+            if (lg_parse_u64(argv[++i], &cfg.timeout_ms) != 0 || cfg.timeout_ms < 500 ||
                 cfg.timeout_ms > 30000) {
                 fprintf(stderr, "v5timed: invalid --timeout-ms\n");
                 return 2;
@@ -354,7 +354,7 @@ int main(int argc, char **argv)
     fflush(stdout);
 
     while (!stop_requested) {
-        unsigned long long now = v5_mono_ms();
+        unsigned long long now = lg_mono_ms();
         struct v5_ntp_answer ans;
 
         if (last_try != 0 && now - last_try < retry_gap(&cfg, have_sync, fails)) {
@@ -381,7 +381,7 @@ int main(int argc, char **argv)
                 last_offset = ans.offset_ms;
                 if (v5_time_should_step(have_sync, ans.offset_ms, 500)) {
                     struct timespec ts;
-                    long long target = ans.offset_ms + (long long)v5_now_ms();
+                    long long target = ans.offset_ms + (long long)lg_now_ms();
                     ts.tv_sec = target / 1000;
                     ts.tv_nsec = (target % 1000) * 1000000;
                     if (clock_settime(CLOCK_REALTIME, &ts) == 0) {
@@ -390,11 +390,11 @@ int main(int argc, char **argv)
                         snprintf(msg, sizeof(msg),
                                  "time stepped via %s offset=%lldms stratum=%d", host,
                                  ans.offset_ms, ans.stratum);
-                        (void)v5_log_line(cfg.log_socket, "v5timed", "info", msg, 400);
+                        (void)lg_log_line(cfg.log_socket, "v5timed", "info", msg, 400);
                     } else {
                         char msg[128];
                         snprintf(msg, sizeof(msg), "time step failed errno=%d", errno);
-                        (void)v5_log_line(cfg.log_socket, "v5timed", "error", msg, 400);
+                        (void)lg_log_line(cfg.log_socket, "v5timed", "error", msg, 400);
                     }
                 }
                 if (!have_sync && v5_time_synced(ans.offset_ms, 2000)) {
@@ -402,7 +402,7 @@ int main(int argc, char **argv)
                 }
                 last_synced = 1;
                 publish(&cfg, 1, ans.offset_ms, host, ans.stratum,
-                        (long long)v5_now_ms());
+                        (long long)lg_now_ms());
             } else {
                 fails++;
                 /* A failed attempt is worth one line: which stage failed is
@@ -416,8 +416,8 @@ int main(int argc, char **argv)
                  * trusting a dead clock. */
                 if (have_sync && fails >= 3 && last_synced != 0) {
                     last_synced = 0;
-                    publish(&cfg, 0, last_offset, host, 0, (long long)v5_now_ms());
-                    (void)v5_log_line(cfg.log_socket, "v5timed", "warn",
+                    publish(&cfg, 0, last_offset, host, 0, (long long)lg_now_ms());
+                    (void)lg_log_line(cfg.log_socket, "v5timed", "warn",
                                       "time service lost after 3 failures", 400);
                 }
             }

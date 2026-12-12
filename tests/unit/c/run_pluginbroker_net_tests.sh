@@ -69,15 +69,15 @@ mkdir -p "$OUT"
     "$ROOT/src/v5uplink/pluginseccomp.c" "$ROOT/src/v5uplink/pluginsandbox.c" \
     "$ROOT/src/v5uplink/pluginmanifest.c" \
     "$ROOT/src/v5uplink/pluginredact.c" "$ROOT/src/v5uplink/pluginbroker.c" \
-    "$ROOT/src/common/v5codec.c" \
-    "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/v5util.c" "$ROOT/src/common/v5ipc.c" \
-    "$ROOT/src/common/v5json.c" $SSL_CFLAGS $SSL_LIBS -o "$OUT/v5uplink-broker-host" &
+    "$ROOT/src/common/lg_codec.c" \
+    "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/lg_util.c" "$ROOT/src/common/lg_ipc.c" \
+    "$ROOT/src/common/lg_json.c" $SSL_CFLAGS $SSL_LIBS -o "$OUT/v5uplink-broker-host" &
 pids="$!"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS -static $INC "$ROOT/src/v5plugin/pluginhost.c" "$ROOT/src/v5plugin/pluginv5.c" \
     "$ROOT/src/v5uplink/pluginproto.c" "$ROOT/src/v5uplink/pluginseccomp.c" \
     "$ROOT/src/v5uplink/pluginmanifest.c" "$ROOT/src/v5netd/netjson.c" \
-    "$ROOT/src/common/v5util.c" "$ROOT/src/common/v5hash.c" "$ROOT/src/common/v5codec.c" \
+    "$ROOT/src/common/lg_util.c" "$ROOT/src/common/lg_hash.c" "$ROOT/src/common/lg_codec.c" \
     $LUA_CFLAGS $LUA_LIBS -lm -o "$OUT/v5plugin-broker-host" &
 pids="$pids $!"
 # shellcheck disable=SC2086

@@ -7,7 +7,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 CC=${1:-${CC:-cc}}
 OUT=${OUT:-"$ROOT/_local/build/host-tests"}
 CFLAGS=${CFLAGS:--std=c11 -O1 -g -Wall -Wextra -Werror}
-INC="-I$ROOT/src/libmipc -I$ROOT/src/v5modemd"
+INC="-I$ROOT/src/libmipc -I$ROOT/src/lg6151m-modemd"
 
 mkdir -p "$OUT"
 # A binary from an earlier run must not stand in for one this run failed to build.
@@ -30,14 +30,14 @@ rm -f "$OUT"/v5rpcd "$OUT"/v5mdfs "$OUT"/test_v5mdfs
 
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC \
-    "$ROOT/src/v5modemd/modem_fsm.c" \
+    "$ROOT/src/lg6151m-modemd/modem_fsm.c" \
     "$ROOT/tests/unit/c/test_modem_fsm.c" \
     -o "$OUT/test_modem_fsm" &
 
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC \
     "$ROOT/src/libmipc/mipc_frame.c" \
-    "$ROOT/src/v5modemd/modemd_query.c" \
+    "$ROOT/src/lg6151m-modemd/modemd_query.c" \
     "$ROOT/tests/unit/c/test_modemd_query.c" \
     -o "$OUT/test_modemd_query" &
 
@@ -45,38 +45,38 @@ rm -f "$OUT"/v5rpcd "$OUT"/v5mdfs "$OUT"/test_v5mdfs
 # shellcheck disable=SC2086
 "$CC" $CFLAGS -I"$ROOT/src/common" $INC \
     "$ROOT/src/libmipc/mipc_frame.c" \
-    "$ROOT/src/common/v5json.c" \
-    "$ROOT/src/v5modemd/modemdoc.c" \
+    "$ROOT/src/common/lg_json.c" \
+    "$ROOT/src/lg6151m-modemd/modemdoc.c" \
     "$ROOT/tests/unit/c/test_modemdoc.c" \
     -o "$OUT/test_modemdoc" &
 
 # SMS codec, AT parser and multipart reassembler.
 # shellcheck disable=SC2086
 "$CC" $CFLAGS -I"$ROOT/src/common" $INC \
-    "$ROOT/src/common/v5json.c" \
-    "$ROOT/src/v5modemd/sms.c" \
+    "$ROOT/src/common/lg_json.c" \
+    "$ROOT/src/lg6151m-modemd/sms.c" \
     "$ROOT/tests/unit/c/test_sms.c" \
     -o "$OUT/test_sms" &
 
 # SMS in PDU mode: the default alphabet both ways, SMS-SUBMIT and SMS-DELIVER.
 # shellcheck disable=SC2086
 "$CC" $CFLAGS -I"$ROOT/src/common" $INC \
-    "$ROOT/src/common/v5json.c" \
-    "$ROOT/src/v5modemd/sms.c" \
-    "$ROOT/src/v5modemd/sms_pdu.c" \
+    "$ROOT/src/common/lg_json.c" \
+    "$ROOT/src/lg6151m-modemd/sms.c" \
+    "$ROOT/src/lg6151m-modemd/sms_pdu.c" \
     "$ROOT/tests/unit/c/test_sms_pdu.c" \
     -o "$OUT/test_sms_pdu" &
 
 # The modem's own services: the MIPC codecs, the IMS decision (mdsvc), and
-# the AT answer's result code (v5_at_final, which every AT exchange shares).
+# the AT answer's result code (lg_at_final, which every AT exchange shares).
 # shellcheck disable=SC2086
 "$CC" $CFLAGS -I"$ROOT/src/common" $INC \
-    "$ROOT/src/common/v5json.c" \
-    "$ROOT/src/common/v5util.c" \
+    "$ROOT/src/common/lg_json.c" \
+    "$ROOT/src/common/lg_util.c" \
     "$ROOT/src/libmipc/mipc_frame.c" \
-    "$ROOT/src/v5modemd/sms.c" \
-    "$ROOT/src/v5modemd/sms_pdu.c" \
-    "$ROOT/src/v5modemd/mdsvc.c" \
+    "$ROOT/src/lg6151m-modemd/sms.c" \
+    "$ROOT/src/lg6151m-modemd/sms_pdu.c" \
+    "$ROOT/src/lg6151m-modemd/mdsvc.c" \
     "$ROOT/tests/unit/c/test_mdsvc.c" \
     -o "$OUT/test_mdsvc" &
 
@@ -84,33 +84,33 @@ rm -f "$OUT"/v5rpcd "$OUT"/v5mdfs "$OUT"/test_v5mdfs
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC \
     "$ROOT/src/libmipc/mipc_frame.c" \
-    "$ROOT/src/v5modemd/netagent.c" \
+    "$ROOT/src/lg6151m-modemd/netagent.c" \
     "$ROOT/tests/unit/c/test_netagent.c" \
     -o "$OUT/test_netagent" &
 
 # shellcheck disable=SC2086
-"$CC" $CFLAGS -I"$ROOT/src/v5mdboot" \
-    "$ROOT/src/v5mdboot/mdboot.c" \
-    "$ROOT/src/v5mdboot/ccb.c" \
-    "$ROOT/src/v5mdboot/monitor.c" \
+"$CC" $CFLAGS -I"$ROOT/src/lg6151m-mdboot" \
+    "$ROOT/src/lg6151m-mdboot/mdboot.c" \
+    "$ROOT/src/lg6151m-mdboot/ccb.c" \
+    "$ROOT/src/lg6151m-mdboot/monitor.c" \
     "$ROOT/tests/unit/c/test_v5mdboot.c" \
     -o "$OUT/test_v5mdboot" &
 
 # Compile the v5mdboot entry point on the host so option parsing and warning-free
 # compilation stay covered without touching /dev/ccci_monitor.
 # shellcheck disable=SC2086
-"$CC" $CFLAGS -I"$ROOT/src/v5mdboot" \
-    "$ROOT/src/v5mdboot/mdboot.c" \
-    "$ROOT/src/v5mdboot/ccb.c" \
-    "$ROOT/src/v5mdboot/monitor.c" \
-    "$ROOT/src/v5mdboot/v5mdboot.c" \
+"$CC" $CFLAGS -I"$ROOT/src/lg6151m-mdboot" \
+    "$ROOT/src/lg6151m-mdboot/mdboot.c" \
+    "$ROOT/src/lg6151m-mdboot/ccb.c" \
+    "$ROOT/src/lg6151m-mdboot/monitor.c" \
+    "$ROOT/src/lg6151m-mdboot/lg6151m-mdboot.c" \
     -o "$OUT/v5mdboot" &
 
 # shellcheck disable=SC2086
-"$CC" $CFLAGS -I"$ROOT/src/common" -I"$ROOT/src/v5rpcd" \
-    "$ROOT/src/common/v5ccci.c" \
-    "$ROOT/src/v5rpcd/rpc_msg.c" \
-    "$ROOT/src/v5rpcd/drdi.c" \
+"$CC" $CFLAGS -I"$ROOT/src/common" -I"$ROOT/src/lg6151m-rpcd" \
+    "$ROOT/src/common/lg_ccci.c" \
+    "$ROOT/src/lg6151m-rpcd/rpc_msg.c" \
+    "$ROOT/src/lg6151m-rpcd/drdi.c" \
     "$ROOT/src/common/port_write.c" \
     "$ROOT/tests/unit/c/test_v5rpcd.c" \
     -o "$OUT/test_v5rpcd" &
@@ -120,12 +120,12 @@ rm -f "$OUT"/v5rpcd "$OUT"/v5mdfs "$OUT"/test_v5mdfs
 # there. Compiling it here and asking it for its version keeps a break in that
 # file out of the image.
 # shellcheck disable=SC2086
-"$CC" $CFLAGS -I"$ROOT/src/common" -I"$ROOT/src/v5rpcd" \
-    "$ROOT/src/common/v5ccci.c" \
+"$CC" $CFLAGS -I"$ROOT/src/common" -I"$ROOT/src/lg6151m-rpcd" \
+    "$ROOT/src/common/lg_ccci.c" \
     "$ROOT/src/common/port_write.c" \
-    "$ROOT/src/v5rpcd/rpc_msg.c" \
-    "$ROOT/src/v5rpcd/drdi.c" \
-    "$ROOT/src/v5rpcd/v5rpcd.c" \
+    "$ROOT/src/lg6151m-rpcd/rpc_msg.c" \
+    "$ROOT/src/lg6151m-rpcd/drdi.c" \
+    "$ROOT/src/lg6151m-rpcd/lg6151m-rpcd.c" \
     -o "$OUT/v5rpcd" -pthread &
 
 # The file service's translation unit has a main() as well, and its parse table
@@ -134,21 +134,21 @@ rm -f "$OUT"/v5rpcd "$OUT"/v5mdfs "$OUT"/test_v5mdfs
 # --help, so an unknown option exits 5 and a known one exits 2 on a node that
 # cannot be opened.
 # shellcheck disable=SC2086
-"$CC" $CFLAGS -I"$ROOT/src/common" -I"$ROOT/src/v5mdfs" \
-    "$ROOT/src/common/v5ccci.c" \
-    "$ROOT/src/v5mdfs/fs_msg.c" \
-    "$ROOT/src/v5mdfs/fs_serve.c" \
-    "$ROOT/src/v5mdfs/fs_binregion.c" \
+"$CC" $CFLAGS -I"$ROOT/src/common" -I"$ROOT/src/lg6151m-mdfs" \
+    "$ROOT/src/common/lg_ccci.c" \
+    "$ROOT/src/lg6151m-mdfs/fs_msg.c" \
+    "$ROOT/src/lg6151m-mdfs/fs_serve.c" \
+    "$ROOT/src/lg6151m-mdfs/fs_binregion.c" \
     "$ROOT/src/common/port_write.c" \
-    "$ROOT/src/v5mdfs/v5mdfs.c" \
+    "$ROOT/src/lg6151m-mdfs/lg6151m-mdfs.c" \
     -o "$OUT/v5mdfs" -pthread &
 
 # shellcheck disable=SC2086
-"$CC" $CFLAGS -I"$ROOT/src/common" -I"$ROOT/src/v5mdfs" \
-    "$ROOT/src/common/v5ccci.c" \
-    "$ROOT/src/v5mdfs/fs_msg.c" \
-    "$ROOT/src/v5mdfs/fs_serve.c" \
-    "$ROOT/src/v5mdfs/fs_binregion.c" \
+"$CC" $CFLAGS -I"$ROOT/src/common" -I"$ROOT/src/lg6151m-mdfs" \
+    "$ROOT/src/common/lg_ccci.c" \
+    "$ROOT/src/lg6151m-mdfs/fs_msg.c" \
+    "$ROOT/src/lg6151m-mdfs/fs_serve.c" \
+    "$ROOT/src/lg6151m-mdfs/fs_binregion.c" \
     "$ROOT/src/common/port_write.c" \
     "$ROOT/tests/unit/c/test_v5mdfs.c" \
     -o "$OUT/test_v5mdfs" &

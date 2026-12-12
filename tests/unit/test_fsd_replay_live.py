@@ -24,12 +24,12 @@ REPLAY = ROOT / "tools" / "devkit" / "fsd_replay.py"
 DATA = ROOT / "tests" / "data"
 
 SOURCES = [
-    "src/v5mdfs/v5mdfs.c",
-    "src/v5mdfs/fs_serve.c",
-    "src/v5mdfs/fs_msg.c",
-    "src/v5mdfs/fs_binregion.c",
+    "src/lg6151m-mdfs/lg6151m-mdfs.c",
+    "src/lg6151m-mdfs/fs_serve.c",
+    "src/lg6151m-mdfs/fs_msg.c",
+    "src/lg6151m-mdfs/fs_binregion.c",
     "src/common/port_write.c",
-    "src/common/v5ccci.c",
+    "src/common/lg_ccci.c",
 ]
 
 # two captured vendor boots, each 37 exchanges; the counters are the verdict
@@ -171,11 +171,11 @@ class ReplayLive(unittest.TestCase):
 
 
 RPC_SOURCES = [
-    "src/v5rpcd/v5rpcd.c",
-    "src/v5rpcd/rpc_msg.c",
-    "src/v5rpcd/drdi.c",
+    "src/lg6151m-rpcd/lg6151m-rpcd.c",
+    "src/lg6151m-rpcd/rpc_msg.c",
+    "src/lg6151m-rpcd/drdi.c",
     "src/common/port_write.c",
-    "src/common/v5ccci.c",
+    "src/common/lg_ccci.c",
 ]
 RPC_FIXTURE = DATA / "rpc-trace-dev7.tsv"
 # one captured vendor boot: the init command, 43 copies and the copy that asks

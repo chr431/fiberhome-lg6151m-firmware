@@ -28,8 +28,8 @@
  */
 #define _GNU_SOURCE
 #include "probe_core.h"
-#include "v5ipc.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_util.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -132,7 +132,7 @@ static int probe_dns(const struct probe_cfg *cfg, char *note, size_t notesz)
     char port_text[8];
     unsigned char query[V5_PROBE_DNS_MAX];
     unsigned char answer[V5_PROBE_DNS_MAX];
-    unsigned short id = (unsigned short)(v5_mono_ms() & 0xffff);
+    unsigned short id = (unsigned short)(lg_mono_ms() & 0xffff);
     size_t qlen;
     const char *why = "none";
     int fd = -1;
@@ -246,10 +246,10 @@ static int probe_ssh(const struct probe_cfg *cfg, char *note, size_t notesz)
                 continue;
             }
         }
-        deadline = v5_mono_ms() + cfg->timeout_ms;
+        deadline = lg_mono_ms() + cfg->timeout_ms;
         while (blen < sizeof(banner) - 1) {
             struct pollfd pfd;
-            unsigned long long now = v5_mono_ms();
+            unsigned long long now = lg_mono_ms();
             int left;
             ssize_t n;
 
@@ -609,7 +609,7 @@ static void publish(const struct probe_cfg *cfg, int dns_ok, int ssh_ok,
     vals[5] = gadget;
     keys[6] = V5_PROBE_USB_LINK_FACT;
     vals[6] = link;
-    (void)v5_state_push_many(cfg->state_socket, keys, vals, 7, 400);
+    (void)lg_state_push_many(cfg->state_socket, keys, vals, 7, 400);
 }
 
 /* A transition is worth one line: the fact says what, and this says why. */
@@ -623,7 +623,7 @@ static void log_change(const struct probe_cfg *cfg, const char *key, int ok, con
     }
     *last = ok;
     snprintf(msg, sizeof(msg), "%s %s (%s)", key, ok ? "answers" : "stopped answering", note);
-    (void)v5_log_line(cfg->log_socket, "v5probe", ok ? "info" : "warn", msg, 400);
+    (void)lg_log_line(cfg->log_socket, "v5probe", ok ? "info" : "warn", msg, 400);
 }
 
 int main(int argc, char **argv)
@@ -647,7 +647,7 @@ int main(int argc, char **argv)
     cfg.udc_dir = "/sys/class/udc";
     cfg.dns_port = 53;
     cfg.ssh_port = 22;
-    cfg.ssh_port_file = V5_SSH_PORT_FILE;
+    cfg.ssh_port_file = LG_SSH_PORT_FILE;
     cfg.interval_ms = 30000;
     cfg.timeout_ms = 2000;
     default_dns_name(dns_name, sizeof(dns_name));
@@ -687,13 +687,13 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--ssh-port-file") == 0 && i + 1 < argc) {
             cfg.ssh_port_file = argv[++i];
         } else if (strcmp(argv[i], "--interval-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &cfg.interval_ms) != 0 || cfg.interval_ms < 1000 ||
+            if (lg_parse_u64(argv[++i], &cfg.interval_ms) != 0 || cfg.interval_ms < 1000 ||
                 cfg.interval_ms > 3600000) {
                 fprintf(stderr, "v5probe: invalid --interval-ms\n");
                 return 2;
             }
         } else if (strcmp(argv[i], "--timeout-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &cfg.timeout_ms) != 0 || cfg.timeout_ms < 100 ||
+            if (lg_parse_u64(argv[++i], &cfg.timeout_ms) != 0 || cfg.timeout_ms < 100 ||
                 cfg.timeout_ms > cfg.interval_ms) {
                 fprintf(stderr, "v5probe: invalid --timeout-ms\n");
                 return 2;
@@ -741,7 +741,7 @@ int main(int argc, char **argv)
          * banner probe fixed to 22 would read a healthy box as down and
          * restart dropbear for it. */
         if (cfg.ssh_port_file != NULL) {
-            int port = v5_ssh_port(cfg.ssh_port_file, cfg.ssh_port);
+            int port = lg_ssh_port(cfg.ssh_port_file, cfg.ssh_port);
 
             if (port != cfg.ssh_port) {
                 printf("v5probe: ssh port %d (%s)\n", port, cfg.ssh_port_file);
@@ -771,8 +771,8 @@ int main(int argc, char **argv)
             break;
         }
         {
-            unsigned long long until = v5_mono_ms() + cfg.interval_ms;
-            while (!stop_requested && v5_mono_ms() < until) {
+            unsigned long long until = lg_mono_ms() + cfg.interval_ms;
+            while (!stop_requested && lg_mono_ms() < until) {
                 struct timespec req = {0, 100 * 1000 * 1000};
                 nanosleep(&req, NULL);
             }

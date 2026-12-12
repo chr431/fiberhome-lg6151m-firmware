@@ -10,8 +10,8 @@
 #define _GNU_SOURCE
 #include "pluginhost.h"
 
-#include "v5codec.h"
-#include "v5hash.h"
+#include "lg_codec.h"
+#include "lg_hash.h"
 
 #include <sys/random.h>
 
@@ -655,7 +655,7 @@ static int v5_eap_recv(lua_State *L)
 
 static int hash_digest(lua_State *L, int alg)
 {
-    char hex[V5HASH_MAX_DIGEST * 2 + 1];
+    char hex[LG_HASH_MAX_DIGEST * 2 + 1];
     const char *s;
     size_t len;
 
@@ -663,14 +663,14 @@ static int hash_digest(lua_State *L, int alg)
     if (len > HOST_HASH_BYTES) {
         return host_refuse(L, "value_error", "a hash takes at most %d bytes", HOST_HASH_BYTES);
     }
-    v5hash_hex(alg, s, len, hex);
+    lg_hash_hex(alg, s, len, hex);
     lua_pushstring(L, hex);
     return 1;
 }
 
 static int hash_mac(lua_State *L, int alg)
 {
-    char hex[V5HASH_MAX_DIGEST * 2 + 1];
+    char hex[LG_HASH_MAX_DIGEST * 2 + 1];
     const char *key, *s;
     size_t key_len, len;
 
@@ -686,32 +686,32 @@ static int hash_mac(lua_State *L, int alg)
 
 static int v5_md5(lua_State *L)
 {
-    return hash_digest(L, V5HASH_MD5);
+    return hash_digest(L, LG_HASH_MD5);
 }
 
 static int v5_sha1(lua_State *L)
 {
-    return hash_digest(L, V5HASH_SHA1);
+    return hash_digest(L, LG_HASH_SHA1);
 }
 
 static int v5_sha256(lua_State *L)
 {
-    return hash_digest(L, V5HASH_SHA256);
+    return hash_digest(L, LG_HASH_SHA256);
 }
 
 static int v5_hmac_md5(lua_State *L)
 {
-    return hash_mac(L, V5HASH_MD5);
+    return hash_mac(L, LG_HASH_MD5);
 }
 
 static int v5_hmac_sha1(lua_State *L)
 {
-    return hash_mac(L, V5HASH_SHA1);
+    return hash_mac(L, LG_HASH_SHA1);
 }
 
 static int v5_hmac_sha256(lua_State *L)
 {
-    return hash_mac(L, V5HASH_SHA256);
+    return hash_mac(L, LG_HASH_SHA256);
 }
 
 /* ---- the codecs ----------------------------------------------------------- */

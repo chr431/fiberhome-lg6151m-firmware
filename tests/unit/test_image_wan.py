@@ -833,10 +833,10 @@ class S36WanRenderedTest(unittest.TestCase):
                repo + "/src/v5uplink/pluginseccomp.c", repo + "/src/v5uplink/pluginsandbox.c",
                repo + "/src/v5uplink/pluginmanifest.c", repo + "/src/v5uplink/pluginredact.c",
                repo + "/src/v5uplink/pluginbroker.c",
-               repo + "/src/common/v5codec.c",
+               repo + "/src/common/lg_codec.c",
                repo + "/src/v5netd/netjson.c",
-               repo + "/src/common/v5util.c", repo + "/src/common/v5ipc.c",
-               repo + "/src/common/v5json.c", *ssl, "-o", sh_path(out)]
+               repo + "/src/common/lg_util.c", repo + "/src/common/lg_ipc.c",
+               repo + "/src/common/lg_json.c", *ssl, "-o", sh_path(out)]
         done = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
         if done.returncode != 0:
             raise AssertionError("v5uplink did not build:\n" + done.stderr[-2000:])

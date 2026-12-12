@@ -46,9 +46,9 @@ mkdir -p "$OUT"
     "$ROOT/src/v5uplink/pluginseccomp.c" "$ROOT/src/v5uplink/pluginsandbox.c" \
     "$ROOT/src/v5uplink/pluginmanifest.c" \
     "$ROOT/src/v5uplink/pluginredact.c" "$ROOT/src/v5uplink/pluginbroker.c" \
-    "$ROOT/src/common/v5codec.c" \
-    "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/v5util.c" "$ROOT/src/common/v5ipc.c" \
-    "$ROOT/src/common/v5json.c" $SSL_CFLAGS $SSL_LIBS -o "$OUT/v5uplink-ctl-host"
+    "$ROOT/src/common/lg_codec.c" \
+    "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/lg_util.c" "$ROOT/src/common/lg_ipc.c" \
+    "$ROOT/src/common/lg_json.c" $SSL_CFLAGS $SSL_LIBS -o "$OUT/v5uplink-ctl-host"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS "$ROOT/tests/unit/c/uplink_sock_stub.c" -o "$OUT/uplink-sock-stub"
 TOOL="$OUT/v5uplink-ctl-host"

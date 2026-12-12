@@ -1,6 +1,6 @@
 # V5 state publisher (schema v5.state.v1). Supervised by v5super.
 #
-# Parser limit: a manifest value must stay under V5_PATH_MAX (128). Paths use
+# Parser limit: a manifest value must stay under LG_PATH_MAX (128). Paths use
 # the daemon defaults; only the publish tuning is explicit.
 name = v5state
 exec = /usr/sbin/v5state

@@ -9,11 +9,11 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 CC=${1:-${CC:-cc}}
 OUT=${OUT:-"$ROOT/_local/build/host-tests"}
 CFLAGS=${CFLAGS:--std=c11 -O1 -g -Wall -Wextra -Werror}
-INC="-I$ROOT/src/v5fan -I$ROOT/src/common"
+INC="-I$ROOT/src/lg6151m-fan -I$ROOT/src/common"
 
 mkdir -p "$OUT"
 
-"$CC" $CFLAGS $INC -c "$ROOT/src/v5fan/fan_core.c" -o "$OUT/fan_core.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/lg6151m-fan/fan_core.c" -o "$OUT/fan_core.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC "$ROOT/tests/unit/c/test_fan.c" "$OUT/fan_core.o" -o "$OUT/test_fan"
 "$OUT/test_fan"

@@ -21,11 +21,11 @@ mkdir -p "$OUT"
 # success path needs a real resolver and a real sshd and is proved on the box
 # (its two health rows) - this leg proves a failed probe is data, not a crash.
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5ipc.c" -o "$OUT/v5ipc_probe.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_ipc.c" -o "$OUT/v5ipc_probe.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5util.c" -o "$OUT/v5util_probe.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_util.c" -o "$OUT/v5util_probe.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5json.c" -o "$OUT/v5json_probe.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_json.c" -o "$OUT/v5json_probe.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC "$ROOT/src/v5probe/v5probe.c" "$ROOT/src/v5probe/probe_core.c" \
     "$OUT/v5ipc_probe.o" "$OUT/v5util_probe.o" "$OUT/v5json_probe.o" -o "$OUT/v5probe"

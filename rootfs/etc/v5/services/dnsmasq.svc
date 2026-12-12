@@ -31,5 +31,5 @@ required = 0
 # listening sockets - on 2026-11-25 twenty restarts in a row died with
 # "Address in use" for 146 s. So when this unit is killed or dies, its whole
 # process group goes with it. The health plane's own half of the same defect
-# is in src/common/v5proc.h (a forked worker is not a second instance).
+# is in src/common/lg_proc.h (a forked worker is not a second instance).
 kill_group = 1

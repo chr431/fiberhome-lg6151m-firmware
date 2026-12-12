@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../common/v5util.h"
+#include "../common/lg_util.h"
 
 static int err_set(char *err, size_t errsz, const char *what)
 {
@@ -62,10 +62,10 @@ int v5_store_parse_header(const char *line, unsigned long long *reserve,
         return 0;
     }
     if (strcmp(fields[0], "reserve_bytes") == 0 && reserve != NULL) {
-        return v5_parse_u64(fields[1], reserve) == 0 ? 1 : 0;
+        return lg_parse_u64(fields[1], reserve) == 0 ? 1 : 0;
     }
     if (strcmp(fields[0], "total_cap_bytes") == 0 && total != NULL) {
-        return v5_parse_u64(fields[1], total) == 0 ? 1 : 0;
+        return lg_parse_u64(fields[1], total) == 0 ? 1 : 0;
     }
     return 0;
 }
@@ -105,13 +105,13 @@ int v5_store_parse_class(const char *line, struct v5_store_class *out,
     snprintf(out->name, sizeof(out->name), "%s", fields[0]);
     snprintf(out->path, sizeof(out->path), "%s", fields[1]);
     snprintf(out->glob, sizeof(out->glob), "%s", fields[2]);
-    if (v5_parse_u64(fields[3], &out->cap_bytes) != 0 || out->cap_bytes == 0) {
+    if (lg_parse_u64(fields[3], &out->cap_bytes) != 0 || out->cap_bytes == 0) {
         return err_set(err, errsz, "cap_bytes must be a positive integer");
     }
     {
         unsigned long long v;
 
-        if (v5_parse_u64(fields[4], &v) != 0 || v > 1000000ULL) {
+        if (lg_parse_u64(fields[4], &v) != 0 || v > 1000000ULL) {
             return err_set(err, errsz, "keep_newest must be a small integer");
         }
         out->keep_newest = (unsigned)v;
@@ -119,7 +119,7 @@ int v5_store_parse_class(const char *line, struct v5_store_class *out,
     {
         unsigned long long v;
 
-        if (v5_parse_u64(fields[5], &v) != 0 || v > 1000ULL) {
+        if (lg_parse_u64(fields[5], &v) != 0 || v > 1000ULL) {
             return err_set(err, errsz, "evict_order must be a small integer");
         }
         out->evict_order = (unsigned)v;

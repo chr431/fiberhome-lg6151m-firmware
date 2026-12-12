@@ -30,17 +30,17 @@ rm -f "$OUT" "$OUT2" "$OUT3" "$OUT4" "$OUT5"
 # web_core.c and cred.c link OpenSSL (-lcrypto) alongside the TLS unit (ADR-0028).
 "$CC" -std=c11 -Wall -Wextra -Werror -O1 $INC -o "$OUT" \
     "$ROOT/tests/unit/c/test_web_core.c" "$ROOT/src/v5webd/web_core.c" \
-    "$ROOT/src/v5webd/cred.c" "$ROOT/src/common/v5util.c" "$ROOT/src/common/v5json.c" \
+    "$ROOT/src/v5webd/cred.c" "$ROOT/src/common/lg_util.c" "$ROOT/src/common/lg_json.c" \
     -lcrypto &
 
 "$CC" -std=c11 -Wall -Wextra -Werror -O1 $INC -o "$OUT2" \
-    "$ROOT/tests/unit/c/test_cred.c" "$ROOT/src/v5webd/cred.c" "$ROOT/src/common/v5json.c" \
+    "$ROOT/tests/unit/c/test_cred.c" "$ROOT/src/v5webd/cred.c" "$ROOT/src/common/lg_json.c" \
     -lcrypto &
 
 # The TLS unit is not pure - it is OpenSSL's own shapes - so it links the host
 # crypto stack. A venue without it says so instead of skipping silently.
 "$CC" -std=c11 -Wall -Wextra -Werror -O1 $INC -o "$OUT3" \
-    "$ROOT/tests/unit/c/test_tls.c" "$ROOT/src/v5webd/tls.c" "$ROOT/src/common/v5util.c" \
+    "$ROOT/tests/unit/c/test_tls.c" "$ROOT/src/v5webd/tls.c" "$ROOT/src/common/lg_util.c" \
     -lssl -lcrypto &
 
 # The waitpid() policy runs against real children: a child that will not die

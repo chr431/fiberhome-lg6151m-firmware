@@ -24,7 +24,7 @@ fi
 
 INC="-I$ROOT/src/common -I$ROOT/src/v5netd -I$ROOT/src/v5nft -I$ROOT/src/v5dhcp -I$ROOT/src/v5wan \
     -I$ROOT/src/v5wifi -I$ROOT/src/v5uplink"
-COMMON="$ROOT/src/v5netd/netjson.c $ROOT/src/common/v5util.c"
+COMMON="$ROOT/src/v5netd/netjson.c $ROOT/src/common/lg_util.c"
 LUA_DIR="${LUA_DIR:-$ROOT/_local/build/lua/aarch64}"
 
 [ -f "$LUA_DIR/liblua.a" ] || {
@@ -64,14 +64,14 @@ $CC $CFLAGS $INC "$ROOT/src/v5uplink/v5uplink.c" "$ROOT/src/v5uplink/uplinkdoc.c
     "$ROOT/src/v5uplink/pluginseccomp.c" "$ROOT/src/v5uplink/pluginsandbox.c" \
     "$ROOT/src/v5uplink/pluginmanifest.c" \
     "$ROOT/src/v5uplink/pluginredact.c" "$ROOT/src/v5uplink/pluginbroker.c" \
-    "$ROOT/src/common/v5codec.c" \
-    $COMMON "$ROOT/src/common/v5ipc.c" "$ROOT/src/common/v5json.c" \
+    "$ROOT/src/common/lg_codec.c" \
+    $COMMON "$ROOT/src/common/lg_ipc.c" "$ROOT/src/common/lg_json.c" \
     -I"$OPENSSL/include" -L"$OPENSSL/lib" -Wl,--gc-sections $LD_EXTRA -lssl -lcrypto -o "$OUT/v5uplink" &
 PIDS="$PIDS $!"
 $CC $CFLAGS $INC $ROOT/src/v5plugin/*.c "$ROOT/src/v5uplink/pluginproto.c" \
     "$ROOT/src/v5uplink/pluginseccomp.c" "$ROOT/src/v5uplink/pluginmanifest.c" \
-    "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/v5util.c" "$ROOT/src/common/v5json.c" \
-    "$ROOT/src/common/v5hash.c" "$ROOT/src/common/v5codec.c" \
+    "$ROOT/src/v5netd/netjson.c" "$ROOT/src/common/lg_util.c" "$ROOT/src/common/lg_json.c" \
+    "$ROOT/src/common/lg_hash.c" "$ROOT/src/common/lg_codec.c" \
     -I"$LUA_DIR/include" "$LUA_DIR/liblua.a" -lm -Wl,--gc-sections $LD_EXTRA -o "$OUT/v5plugin" &
 PIDS="$PIDS $!"
 

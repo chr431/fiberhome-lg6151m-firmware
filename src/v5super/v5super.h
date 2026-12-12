@@ -10,8 +10,8 @@
 #include <stddef.h>
 #include <sys/types.h>
 
-#include "v5backoff.h"
-#include "v5manifest.h"
+#include "lg_backoff.h"
+#include "lg_manifest.h"
 
 enum v5_svc_state {
     V5_SVC_STOPPED = 0,
@@ -28,7 +28,7 @@ enum v5_svc_state {
 #define V5_PROBE_TIMEOUT_MS 10000
 
 struct v5_svc_runtime {
-    struct v5_service_spec spec;
+    struct lg_service_spec spec;
     enum v5_svc_state state;
     int want_running;
     int restart_after_stop;
@@ -47,7 +47,7 @@ struct v5_svc_runtime {
     unsigned long long last_change_ms;
     unsigned restarts;
     int last_status;
-    struct v5_backoff backoff;
+    struct lg_backoff backoff;
     /* The child's stdout/stderr pipe (read end) and the partial line being
      * assembled from it. v5super forwards complete lines to the log sink with
      * the unit name as src, so a daemon that never learned about v5logd is
@@ -58,8 +58,8 @@ struct v5_svc_runtime {
 };
 
 struct v5_super {
-    struct v5_manifest man;
-    struct v5_svc_runtime svc[V5_MANIFEST_MAX_SERVICES];
+    struct lg_manifest man;
+    struct v5_svc_runtime svc[LG_MANIFEST_MAX_SERVICES];
     int count;
     unsigned long long boot_ms;
 };
@@ -108,7 +108,7 @@ pid_t v5_parse_pidfile(const char *path);
 int v5_takeover_sink(const char *pidfile, const char *log_socket,
                      const char *state_socket, const char *expect_argv0,
                      char *err, size_t errsz);
-int v5_super_add(struct v5_super *s, const struct v5_service_spec *spec);
+int v5_super_add(struct v5_super *s, const struct lg_service_spec *spec);
 int v5_super_find_name(const struct v5_super *s, const char *name);
 int v5_super_find_pid(const struct v5_super *s, pid_t pid);
 /* Fill actions[] with the transitions due at now_ms; returns the count. */
@@ -132,7 +132,7 @@ unsigned long long v5_super_next_deadline(const struct v5_super *s, unsigned lon
 const char *v5_svc_state_name(enum v5_svc_state state);
 int v5_super_service_json(const struct v5_super *s, int index, char *out, size_t outsz);
 void v5_super_status_json(const struct v5_super *s, char *out, size_t outsz);
-int v5_super_reload(struct v5_super *s, const struct v5_manifest *next,
+int v5_super_reload(struct v5_super *s, const struct lg_manifest *next,
                     unsigned long long now_ms, struct v5_reload_report *rep);
 
 #endif

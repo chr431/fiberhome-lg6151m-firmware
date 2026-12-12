@@ -10,7 +10,7 @@
 #define _GNU_SOURCE
 #include "nftmodel.h"
 #include "netjson.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -280,7 +280,7 @@ static int write_ruleset(const struct nft_model *m, int table_present, char *err
             }
             memcpy(dir, g_ruleset_path, n);
             dir[n] = '\0';
-            (void)v5_mkdir_p(dir, 0755);
+            (void)lg_mkdir_p(dir, 0755);
         }
     }
     fd = open(g_ruleset_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0640);
@@ -289,7 +289,7 @@ static int write_ruleset(const struct nft_model *m, int table_present, char *err
         free(buf);
         return -1;
     }
-    if (v5_write_all(fd, buf, strlen(buf)) != 0) {
+    if (lg_write_all(fd, buf, strlen(buf)) != 0) {
         snprintf(err, errsz, "write %s: %s", g_ruleset_path, strerror(errno));
         close(fd);
         free(buf);

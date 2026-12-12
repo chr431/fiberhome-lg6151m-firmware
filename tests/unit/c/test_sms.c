@@ -1,8 +1,8 @@
-/* Host unit tests for src/v5modemd/sms.c. Original code, MIT. */
+/* Host unit tests for src/lg6151m-modemd/sms.c. Original code, MIT. */
 #define _POSIX_C_SOURCE 200809L
 
 #include "sms.h"
-#include "v5json.h"
+#include "lg_json.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -147,25 +147,25 @@ static void test_cpms_and_cmgr(void)
 
     /* JSON formatting round-trip */
     {
-        struct v5_buf buf;
-        struct v5_json *doc;
+        struct lg_buf buf;
+        struct lg_json *doc;
         char jerr[96];
 
         cpms.used = 4;
         cpms.total = 50;
         snprintf(cpms.storage, sizeof cpms.storage, "SM");
-        v5_buf_init(&buf);
+        lg_buf_init(&buf);
         CHECK(sms_format_list_json(&cpms, msgs, n, &buf) == 0, "format list json ok");
-        doc = v5_json_parse(v5_buf_cstr(&buf), jerr, sizeof jerr);
+        doc = lg_json_parse(lg_buf_cstr(&buf), jerr, sizeof jerr);
         CHECK(doc != NULL, "formatted JSON parses cleanly");
         if (doc != NULL) {
-            CHECK(strcmp(v5_json_get_str(doc, "schema", ""), "v5.sms.list.v1") == 0,
+            CHECK(strcmp(lg_json_get_str(doc, "schema", ""), "v5.sms.list.v1") == 0,
                   "schema is v5.sms.list.v1");
-            CHECK(v5_json_get_int(doc, "used", -1) == 4, "used is 4");
-            CHECK(v5_json_len(v5_json_obj_get(doc, "messages")) == 3, "3 messages in JSON");
-            v5_json_free(doc);
+            CHECK(lg_json_get_int(doc, "used", -1) == 4, "used is 4");
+            CHECK(lg_json_len(lg_json_obj_get(doc, "messages")) == 3, "3 messages in JSON");
+            lg_json_free(doc);
         }
-        v5_buf_free(&buf);
+        lg_buf_free(&buf);
     }
 }
 

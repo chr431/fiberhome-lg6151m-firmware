@@ -18,8 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "v5json.h"
-#include "v5util.h"
+#include "lg_json.h"
+#include "lg_util.h"
 
 #define QOS_HANDLE "1:"
 #define QOS_CLASS "1:1"
@@ -74,19 +74,19 @@ static int dev_known(const struct qos_model *m, const char *name)
     return 0;
 }
 
-static int parse_kbit(struct qos_model *m, const struct v5_json *root, const char *key,
+static int parse_kbit(struct qos_model *m, const struct lg_json *root, const char *key,
                       unsigned long long *out, const char *origin)
 {
-    const struct v5_json *v = v5_json_obj_get(root, key);
+    const struct lg_json *v = lg_json_obj_get(root, key);
     long long n;
 
     if (v == NULL) {
         return 0;
     }
-    if (v->type != V5_JSON_NUM) {
+    if (v->type != LG_JSON_NUM) {
         return qos_fail(m, "%s: %s must be an integer number of kbit/s", origin, key);
     }
-    n = v5_json_get_int(root, key, -1);
+    n = lg_json_get_int(root, key, -1);
     if (n < 0 || (unsigned long long)n > QOS_MAX_KBIT) {
         return qos_fail(m, "%s: %s must be within [0,%llu] kbit/s (0 = no limit)",
                         origin, key, QOS_MAX_KBIT);
@@ -95,20 +95,20 @@ static int parse_kbit(struct qos_model *m, const struct v5_json *root, const cha
     return 0;
 }
 
-static int parse_devs(struct qos_model *m, const struct v5_json *root, const char *key,
+static int parse_devs(struct qos_model *m, const struct lg_json *root, const char *key,
                       enum qos_role role, const char *origin)
 {
-    const struct v5_json *arr = v5_json_obj_get(root, key);
+    const struct lg_json *arr = lg_json_obj_get(root, key);
 
     if (arr == NULL) {
         return 0;
     }
-    if (arr->type != V5_JSON_ARR) {
+    if (arr->type != LG_JSON_ARR) {
         return qos_fail(m, "%s: %s must be an array of interface names", origin, key);
     }
     for (size_t i = 0; i < arr->count; i++) {
-        const struct v5_json *item = v5_json_at(arr, i);
-        const char *name = v5_json_str(item);
+        const struct lg_json *item = lg_json_at(arr, i);
+        const char *name = lg_json_str(item);
 
         if (name == NULL || !dev_name_ok(name)) {
             return qos_fail(m, "%s: %s[%zu] is not an interface name "
@@ -128,35 +128,35 @@ static int parse_devs(struct qos_model *m, const struct v5_json *root, const cha
     return 0;
 }
 
-static int parse_aqm(struct qos_model *m, const struct v5_json *root, const char *origin)
+static int parse_aqm(struct qos_model *m, const struct lg_json *root, const char *origin)
 {
-    const struct v5_json *aqm = v5_json_obj_get(root, "aqm");
+    const struct lg_json *aqm = lg_json_obj_get(root, "aqm");
     const char *kind;
     long long v;
 
     if (aqm == NULL) {
         return 0;
     }
-    if (aqm->type != V5_JSON_OBJ) {
+    if (aqm->type != LG_JSON_OBJ) {
         return qos_fail(m, "%s: aqm must be an object", origin);
     }
-    kind = v5_json_get_str(aqm, "kind", "fq_codel");
+    kind = lg_json_get_str(aqm, "kind", "fq_codel");
     if (strcmp(kind, "fq_codel") != 0) {
         return qos_fail(m, "%s: aqm.kind: this kernel builds fq_codel only "
                         "(CONFIG_NET_SCH_FQ_CODEL=y; TBF, CAKE and the others are "
                         "not set)", origin);
     }
-    v = v5_json_get_int(aqm, "limit", QOS_DEFAULT_LIMIT);
+    v = lg_json_get_int(aqm, "limit", QOS_DEFAULT_LIMIT);
     if (v < 16 || v > 65536) {
         return qos_fail(m, "%s: aqm.limit must be within [16,65536] packets", origin);
     }
     m->aqm_limit = (int)v;
-    v = v5_json_get_int(aqm, "target_ms", QOS_DEFAULT_TARGET_MS);
+    v = lg_json_get_int(aqm, "target_ms", QOS_DEFAULT_TARGET_MS);
     if (v < 1 || v > 1000) {
         return qos_fail(m, "%s: aqm.target_ms must be within [1,1000]", origin);
     }
     m->aqm_target_ms = (int)v;
-    v = v5_json_get_int(aqm, "interval_ms", QOS_DEFAULT_INTERVAL_MS);
+    v = lg_json_get_int(aqm, "interval_ms", QOS_DEFAULT_INTERVAL_MS);
     if (v < 1 || v > 1000) {
         return qos_fail(m, "%s: aqm.interval_ms must be within [1,1000]", origin);
     }
@@ -166,7 +166,7 @@ static int parse_aqm(struct qos_model *m, const struct v5_json *root, const char
 
 int qos_parse(struct qos_model *m, const char *text, size_t len, const char *origin)
 {
-    struct v5_json *root;
+    struct lg_json *root;
     char err[160] = "";
     const char *schema;
     const char *where = origin != NULL ? origin : "the document";
@@ -176,38 +176,38 @@ int qos_parse(struct qos_model *m, const char *text, size_t len, const char *ori
     if (text == NULL || len == 0) {
         return qos_fail(m, "%s: empty", where);
     }
-    root = v5_json_parse(text, err, sizeof(err));
+    root = lg_json_parse(text, err, sizeof(err));
     if (root == NULL) {
         return qos_fail(m, "%s: %s", where, err[0] != '\0' ? err : "not JSON");
     }
-    if (root->type != V5_JSON_OBJ) {
-        v5_json_free(root);
+    if (root->type != LG_JSON_OBJ) {
+        lg_json_free(root);
         return qos_fail(m, "%s: the document must be a JSON object", where);
     }
-    schema = v5_json_get_str(root, "schema", "");
+    schema = lg_json_get_str(root, "schema", "");
     if (strcmp(schema, "v5.qos.v1") != 0) {
-        v5_json_free(root);
+        lg_json_free(root);
         return qos_fail(m, "%s: schema must be \"v5.qos.v1\" (got \"%s\")", where, schema);
     }
-    m->enabled = v5_json_get_bool(root, "enabled", 0);
+    m->enabled = lg_json_get_bool(root, "enabled", 0);
     if (parse_kbit(m, root, "upload_kbit", &m->upload_kbit, where) != 0 ||
         parse_kbit(m, root, "download_kbit", &m->download_kbit, where) != 0 ||
         parse_devs(m, root, "wan_devices", QOS_ROLE_WAN, where) != 0 ||
         parse_devs(m, root, "lan_devices", QOS_ROLE_LAN, where) != 0 ||
         parse_aqm(m, root, where) != 0) {
-        v5_json_free(root);
+        lg_json_free(root);
         return -1;
     }
-    burst = v5_json_get_int(root, "burst_ms", (long long)QOS_DEFAULT_BURST_MS);
+    burst = lg_json_get_int(root, "burst_ms", (long long)QOS_DEFAULT_BURST_MS);
     if (burst < 1 || burst > 1000) {
-        v5_json_free(root);
+        lg_json_free(root);
         return qos_fail(m, "%s: burst_ms must be within [1,1000]", where);
     }
     m->burst_ms = (unsigned)burst;
     {
-        const char *mode = v5_json_get_str(root, "mode", "per-device");
-        const struct v5_json *node_uplink = v5_json_obj_get(root, "uplink");
-        const struct v5_json *node_stage = v5_json_obj_get(root, "stage");
+        const char *mode = lg_json_get_str(root, "mode", "per-device");
+        const struct lg_json *node_uplink = lg_json_obj_get(root, "uplink");
+        const struct lg_json *node_stage = lg_json_obj_get(root, "stage");
         size_t nwan = 0;
         size_t nlan = 0;
 
@@ -221,62 +221,62 @@ int qos_parse(struct qos_model *m, const char *text, size_t len, const char *ori
         if (strcmp(mode, "per-device") == 0) {
             m->mode = QOS_MODE_PER_DEVICE;
             if (node_uplink != NULL || node_stage != NULL) {
-                v5_json_free(root);
+                lg_json_free(root);
                 return qos_fail(m, "%s: uplink and stage are aggregate-mode keys, "
                                 "but mode is \"per-device\"", where);
             }
             if (m->upload_kbit > 0 && nwan == 0) {
-                v5_json_free(root);
+                lg_json_free(root);
                 return qos_fail(m, "%s: upload_kbit is set but wan_devices names no device",
                                 where);
             }
             if (m->download_kbit > 0 && nlan == 0) {
-                v5_json_free(root);
+                lg_json_free(root);
                 return qos_fail(m, "%s: download_kbit is set but lan_devices names no device",
                                 where);
             }
         } else if (strcmp(mode, "aggregate") == 0) {
-            const char *up = v5_json_get_str(root, "uplink", "auto");
-            const char *stage = v5_json_get_str(root, "stage", QOS_DEFAULT_STAGE);
+            const char *up = lg_json_get_str(root, "uplink", "auto");
+            const char *stage = lg_json_get_str(root, "stage", QOS_DEFAULT_STAGE);
 
             m->mode = QOS_MODE_AGGREGATE;
             if (nlan != 0) {
-                v5_json_free(root);
+                lg_json_free(root);
                 return qos_fail(m, "%s: aggregate shapes the uplink, not the ports: "
                                 "lan_devices belongs to mode \"per-device\"", where);
             }
             if (nwan == 0) {
-                v5_json_free(root);
+                lg_json_free(root);
                 return qos_fail(m, "%s: aggregate needs wan_devices, the devices the "
                                 "uplink may be on", where);
             }
             if (!dev_name_ok(stage)) {
-                v5_json_free(root);
+                lg_json_free(root);
                 return qos_fail(m, "%s: stage must be an interface name", where);
             }
             if (dev_known(m, stage)) {
-                v5_json_free(root);
+                lg_json_free(root);
                 return qos_fail(m, "%s: stage %s is also a shaped device", where, stage);
             }
             if (strcmp(up, "auto") != 0 && (!dev_name_ok(up) || !dev_known(m, up))) {
-                v5_json_free(root);
+                lg_json_free(root);
                 return qos_fail(m, "%s: uplink must be \"auto\" or one of wan_devices "
                                 "(got \"%s\")", where, up);
             }
             if (m->enabled && m->upload_kbit == 0 && m->download_kbit == 0) {
-                v5_json_free(root);
+                lg_json_free(root);
                 return qos_fail(m, "%s: aggregate with no upload_kbit and no "
                                 "download_kbit shapes nothing", where);
             }
             snprintf(m->uplink, sizeof(m->uplink), "%s", up);
             snprintf(m->stage, sizeof(m->stage), "%s", stage);
         } else {
-            v5_json_free(root);
+            lg_json_free(root);
             return qos_fail(m, "%s: mode must be \"per-device\" or \"aggregate\" "
                             "(got \"%s\")", where, mode);
         }
     }
-    v5_json_free(root);
+    lg_json_free(root);
     return 0;
 }
 
@@ -289,7 +289,7 @@ int qos_parse_file(struct qos_model *m, const char *path)
     if (text == NULL) {
         return qos_fail(m, "%s: out of memory", path);
     }
-    if (v5_read_file(path, text, 65536, &len) != 0) {
+    if (lg_read_file(path, text, 65536, &len) != 0) {
         free(text);
         return qos_fail(m, "%s: cannot read the document", path);
     }
@@ -840,43 +840,43 @@ const char *qos_state_word(enum qos_state s)
 
 int qos_model_json(const struct qos_model *m, char *out, size_t outsz)
 {
-    struct v5_buf b;
+    struct lg_buf b;
 
-    v5_buf_init(&b);
-    v5_buf_puts(&b, "{\"schema\":\"v5.qos.model.v1\",\"version\":1,\"enabled\":");
-    v5_buf_puts(&b, m->enabled ? "true" : "false");
-    v5_buf_puts(&b, ",\"mode\":");
-    v5_buf_put_json_string(&b, m->mode == QOS_MODE_AGGREGATE ? "aggregate" : "per-device");
-    v5_buf_puts(&b, ",\"uplink\":");
-    v5_buf_put_json_string(&b, m->uplink);
-    v5_buf_puts(&b, ",\"stage\":");
-    v5_buf_put_json_string(&b, m->stage);
-    v5_buf_puts(&b, ",\"upload_kbit\":");
-    v5_buf_putf(&b, "%llu", m->upload_kbit);
-    v5_buf_puts(&b, ",\"download_kbit\":");
-    v5_buf_putf(&b, "%llu", m->download_kbit);
-    v5_buf_puts(&b, ",\"devices\":[");
+    lg_buf_init(&b);
+    lg_buf_puts(&b, "{\"schema\":\"v5.qos.model.v1\",\"version\":1,\"enabled\":");
+    lg_buf_puts(&b, m->enabled ? "true" : "false");
+    lg_buf_puts(&b, ",\"mode\":");
+    lg_buf_put_json_string(&b, m->mode == QOS_MODE_AGGREGATE ? "aggregate" : "per-device");
+    lg_buf_puts(&b, ",\"uplink\":");
+    lg_buf_put_json_string(&b, m->uplink);
+    lg_buf_puts(&b, ",\"stage\":");
+    lg_buf_put_json_string(&b, m->stage);
+    lg_buf_puts(&b, ",\"upload_kbit\":");
+    lg_buf_putf(&b, "%llu", m->upload_kbit);
+    lg_buf_puts(&b, ",\"download_kbit\":");
+    lg_buf_putf(&b, "%llu", m->download_kbit);
+    lg_buf_puts(&b, ",\"devices\":[");
     for (size_t i = 0; i < m->ndevs; i++) {
         if (i > 0) {
-            v5_buf_putc(&b, ',');
+            lg_buf_putc(&b, ',');
         }
-        v5_buf_puts(&b, "{\"name\":");
-        v5_buf_put_json_string(&b, m->devs[i].name);
-        v5_buf_puts(&b, ",\"role\":\"");
-        v5_buf_puts(&b, m->devs[i].role == QOS_ROLE_WAN ? "wan" : "lan");
-        v5_buf_puts(&b, "\"}");
+        lg_buf_puts(&b, "{\"name\":");
+        lg_buf_put_json_string(&b, m->devs[i].name);
+        lg_buf_puts(&b, ",\"role\":\"");
+        lg_buf_puts(&b, m->devs[i].role == QOS_ROLE_WAN ? "wan" : "lan");
+        lg_buf_puts(&b, "\"}");
     }
-    v5_buf_puts(&b, "],\"aqm\":{\"kind\":\"fq_codel\",\"limit\":");
-    v5_buf_putf(&b, "%d", m->aqm_limit);
-    v5_buf_puts(&b, ",\"target_ms\":");
-    v5_buf_putf(&b, "%d", m->aqm_target_ms);
-    v5_buf_puts(&b, ",\"interval_ms\":");
-    v5_buf_putf(&b, "%d", m->aqm_interval_ms);
-    v5_buf_puts(&b, "},\"burst_ms\":");
-    v5_buf_putf(&b, "%u", m->burst_ms);
-    v5_buf_puts(&b, "}");
+    lg_buf_puts(&b, "],\"aqm\":{\"kind\":\"fq_codel\",\"limit\":");
+    lg_buf_putf(&b, "%d", m->aqm_limit);
+    lg_buf_puts(&b, ",\"target_ms\":");
+    lg_buf_putf(&b, "%d", m->aqm_target_ms);
+    lg_buf_puts(&b, ",\"interval_ms\":");
+    lg_buf_putf(&b, "%d", m->aqm_interval_ms);
+    lg_buf_puts(&b, "},\"burst_ms\":");
+    lg_buf_putf(&b, "%u", m->burst_ms);
+    lg_buf_puts(&b, "}");
     if (b.failed || b.len + 1 > outsz) {
-        v5_buf_free(&b);
+        lg_buf_free(&b);
         if (outsz > 0) {
             out[0] = '\0';
         }
@@ -884,6 +884,6 @@ int qos_model_json(const struct qos_model *m, char *out, size_t outsz)
     }
     memcpy(out, b.data, b.len);
     out[b.len] = '\0';
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return 0;
 }

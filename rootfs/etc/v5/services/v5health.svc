@@ -1,6 +1,6 @@
 # V5 semantic health: the judge of the health plane (ADR-0018).
 #
-# Parser limit: a manifest value must stay under V5_PATH_MAX (128) or the
+# Parser limit: a manifest value must stay under LG_PATH_MAX (128) or the
 # service is rejected and skipped. Only non-default arguments belong here:
 # the checks, their thresholds and the verb budgets are data in
 # configs/health/checks.tsv, not daemon arguments.

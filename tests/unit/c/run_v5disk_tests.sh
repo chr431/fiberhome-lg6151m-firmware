@@ -14,7 +14,7 @@ mkdir -p "$OUT"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/v5disk/storage_core.c" -o "$OUT/storage_core.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5util.c" -o "$OUT/v5util_store.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_util.c" -o "$OUT/v5util_store.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC "$ROOT/tests/unit/c/test_v5disk.c" "$OUT/storage_core.o" \
     "$OUT/v5util_store.o" -o "$OUT/test_v5disk"

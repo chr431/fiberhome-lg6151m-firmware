@@ -16,8 +16,8 @@
 #include "tls.h"
 #include "upstream.h"
 
-#include "v5ipc.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_util.h"
 
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -194,7 +194,7 @@ static void logmsg(const struct v5webd *d, const char *level, const char *msg)
         char env[600];
         snprintf(env, sizeof(env), "{\"schema\":\"v5.log.v1\",\"src\":\"v5webd\",\"level\":\"%s\",\"msg\":",
                  level);
-        (void)v5_log_line(d->log_socket, "v5webd", level, msg, 300);
+        (void)lg_log_line(d->log_socket, "v5webd", level, msg, 300);
         (void)env;
     }
     snprintf(line, sizeof(line), "v5webd: %s: %s\n", level, msg);
@@ -228,7 +228,7 @@ static void load_release(struct v5webd *d)
 {
     char buf[2048];
     char err[96];
-    struct v5_json *doc;
+    struct lg_json *doc;
     const char *ver;
 
     d->release_loaded = 0;
@@ -237,24 +237,24 @@ static void load_release(struct v5webd *d)
     d->release_profile[0] = '\0';
     d->release_dirty = 0;
     if (d->release_path[0] == '\0' ||
-        v5_read_file(d->release_path, buf, sizeof(buf), NULL) != 0) {
+        lg_read_file(d->release_path, buf, sizeof(buf), NULL) != 0) {
         return;
     }
-    doc = v5_json_parse(buf, err, sizeof(err));
+    doc = lg_json_parse(buf, err, sizeof(err));
     if (doc == NULL) {
         return;
     }
-    ver = v5_json_get_str(doc, "version", "");
+    ver = lg_json_get_str(doc, "version", "");
     if (ver[0] != '\0') {
         snprintf(d->release_version, sizeof(d->release_version), "%s", ver);
         snprintf(d->release_git_sha, sizeof(d->release_git_sha), "%s",
-                 v5_json_get_str(doc, "git_sha", ""));
+                 lg_json_get_str(doc, "git_sha", ""));
         snprintf(d->release_profile, sizeof(d->release_profile), "%s",
-                 v5_json_get_str(doc, "profile", ""));
-        d->release_dirty = v5_json_get_bool(doc, "dirty", 0) ? 1 : 0;
+                 lg_json_get_str(doc, "profile", ""));
+        d->release_dirty = lg_json_get_bool(doc, "dirty", 0) ? 1 : 0;
         d->release_loaded = 1;
     }
-    v5_json_free(doc);
+    lg_json_free(doc);
 }
 
 static void publish(struct v5webd *d)
@@ -263,41 +263,41 @@ static void publish(struct v5webd *d)
     if (d->up.state_socket[0] == '\0') {
         return;
     }
-    (void)v5_state_push(d->up.state_socket, "web.state", g_state_word, 400);
-    (void)v5_state_push(d->up.state_socket, "web.serving", g_listening ? "1" : "0", 400);
+    (void)lg_state_push(d->up.state_socket, "web.state", g_state_word, 400);
+    (void)lg_state_push(d->up.state_socket, "web.serving", g_listening ? "1" : "0", 400);
     snprintf(buf, sizeof(buf), "%d", v5web_session_count(&d->auth));
-    (void)v5_state_push(d->up.state_socket, "web.sessions", buf, 400);
+    (void)lg_state_push(d->up.state_socket, "web.sessions", buf, 400);
     snprintf(buf, sizeof(buf), "%llu", d->auth.failures);
-    (void)v5_state_push(d->up.state_socket, "web.auth_failures", buf, 400);
+    (void)lg_state_push(d->up.state_socket, "web.auth_failures", buf, 400);
     if (g_last_render_ms > 0) {
-        unsigned long long now = v5_now_ms();
+        unsigned long long now = lg_now_ms();
         snprintf(buf, sizeof(buf), "%llu", now >= g_last_render_ms ? now - g_last_render_ms : 0);
     } else {
         snprintf(buf, sizeof(buf), "-1");
     }
-    (void)v5_state_push(d->up.state_socket, "web.render_age_ms", buf, 400);
-    (void)v5_state_push(d->up.state_socket, "web.version", V5WEB_VERSION, 400);
+    (void)lg_state_push(d->up.state_socket, "web.render_age_ms", buf, 400);
+    (void)lg_state_push(d->up.state_socket, "web.version", V5WEB_VERSION, 400);
     /* 1 while the image default still signs in: visible to v5ctl and to the
      * Overview banner, never a health failure (a fresh box is not broken). */
-    (void)v5_state_push(d->up.state_socket, "web.must_change",
+    (void)lg_state_push(d->up.state_socket, "web.must_change",
                         v5web_must_change(&d->auth) ? "1" : "0", 400);
-    (void)v5_state_push(d->up.state_socket, "web.tls", d->tls_on ? "1" : "0", 400);
-    (void)v5_state_push(d->up.state_socket, "web.tls_fingerprint",
+    (void)lg_state_push(d->up.state_socket, "web.tls", d->tls_on ? "1" : "0", 400);
+    (void)lg_state_push(d->up.state_socket, "web.tls_fingerprint",
                         d->tls_on ? d->tls.fp : "-", 400);
     /* What the LAN is actually being served (ADR-0039): http, https, or none
      * while nothing is bound. One fact, because every reader of it - the
      * sign-in page's wording, devput's port guard - would otherwise re-derive
      * the mode from two other facts and disagree about a failed start. */
-    (void)v5_state_push(d->up.state_socket, "web.transport",
+    (void)lg_state_push(d->up.state_socket, "web.transport",
                         !g_listening ? "none" : (d->tls_on ? "https" : "http"), 400);
     /* The redirect port is a fact, not a health row: in the TLS mode it is a
      * convenience, and a box that cannot bind 80 still serves https. In the
      * cleartext mode there is no second listener at all, so this reads 0 and
      * `web.transport` is the fact that says who owns 80 (ADR-0039). */
-    (void)v5_state_push(d->up.state_socket, "web.redirect",
+    (void)lg_state_push(d->up.state_socket, "web.redirect",
                         d->http_port > 0 ? "1" : "0", 400);
     snprintf(buf, sizeof(buf), "%llu", g_redir_count);
-    (void)v5_state_push(d->up.state_socket, "web.redirect_requests", buf, 400);
+    (void)lg_state_push(d->up.state_socket, "web.redirect_requests", buf, 400);
 }
 
 /* A rotating static buffer for the two path joins this file needs. */
@@ -306,7 +306,7 @@ static const char *join_tmp(const char *dir, const char *name)
     static char bufs[4][512];
     static int slot;
     char *out = bufs[slot++ & 3];
-    if (v5_path_join(out, 512, dir, name) != 0) {
+    if (lg_path_join(out, 512, dir, name) != 0) {
         out[0] = '\0';
     }
     return out;
@@ -347,7 +347,7 @@ static int has_connection_close(const struct v5web_req *r)
 /* ---- static files ---------------------------------------------------- */
 
 static int serve_static(struct v5web_app *app, const struct v5web_req *r,
-                        const struct v5web_result *res, struct v5_buf *out)
+                        const struct v5web_result *res, struct lg_buf *out)
 {
     struct stat st;
     char etag[48];
@@ -391,7 +391,7 @@ static int serve_static(struct v5web_app *app, const struct v5web_req *r,
         }
         v5web_head(out, 200, res->ctype, (size_t)n, 0, etag, app->keep_alive, app->tls);
         if (strcmp(r->method, "HEAD") != 0 && n > 0) {
-            (void)v5_buf_reserve(out, (size_t)n);
+            (void)lg_buf_reserve(out, (size_t)n);
             memcpy(out->data + out->len, data, (size_t)n);
             out->len += (size_t)n;
             out->data[out->len] = '\0';
@@ -423,17 +423,17 @@ static int secret_shaped(const char *key)
     return 0;
 }
 
-static int p_snapshot(struct v5web_app *app, struct v5_buf *out)
+static int p_snapshot(struct v5web_app *app, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
-    struct v5_buf state, health;
+    struct lg_buf state, health;
     long long state_age = -1, health_age = -1;
     char err[96];
     char status_line[V5WEB_JSON_MAX];
     int have_services = 0;
 
-    v5_buf_init(&state);
-    v5_buf_init(&health);
+    lg_buf_init(&state);
+    lg_buf_init(&health);
     if (up_json_file(join_tmp(d->up.state_dir, "state.json"), &state, &state_age, err,
                      sizeof(err)) != 0) {
         snprintf(err, sizeof(err), "no state file");
@@ -447,145 +447,145 @@ static int p_snapshot(struct v5web_app *app, struct v5_buf *out)
                                  500) == 0 &&
                     strncmp(status_line, "OK ", 3) == 0;
 
-    v5_buf_puts(out, "{\"schema\":\"v5.web.snapshot.v1\",\"now_ms\":");
-    v5_buf_put_json_int(out, (long long)v5_now_ms());
-    v5_buf_puts(out, ",\"csrf\":");
-    v5_buf_put_json_string(out, app->csrf);
-    v5_buf_puts(out, ",\"state\":{\"age_ms\":");
-    v5_buf_put_json_int(out, state_age);
-    v5_buf_puts(out, ",\"stale\":");
-    v5_buf_puts(out, (state_age >= 0 && state_age > d->stale_ms) ? "true" : "false");
-    v5_buf_puts(out, ",\"doc\":");
+    lg_buf_puts(out, "{\"schema\":\"v5.web.snapshot.v1\",\"now_ms\":");
+    lg_buf_put_json_int(out, (long long)lg_now_ms());
+    lg_buf_puts(out, ",\"csrf\":");
+    lg_buf_put_json_string(out, app->csrf);
+    lg_buf_puts(out, ",\"state\":{\"age_ms\":");
+    lg_buf_put_json_int(out, state_age);
+    lg_buf_puts(out, ",\"stale\":");
+    lg_buf_puts(out, (state_age >= 0 && state_age > d->stale_ms) ? "true" : "false");
+    lg_buf_puts(out, ",\"doc\":");
     if (state.len > 0) {
-        (void)v5_buf_puts(out, v5_buf_cstr(&state));
+        (void)lg_buf_puts(out, lg_buf_cstr(&state));
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, "},\"health\":{\"age_ms\":");
-    v5_buf_put_json_int(out, health_age);
-    v5_buf_puts(out, ",\"stale\":");
-    v5_buf_puts(out, (health_age >= 0 && health_age > d->stale_ms) ? "true" : "false");
-    v5_buf_puts(out, ",\"doc\":");
+    lg_buf_puts(out, "},\"health\":{\"age_ms\":");
+    lg_buf_put_json_int(out, health_age);
+    lg_buf_puts(out, ",\"stale\":");
+    lg_buf_puts(out, (health_age >= 0 && health_age > d->stale_ms) ? "true" : "false");
+    lg_buf_puts(out, ",\"doc\":");
     if (health.len > 0) {
-        (void)v5_buf_puts(out, v5_buf_cstr(&health));
+        (void)lg_buf_puts(out, lg_buf_cstr(&health));
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, "},\"services\":{\"ok\":");
-    v5_buf_puts(out, have_services ? "true" : "false");
-    v5_buf_puts(out, ",\"doc\":");
+    lg_buf_puts(out, "},\"services\":{\"ok\":");
+    lg_buf_puts(out, have_services ? "true" : "false");
+    lg_buf_puts(out, ",\"doc\":");
     if (have_services) {
-        (void)v5_buf_puts(out, status_line + 3);
+        (void)lg_buf_puts(out, status_line + 3);
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, "},\"freshness\":{\"state\":");
-    v5_buf_put_json_string(out, freshness_word(state_age, d->stale_ms));
-    v5_buf_puts(out, ",\"health\":");
-    v5_buf_put_json_string(out, freshness_word(health_age, d->stale_ms));
-    v5_buf_puts(out, ",\"services\":");
-    v5_buf_put_json_string(out, have_services ? "ok" : "unknown");
-    v5_buf_puts(out, "},\"stale_ms\":");
-    v5_buf_put_json_int(out, d->stale_ms);
-    v5_buf_puts(out, ",\"web\":{\"version\":");
-    v5_buf_put_json_string(out, V5WEB_VERSION);
-    v5_buf_puts(out, ",\"state\":");
-    v5_buf_put_json_string(out, g_state_word);
-    v5_buf_puts(out, ",\"sessions\":");
-    v5_buf_put_json_int(out, v5web_session_count(&d->auth));
-    v5_buf_puts(out, ",\"auth_failures\":");
-    v5_buf_put_json_int(out, (long long)d->auth.failures);
-    v5_buf_puts(out, ",\"user\":");
-    v5_buf_put_json_string(out, V5CRED_USER);
-    v5_buf_puts(out, ",\"must_change\":");
-    v5_buf_puts(out, v5web_must_change(&d->auth) ? "true" : "false");
-    v5_buf_puts(out, "},\"release\":");
+    lg_buf_puts(out, "},\"freshness\":{\"state\":");
+    lg_buf_put_json_string(out, freshness_word(state_age, d->stale_ms));
+    lg_buf_puts(out, ",\"health\":");
+    lg_buf_put_json_string(out, freshness_word(health_age, d->stale_ms));
+    lg_buf_puts(out, ",\"services\":");
+    lg_buf_put_json_string(out, have_services ? "ok" : "unknown");
+    lg_buf_puts(out, "},\"stale_ms\":");
+    lg_buf_put_json_int(out, d->stale_ms);
+    lg_buf_puts(out, ",\"web\":{\"version\":");
+    lg_buf_put_json_string(out, V5WEB_VERSION);
+    lg_buf_puts(out, ",\"state\":");
+    lg_buf_put_json_string(out, g_state_word);
+    lg_buf_puts(out, ",\"sessions\":");
+    lg_buf_put_json_int(out, v5web_session_count(&d->auth));
+    lg_buf_puts(out, ",\"auth_failures\":");
+    lg_buf_put_json_int(out, (long long)d->auth.failures);
+    lg_buf_puts(out, ",\"user\":");
+    lg_buf_put_json_string(out, V5CRED_USER);
+    lg_buf_puts(out, ",\"must_change\":");
+    lg_buf_puts(out, v5web_must_change(&d->auth) ? "true" : "false");
+    lg_buf_puts(out, "},\"release\":");
     if (d->release_loaded) {
-        v5_buf_puts(out, "{\"version\":");
-        v5_buf_put_json_string(out, d->release_version);
-        v5_buf_puts(out, ",\"git_sha\":");
-        v5_buf_put_json_string(out, d->release_git_sha);
-        v5_buf_puts(out, ",\"profile\":");
-        v5_buf_put_json_string(out, d->release_profile);
-        v5_buf_puts(out, ",\"dirty\":");
-        v5_buf_puts(out, d->release_dirty ? "true" : "false");
-        v5_buf_puts(out, "}");
+        lg_buf_puts(out, "{\"version\":");
+        lg_buf_put_json_string(out, d->release_version);
+        lg_buf_puts(out, ",\"git_sha\":");
+        lg_buf_put_json_string(out, d->release_git_sha);
+        lg_buf_puts(out, ",\"profile\":");
+        lg_buf_put_json_string(out, d->release_profile);
+        lg_buf_puts(out, ",\"dirty\":");
+        lg_buf_puts(out, d->release_dirty ? "true" : "false");
+        lg_buf_puts(out, "}");
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, "}");
-    v5_buf_free(&state);
-    v5_buf_free(&health);
+    lg_buf_puts(out, "}");
+    lg_buf_free(&state);
+    lg_buf_free(&health);
     return 0;
 }
 
-static int p_facts(struct v5web_app *app, struct v5_buf *out)
+static int p_facts(struct v5web_app *app, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
-    struct v5_buf state;
-    struct v5_json *doc = NULL;
-    const struct v5_json *facts;
+    struct lg_buf state;
+    struct lg_json *doc = NULL;
+    const struct lg_json *facts;
     long long age = -1;
     char err[96];
     int first = 1;
     int count = 0;
 
-    v5_buf_init(&state);
+    lg_buf_init(&state);
     if (up_json_file(join_tmp(d->up.state_dir, "state.json"), &state, &age, err,
                      sizeof(err)) != 0) {
-        v5_buf_free(&state);
-        v5_buf_puts(out, "{\"schema\":\"v5.web.facts.v1\",\"age_ms\":-1,\"count\":0,\"facts\":{},"
+        lg_buf_free(&state);
+        lg_buf_puts(out, "{\"schema\":\"v5.web.facts.v1\",\"age_ms\":-1,\"count\":0,\"facts\":{},"
                          "\"error\":");
-        v5_buf_put_json_string(out, err);
-        v5_buf_puts(out, "}");
+        lg_buf_put_json_string(out, err);
+        lg_buf_puts(out, "}");
         return 0;
     }
-    doc = v5_json_parse(v5_buf_cstr(&state), err, sizeof(err));
-    v5_buf_free(&state);
+    doc = lg_json_parse(lg_buf_cstr(&state), err, sizeof(err));
+    lg_buf_free(&state);
     if (doc == NULL) {
-        v5_buf_puts(out, "{\"schema\":\"v5.web.facts.v1\",\"age_ms\":-1,\"count\":0,\"facts\":{},"
+        lg_buf_puts(out, "{\"schema\":\"v5.web.facts.v1\",\"age_ms\":-1,\"count\":0,\"facts\":{},"
                          "\"error\":");
-        v5_buf_put_json_string(out, err);
-        v5_buf_puts(out, "}");
+        lg_buf_put_json_string(out, err);
+        lg_buf_puts(out, "}");
         return 0;
     }
-    facts = v5_json_obj_get(doc, "facts");
-    v5_buf_puts(out, "{\"schema\":\"v5.web.facts.v1\",\"age_ms\":");
-    v5_buf_put_json_int(out, age);
-    v5_buf_puts(out, ",\"stale\":");
-    v5_buf_puts(out, (age >= 0 && age > d->stale_ms) ? "true" : "false");
-    v5_buf_puts(out, ",\"facts\":{");
-    for (size_t i = 0; facts != NULL && i < v5_json_len(facts); i++) {
-        const char *k = v5_json_key_at(facts, i);
-        const struct v5_json *v = v5_json_at(facts, i);
+    facts = lg_json_obj_get(doc, "facts");
+    lg_buf_puts(out, "{\"schema\":\"v5.web.facts.v1\",\"age_ms\":");
+    lg_buf_put_json_int(out, age);
+    lg_buf_puts(out, ",\"stale\":");
+    lg_buf_puts(out, (age >= 0 && age > d->stale_ms) ? "true" : "false");
+    lg_buf_puts(out, ",\"facts\":{");
+    for (size_t i = 0; facts != NULL && i < lg_json_len(facts); i++) {
+        const char *k = lg_json_key_at(facts, i);
+        const struct lg_json *v = lg_json_at(facts, i);
         if (k == NULL || secret_shaped(k)) {
             continue;
         }
         if (!first) {
-            v5_buf_putc(out, ',');
+            lg_buf_putc(out, ',');
         }
         first = 0;
         count++;
-        v5_buf_put_json_string(out, k);
-        v5_buf_putc(out, ':');
-        (void)v5_json_serialize(v, out);
+        lg_buf_put_json_string(out, k);
+        lg_buf_putc(out, ':');
+        (void)lg_json_serialize(v, out);
     }
-    v5_buf_puts(out, "},\"count\":");
-    v5_buf_put_json_int(out, count);
-    v5_buf_puts(out, "}");
-    v5_json_free(doc);
+    lg_buf_puts(out, "},\"count\":");
+    lg_buf_put_json_int(out, count);
+    lg_buf_puts(out, "}");
+    lg_json_free(doc);
     return 0;
 }
 
-static int p_doc(struct v5web_app *app, const char *src, const char *verb, struct v5_buf *out)
+static int p_doc(struct v5web_app *app, const char *src, const char *verb, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
-    struct v5_buf doc;
+    struct lg_buf doc;
     long long age = -1;
     char err[128];
     int rc = -1;
 
-    v5_buf_init(&doc);
+    lg_buf_init(&doc);
     if (strcmp(src, "netd") == 0) {
         rc = up_unix_json(d->up.netd_socket, verb, &doc, err, sizeof(err));
         age = 0;
@@ -602,7 +602,7 @@ static int p_doc(struct v5web_app *app, const char *src, const char *verb, struc
         char line[V5WEB_JSON_MAX];
         if (up_unix_line(d->up.super_socket, "STATUS", line, sizeof(line), 500) == 0 &&
             strncmp(line, "OK ", 3) == 0) {
-            rc = v5_buf_puts(&doc, line + 3) == 0 ? 0 : -1;
+            rc = lg_buf_puts(&doc, line + 3) == 0 ? 0 : -1;
             age = 0;
         } else {
             snprintf(err, sizeof(err), "supervisor did not answer");
@@ -610,83 +610,83 @@ static int p_doc(struct v5web_app *app, const char *src, const char *verb, struc
     } else {
         snprintf(err, sizeof(err), "unknown source");
     }
-    v5_buf_puts(out, "{\"schema\":\"v5.web.doc.v1\",\"src\":");
-    v5_buf_put_json_string(out, src);
-    v5_buf_puts(out, ",\"verb\":");
-    v5_buf_put_json_string(out, verb);
-    v5_buf_puts(out, ",\"as_of_ms\":");
-    v5_buf_put_json_int(out, (long long)v5_now_ms());
-    v5_buf_puts(out, ",\"age_ms\":");
-    v5_buf_put_json_int(out, age);
-    v5_buf_puts(out, ",\"ok\":");
-    v5_buf_puts(out, rc == 0 ? "true" : "false");
-    v5_buf_puts(out, ",\"doc\":");
+    lg_buf_puts(out, "{\"schema\":\"v5.web.doc.v1\",\"src\":");
+    lg_buf_put_json_string(out, src);
+    lg_buf_puts(out, ",\"verb\":");
+    lg_buf_put_json_string(out, verb);
+    lg_buf_puts(out, ",\"as_of_ms\":");
+    lg_buf_put_json_int(out, (long long)lg_now_ms());
+    lg_buf_puts(out, ",\"age_ms\":");
+    lg_buf_put_json_int(out, age);
+    lg_buf_puts(out, ",\"ok\":");
+    lg_buf_puts(out, rc == 0 ? "true" : "false");
+    lg_buf_puts(out, ",\"doc\":");
     if (rc == 0) {
-        (void)v5_buf_puts(out, v5_buf_cstr(&doc));
+        (void)lg_buf_puts(out, lg_buf_cstr(&doc));
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, ",\"error\":");
-    v5_buf_put_json_string(out, rc == 0 ? "" : err);
-    v5_buf_puts(out, "}");
-    v5_buf_free(&doc);
+    lg_buf_puts(out, ",\"error\":");
+    lg_buf_put_json_string(out, rc == 0 ? "" : err);
+    lg_buf_puts(out, "}");
+    lg_buf_free(&doc);
     return 0;
 }
 
-static int p_net(struct v5web_app *app, struct v5_buf *out)
+static int p_net(struct v5web_app *app, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
-    struct v5_buf status, state;
+    struct lg_buf status, state;
     char err1[96], err2[96];
     int ok1, ok2;
 
-    v5_buf_init(&status);
-    v5_buf_init(&state);
+    lg_buf_init(&status);
+    lg_buf_init(&state);
     ok1 = up_unix_json(d->up.netd_socket, "STATUS", &status, err1, sizeof(err1)) == 0;
     ok2 = up_unix_json(d->up.netd_socket, "DUMP", &state, err2, sizeof(err2)) == 0;
-    v5_buf_puts(out, "{\"schema\":\"v5.web.net.v1\",\"as_of_ms\":");
-    v5_buf_put_json_int(out, (long long)v5_now_ms());
-    v5_buf_puts(out, ",\"ok\":");
-    v5_buf_puts(out, (ok1 || ok2) ? "true" : "false");
-    v5_buf_puts(out, ",\"status\":");
-    v5_buf_puts(out, ok1 ? v5_buf_cstr(&status) : "null");
-    v5_buf_puts(out, ",\"state\":");
-    v5_buf_puts(out, ok2 ? v5_buf_cstr(&state) : "null");
-    v5_buf_puts(out, ",\"error\":");
-    v5_buf_put_json_string(out, ok1 || ok2 ? "" : err1);
-    v5_buf_puts(out, "}");
-    v5_buf_free(&status);
-    v5_buf_free(&state);
+    lg_buf_puts(out, "{\"schema\":\"v5.web.net.v1\",\"as_of_ms\":");
+    lg_buf_put_json_int(out, (long long)lg_now_ms());
+    lg_buf_puts(out, ",\"ok\":");
+    lg_buf_puts(out, (ok1 || ok2) ? "true" : "false");
+    lg_buf_puts(out, ",\"status\":");
+    lg_buf_puts(out, ok1 ? lg_buf_cstr(&status) : "null");
+    lg_buf_puts(out, ",\"state\":");
+    lg_buf_puts(out, ok2 ? lg_buf_cstr(&state) : "null");
+    lg_buf_puts(out, ",\"error\":");
+    lg_buf_put_json_string(out, ok1 || ok2 ? "" : err1);
+    lg_buf_puts(out, "}");
+    lg_buf_free(&status);
+    lg_buf_free(&state);
     return 0;
 }
 
-static int p_dhcp(struct v5web_app *app, struct v5_buf *out)
+static int p_dhcp(struct v5web_app *app, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
-    struct v5_buf model, leases;
+    struct lg_buf model, leases;
     long long age = -1;
     char err[96];
     int model_ok, leases_ok;
 
-    v5_buf_init(&model);
-    v5_buf_init(&leases);
+    lg_buf_init(&model);
+    lg_buf_init(&leases);
     model_ok = up_json_file(d->up.dhcp_model, &model, &age, err, sizeof(err)) == 0;
     leases_ok = up_lease_tail(d->up.lease_file, 200, &leases, err, sizeof(err)) == 0;
-    v5_buf_puts(out, "{\"schema\":\"v5.web.dhcp.v1\",\"model_age_ms\":");
-    v5_buf_put_json_int(out, age);
-    v5_buf_puts(out, ",\"model\":");
-    v5_buf_puts(out, model_ok ? v5_buf_cstr(&model) : "null");
-    v5_buf_puts(out, ",\"leases\":");
-    v5_buf_puts(out, leases_ok ? v5_buf_cstr(&leases) : "[]");
-    v5_buf_puts(out, ",\"lease_file\":");
-    v5_buf_put_json_string(out, d->up.lease_file);
+    lg_buf_puts(out, "{\"schema\":\"v5.web.dhcp.v1\",\"model_age_ms\":");
+    lg_buf_put_json_int(out, age);
+    lg_buf_puts(out, ",\"model\":");
+    lg_buf_puts(out, model_ok ? lg_buf_cstr(&model) : "null");
+    lg_buf_puts(out, ",\"leases\":");
+    lg_buf_puts(out, leases_ok ? lg_buf_cstr(&leases) : "[]");
+    lg_buf_puts(out, ",\"lease_file\":");
+    lg_buf_put_json_string(out, d->up.lease_file);
     if (!leases_ok) {
-        v5_buf_puts(out, ",\"leases_error\":");
-        v5_buf_put_json_string(out, err);
+        lg_buf_puts(out, ",\"leases_error\":");
+        lg_buf_put_json_string(out, err);
     }
-    v5_buf_puts(out, "}");
-    v5_buf_free(&model);
-    v5_buf_free(&leases);
+    lg_buf_puts(out, "}");
+    lg_buf_free(&model);
+    lg_buf_free(&leases);
     return 0;
 }
 
@@ -695,7 +695,7 @@ static int p_dhcp(struct v5web_app *app, struct v5_buf *out)
  * a fact (ADR-0035 rule 4), so the GUI asks it directly and passes the answer
  * through. range/by were validated by the core against the closed sets. */
 static int p_traffic(struct v5web_app *app, const char *range, const char *by,
-                     struct v5_buf *out)
+                     struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
     char line[64], err[96], msg[160];
@@ -880,10 +880,10 @@ static int run_tool_feed(const char *bin, char *const argv[], const char *in, si
         (void)!write(infd[1], in, inlen);
         close(infd[1]);
     }
-    deadline = v5_mono_ms() + timeout_ms;
+    deadline = lg_mono_ms() + timeout_ms;
     for (;;) {
         struct pollfd p;
-        long long left = deadline - v5_mono_ms();
+        long long left = deadline - lg_mono_ms();
         int pr;
         if (left <= 0) {
             kill(pid, SIGKILL);
@@ -924,7 +924,7 @@ static int run_tool_feed(const char *bin, char *const argv[], const char *in, si
      * exited. Ask without waiting, and never block on the answer (the block
      * above, before 2026-11-23). A parked child costs this call its result;
      * it must not cost the loop its liveness. */
-    if (!end_child(pid, killed, V5WEB_NATURAL_MS, deadline - v5_mono_ms(), bin, &status)) {
+    if (!end_child(pid, killed, V5WEB_NATURAL_MS, deadline - lg_mono_ms(), bin, &status)) {
         if (outsz > 0) {
             snprintf(out, outsz, "the helper did not end: still in a kernel wait after SIGKILL");
         }
@@ -970,13 +970,13 @@ static void ensure_parent(const char *path)
     (void)mkdir(dir, 0700);
 }
 
-static void error_body(struct v5_buf *out, const char *code, const char *message)
+static void error_body(struct lg_buf *out, const char *code, const char *message)
 {
-    v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":");
-    v5_buf_put_json_string(out, code);
-    v5_buf_puts(out, ",\"message\":");
-    v5_buf_put_json_string(out, message);
-    v5_buf_puts(out, "}}");
+    lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":");
+    lg_buf_put_json_string(out, code);
+    lg_buf_puts(out, ",\"message\":");
+    lg_buf_put_json_string(out, message);
+    lg_buf_puts(out, "}}");
 }
 
 /* ---- the control plane (ADR-0030) --------------------------------------
@@ -1031,14 +1031,14 @@ struct ctl_domain {
     const char *why;
     /* data -> the owner's document text. The only validation that is not the
      * owner's own tool (a wifi SSID has no validator to borrow). */
-    int (*build)(struct v5webd *d, const struct v5_json *data, struct ctl_out *o, char *err,
+    int (*build)(struct v5webd *d, const struct lg_json *data, struct ctl_out *o, char *err,
                  size_t errsz);
     /* The owner's checker on a staged file, or NULL when the owner has none. */
     int (*check)(struct v5webd *d, const char *path, char *err, size_t errsz);
     /* doc path -> the view's "data", "defaults" and "live" members. */
-    int (*view)(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz);
+    int (*view)(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz);
     /* Install and prove it. NULL path means "no user document" (the default). */
-    int (*apply)(struct v5webd *d, const char *path, struct v5_buf *verify, char *err,
+    int (*apply)(struct v5webd *d, const char *path, struct lg_buf *verify, char *err,
                  size_t errsz);
     int deadline_ms;
     /* --- what a domain needs whose document its owner canonicalises, which
@@ -1047,11 +1047,11 @@ struct ctl_domain {
      * order - or the rule it breaks. What is installed is this form, so two
      * documents that say the same thing are the same bytes, and "unchanged" is
      * a comparison, never a guess. */
-    int (*canonical)(struct v5webd *d, const char *stage, struct v5_buf *out, char *err,
+    int (*canonical)(struct v5webd *d, const char *stage, struct lg_buf *out, char *err,
                      size_t errsz);
     /* The keys that differ between two documents, as a JSON array body, for
      * the ledger's row and a trial's record. NULL: the data's top-level keys. */
-    void (*changed)(const struct v5_json *before, const struct v5_json *after, struct v5_buf *out);
+    void (*changed)(const struct lg_json *before, const struct lg_json *after, struct lg_buf *out);
     /* With no document yet, the baseline comes first - what the box is doing
      * today, written down - so that a trial never starts without a previous
      * document (ADR-0055). NULL: none is needed. */
@@ -1059,7 +1059,7 @@ struct ctl_domain {
     /* The image default as a document, for DELETE and for the view's
      * "defaults". NULL: DELETE removes the document, and the applier takes a
      * NULL path. */
-    int (*default_doc)(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz);
+    int (*default_doc)(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz);
     /* The root the domain's secret files live under; NULL when it has none. */
     const char *(*secrets_root)(struct v5webd *d);
     /* The half of the document a request's secret moves. A password is never
@@ -1099,11 +1099,11 @@ static size_t ctl_secrets_present(const struct ctl_out *o)
 
 /* The request's secrets as a JSON object of their keys and values: what a
  * checker takes on its stdin. */
-static void ctl_secrets_json(const struct ctl_out *o, struct v5_buf *out)
+static void ctl_secrets_json(const struct ctl_out *o, struct lg_buf *out)
 {
     size_t n = 0;
 
-    v5_buf_puts(out, "{");
+    lg_buf_puts(out, "{");
     for (size_t i = 0; o != NULL && i < CTL_FILE_SECRETS_MAX; i++) {
         const char *slash;
 
@@ -1111,14 +1111,14 @@ static void ctl_secrets_json(const struct ctl_out *o, struct v5_buf *out)
             continue;
         }
         if (n++ > 0) {
-            v5_buf_putc(out, ',');
+            lg_buf_putc(out, ',');
         }
         slash = strrchr(o->secrets[i].rel, '/');
-        v5_buf_put_json_string(out, slash != NULL ? slash + 1 : o->secrets[i].rel);
-        v5_buf_putc(out, ':');
-        v5_buf_put_json_string(out, o->secrets[i].value);
+        lg_buf_put_json_string(out, slash != NULL ? slash + 1 : o->secrets[i].rel);
+        lg_buf_putc(out, ':');
+        lg_buf_put_json_string(out, o->secrets[i].value);
     }
-    v5_buf_puts(out, "}");
+    lg_buf_puts(out, "}");
 }
 
 /* A trial's window (ADR-0055): one per domain that has trials, in the engine's
@@ -1279,7 +1279,7 @@ static void ctl_audit(struct v5webd *d, const char *domain, const char *changed,
     snprintf(path, sizeof(path), "%s", d->up.control_audit);
     ensure_parent(path);
     n = snprintf(line, sizeof(line), "%llu\t%s\t%s\t%s\t%d\n",
-                 (unsigned long long)v5_now_ms(), domain, changed[0] != '\0' ? changed : "-",
+                 (unsigned long long)lg_now_ms(), domain, changed[0] != '\0' ? changed : "-",
                  result, reverted);
     if (n <= 0 || (size_t)n >= sizeof(line)) {
         return;
@@ -1295,57 +1295,57 @@ static void ctl_audit(struct v5webd *d, const char *domain, const char *changed,
 /* The keys whose value differs between two data objects, as a JSON array body
  * ("a","b"). Bounded to eight names: a page that changed nine things is a page
  * that replaced the document, and the list is a hint, not a ledger. */
-static void ctl_key_diff(const struct v5_json *a, const struct v5_json *b, struct v5_buf *out)
+static void ctl_key_diff(const struct lg_json *a, const struct lg_json *b, struct lg_buf *out)
 {
     int n = 0;
 
     for (size_t i = 0; b != NULL && i < b->count && n < 8; i++) {
         const char *k = b->keys[i];
-        const struct v5_json *av = a != NULL ? v5_json_obj_get(a, k) : NULL;
+        const struct lg_json *av = a != NULL ? lg_json_obj_get(a, k) : NULL;
         int same = 0;
         if (av != NULL) {
-            struct v5_buf x, y;
-            v5_buf_init(&x);
-            v5_buf_init(&y);
-            if (v5_json_serialize(av, &x) == 0 && v5_json_serialize(b->values[i], &y) == 0 &&
+            struct lg_buf x, y;
+            lg_buf_init(&x);
+            lg_buf_init(&y);
+            if (lg_json_serialize(av, &x) == 0 && lg_json_serialize(b->values[i], &y) == 0 &&
                 x.len == y.len && memcmp(x.data, y.data, x.len) == 0) {
                 same = 1;
             }
-            v5_buf_free(&x);
-            v5_buf_free(&y);
+            lg_buf_free(&x);
+            lg_buf_free(&y);
         }
         if (!same) {
             if (n++ > 0) {
-                v5_buf_putc(out, ',');
+                lg_buf_putc(out, ',');
             }
-            v5_buf_put_json_string(out, k);
+            lg_buf_put_json_string(out, k);
         }
     }
     for (size_t i = 0; a != NULL && i < a->count && n < 8; i++) {
-        if (v5_json_obj_get(b, a->keys[i]) == NULL) {
+        if (lg_json_obj_get(b, a->keys[i]) == NULL) {
             if (n++ > 0) {
-                v5_buf_putc(out, ',');
+                lg_buf_putc(out, ',');
             }
-            v5_buf_put_json_string(out, a->keys[i]);
+            lg_buf_put_json_string(out, a->keys[i]);
         }
     }
 }
 
 /* The data object inside a wifi document (the document is an envelope; the
  * ports and dhcp documents are the data itself). */
-static const struct v5_json *ctl_data_of(const struct v5_json *doc)
+static const struct lg_json *ctl_data_of(const struct lg_json *doc)
 {
-    const struct v5_json *inner;
+    const struct lg_json *inner;
 
     if (doc == NULL) {
         return NULL;
     }
-    inner = v5_json_obj_get(doc, "data");
-    return inner != NULL && inner->type == V5_JSON_OBJ ? inner : doc;
+    inner = lg_json_obj_get(doc, "data");
+    return inner != NULL && inner->type == LG_JSON_OBJ ? inner : doc;
 }
 
 /* Parse a document file; *doc out (NULL when absent), *data is its data object. */
-static int ctl_open_doc(const char *path, struct v5_json **doc, const struct v5_json **data,
+static int ctl_open_doc(const char *path, struct lg_json **doc, const struct lg_json **data,
                         char *err, size_t errsz)
 {
     static char text[CTL_DOC_MAX];
@@ -1356,7 +1356,7 @@ static int ctl_open_doc(const char *path, struct v5_json **doc, const struct v5_
     if (path == NULL || ctl_slurp(path, text, sizeof(text), &len) != 0) {
         return -1;
     }
-    *doc = v5_json_parse(text, err, errsz);
+    *doc = lg_json_parse(text, err, errsz);
     if (*doc == NULL) {
         return -1;
     }
@@ -1434,29 +1434,29 @@ static int ctl_psk_ok(const char *s)
     return 1;
 }
 
-static int wifi_build(struct v5webd *d, const struct v5_json *data, struct ctl_out *o, char *err,
+static int wifi_build(struct v5webd *d, const struct lg_json *data, struct ctl_out *o, char *err,
                       size_t errsz)
 {
     const char *ssid;
     const char *sec;
-    const struct v5_json *guest;
+    const struct lg_json *guest;
     const char *psk;
     const char *gpsk;
     const char *gssid = "";
     int b2g_enabled = 1, b5g_enabled = 1, mlo_enabled = 1, guest_enabled = 1;
     int b2g_channel = 6, b2g_width = 20, b5g_channel = 36, b5g_width = 160;
-    struct v5_buf b;
+    struct lg_buf b;
 
     (void)d;
-    if (data == NULL || data->type != V5_JSON_OBJ) {
+    if (data == NULL || data->type != LG_JSON_OBJ) {
         snprintf(err, errsz, "wifi: data must be an object");
         return -1;
     }
-    ssid = v5_json_get_str(data, "ssid", NULL);
-    sec = v5_json_get_str(data, "security", "wpa2");
-    guest = v5_json_obj_get(data, "guest");
-    psk = v5_json_get_str(data, "passphrase", NULL);
-    gpsk = v5_json_get_str(data, "guest_passphrase", NULL);
+    ssid = lg_json_get_str(data, "ssid", NULL);
+    sec = lg_json_get_str(data, "security", "wpa2");
+    guest = lg_json_obj_get(data, "guest");
+    psk = lg_json_get_str(data, "passphrase", NULL);
+    gpsk = lg_json_get_str(data, "guest_passphrase", NULL);
 
     if (!ctl_ssid_ok(ssid)) {
         snprintf(err, errsz, "ssid: 1..32 bytes, no control characters");
@@ -1467,19 +1467,19 @@ static int wifi_build(struct v5webd *d, const struct v5_json *data, struct ctl_o
      * checkboxes and selects land here; S35lan reads the same keys from
      * wifi.env, so a boot and a page cannot disagree. */
     {
-        const struct v5_json *bands = v5_json_obj_get(data, "bands");
-        const struct v5_json *b2 = bands != NULL ? v5_json_obj_get(bands, "2g") : NULL;
-        const struct v5_json *b5 = bands != NULL ? v5_json_obj_get(bands, "5g") : NULL;
-        const struct v5_json *mlo = v5_json_obj_get(data, "mlo");
+        const struct lg_json *bands = lg_json_obj_get(data, "bands");
+        const struct lg_json *b2 = bands != NULL ? lg_json_obj_get(bands, "2g") : NULL;
+        const struct lg_json *b5 = bands != NULL ? lg_json_obj_get(bands, "5g") : NULL;
+        const struct lg_json *mlo = lg_json_obj_get(data, "mlo");
         static const int ch5[] = { 36, 40, 44, 48, 149, 153, 157, 161 };
 
-        b2g_enabled = b2 != NULL ? v5_json_get_bool(b2, "enabled", 1) : 1;
-        b5g_enabled = b5 != NULL ? v5_json_get_bool(b5, "enabled", 1) : 1;
-        b2g_channel = b2 != NULL ? (int)v5_json_get_int(b2, "channel", 6) : 6;
-        b2g_width = b2 != NULL ? (int)v5_json_get_int(b2, "width", 20) : 20;
-        b5g_channel = b5 != NULL ? (int)v5_json_get_int(b5, "channel", 36) : 36;
-        b5g_width = b5 != NULL ? (int)v5_json_get_int(b5, "width", 160) : 160;
-        mlo_enabled = mlo != NULL ? v5_json_get_bool(mlo, "enabled", 1) : 1;
+        b2g_enabled = b2 != NULL ? lg_json_get_bool(b2, "enabled", 1) : 1;
+        b5g_enabled = b5 != NULL ? lg_json_get_bool(b5, "enabled", 1) : 1;
+        b2g_channel = b2 != NULL ? (int)lg_json_get_int(b2, "channel", 6) : 6;
+        b2g_width = b2 != NULL ? (int)lg_json_get_int(b2, "width", 20) : 20;
+        b5g_channel = b5 != NULL ? (int)lg_json_get_int(b5, "channel", 36) : 36;
+        b5g_width = b5 != NULL ? (int)lg_json_get_int(b5, "width", 160) : 160;
+        mlo_enabled = mlo != NULL ? lg_json_get_bool(mlo, "enabled", 1) : 1;
         if (!b2g_enabled && !b5g_enabled) {
             snprintf(err, errsz, "bands: at least one band must stay on");
             return -1;
@@ -1524,19 +1524,19 @@ static int wifi_build(struct v5webd *d, const struct v5_json *data, struct ctl_o
         }
     }
     guest_enabled = 1;
-    if (v5_json_obj_get(data, "guest") != NULL &&
-        v5_json_obj_get(v5_json_obj_get(data, "guest"), "enabled") != NULL) {
-        guest_enabled = v5_json_get_bool(v5_json_obj_get(data, "guest"), "enabled", 1);
+    if (lg_json_obj_get(data, "guest") != NULL &&
+        lg_json_obj_get(lg_json_obj_get(data, "guest"), "enabled") != NULL) {
+        guest_enabled = lg_json_get_bool(lg_json_obj_get(data, "guest"), "enabled", 1);
     }
     if (strcmp(sec, "wpa2") != 0 && strcmp(sec, "wpa3") != 0) {
         snprintf(err, errsz, "security: wpa2 or wpa3");
         return -1;
     }
-    if (guest == NULL || guest->type != V5_JSON_OBJ) {
+    if (guest == NULL || guest->type != LG_JSON_OBJ) {
         snprintf(err, errsz, "guest: an object with the guest SSID is required");
         return -1;
     }
-    gssid = v5_json_get_str(guest, "ssid", "");
+    gssid = lg_json_get_str(guest, "ssid", "");
     if (!ctl_ssid_ok(gssid)) {
         snprintf(err, errsz, "guest.ssid: 1..32 bytes, no control characters");
         return -1;
@@ -1564,39 +1564,39 @@ static int wifi_build(struct v5webd *d, const struct v5_json *data, struct ctl_o
 
     /* No timestamp: an identical document must stay byte-identical, or the
      * idempotence check would apply it again on every poll. */
-    v5_buf_init(&b);
-    v5_buf_puts(&b, "{\"schema\":\"v5.wifi.v1\",\"version\":1,\"data\":{\"ssid\":");
-    v5_buf_put_json_string(&b, ssid);
-    v5_buf_puts(&b, ",\"security\":");
-    v5_buf_put_json_string(&b, sec);
-    v5_buf_puts(&b, ",\"bands\":{\"2g\":{\"enabled\":");
-    v5_buf_puts(&b, b2g_enabled ? "true" : "false");
-    v5_buf_puts(&b, ",\"channel\":");
-    v5_buf_put_json_int(&b, b2g_channel);
-    v5_buf_puts(&b, ",\"width\":");
-    v5_buf_put_json_int(&b, b2g_width);
-    v5_buf_puts(&b, "},\"5g\":{\"enabled\":");
-    v5_buf_puts(&b, b5g_enabled ? "true" : "false");
-    v5_buf_puts(&b, ",\"channel\":");
-    v5_buf_put_json_int(&b, b5g_channel);
-    v5_buf_puts(&b, ",\"width\":");
-    v5_buf_put_json_int(&b, b5g_width);
-    v5_buf_puts(&b, "}},\"mlo\":{\"enabled\":");
-    v5_buf_puts(&b, mlo_enabled ? "true" : "false");
-    v5_buf_puts(&b, "},\"guest\":{\"ssid\":");
-    v5_buf_put_json_string(&b, gssid);
-    v5_buf_puts(&b, ",\"enabled\":");
-    v5_buf_puts(&b, guest_enabled ? "true" : "false");
-    v5_buf_puts(&b, "}}}");
+    lg_buf_init(&b);
+    lg_buf_puts(&b, "{\"schema\":\"v5.wifi.v1\",\"version\":1,\"data\":{\"ssid\":");
+    lg_buf_put_json_string(&b, ssid);
+    lg_buf_puts(&b, ",\"security\":");
+    lg_buf_put_json_string(&b, sec);
+    lg_buf_puts(&b, ",\"bands\":{\"2g\":{\"enabled\":");
+    lg_buf_puts(&b, b2g_enabled ? "true" : "false");
+    lg_buf_puts(&b, ",\"channel\":");
+    lg_buf_put_json_int(&b, b2g_channel);
+    lg_buf_puts(&b, ",\"width\":");
+    lg_buf_put_json_int(&b, b2g_width);
+    lg_buf_puts(&b, "},\"5g\":{\"enabled\":");
+    lg_buf_puts(&b, b5g_enabled ? "true" : "false");
+    lg_buf_puts(&b, ",\"channel\":");
+    lg_buf_put_json_int(&b, b5g_channel);
+    lg_buf_puts(&b, ",\"width\":");
+    lg_buf_put_json_int(&b, b5g_width);
+    lg_buf_puts(&b, "}},\"mlo\":{\"enabled\":");
+    lg_buf_puts(&b, mlo_enabled ? "true" : "false");
+    lg_buf_puts(&b, "},\"guest\":{\"ssid\":");
+    lg_buf_put_json_string(&b, gssid);
+    lg_buf_puts(&b, ",\"enabled\":");
+    lg_buf_puts(&b, guest_enabled ? "true" : "false");
+    lg_buf_puts(&b, "}}}");
     if (b.failed || b.len + 1 > sizeof(o->doc)) {
-        v5_buf_free(&b);
+        lg_buf_free(&b);
         snprintf(err, errsz, "wifi: the document did not fit");
         return -1;
     }
     memcpy(o->doc, b.data, b.len);
     o->doc[b.len] = '\0';
     o->doclen = b.len;
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return 0;
 }
 
@@ -1629,64 +1629,64 @@ static int ctl_squote(char *out, size_t outsz, const char *value)
     return 0;
 }
 
-static int ctl_wifi_env(struct v5webd *d, const struct v5_json *data, char *err, size_t errsz)
+static int ctl_wifi_env(struct v5webd *d, const struct lg_json *data, char *err, size_t errsz)
 {
     char ssid[160], gssid[160], sec[32];
-    struct v5_buf b;
+    struct lg_buf b;
 
     if (data == NULL) {
         snprintf(err, errsz, "wifi: no data to render");
         return -1;
     }
-    if (ctl_squote(ssid, sizeof(ssid), v5_json_get_str(data, "ssid", "")) != 0 ||
-        ctl_squote(gssid, sizeof(gssid), v5_json_get_str(data, "guest.ssid", "")) != 0) {
+    if (ctl_squote(ssid, sizeof(ssid), lg_json_get_str(data, "ssid", "")) != 0 ||
+        ctl_squote(gssid, sizeof(gssid), lg_json_get_str(data, "guest.ssid", "")) != 0) {
         snprintf(err, errsz, "wifi: the document did not fit the env");
         return -1;
     }
-    snprintf(sec, sizeof(sec), "%s", v5_json_get_str(data, "security", "wpa2"));
-    v5_buf_init(&b);
-    v5_buf_puts(&b, "# rendered by v5webd from /data/v5/etc/wifi.json - do not edit\n");
-    v5_buf_putf(&b, "WIFI_SSID=%s\n", ssid);
-    v5_buf_putf(&b, "WIFI_SECURITY=%s\n", sec);
-    v5_buf_putf(&b, "WIFI_GUEST_SSID=%s\n", gssid);
+    snprintf(sec, sizeof(sec), "%s", lg_json_get_str(data, "security", "wpa2"));
+    lg_buf_init(&b);
+    lg_buf_puts(&b, "# rendered by v5webd from /data/v5/etc/wifi.json - do not edit\n");
+    lg_buf_putf(&b, "WIFI_SSID=%s\n", ssid);
+    lg_buf_putf(&b, "WIFI_SECURITY=%s\n", sec);
+    lg_buf_putf(&b, "WIFI_GUEST_SSID=%s\n", gssid);
     /* The radio's topology, read by S35lan (boot) and v5wifi-apply (a page's
      * change). Absent keys mean the shipped behaviour in both readers. */
     {
-        const struct v5_json *bands = v5_json_obj_get(data, "bands");
-        const struct v5_json *b2 = bands != NULL ? v5_json_obj_get(bands, "2g") : NULL;
-        const struct v5_json *b5 = bands != NULL ? v5_json_obj_get(bands, "5g") : NULL;
-        const struct v5_json *mlo = v5_json_obj_get(data, "mlo");
-        const struct v5_json *guest = v5_json_obj_get(data, "guest");
+        const struct lg_json *bands = lg_json_obj_get(data, "bands");
+        const struct lg_json *b2 = bands != NULL ? lg_json_obj_get(bands, "2g") : NULL;
+        const struct lg_json *b5 = bands != NULL ? lg_json_obj_get(bands, "5g") : NULL;
+        const struct lg_json *mlo = lg_json_obj_get(data, "mlo");
+        const struct lg_json *guest = lg_json_obj_get(data, "guest");
         int g_enabled = 1;
 
-        if (guest != NULL && v5_json_obj_get(guest, "enabled") != NULL) {
-            g_enabled = v5_json_get_bool(guest, "enabled", 1);
+        if (guest != NULL && lg_json_obj_get(guest, "enabled") != NULL) {
+            g_enabled = lg_json_get_bool(guest, "enabled", 1);
         }
-        v5_buf_putf(&b, "WIFI_2G=%d\n", b2 != NULL ? v5_json_get_bool(b2, "enabled", 1) : 1);
-        v5_buf_putf(&b, "WIFI_5G=%d\n", b5 != NULL ? v5_json_get_bool(b5, "enabled", 1) : 1);
-        v5_buf_putf(&b, "WIFI_MLO=%d\n", mlo != NULL ? v5_json_get_bool(mlo, "enabled", 1) : 1);
-        v5_buf_putf(&b, "WIFI_GUEST=%d\n", g_enabled);
-        v5_buf_putf(&b, "WIFI_2G_CHANNEL=%d\n", b2 != NULL ? (int)v5_json_get_int(b2, "channel", 6) : 6);
-        v5_buf_putf(&b, "WIFI_2G_WIDTH=%d\n", b2 != NULL ? (int)v5_json_get_int(b2, "width", 20) : 20);
-        v5_buf_putf(&b, "WIFI_5G_CHANNEL=%d\n", b5 != NULL ? (int)v5_json_get_int(b5, "channel", 36) : 36);
-        v5_buf_putf(&b, "WIFI_5G_WIDTH=%d\n", b5 != NULL ? (int)v5_json_get_int(b5, "width", 160) : 160);
+        lg_buf_putf(&b, "WIFI_2G=%d\n", b2 != NULL ? lg_json_get_bool(b2, "enabled", 1) : 1);
+        lg_buf_putf(&b, "WIFI_5G=%d\n", b5 != NULL ? lg_json_get_bool(b5, "enabled", 1) : 1);
+        lg_buf_putf(&b, "WIFI_MLO=%d\n", mlo != NULL ? lg_json_get_bool(mlo, "enabled", 1) : 1);
+        lg_buf_putf(&b, "WIFI_GUEST=%d\n", g_enabled);
+        lg_buf_putf(&b, "WIFI_2G_CHANNEL=%d\n", b2 != NULL ? (int)lg_json_get_int(b2, "channel", 6) : 6);
+        lg_buf_putf(&b, "WIFI_2G_WIDTH=%d\n", b2 != NULL ? (int)lg_json_get_int(b2, "width", 20) : 20);
+        lg_buf_putf(&b, "WIFI_5G_CHANNEL=%d\n", b5 != NULL ? (int)lg_json_get_int(b5, "channel", 36) : 36);
+        lg_buf_putf(&b, "WIFI_5G_WIDTH=%d\n", b5 != NULL ? (int)lg_json_get_int(b5, "width", 160) : 160);
     }
     if (b.failed || d->up.wifi_env == NULL ||
         ctl_put(d->up.wifi_env, b.data, b.len, 0600) != 0) {
-        v5_buf_free(&b);
+        lg_buf_free(&b);
         snprintf(err, errsz, "wifi: cannot write %s", d->up.wifi_env != NULL ? d->up.wifi_env : "wifi.env");
         return -1;
     }
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return 0;
 }
 
-static int wifi_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz)
+static int wifi_view(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz)
 {
     static char text[CTL_DOC_MAX];
     size_t len = 0;
-    struct v5_json *doc = NULL;
-    const struct v5_json *data = NULL;
+    struct lg_json *doc = NULL;
+    const struct lg_json *data = NULL;
     struct stat st;
     int first = 1;
 
@@ -1694,20 +1694,20 @@ static int wifi_view(struct v5webd *d, struct v5_buf *out, char *err, size_t err
     (void)errsz;
     if (d->up.wifi_user != NULL && ctl_slurp(d->up.wifi_user, text, sizeof(text), &len) == 0) {
         char perr[96];
-        doc = v5_json_parse(text, perr, sizeof(perr));
+        doc = lg_json_parse(text, perr, sizeof(perr));
         data = ctl_data_of(doc);
     }
-    v5_buf_puts(out, "{\"data\":");
-    if (data != NULL && data->type == V5_JSON_OBJ) {
-        (void)v5_json_serialize(data, out);
+    lg_buf_puts(out, "{\"data\":");
+    if (data != NULL && data->type == LG_JSON_OBJ) {
+        (void)lg_json_serialize(data, out);
     } else {
-        v5_buf_puts(out, k_wifi_default);
+        lg_buf_puts(out, k_wifi_default);
     }
-    v5_buf_puts(out, ",\"defaults\":");
-    v5_buf_puts(out, k_wifi_default);
+    lg_buf_puts(out, ",\"defaults\":");
+    lg_buf_puts(out, k_wifi_default);
     /* The live half: what the kernel says each AP is beaconing. This is the
      * proof; the document is only the intention. */
-    v5_buf_puts(out, ",\"live\":{\"ssids\":{");
+    lg_buf_puts(out, ",\"live\":{\"ssids\":{");
     {
         static const char *names[4] = { "ap-mld0", "ap-guest", "wlan0", "wlan1" };
 
@@ -1720,15 +1720,15 @@ static int wifi_view(struct v5webd *d, struct v5_buf *out, char *err, size_t err
             }
             snprintf(ssid, sizeof(ssid), "%s", raw);
             if (!first) {
-                v5_buf_putc(out, ',');
+                lg_buf_putc(out, ',');
             }
             first = 0;
-            v5_buf_put_json_string(out, names[i]);
-            v5_buf_putc(out, ':');
-            v5_buf_put_json_string(out, ssid);
+            lg_buf_put_json_string(out, names[i]);
+            lg_buf_putc(out, ':');
+            lg_buf_put_json_string(out, ssid);
         }
     }
-    v5_buf_puts(out, "},\"topology\":");
+    lg_buf_puts(out, "},\"topology\":");
     {
         /* Which AP netdevs exist right now. It is what S35lan leaves behind, so
          * it tells "the document asks for 5 GHz only" apart from "the driver
@@ -1737,64 +1737,64 @@ static int wifi_view(struct v5webd *d, struct v5_buf *out, char *err, size_t err
         int two = stat("/sys/class/net/wlan0", &s) == 0;
         int five = stat("/sys/class/net/wlan1", &s) == 0;
         int mld = stat("/sys/class/net/ap-mld0", &s) == 0;
-        v5_buf_puts(out, "{\"mld\":");
-        v5_buf_puts(out, mld ? "true" : "false");
-        v5_buf_puts(out, ",\"wlan0\":");
-        v5_buf_puts(out, two ? "true" : "false");
-        v5_buf_puts(out, ",\"wlan1\":");
-        v5_buf_puts(out, five ? "true" : "false");
-        v5_buf_puts(out, "}");
+        lg_buf_puts(out, "{\"mld\":");
+        lg_buf_puts(out, mld ? "true" : "false");
+        lg_buf_puts(out, ",\"wlan0\":");
+        lg_buf_puts(out, two ? "true" : "false");
+        lg_buf_puts(out, ",\"wlan1\":");
+        lg_buf_puts(out, five ? "true" : "false");
+        lg_buf_puts(out, "}");
     }
-    v5_buf_puts(out, ",\"psk_set\":");
-    v5_buf_puts(out, (stat(d->wifi_psk, &st) == 0 && st.st_size > 0) ? "true" : "false");
-    v5_buf_puts(out, ",\"guest_psk_set\":");
-    v5_buf_puts(out, (stat(d->wifi_guest_psk, &st) == 0 && st.st_size > 0) ? "true" : "false");
+    lg_buf_puts(out, ",\"psk_set\":");
+    lg_buf_puts(out, (stat(d->wifi_psk, &st) == 0 && st.st_size > 0) ? "true" : "false");
+    lg_buf_puts(out, ",\"guest_psk_set\":");
+    lg_buf_puts(out, (stat(d->wifi_guest_psk, &st) == 0 && st.st_size > 0) ? "true" : "false");
     /* Two braces: one closes "live", one closes the view. The single brace this
      * used to write left the body unterminated, so GET /api/v1/control/wifi
      * answered invalid JSON and the page's adopt() never ran - measured on
      * dev.16 (16 opens, 15 closes; the WiFi page showed empty fields). */
-    v5_buf_puts(out, "}}");
-    v5_json_free(doc);
+    lg_buf_puts(out, "}}");
+    lg_json_free(doc);
     return 0;
 }
 
-static int wifi_apply(struct v5webd *d, const char *path, struct v5_buf *verify, char *err,
+static int wifi_apply(struct v5webd *d, const char *path, struct lg_buf *verify, char *err,
                       size_t errsz)
 {
-    struct v5_json *doc = NULL;
-    const struct v5_json *data = NULL;
+    struct lg_json *doc = NULL;
+    const struct lg_json *data = NULL;
     char jerr[96];
     char msg[1024];
     char *argv[3];
     const char *want_ssid;
 
     if (path == NULL) {
-        data = v5_json_parse(k_wifi_default, jerr, sizeof(jerr));
+        data = lg_json_parse(k_wifi_default, jerr, sizeof(jerr));
         if (data == NULL) {
             snprintf(err, errsz, "wifi: the default document does not parse");
             return -1;
         }
-        doc = (struct v5_json *)data;
+        doc = (struct lg_json *)data;
     } else if (ctl_open_doc(path, &doc, &data, jerr, sizeof(jerr)) != 0 || data == NULL) {
         snprintf(err, errsz, "wifi: %s", jerr[0] != '\0' ? jerr : "the document does not parse");
-        v5_json_free(doc);
+        lg_json_free(doc);
         return -1;
     }
     if (ctl_wifi_env(d, data, err, errsz) != 0) {
-        v5_json_free(doc);
+        lg_json_free(doc);
         return -1;
     }
-    want_ssid = v5_json_get_str(data, "ssid", "");
+    want_ssid = lg_json_get_str(data, "ssid", "");
     argv[0] = d->wifi_script;
     argv[1] = NULL;
     if (ctl_run(d->wifi_script, argv, msg, sizeof(msg), 30000) != 0) {
         snprintf(err, errsz, "wifi: %s", msg);
-        v5_json_free(doc);
+        lg_json_free(doc);
         return -1;
     }
     /* The kernel's answer, per interface that exists. An absent interface is
      * not a failure (the band may be off); a present one with the wrong SSID is. */
-    v5_buf_puts(verify, "{\"ssids\":{");
+    lg_buf_puts(verify, "{\"ssids\":{");
     {
         int first = 1, checked = 0;
         static const char *names[3] = { "ap-mld0", "ap-guest", "wlan0" };
@@ -1809,21 +1809,21 @@ static int wifi_apply(struct v5webd *d, const char *path, struct v5_buf *verify,
             snprintf(ssid, sizeof(ssid), "%s", raw);
             checked++;
             if (strcmp(names[i], "ap-guest") == 0) {
-                const struct v5_json *guest = v5_json_obj_get(data, "guest");
-                want = v5_json_get_str(guest, "ssid", "");
+                const struct lg_json *guest = lg_json_obj_get(data, "guest");
+                want = lg_json_get_str(guest, "ssid", "");
             }
             if (!first) {
-                v5_buf_putc(verify, ',');
+                lg_buf_putc(verify, ',');
             }
             first = 0;
-            v5_buf_put_json_string(verify, names[i]);
-            v5_buf_putc(verify, ':');
-            v5_buf_put_json_string(verify, ssid);
+            lg_buf_put_json_string(verify, names[i]);
+            lg_buf_putc(verify, ':');
+            lg_buf_put_json_string(verify, ssid);
             if (strcmp(ssid, want) != 0) {
                 snprintf(err, errsz, "wifi: %s beacons \"%s\", the document asks for \"%s\"",
                          names[i], ssid, want);
-                v5_buf_puts(verify, "}}");
-                v5_json_free(doc);
+                lg_buf_puts(verify, "}}");
+                lg_json_free(doc);
                 return -1;
             }
         }
@@ -1854,50 +1854,50 @@ static int wifi_apply(struct v5webd *d, const char *path, struct v5_buf *verify,
                 stat("/sys/class/net/wlan0", &st_ap) != 0) {
                 /* Close "ssids" and the object, then say what was proved:
                  * nothing, because there is no phy to prove it on. */
-                v5_buf_puts(verify, "},\"radio\":\"absent\",\"note\":"
+                lg_buf_puts(verify, "},\"radio\":\"absent\",\"note\":"
                                     "\"no phy: the document is saved for the next boot\"}");
-                v5_json_free(doc);
+                lg_json_free(doc);
                 return 0;
             }
             snprintf(err, errsz, "wifi: no AP interface answered (the radio may be down)");
-            v5_buf_puts(verify, "}}");
-            v5_json_free(doc);
+            lg_buf_puts(verify, "}}");
+            lg_json_free(doc);
             return -1;
         }
     }
-    v5_buf_puts(verify, "}}");
-    v5_json_free(doc);
+    lg_buf_puts(verify, "}}");
+    lg_json_free(doc);
     return 0;
 }
 
 /* ---- dhcp -------------------------------------------------------------- */
 
-static int dhcp_build(struct v5webd *d, const struct v5_json *data, struct ctl_out *o, char *err,
+static int dhcp_build(struct v5webd *d, const struct lg_json *data, struct ctl_out *o, char *err,
                       size_t errsz)
 {
     (void)d;
-    if (data == NULL || data->type != V5_JSON_OBJ) {
+    if (data == NULL || data->type != LG_JSON_OBJ) {
         snprintf(err, errsz, "dhcp: data must be the v5.dhcp.v1 document");
         return -1;
     }
-    if (strcmp(v5_json_get_str(data, "schema", ""), "v5.dhcp.v1") != 0) {
+    if (strcmp(lg_json_get_str(data, "schema", ""), "v5.dhcp.v1") != 0) {
         snprintf(err, errsz, "dhcp: schema must be v5.dhcp.v1");
         return -1;
     }
     /* The document is the model's own format, byte for byte: the owner judges
      * it, and a re-serialization here would be a second opinion. */
     {
-        struct v5_buf b;
-        v5_buf_init(&b);
-        if (v5_json_serialize(data, &b) != 0 || b.len + 1 > sizeof(o->doc)) {
-            v5_buf_free(&b);
+        struct lg_buf b;
+        lg_buf_init(&b);
+        if (lg_json_serialize(data, &b) != 0 || b.len + 1 > sizeof(o->doc)) {
+            lg_buf_free(&b);
             snprintf(err, errsz, "dhcp: the document did not fit");
             return -1;
         }
         memcpy(o->doc, b.data, b.len);
         o->doc[b.len] = '\0';
         o->doclen = b.len;
-        v5_buf_free(&b);
+        lg_buf_free(&b);
     }
     return 0;
 }
@@ -1914,56 +1914,56 @@ static int dhcp_check(struct v5webd *d, const char *path, char *err, size_t errs
     return ctl_run(d->v5dhcp, argv, err, errsz, 5000);
 }
 
-static int dhcp_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz)
+static int dhcp_view(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz)
 {
     static char text[CTL_DOC_MAX];
     size_t len = 0;
-    struct v5_json *doc = NULL;
-    const struct v5_json *data = NULL;
+    struct lg_json *doc = NULL;
+    const struct lg_json *data = NULL;
     struct stat st;
     char jerr[96];
 
     if (d->up.dhcp_user != NULL && ctl_slurp(d->up.dhcp_user, text, sizeof(text), &len) == 0) {
-        doc = v5_json_parse(text, jerr, sizeof(jerr));
+        doc = lg_json_parse(text, jerr, sizeof(jerr));
         data = ctl_data_of(doc);
     }
-    v5_buf_puts(out, "{\"data\":");
-    if (data != NULL && data->type == V5_JSON_OBJ) {
-        (void)v5_json_serialize(data, out);
+    lg_buf_puts(out, "{\"data\":");
+    if (data != NULL && data->type == LG_JSON_OBJ) {
+        (void)lg_json_serialize(data, out);
     } else {
-        struct v5_json *def = NULL;
-        const struct v5_json *dd = NULL;
+        struct lg_json *def = NULL;
+        const struct lg_json *dd = NULL;
         if (ctl_open_doc(d->up.dhcp_model, &def, &dd, jerr, sizeof(jerr)) == 0 && dd != NULL) {
-            (void)v5_json_serialize(dd, out);
+            (void)lg_json_serialize(dd, out);
         } else {
-            v5_buf_puts(out, "null");
+            lg_buf_puts(out, "null");
         }
-        v5_json_free(def);
+        lg_json_free(def);
     }
-    v5_buf_puts(out, ",\"defaults\":");
+    lg_buf_puts(out, ",\"defaults\":");
     {
-        struct v5_json *def = NULL;
-        const struct v5_json *dd = NULL;
+        struct lg_json *def = NULL;
+        const struct lg_json *dd = NULL;
         if (ctl_open_doc(d->up.dhcp_model, &def, &dd, jerr, sizeof(jerr)) == 0 && dd != NULL) {
-            (void)v5_json_serialize(dd, out);
+            (void)lg_json_serialize(dd, out);
         } else {
-            v5_buf_puts(out, "null");
+            lg_buf_puts(out, "null");
         }
-        v5_json_free(def);
+        lg_json_free(def);
     }
-    v5_buf_puts(out, ",\"live\":{\"config\":");
-    v5_buf_put_json_string(out, d->dhcp_out);
-    v5_buf_puts(out, ",\"config_present\":");
-    v5_buf_puts(out, stat(d->dhcp_out, &st) == 0 ? "true" : "false");
-    v5_buf_puts(out, "}");
-    v5_buf_puts(out, "}");
+    lg_buf_puts(out, ",\"live\":{\"config\":");
+    lg_buf_put_json_string(out, d->dhcp_out);
+    lg_buf_puts(out, ",\"config_present\":");
+    lg_buf_puts(out, stat(d->dhcp_out, &st) == 0 ? "true" : "false");
+    lg_buf_puts(out, "}");
+    lg_buf_puts(out, "}");
     (void)err;
     (void)errsz;
-    v5_json_free(doc);
+    lg_json_free(doc);
     return 0;
 }
 
-static int dhcp_apply(struct v5webd *d, const char *path, struct v5_buf *verify, char *err,
+static int dhcp_apply(struct v5webd *d, const char *path, struct lg_buf *verify, char *err,
                       size_t errsz)
 {
     const char *conf = path != NULL ? path : d->up.dhcp_model;
@@ -1993,34 +1993,34 @@ static int dhcp_apply(struct v5webd *d, const char *path, struct v5_buf *verify,
     {
         static char rendered[64 * 1024];
         size_t len = 0;
-        struct v5_json *doc = NULL;
-        const struct v5_json *data = NULL;
+        struct lg_json *doc = NULL;
+        const struct lg_json *data = NULL;
         char jerr[96];
-        const struct v5_json *pools;
+        const struct lg_json *pools;
         const char *start = NULL, *end = NULL;
 
         if (ctl_slurp(conf, rendered, sizeof(rendered), &len) != 0) {
             snprintf(err, errsz, "dhcp: the document vanished after apply");
             return -1;
         }
-        doc = v5_json_parse(rendered, jerr, sizeof(jerr));
+        doc = lg_json_parse(rendered, jerr, sizeof(jerr));
         if (doc == NULL) {
             snprintf(err, errsz, "dhcp: %s", jerr);
             return -1;
         }
         data = ctl_data_of(doc);
-        pools = data != NULL ? v5_json_obj_get(data, "pools") : NULL;
-        for (size_t i = 0; pools != NULL && i < v5_json_len(pools); i++) {
-            const struct v5_json *p = v5_json_at(pools, i);
-            if (p == NULL || v5_json_get_bool(p, "enabled", 1) == 0) {
+        pools = data != NULL ? lg_json_obj_get(data, "pools") : NULL;
+        for (size_t i = 0; pools != NULL && i < lg_json_len(pools); i++) {
+            const struct lg_json *p = lg_json_at(pools, i);
+            if (p == NULL || lg_json_get_bool(p, "enabled", 1) == 0) {
                 continue;
             }
-            if (strcmp(v5_json_get_str(p, "name", ""), "lan") == 0) {
-                start = v5_json_get_str(p, "range_start", NULL);
-                end = v5_json_get_str(p, "range_end", NULL);
+            if (strcmp(lg_json_get_str(p, "name", ""), "lan") == 0) {
+                start = lg_json_get_str(p, "range_start", NULL);
+                end = lg_json_get_str(p, "range_end", NULL);
             }
         }
-        v5_json_free(doc);
+        lg_json_free(doc);
         if (start != NULL && end != NULL) {
             static char rendered2[64 * 1024];
             size_t rlen = 0;
@@ -2032,40 +2032,40 @@ static int dhcp_apply(struct v5webd *d, const char *path, struct v5_buf *verify,
             snprintf(range, sizeof(range), "%s-%s", start, end);
         }
     }
-    v5_buf_puts(verify, "{\"config\":");
-    v5_buf_put_json_string(verify, d->dhcp_out);
-    v5_buf_puts(verify, ",\"range\":");
-    v5_buf_put_json_string(verify, range);
-    v5_buf_puts(verify, "}");
+    lg_buf_puts(verify, "{\"config\":");
+    lg_buf_put_json_string(verify, d->dhcp_out);
+    lg_buf_puts(verify, ",\"range\":");
+    lg_buf_put_json_string(verify, range);
+    lg_buf_puts(verify, "}");
     return 0;
 }
 
 /* ---- ports (the forwards overlay and the DMZ) --------------------------- */
 
-static int ports_build(struct v5webd *d, const struct v5_json *data, struct ctl_out *o, char *err,
+static int ports_build(struct v5webd *d, const struct lg_json *data, struct ctl_out *o, char *err,
                        size_t errsz)
 {
     (void)d;
-    if (data == NULL || data->type != V5_JSON_OBJ) {
+    if (data == NULL || data->type != LG_JSON_OBJ) {
         snprintf(err, errsz, "ports: data must be the v5.portmap.v1 document");
         return -1;
     }
-    if (strcmp(v5_json_get_str(data, "schema", ""), "v5.portmap.v1") != 0) {
+    if (strcmp(lg_json_get_str(data, "schema", ""), "v5.portmap.v1") != 0) {
         snprintf(err, errsz, "ports: schema must be v5.portmap.v1");
         return -1;
     }
     {
-        struct v5_buf b;
-        v5_buf_init(&b);
-        if (v5_json_serialize(data, &b) != 0 || b.len + 1 > sizeof(o->doc)) {
-            v5_buf_free(&b);
+        struct lg_buf b;
+        lg_buf_init(&b);
+        if (lg_json_serialize(data, &b) != 0 || b.len + 1 > sizeof(o->doc)) {
+            lg_buf_free(&b);
             snprintf(err, errsz, "ports: the document did not fit");
             return -1;
         }
         memcpy(o->doc, b.data, b.len);
         o->doc[b.len] = '\0';
         o->doclen = b.len;
-        v5_buf_free(&b);
+        lg_buf_free(&b);
     }
     return 0;
 }
@@ -2082,28 +2082,28 @@ static int ports_check(struct v5webd *d, const char *path, char *err, size_t err
     return ctl_run(d->v5nft, argv, err, errsz, 5000);
 }
 
-static int ports_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz)
+static int ports_view(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz)
 {
     static char text[CTL_DOC_MAX];
     size_t len = 0;
-    struct v5_json *doc = NULL;
-    const struct v5_json *data = NULL;
+    struct lg_json *doc = NULL;
+    const struct lg_json *data = NULL;
     char jerr[96];
     char msg[4096];
     char *argv[5];
     int rc;
 
     if (d->up.portmap != NULL && ctl_slurp(d->up.portmap, text, sizeof(text), &len) == 0) {
-        doc = v5_json_parse(text, jerr, sizeof(jerr));
+        doc = lg_json_parse(text, jerr, sizeof(jerr));
         data = ctl_data_of(doc);
     }
-    v5_buf_puts(out, "{\"data\":");
-    if (data != NULL && data->type == V5_JSON_OBJ) {
-        (void)v5_json_serialize(data, out);
+    lg_buf_puts(out, "{\"data\":");
+    if (data != NULL && data->type == LG_JSON_OBJ) {
+        (void)lg_json_serialize(data, out);
     } else {
-        v5_buf_puts(out, "{\"schema\":\"v5.portmap.v1\",\"forwards\":[]}");
+        lg_buf_puts(out, "{\"schema\":\"v5.portmap.v1\",\"forwards\":[]}");
     }
-    v5_buf_puts(out, ",\"defaults\":{\"schema\":\"v5.portmap.v1\",\"forwards\":[]}");
+    lg_buf_puts(out, ",\"defaults\":{\"schema\":\"v5.portmap.v1\",\"forwards\":[]}");
     /* live: the running table's own verdict about the overlay */
     argv[0] = d->v5nft;
     argv[1] = (char *)"status";
@@ -2111,34 +2111,34 @@ static int ports_view(struct v5webd *d, struct v5_buf *out, char *err, size_t er
     argv[3] = (char *)(data != NULL ? d->up.portmap : "");
     argv[4] = NULL;
     rc = run_tool(d->v5nft, argv, msg, sizeof(msg), 5000);
-    v5_buf_puts(out, ",\"live\":");
+    lg_buf_puts(out, ",\"live\":");
     if (rc == 0) {
-        struct v5_json *st = v5_json_parse(msg, jerr, sizeof(jerr));
+        struct lg_json *st = lg_json_parse(msg, jerr, sizeof(jerr));
         if (st != NULL) {
-            v5_buf_puts(out, "{\"table_present\":");
-            v5_buf_puts(out, v5_json_get_bool(st, "table_present", 0) ? "true" : "false");
-            v5_buf_puts(out, ",\"converged\":");
+            lg_buf_puts(out, "{\"table_present\":");
+            lg_buf_puts(out, lg_json_get_bool(st, "table_present", 0) ? "true" : "false");
+            lg_buf_puts(out, ",\"converged\":");
             {
-                const struct v5_json *diff = v5_json_obj_get(st, "diff");
-                v5_buf_puts(out, diff != NULL && v5_json_get_bool(diff, "converged", 0) ? "true"
+                const struct lg_json *diff = lg_json_obj_get(st, "diff");
+                lg_buf_puts(out, diff != NULL && lg_json_get_bool(diff, "converged", 0) ? "true"
                                                                                         : "false");
             }
-            v5_buf_puts(out, "}");
-            v5_json_free(st);
+            lg_buf_puts(out, "}");
+            lg_json_free(st);
         } else {
-            v5_buf_puts(out, "null");
+            lg_buf_puts(out, "null");
         }
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, "}");
+    lg_buf_puts(out, "}");
     (void)err;
     (void)errsz;
-    v5_json_free(doc);
+    lg_json_free(doc);
     return 0;
 }
 
-static int ports_apply(struct v5webd *d, const char *path, struct v5_buf *verify, char *err,
+static int ports_apply(struct v5webd *d, const char *path, struct lg_buf *verify, char *err,
                        size_t errsz)
 {
     const char *overlay = path != NULL ? path : "";
@@ -2158,28 +2158,28 @@ static int ports_apply(struct v5webd *d, const char *path, struct v5_buf *verify
     }
     argv[1] = (char *)"status";
     rc = run_tool(d->v5nft, argv, msg, sizeof(msg), 5000);
-    v5_buf_puts(verify, "{\"table_present\":false,\"converged\":false}");
+    lg_buf_puts(verify, "{\"table_present\":false,\"converged\":false}");
     if (rc != 0) {
         snprintf(err, errsz, "ports: %s", msg[0] != '\0' ? msg : "status failed");
         return -1;
     }
     {
         char jerr[96];
-        struct v5_json *st = v5_json_parse(msg, jerr, sizeof(jerr));
-        const struct v5_json *diff;
-        int present = st != NULL ? v5_json_get_bool(st, "table_present", 0) : 0;
+        struct lg_json *st = lg_json_parse(msg, jerr, sizeof(jerr));
+        const struct lg_json *diff;
+        int present = st != NULL ? lg_json_get_bool(st, "table_present", 0) : 0;
         int converged = 0;
 
-        diff = st != NULL ? v5_json_obj_get(st, "diff") : NULL;
-        converged = diff != NULL ? v5_json_get_bool(diff, "converged", 0) : 0;
-        v5_buf_free(verify);
-        v5_buf_init(verify);
-        v5_buf_puts(verify, "{\"table_present\":");
-        v5_buf_puts(verify, present ? "true" : "false");
-        v5_buf_puts(verify, ",\"converged\":");
-        v5_buf_puts(verify, converged ? "true" : "false");
-        v5_buf_puts(verify, "}");
-        v5_json_free(st);
+        diff = st != NULL ? lg_json_obj_get(st, "diff") : NULL;
+        converged = diff != NULL ? lg_json_get_bool(diff, "converged", 0) : 0;
+        lg_buf_free(verify);
+        lg_buf_init(verify);
+        lg_buf_puts(verify, "{\"table_present\":");
+        lg_buf_puts(verify, present ? "true" : "false");
+        lg_buf_puts(verify, ",\"converged\":");
+        lg_buf_puts(verify, converged ? "true" : "false");
+        lg_buf_puts(verify, "}");
+        lg_json_free(st);
         if (!present || !converged) {
             snprintf(err, errsz, "ports: the running ruleset does not match the document");
             return -1;
@@ -2217,38 +2217,38 @@ static int modem_check(struct v5webd *d, const char *path, char *err, size_t err
     return 0;
 }
 
-static int modem_build(struct v5webd *d, const struct v5_json *data, struct ctl_out *o, char *err,
+static int modem_build(struct v5webd *d, const struct lg_json *data, struct ctl_out *o, char *err,
                        size_t errsz)
 {
-    struct v5_buf b;
+    struct lg_buf b;
 
     (void)d;
-    if (data == NULL || data->type != V5_JSON_OBJ) {
+    if (data == NULL || data->type != LG_JSON_OBJ) {
         snprintf(err, errsz, "modem: data must be an object");
         return -1;
     }
-    v5_buf_init(&b);
-    if (v5_json_serialize(data, &b) != 0 || b.len + 1 >= sizeof(o->doc)) {
-        v5_buf_free(&b);
+    lg_buf_init(&b);
+    if (lg_json_serialize(data, &b) != 0 || b.len + 1 >= sizeof(o->doc)) {
+        lg_buf_free(&b);
         snprintf(err, errsz, "modem: the document did not fit");
         return -1;
     }
     memcpy(o->doc, b.data, b.len);
     o->doc[b.len] = '\0';
     o->doclen = b.len;
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return 0;
 }
 
-static void modem_live(struct v5webd *d, struct v5_buf *out)
+static void modem_live(struct v5webd *d, struct lg_buf *out)
 {
     char raw[1024];
     char *argv[4];
-    struct v5_json *doc;
+    struct lg_json *doc;
     char jerr[96];
 
     if (d->v5modemd[0] == '\0') {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
         return;
     }
     argv[0] = d->v5modemd;
@@ -2256,51 +2256,51 @@ static void modem_live(struct v5webd *d, struct v5_buf *out)
     argv[2] = (char *)"show";
     argv[3] = NULL;
     if (run_tool(d->v5modemd, argv, raw, sizeof(raw), 15000) != 0) {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
         return;
     }
-    doc = v5_json_parse(raw, jerr, sizeof(jerr));
+    doc = lg_json_parse(raw, jerr, sizeof(jerr));
     if (doc == NULL) {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
         return;
     }
-    (void)v5_json_serialize(doc, out);
-    v5_json_free(doc);
+    (void)lg_json_serialize(doc, out);
+    lg_json_free(doc);
 }
 
-static int modem_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz)
+static int modem_view(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz)
 {
     static char text[CTL_DOC_MAX];
     size_t len = 0;
-    struct v5_json *doc = NULL;
-    const struct v5_json *data = NULL;
+    struct lg_json *doc = NULL;
+    const struct lg_json *data = NULL;
     char jerr[96] = "";
 
     (void)err;
     (void)errsz;
     if (d->up.modem_user != NULL && ctl_slurp(d->up.modem_user, text, sizeof(text), &len) == 0) {
-        doc = v5_json_parse(text, jerr, sizeof(jerr));
+        doc = lg_json_parse(text, jerr, sizeof(jerr));
         if (doc != NULL) {
             data = ctl_data_of(doc);
         }
     }
-    v5_buf_puts(out, "{\"data\":");
-    if (data != NULL && data->type == V5_JSON_OBJ) {
-        (void)v5_json_serialize(data, out);
+    lg_buf_puts(out, "{\"data\":");
+    if (data != NULL && data->type == LG_JSON_OBJ) {
+        (void)lg_json_serialize(data, out);
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, ",\"defaults\":{\"network_mode\":\"auto\",\"nr_mode\":\"sa_nsa\","
+    lg_buf_puts(out, ",\"defaults\":{\"network_mode\":\"auto\",\"nr_mode\":\"sa_nsa\","
                      "\"band_lock\":{\"enabled\":false,\"lte\":\"\",\"nr\":\"\"},"
                      "\"cell_lock\":{\"enabled\":false,\"cells\":[]}}");
-    v5_buf_puts(out, ",\"live\":");
+    lg_buf_puts(out, ",\"live\":");
     modem_live(d, out);
-    v5_buf_puts(out, "}");
-    v5_json_free(doc);
+    lg_buf_puts(out, "}");
+    lg_json_free(doc);
     return 0;
 }
 
-static int modem_apply(struct v5webd *d, const char *path, struct v5_buf *verify, char *err,
+static int modem_apply(struct v5webd *d, const char *path, struct lg_buf *verify, char *err,
                        size_t errsz)
 {
     char out[2048];
@@ -2324,7 +2324,7 @@ static int modem_apply(struct v5webd *d, const char *path, struct v5_buf *verify
     }
     /* The applier answers with the read-back the modem gave, including whether
      * a re-attach was started - the page shows that as "applied, re-selecting". */
-    v5_buf_puts(verify, out[0] == '{' ? out : "{\"ok\":true}");
+    lg_buf_puts(verify, out[0] == '{' ? out : "{\"ok\":true}");
     return 0;
 }
 
@@ -2375,30 +2375,30 @@ static void wan_doc_parse(const char *text, char *mode, size_t modesz, int *weig
     }
 }
 
-static int wan_build(struct v5webd *d, const struct v5_json *data, struct ctl_out *o, char *err,
+static int wan_build(struct v5webd *d, const struct lg_json *data, struct ctl_out *o, char *err,
                      size_t errsz)
 {
     const char *mode;
     long long weight = 50;
 
     (void)d;
-    if (data == NULL || data->type != V5_JSON_OBJ) {
+    if (data == NULL || data->type != LG_JSON_OBJ) {
         snprintf(err, errsz, "wan: data must be an object");
         return -1;
     }
-    mode = v5_json_get_str(data, "mode", NULL);
+    mode = lg_json_get_str(data, "mode", NULL);
     if (mode == NULL || !wan_mode_known(mode)) {
         snprintf(err, errsz,
                  "mode must be one of cellular_only, cellular_preferred, ethernet_only, "
                  "ethernet_preferred, split");
         return -1;
     }
-    if (v5_json_obj_get(data, "weight") != NULL) {
-        if (v5_json_get_int(data, "weight", 0) < 0) {
+    if (lg_json_obj_get(data, "weight") != NULL) {
+        if (lg_json_get_int(data, "weight", 0) < 0) {
             snprintf(err, errsz, "weight must be a number");
             return -1;
         }
-        weight = v5_json_get_int(data, "weight", 50);
+        weight = lg_json_get_int(data, "weight", 50);
     }
     if (weight < 5 || weight > 95) {
         snprintf(err, errsz, "weight must be 5..95 (the wire's share; the bearer takes the rest)");
@@ -2429,48 +2429,48 @@ static int wan_check(struct v5webd *d, const char *path, char *err, size_t errsz
 }
 
 /* The daemon's own answer, folded into the view's "live" member. */
-static void wan_live(struct v5webd *d, struct v5_buf *out)
+static void wan_live(struct v5webd *d, struct lg_buf *out)
 {
-    struct v5_buf body;
-    struct v5_json *doc = NULL;
-    const struct v5_json *egress;
+    struct lg_buf body;
+    struct lg_json *doc = NULL;
+    const struct lg_json *egress;
     char jerr[96];
 
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     if (d->up.netd_socket == NULL ||
         up_unix_json(d->up.netd_socket, "STATUS", &body, jerr, sizeof(jerr)) != 0) {
-        v5_buf_puts(out, "null");
-        v5_buf_free(&body);
+        lg_buf_puts(out, "null");
+        lg_buf_free(&body);
         return;
     }
-    doc = v5_json_parse(v5_buf_cstr(&body), jerr, sizeof(jerr));
-    v5_buf_free(&body);
+    doc = lg_json_parse(lg_buf_cstr(&body), jerr, sizeof(jerr));
+    lg_buf_free(&body);
     if (doc == NULL) {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
         return;
     }
-    const struct v5_json *probe = v5_json_obj_get(doc, "probe");
-    const char *path = probe != NULL ? v5_json_get_str(probe, "path", "") : "";
+    const struct lg_json *probe = lg_json_obj_get(doc, "probe");
+    const char *path = probe != NULL ? lg_json_get_str(probe, "path", "") : "";
 
-    v5_buf_puts(out, "{\"converged\":");
-    v5_buf_puts(out, v5_json_get_bool(doc, "converged", 0) ? "true" : "false");
-    v5_buf_puts(out, ",\"path\":");
+    lg_buf_puts(out, "{\"converged\":");
+    lg_buf_puts(out, lg_json_get_bool(doc, "converged", 0) ? "true" : "false");
+    lg_buf_puts(out, ",\"path\":");
     /* The path is the probe's own field in v5netd's status, not a top-level
      * one; a reader that looked at the top level showed "-" for a box that
      * knew its path (measured on dev.16). */
-    v5_buf_put_json_string(out, path[0] != '\0' ? path : v5_json_get_str(doc, "path", ""));
-    egress = v5_json_obj_get(doc, "egress");
-    v5_buf_puts(out, ",\"egress\":");
-    if (egress != NULL && egress->type == V5_JSON_OBJ) {
-        (void)v5_json_serialize(egress, out);
+    lg_buf_put_json_string(out, path[0] != '\0' ? path : lg_json_get_str(doc, "path", ""));
+    egress = lg_json_obj_get(doc, "egress");
+    lg_buf_puts(out, ",\"egress\":");
+    if (egress != NULL && egress->type == LG_JSON_OBJ) {
+        (void)lg_json_serialize(egress, out);
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, "}");
-    v5_json_free(doc);
+    lg_buf_puts(out, "}");
+    lg_json_free(doc);
 }
 
-static int wan_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz)
+static int wan_view(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz)
 {
     static char text[CTL_DOC_MAX];
     size_t len = 0;
@@ -2488,19 +2488,19 @@ static int wan_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errs
         snprintf(mode, sizeof(mode), "cellular_preferred");
         weight = 50;
     }
-    v5_buf_puts(out, "{\"data\":{\"mode\":");
-    v5_buf_put_json_string(out, mode);
-    v5_buf_puts(out, ",\"weight\":");
-    v5_buf_put_json_int(out, weight);
-    v5_buf_puts(out, "},\"defaults\":");
-    v5_buf_puts(out, k_wan_default);
-    v5_buf_puts(out, ",\"live\":");
+    lg_buf_puts(out, "{\"data\":{\"mode\":");
+    lg_buf_put_json_string(out, mode);
+    lg_buf_puts(out, ",\"weight\":");
+    lg_buf_put_json_int(out, weight);
+    lg_buf_puts(out, "},\"defaults\":");
+    lg_buf_puts(out, k_wan_default);
+    lg_buf_puts(out, ",\"live\":");
     wan_live(d, out);
-    v5_buf_puts(out, "}");
+    lg_buf_puts(out, "}");
     return 0;
 }
 
-static int wan_apply(struct v5webd *d, const char *path, struct v5_buf *verify, char *err,
+static int wan_apply(struct v5webd *d, const char *path, struct lg_buf *verify, char *err,
                      size_t errsz)
 {
     char out[2048];
@@ -2524,7 +2524,7 @@ static int wan_apply(struct v5webd *d, const char *path, struct v5_buf *verify, 
     /* The applier answers with one JSON object: the mode it proved, the weight
      * and whether the wired default is in place. */
     if (out[0] == '{') {
-        v5_buf_puts(verify, out);
+        lg_buf_puts(verify, out);
     }
     return 0;
 }
@@ -2556,18 +2556,18 @@ static int usb_doc_parse(const char *text, int *lan_bridge)
     return 0;
 }
 
-static int usb_build(struct v5webd *d, const struct v5_json *data, struct ctl_out *o, char *err,
+static int usb_build(struct v5webd *d, const struct lg_json *data, struct ctl_out *o, char *err,
                      size_t errsz)
 {
-    const struct v5_json *v;
+    const struct lg_json *v;
 
     (void)d;
-    if (data == NULL || data->type != V5_JSON_OBJ) {
+    if (data == NULL || data->type != LG_JSON_OBJ) {
         snprintf(err, errsz, "usb: data must be an object");
         return -1;
     }
-    v = v5_json_obj_get(data, "lan_bridge");
-    if (v == NULL || v->type != V5_JSON_BOOL) {
+    v = lg_json_obj_get(data, "lan_bridge");
+    if (v == NULL || v->type != LG_JSON_BOOL) {
         snprintf(err, errsz, "usb: lan_bridge must be a boolean");
         return -1;
     }
@@ -2576,7 +2576,7 @@ static int usb_build(struct v5webd *d, const struct v5_json *data, struct ctl_ou
     return 0;
 }
 
-static int usb_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz)
+static int usb_view(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz)
 {
     static char text[CTL_DOC_MAX];
     size_t len = 0;
@@ -2591,17 +2591,17 @@ static int usb_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errs
     }
     present = access("/sys/class/net/usb0", F_OK) == 0;
     bridged = access("/sys/class/net/br-lan/brif/usb0", F_OK) == 0;
-    v5_buf_puts(out, "{\"data\":{\"lan_bridge\":");
-    v5_buf_puts(out, lan_bridge ? "true" : "false");
-    v5_buf_puts(out, "},\"defaults\":{\"lan_bridge\":true},\"live\":{\"present\":");
-    v5_buf_puts(out, present ? "true" : "false");
-    v5_buf_puts(out, ",\"bridged\":");
-    v5_buf_puts(out, bridged ? "true" : "false");
-    v5_buf_puts(out, "}}");
+    lg_buf_puts(out, "{\"data\":{\"lan_bridge\":");
+    lg_buf_puts(out, lan_bridge ? "true" : "false");
+    lg_buf_puts(out, "},\"defaults\":{\"lan_bridge\":true},\"live\":{\"present\":");
+    lg_buf_puts(out, present ? "true" : "false");
+    lg_buf_puts(out, ",\"bridged\":");
+    lg_buf_puts(out, bridged ? "true" : "false");
+    lg_buf_puts(out, "}}");
     return 0;
 }
 
-static int usb_apply(struct v5webd *d, const char *path, struct v5_buf *verify, char *err,
+static int usb_apply(struct v5webd *d, const char *path, struct lg_buf *verify, char *err,
                      size_t errsz)
 {
     char out[2048];
@@ -2619,7 +2619,7 @@ static int usb_apply(struct v5webd *d, const char *path, struct v5_buf *verify, 
         return -1;
     }
     if (out[0] == '{') {
-        v5_buf_puts(verify, out);
+        lg_buf_puts(verify, out);
     }
     return 0;
 }
@@ -2646,52 +2646,52 @@ static int usb_apply(struct v5webd *d, const char *path, struct v5_buf *verify, 
 #define UPLINK_DOC_MAX 16384             /* the document, as its owner bounds it */
 #define UPLINK_TIMEOUT_MS 10000
 
-static int json_same(const struct v5_json *a, const struct v5_json *b)
+static int json_same(const struct lg_json *a, const struct lg_json *b)
 {
-    struct v5_buf x, y;
+    struct lg_buf x, y;
     int same = 0;
 
     if (a == NULL || b == NULL) {
         return a == b;
     }
-    v5_buf_init(&x);
-    v5_buf_init(&y);
-    if (v5_json_serialize(a, &x) == 0 && v5_json_serialize(b, &y) == 0 && x.len == y.len &&
+    lg_buf_init(&x);
+    lg_buf_init(&y);
+    if (lg_json_serialize(a, &x) == 0 && lg_json_serialize(b, &y) == 0 && x.len == y.len &&
         memcmp(x.data, y.data, x.len) == 0) {
         same = 1;
     }
-    v5_buf_free(&x);
-    v5_buf_free(&y);
+    lg_buf_free(&x);
+    lg_buf_free(&y);
     return same;
 }
 
-static const struct v5_json *uplink_link_of(const struct v5_json *doc)
+static const struct lg_json *uplink_link_of(const struct lg_json *doc)
 {
-    const struct v5_json *links = doc != NULL ? v5_json_obj_get(doc, "links") : NULL;
+    const struct lg_json *links = doc != NULL ? lg_json_obj_get(doc, "links") : NULL;
 
-    return links != NULL && links->type == V5_JSON_OBJ
-               ? v5_json_obj_get(links, UPLINK_LINK_NAME)
+    return links != NULL && links->type == LG_JSON_OBJ
+               ? lg_json_obj_get(links, UPLINK_LINK_NAME)
                : NULL;
 }
 
 /* The halves that moved between two documents: the address, the login, or
  * both - a link that came, went or was switched moves both, because the
  * address path and the restart each read the switch. */
-static void uplink_changed(const struct v5_json *before, const struct v5_json *after,
-                           struct v5_buf *out)
+static void uplink_changed(const struct lg_json *before, const struct lg_json *after,
+                           struct lg_buf *out)
 {
     static const char *const halves[] = { "address", "login" };
-    const struct v5_json *b = uplink_link_of(before), *a = uplink_link_of(after);
+    const struct lg_json *b = uplink_link_of(before), *a = uplink_link_of(after);
     size_t n = 0;
 
     if (b == NULL || a == NULL ||
-        !json_same(v5_json_obj_get(b, "enable"), v5_json_obj_get(a, "enable"))) {
-        v5_buf_puts(out, "\"address\",\"login\"");
+        !json_same(lg_json_obj_get(b, "enable"), lg_json_obj_get(a, "enable"))) {
+        lg_buf_puts(out, "\"address\",\"login\"");
         return;
     }
     for (size_t i = 0; i < 2; i++) {
-        if (!json_same(v5_json_obj_get(b, halves[i]), v5_json_obj_get(a, halves[i]))) {
-            v5_buf_putf(out, "%s\"%s\"", n++ > 0 ? "," : "", halves[i]);
+        if (!json_same(lg_json_obj_get(b, halves[i]), lg_json_obj_get(a, halves[i]))) {
+            lg_buf_putf(out, "%s\"%s\"", n++ > 0 ? "," : "", halves[i]);
         }
     }
 }
@@ -2707,21 +2707,21 @@ static struct {
 
 /* The directory's shape: every name, and for a package the time, size and
  * inode of its manifest - so a package installed, removed or replaced is seen. */
-static void plugins_fingerprint(struct v5webd *d, struct v5_buf *fp)
+static void plugins_fingerprint(struct v5webd *d, struct lg_buf *fp)
 {
     DIR *dir = d->up.uplink_dir != NULL ? opendir(d->up.uplink_dir) : NULL;
     struct dirent *ent;
 
-    v5_buf_puts(fp, "none");
+    lg_buf_puts(fp, "none");
     while (dir != NULL && (ent = readdir(dir)) != NULL) {
         char path[512];
         struct stat st;
 
-        v5_buf_putf(fp, "|%s", ent->d_name);
+        lg_buf_putf(fp, "|%s", ent->d_name);
         if (snprintf(path, sizeof(path), "%s/%s/plugin.json", d->up.uplink_dir, ent->d_name) <
                 (int)sizeof(path) &&
             stat(path, &st) == 0) {
-            v5_buf_putf(fp, ":%lld:%lld:%llu", (long long)st.st_mtim.tv_sec, (long long)st.st_size,
+            lg_buf_putf(fp, ":%lld:%lld:%llu", (long long)st.st_mtim.tv_sec, (long long)st.st_size,
                         (unsigned long long)st.st_ino);
         }
     }
@@ -2735,15 +2735,15 @@ static void plugins_fingerprint(struct v5webd *d, struct v5_buf *fp)
 static const char *uplink_plugins_text(struct v5webd *d, char *err, size_t errsz)
 {
     static char out[UPLINK_LISTING_MAX + 1];
-    struct v5_buf fp;
+    struct lg_buf fp;
     char jerr[96];
     char *argv[5];
-    struct v5_json *probe;
+    struct lg_json *probe;
     int rc;
 
-    v5_buf_init(&fp);
+    lg_buf_init(&fp);
     plugins_fingerprint(d, &fp);
-    if (!g_plugins.have || fp.failed || strcmp(v5_buf_cstr(&fp), g_plugins.fingerprint) != 0) {
+    if (!g_plugins.have || fp.failed || strcmp(lg_buf_cstr(&fp), g_plugins.fingerprint) != 0) {
         argv[0] = d->uplink_tool;
         argv[1] = (char *)"plugins";
         argv[2] = (char *)"--plugins-dir";
@@ -2751,10 +2751,10 @@ static const char *uplink_plugins_text(struct v5webd *d, char *err, size_t errsz
         argv[4] = NULL;
         rc = run_tool(d->uplink_tool, argv, out, sizeof(out), 3000);
         g_plugins.have = 0;
-        probe = rc == 0 && out[0] == '{' ? v5_json_parse(out, jerr, sizeof(jerr)) : NULL;
+        probe = rc == 0 && out[0] == '{' ? lg_json_parse(out, jerr, sizeof(jerr)) : NULL;
         if (probe != NULL) {
-            v5_json_free(probe);
-            snprintf(g_plugins.fingerprint, sizeof(g_plugins.fingerprint), "%s", v5_buf_cstr(&fp));
+            lg_json_free(probe);
+            snprintf(g_plugins.fingerprint, sizeof(g_plugins.fingerprint), "%s", lg_buf_cstr(&fp));
             snprintf(g_plugins.text, sizeof(g_plugins.text), "%s", out);
             g_plugins.have = 1;
         } else {
@@ -2765,7 +2765,7 @@ static const char *uplink_plugins_text(struct v5webd *d, char *err, size_t errsz
                              : "the listing is not whole");
         }
     }
-    v5_buf_free(&fp);
+    lg_buf_free(&fp);
     return g_plugins.have ? g_plugins.text : NULL;
 }
 
@@ -2773,37 +2773,37 @@ static const char *uplink_plugins_text(struct v5webd *d, char *err, size_t errsz
  * listing; NULL when it is not installed, or not valid. This plane reads a
  * manifest for one thing only - which keys are passwords - and never judges
  * one. */
-static const struct v5_json *plugin_fields_of(const struct v5_json *listing, const char *plugin)
+static const struct lg_json *plugin_fields_of(const struct lg_json *listing, const char *plugin)
 {
-    const struct v5_json *list = v5_json_obj_get(listing, "plugins");
+    const struct lg_json *list = lg_json_obj_get(listing, "plugins");
 
-    if (list == NULL || list->type != V5_JSON_ARR) {
+    if (list == NULL || list->type != LG_JSON_ARR) {
         return NULL;
     }
     for (size_t i = 0; i < list->count; i++) {
-        const struct v5_json *p = v5_json_at(list, i);
-        const struct v5_json *fields;
+        const struct lg_json *p = lg_json_at(list, i);
+        const struct lg_json *fields;
 
-        if (p->type != V5_JSON_OBJ || strcmp(v5_json_get_str(p, "id", ""), plugin) != 0 ||
-            !v5_json_get_bool(p, "ok", 0)) {
+        if (p->type != LG_JSON_OBJ || strcmp(lg_json_get_str(p, "id", ""), plugin) != 0 ||
+            !lg_json_get_bool(p, "ok", 0)) {
             continue;
         }
-        fields = v5_json_obj_get(p, "fields");
-        return fields != NULL && fields->type == V5_JSON_ARR ? fields : NULL;
+        fields = lg_json_obj_get(p, "fields");
+        return fields != NULL && fields->type == LG_JSON_ARR ? fields : NULL;
     }
     return NULL;
 }
 
-static int plugin_key_is_password(const struct v5_json *fields, const char *key)
+static int plugin_key_is_password(const struct lg_json *fields, const char *key)
 {
     if (fields == NULL) {
         return 0;
     }
     for (size_t i = 0; i < fields->count; i++) {
-        const struct v5_json *f = v5_json_at(fields, i);
+        const struct lg_json *f = lg_json_at(fields, i);
 
-        if (f->type == V5_JSON_OBJ && strcmp(v5_json_get_str(f, "key", ""), key) == 0 &&
-            strcmp(v5_json_get_str(f, "type", ""), "password") == 0) {
+        if (f->type == LG_JSON_OBJ && strcmp(lg_json_get_str(f, "key", ""), key) == 0 &&
+            strcmp(lg_json_get_str(f, "type", ""), "password") == 0) {
             return 1;
         }
     }
@@ -2820,23 +2820,23 @@ static const char *uplink_secrets_root(struct v5webd *d)
  * file under the secrets root, which the owner's checker judges and a run
  * reads (ADR-0054). Which keys are passwords is the installed package's own
  * word, from the owner's listing. */
-static int uplink_build(struct v5webd *d, const struct v5_json *data, struct ctl_out *o,
+static int uplink_build(struct v5webd *d, const struct lg_json *data, struct ctl_out *o,
                         char *err, size_t errsz)
 {
-    struct v5_buf text;
-    struct v5_json *listing = NULL, *links = NULL;
-    const struct v5_json *src, *fields;
+    struct lg_buf text;
+    struct lg_json *listing = NULL, *links = NULL;
+    const struct lg_json *src, *fields;
     const char *ltext, *plugin;
     char lerr[160], jerr[96];
     int rc = -1;
 
-    v5_buf_init(&text);
-    if (data == NULL || data->type != V5_JSON_OBJ) {
+    lg_buf_init(&text);
+    if (data == NULL || data->type != LG_JSON_OBJ) {
         snprintf(err, errsz, "uplink: data must be an object");
         goto out;
     }
-    src = v5_json_obj_get(data, "links");
-    if (src == NULL || src->type != V5_JSON_OBJ) {
+    src = lg_json_obj_get(data, "links");
+    if (src == NULL || src->type != LG_JSON_OBJ) {
         snprintf(err, errsz, "uplink: data must carry links, an object");
         goto out;
     }
@@ -2845,42 +2845,42 @@ static int uplink_build(struct v5webd *d, const struct v5_json *data, struct ctl
         snprintf(err, errsz, "uplink: %s", lerr);
         goto out;
     }
-    listing = v5_json_parse(ltext, jerr, sizeof(jerr));
+    listing = lg_json_parse(ltext, jerr, sizeof(jerr));
     if (listing == NULL) {
         snprintf(err, errsz, "uplink: the owner's listing of its packages is not JSON");
         goto out;
     }
     /* A copy of the links, which this plane may cut the passwords out of. */
-    if (v5_json_serialize(src, &text) != 0 ||
-        (links = v5_json_parse(v5_buf_cstr(&text), jerr, sizeof(jerr))) == NULL) {
+    if (lg_json_serialize(src, &text) != 0 ||
+        (links = lg_json_parse(lg_buf_cstr(&text), jerr, sizeof(jerr))) == NULL) {
         snprintf(err, errsz, "uplink: data does not hold a document");
         goto out;
     }
     for (size_t i = 0; i < links->count; i++) {
-        struct v5_json *link = links->values[i], *login, *settings;
+        struct lg_json *link = links->values[i], *login, *settings;
 
-        if (link->type != V5_JSON_OBJ) {
+        if (link->type != LG_JSON_OBJ) {
             continue;
         }
-        login = (struct v5_json *)v5_json_obj_get(link, "login");
-        if (login == NULL || login->type != V5_JSON_OBJ ||
-            strcmp(v5_json_get_str(login, "mode", ""), "plugin") != 0) {
+        login = (struct lg_json *)lg_json_obj_get(link, "login");
+        if (login == NULL || login->type != LG_JSON_OBJ ||
+            strcmp(lg_json_get_str(login, "mode", ""), "plugin") != 0) {
             continue;
         }
-        plugin = v5_json_get_str(login, "plugin", "");
+        plugin = lg_json_get_str(login, "plugin", "");
         fields = plugin_fields_of(listing, plugin);
-        settings = (struct v5_json *)v5_json_obj_get(login, "settings");
+        settings = (struct lg_json *)lg_json_obj_get(login, "settings");
         for (size_t k = 0;
-             settings != NULL && settings->type == V5_JSON_OBJ && k < settings->count;) {
+             settings != NULL && settings->type == LG_JSON_OBJ && k < settings->count;) {
             const char *key = settings->keys[k];
-            const struct v5_json *v = settings->values[k];
+            const struct lg_json *v = settings->values[k];
             size_t n = ctl_secrets_present(o);
 
             if (key == NULL || !plugin_key_is_password(fields, key)) {
                 k++;
                 continue;
             }
-            if (v->type != V5_JSON_STR || v->str == NULL) {
+            if (v->type != LG_JSON_STR || v->str == NULL) {
                 snprintf(err, errsz, "uplink: the password for \"%s\" must be a string", key);
                 goto out;
             }
@@ -2900,16 +2900,16 @@ static int uplink_build(struct v5webd *d, const struct v5_json *data, struct ctl
             o->secrets[n].present = 1;
             /* Out of the document for good: the owner judges it on the
              * checker's stdin, and a run reads it from its file. */
-            v5_json_obj_del(settings, key);
+            lg_json_obj_del(settings, key);
         }
     }
-    v5_buf_free(&text);
-    v5_buf_init(&text);
-    v5_buf_puts(&text, "{\"schema\":\"v5.uplink.doc.v1\",\"links\":");
-    if (v5_json_serialize(links, &text) != 0) {
-        v5_buf_puts(&text, "null");
+    lg_buf_free(&text);
+    lg_buf_init(&text);
+    lg_buf_puts(&text, "{\"schema\":\"v5.uplink.doc.v1\",\"links\":");
+    if (lg_json_serialize(links, &text) != 0) {
+        lg_buf_puts(&text, "null");
     }
-    v5_buf_puts(&text, "}");
+    lg_buf_puts(&text, "}");
     if (text.failed || text.len + 1 > sizeof(o->doc)) {
         snprintf(err, errsz, "uplink: the document did not fit");
         goto out;
@@ -2919,9 +2919,9 @@ static int uplink_build(struct v5webd *d, const struct v5_json *data, struct ctl
     o->doclen = text.len;
     rc = 0;
 out:
-    v5_buf_free(&text);
-    v5_json_free(links);
-    v5_json_free(listing);
+    lg_buf_free(&text);
+    lg_json_free(links);
+    lg_json_free(listing);
     return rc;
 }
 
@@ -2933,7 +2933,7 @@ static int uplink_check(struct v5webd *d, const char *path, char *err, size_t er
 {
     static char out[2048];
     char *argv[10];
-    struct v5_buf in;
+    struct lg_buf in;
     int rc;
 
     if (d->uplink_tool[0] == '\0') {
@@ -2949,11 +2949,11 @@ static int uplink_check(struct v5webd *d, const char *path, char *err, size_t er
     argv[7] = (char *)d->up.uplink_secrets;
     argv[8] = (char *)"--secrets-stdin";
     argv[9] = NULL;
-    v5_buf_init(&in);
+    lg_buf_init(&in);
     ctl_secrets_json(&g_ctl, &in);
-    rc = run_tool_feed(d->uplink_tool, argv, v5_buf_cstr(&in), in.len, out, sizeof(out),
+    rc = run_tool_feed(d->uplink_tool, argv, lg_buf_cstr(&in), in.len, out, sizeof(out),
                        UPLINK_TIMEOUT_MS);
-    v5_buf_free(&in);
+    lg_buf_free(&in);
     if (rc != 0) {
         snprintf(err, errsz, "%s", out[0] != '\0' ? out : "the link document was refused");
         return -1;
@@ -2964,13 +2964,13 @@ static int uplink_check(struct v5webd *d, const char *path, char *err, size_t er
 /* The staged document as its owner writes it - every default said, one order -
  * or the rule it breaks. What is installed is this form, so two documents that
  * say the same network are the same bytes, and "unchanged" is a comparison. */
-static int uplink_canonical(struct v5webd *d, const char *stage, struct v5_buf *out, char *err,
+static int uplink_canonical(struct v5webd *d, const char *stage, struct lg_buf *out, char *err,
                             size_t errsz)
 {
     static char text[UPLINK_DOC_MAX];
     char jerr[96];
     char *argv[5];
-    struct v5_json *doc;
+    struct lg_json *doc;
     int ok, rc;
 
     argv[0] = d->uplink_tool;
@@ -2979,16 +2979,16 @@ static int uplink_canonical(struct v5webd *d, const char *stage, struct v5_buf *
     argv[3] = (char *)stage;
     argv[4] = NULL;
     rc = run_tool(d->uplink_tool, argv, text, sizeof(text), UPLINK_TIMEOUT_MS);
-    doc = rc == 0 && text[0] == '{' ? v5_json_parse(text, jerr, sizeof(jerr)) : NULL;
+    doc = rc == 0 && text[0] == '{' ? lg_json_parse(text, jerr, sizeof(jerr)) : NULL;
     ok = doc != NULL && uplink_link_of(doc) != NULL;
-    v5_json_free(doc);
+    lg_json_free(doc);
     if (!ok) {
         snprintf(err, errsz, "%s",
                  rc != 0 ? (text[0] != '\0' ? text : "the owner refused the document")
                          : "the owner did not write the document");
         return -1;
     }
-    v5_buf_puts(out, text);
+    lg_buf_puts(out, text);
     return 0;
 }
 
@@ -3003,13 +3003,13 @@ static const char *uplink_log(struct v5webd *d)
 
 /* The image default as the owner writes it: enabled, unaddressed, no login. It
  * is read once - an image does not change its mind while it runs. */
-static int uplink_default_doc(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz)
+static int uplink_default_doc(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz)
 {
     static char text[1024];
     static int have, asked;
     char jerr[96];
     char *argv[3];
-    struct v5_json *doc;
+    struct lg_json *doc;
     int ok = 0;
 
     if (!asked) {
@@ -3018,9 +3018,9 @@ static int uplink_default_doc(struct v5webd *d, struct v5_buf *out, char *err, s
         argv[1] = (char *)"default";
         argv[2] = NULL;
         if (run_tool(d->uplink_tool, argv, text, sizeof(text), 5000) == 0 && text[0] == '{') {
-            doc = v5_json_parse(text, jerr, sizeof(jerr));
+            doc = lg_json_parse(text, jerr, sizeof(jerr));
             ok = doc != NULL && uplink_link_of(doc) != NULL;
-            v5_json_free(doc);
+            lg_json_free(doc);
             have = ok;
         }
     }
@@ -3028,7 +3028,7 @@ static int uplink_default_doc(struct v5webd *d, struct v5_buf *out, char *err, s
         snprintf(err, errsz, "uplink: the owner did not name the image default");
         return -1;
     }
-    v5_buf_puts(out, text);
+    lg_buf_puts(out, text);
     return 0;
 }
 
@@ -3041,7 +3041,7 @@ static int uplink_baseline(struct v5webd *d, char *err, size_t errsz)
 {
     static char out[1024];
     char *argv[9];
-    struct v5_buf dflt;
+    struct lg_buf dflt;
     const char *doc = ctl_path(d, "uplink");
     int rc;
 
@@ -3063,15 +3063,15 @@ static int uplink_baseline(struct v5webd *d, char *err, size_t errsz)
     if (access(doc, R_OK) == 0) {
         return 0;
     }
-    v5_buf_init(&dflt);
+    lg_buf_init(&dflt);
     if (uplink_default_doc(d, &dflt, err, errsz) != 0 ||
-        ctl_put(doc, v5_buf_cstr(&dflt), dflt.len, 0600) != 0) {
+        ctl_put(doc, lg_buf_cstr(&dflt), dflt.len, 0600) != 0) {
         snprintf(err, errsz, "uplink: the image default could not be written as the baseline: %s",
                  strerror(errno));
-        v5_buf_free(&dflt);
+        lg_buf_free(&dflt);
         return -1;
     }
-    v5_buf_free(&dflt);
+    lg_buf_free(&dflt);
     return 0;
 }
 
@@ -3083,7 +3083,7 @@ static const char *uplink_device(struct v5webd *d, char *err, size_t errsz)
     static int have, asked;
     char *argv[7];
     char jerr[96];
-    struct v5_json *st;
+    struct lg_json *st;
 
     if (!asked) {
         asked = 1;
@@ -3095,15 +3095,15 @@ static const char *uplink_device(struct v5webd *d, char *err, size_t errsz)
         argv[5] = (char *)d->up.uplink_dir;
         argv[6] = NULL;
         if (run_tool(d->uplink_tool, argv, out, sizeof(out), 5000) == 0 && out[0] == '{') {
-            st = v5_json_parse(out, jerr, sizeof(jerr));
+            st = lg_json_parse(out, jerr, sizeof(jerr));
             if (st != NULL) {
-                const char *s = v5_json_get_str(st, "device", "");
+                const char *s = lg_json_get_str(st, "device", "");
 
                 if (s[0] != '\0') {
                     snprintf(device, sizeof(device), "%s", s);
                     have = 1;
                 }
-                v5_json_free(st);
+                lg_json_free(st);
             }
         }
     }
@@ -3114,31 +3114,31 @@ static const char *uplink_device(struct v5webd *d, char *err, size_t errsz)
 }
 
 /* v5netd's own state, read once per verify; NULL and the reason. */
-static struct v5_json *netd_state(struct v5webd *d, char *err, size_t errsz)
+static struct lg_json *netd_state(struct v5webd *d, char *err, size_t errsz)
 {
-    struct v5_buf body;
-    struct v5_json *doc = NULL;
+    struct lg_buf body;
+    struct lg_json *doc = NULL;
     char jerr[96];
 
     err[0] = '\0';
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     if (d->up.netd_socket == NULL || d->up.netd_socket[0] == '\0' ||
         up_unix_json(d->up.netd_socket, "DUMP", &body, jerr, sizeof(jerr)) != 0) {
         snprintf(err, errsz, "v5netd did not answer: %.100s", jerr);
-    } else if ((doc = v5_json_parse(v5_buf_cstr(&body), jerr, sizeof(jerr))) == NULL) {
+    } else if ((doc = lg_json_parse(lg_buf_cstr(&body), jerr, sizeof(jerr))) == NULL) {
         snprintf(err, errsz, "v5netd's answer is not JSON");
     }
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return doc;
 }
 
 /* The IPv4 addresses v5netd reports on one device: written to `out` as a JSON
  * array of "address/prefix", counted, and `found` says whether `find` (a
  * "address/prefix") is among them. */
-static int netd_addresses(struct v5_json *st, const char *device, const char *find, int *found,
-                          struct v5_buf *out)
+static int netd_addresses(struct lg_json *st, const char *device, const char *find, int *found,
+                          struct lg_buf *out)
 {
-    const struct v5_json *list = v5_json_obj_get(st, "addresses");
+    const struct lg_json *list = lg_json_obj_get(st, "addresses");
     char have[80];
     int n = 0;
 
@@ -3146,32 +3146,32 @@ static int netd_addresses(struct v5_json *st, const char *device, const char *fi
         *found = 0;
     }
     if (out != NULL) {
-        v5_buf_putc(out, '[');
+        lg_buf_putc(out, '[');
     }
-    for (size_t i = 0; list != NULL && list->type == V5_JSON_ARR && i < list->count; i++) {
-        const struct v5_json *a = v5_json_at(list, i);
+    for (size_t i = 0; list != NULL && list->type == LG_JSON_ARR && i < list->count; i++) {
+        const struct lg_json *a = lg_json_at(list, i);
         const char *addr;
 
-        if (a->type != V5_JSON_OBJ || strcmp(v5_json_get_str(a, "interface", ""), device) != 0) {
+        if (a->type != LG_JSON_OBJ || strcmp(lg_json_get_str(a, "interface", ""), device) != 0) {
             continue;
         }
-        addr = v5_json_get_str(a, "address", "");
+        addr = lg_json_get_str(a, "address", "");
         if (addr[0] == '\0' || strchr(addr, ':') != NULL) {
             continue;                /* the document's addresses are IPv4 */
         }
-        snprintf(have, sizeof(have), "%s/%lld", addr, v5_json_get_int(a, "prefix", 0));
+        snprintf(have, sizeof(have), "%s/%lld", addr, lg_json_get_int(a, "prefix", 0));
         if (n++ > 0 && out != NULL) {
-            v5_buf_putc(out, ',');
+            lg_buf_putc(out, ',');
         }
         if (out != NULL) {
-            v5_buf_put_json_string(out, have);
+            lg_buf_put_json_string(out, have);
         }
         if (found != NULL && find != NULL && strcmp(have, find) == 0) {
             *found = 1;
         }
     }
     if (out != NULL) {
-        v5_buf_putc(out, ']');
+        lg_buf_putc(out, ']');
     }
     return n;
 }
@@ -3227,7 +3227,7 @@ static int uplink_wait_state(struct v5webd *d, const struct uplink_state_mark *m
 {
     static char text[8192];
     unsigned long long deadline;
-    struct v5_json *sj;
+    struct lg_json *sj;
     size_t len;
     long long wait_ms = d->uplink_wait_ms;
 
@@ -3239,10 +3239,10 @@ static int uplink_wait_state(struct v5webd *d, const struct uplink_state_mark *m
         word[0] = '\0';
         if (uplink_state_moved(d->up.uplink_state, mark) &&
             ctl_slurp(d->up.uplink_state, text, sizeof(text), &len) == 0) {
-            sj = v5_json_parse(text, err, (int)errsz);
+            sj = lg_json_parse(text, err, (int)errsz);
             if (sj != NULL) {
-                snprintf(word, wordsz, "%s", v5_json_get_str(sj, "state", ""));
-                v5_json_free(sj);
+                snprintf(word, wordsz, "%s", lg_json_get_str(sj, "state", ""));
+                lg_json_free(sj);
             }
             err[0] = '\0';
             if (word[0] != '\0' && (want_login || strcmp(word, "absent") == 0)) {
@@ -3280,13 +3280,13 @@ static int uplink_wait_state(struct v5webd *d, const struct uplink_state_mark *m
  *  4. what the box says: v5netd's addresses on the link's device, and a
  *     state file the runner wrote since this apply began.
  * What the box reports is the proof; what this plane thinks is not. */
-static int uplink_apply(struct v5webd *d, const char *path, struct v5_buf *verify, char *err,
+static int uplink_apply(struct v5webd *d, const char *path, struct lg_buf *verify, char *err,
                         size_t errsz)
 {
     static char text[CTL_DOC_MAX], out[2048];
-    struct v5_json *doc = NULL, *before = NULL, *nst = NULL;
-    const struct v5_json *link, *address, *login, *blink, *baddress;
-    struct v5_buf addrs;
+    struct lg_json *doc = NULL, *before = NULL, *nst = NULL;
+    const struct lg_json *link, *address, *login, *blink, *baddress;
+    struct lg_buf addrs;
     char jerr[96], why[256], word[32] = "", want[80], bwant[80], prevpath[300];
     char *argv[11], *sargv[3];
     const char *mode, *device;
@@ -3349,35 +3349,35 @@ static int uplink_apply(struct v5webd *d, const char *path, struct v5_buf *verif
         }
     }
     /* 4. the proof. */
-    v5_buf_init(&addrs);
+    lg_buf_init(&addrs);
     if (ctl_slurp(path, text, sizeof(text), &len) != 0 ||
-        (doc = v5_json_parse(text, jerr, sizeof(jerr))) == NULL ||
+        (doc = lg_json_parse(text, jerr, sizeof(jerr))) == NULL ||
         (link = uplink_link_of(doc)) == NULL) {
         snprintf(err, errsz, "uplink: the document in force is not one to read");
         goto out;
     }
-    int enabled = v5_json_get_bool(link, "enable", 1);
+    int enabled = lg_json_get_bool(link, "enable", 1);
     const char *eff_mode;
 
-    address = v5_json_obj_get(link, "address");
-    login = v5_json_obj_get(link, "login");
-    mode = v5_json_get_str(address, "mode", "none");
+    address = lg_json_obj_get(link, "address");
+    login = lg_json_obj_get(link, "login");
+    mode = lg_json_get_str(address, "mode", "none");
     eff_mode = enabled ? mode : "none";
-    want_login = enabled && strcmp(v5_json_get_str(login, "mode", "none"), "none") != 0;
-    v5_buf_puts(verify, "{\"mode\":");
-    v5_buf_put_json_string(verify, eff_mode);
+    want_login = enabled && strcmp(lg_json_get_str(login, "mode", "none"), "none") != 0;
+    lg_buf_puts(verify, "{\"mode\":");
+    lg_buf_put_json_string(verify, eff_mode);
     if (moved_address) {
         /* What the previous document addressed, when it was a static one: it
          * must be gone when the document no longer says it. */
         snprintf(prevpath, sizeof(prevpath), "%s.prev", path);
         if (ctl_slurp(prevpath, text, sizeof(text), &len) == 0) {
-            before = v5_json_parse(text, jerr, sizeof(jerr));
+            before = lg_json_parse(text, jerr, sizeof(jerr));
         }
         blink = uplink_link_of(before);
-        baddress = blink != NULL ? v5_json_obj_get(blink, "address") : NULL;
-        had_static = baddress != NULL && strcmp(v5_json_get_str(baddress, "mode", ""), "static") == 0;
-        snprintf(bwant, sizeof(bwant), "%s/%lld", v5_json_get_str(baddress, "address", ""),
-                 v5_json_get_int(baddress, "prefix", 0));
+        baddress = blink != NULL ? lg_json_obj_get(blink, "address") : NULL;
+        had_static = baddress != NULL && strcmp(lg_json_get_str(baddress, "mode", ""), "static") == 0;
+        snprintf(bwant, sizeof(bwant), "%s/%lld", lg_json_get_str(baddress, "address", ""),
+                 lg_json_get_int(baddress, "prefix", 0));
         device = uplink_device(d, why, sizeof(why));
         nst = device != NULL ? netd_state(d, why, sizeof(why)) : NULL;
         if (nst == NULL) {
@@ -3385,12 +3385,12 @@ static int uplink_apply(struct v5webd *d, const char *path, struct v5_buf *verif
             goto out;
         }
         if (strcmp(eff_mode, "static") == 0) {
-            snprintf(want, sizeof(want), "%s/%lld", v5_json_get_str(address, "address", ""),
-                     v5_json_get_int(address, "prefix", 0));
+            snprintf(want, sizeof(want), "%s/%lld", lg_json_get_str(address, "address", ""),
+                     lg_json_get_int(address, "prefix", 0));
             n = netd_addresses(nst, device, want, &found, &addrs);
             if (!found) {
                 snprintf(err, errsz, "uplink: %s is not on %s (v5netd reports %s)", want, device,
-                         n > 0 ? v5_buf_cstr(&addrs) : "nothing");
+                         n > 0 ? lg_buf_cstr(&addrs) : "nothing");
                 goto out;
             }
         } else {
@@ -3401,33 +3401,33 @@ static int uplink_apply(struct v5webd *d, const char *path, struct v5_buf *verif
             }
             if (strcmp(eff_mode, "none") == 0 && n > 0) {
                 snprintf(err, errsz, "uplink: %s should be unaddressed, but v5netd reports %s",
-                         device, v5_buf_cstr(&addrs));
+                         device, lg_buf_cstr(&addrs));
                 goto out;
             }
         }
-        v5_buf_puts(verify, ",\"addresses\":");
-        v5_buf_puts(verify, v5_buf_cstr(&addrs));
+        lg_buf_puts(verify, ",\"addresses\":");
+        lg_buf_puts(verify, lg_buf_cstr(&addrs));
         if (strcmp(eff_mode, "dhcp") == 0) {
             /* The lease is not judged: with no cable or no server the change
              * is applied, and the answer says there is none. */
-            v5_buf_puts(verify, ",\"lease\":");
-            v5_buf_puts(verify, n > 0 ? "true" : "false");
+            lg_buf_puts(verify, ",\"lease\":");
+            lg_buf_puts(verify, n > 0 ? "true" : "false");
         }
     }
     if (moved_login) {
         if (uplink_wait_state(d, &mark, want_login, word, sizeof(word), err, errsz) != 0) {
             goto out;
         }
-        v5_buf_puts(verify, ",\"state\":");
-        v5_buf_put_json_string(verify, word);
+        lg_buf_puts(verify, ",\"state\":");
+        lg_buf_put_json_string(verify, word);
     }
-    v5_buf_puts(verify, "}");
+    lg_buf_puts(verify, "}");
     rc = 0;
 out:
-    v5_buf_free(&addrs);
-    v5_json_free(doc);
-    v5_json_free(before);
-    v5_json_free(nst);
+    lg_buf_free(&addrs);
+    lg_json_free(doc);
+    lg_json_free(before);
+    lg_json_free(nst);
     return rc;
 }
 
@@ -3435,49 +3435,49 @@ out:
  * the reason the state file names, whether a plan is in place (the login
  * owns the uplink while its plan stands), and the certificate's word - a run
  * that took one unverified says so here. */
-static void uplink_live(struct v5webd *d, struct v5_buf *out)
+static void uplink_live(struct v5webd *d, struct lg_buf *out)
 {
     static char text[8192];
-    struct v5_json *st = NULL;
+    struct lg_json *st = NULL;
     char jerr[96];
     struct stat stt;
     size_t len = 0;
     int have = 0;
 
     if (d->up.uplink_state != NULL && ctl_slurp(d->up.uplink_state, text, sizeof(text), &len) == 0) {
-        st = v5_json_parse(text, jerr, sizeof(jerr));
+        st = lg_json_parse(text, jerr, sizeof(jerr));
         have = st != NULL;
     }
-    v5_buf_puts(out, "{\"state\":");
+    lg_buf_puts(out, "{\"state\":");
     if (have) {
-        v5_buf_put_json_string(out, v5_json_get_str(st, "state", ""));
+        lg_buf_put_json_string(out, lg_json_get_str(st, "state", ""));
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, ",\"state_age_ms\":");
-    v5_buf_put_json_int(out, d->up.uplink_state != NULL && stat(d->up.uplink_state, &stt) == 0
-                                 ? (long long)(v5_now_ms() - (long long)stt.st_mtime * 1000LL)
+    lg_buf_puts(out, ",\"state_age_ms\":");
+    lg_buf_put_json_int(out, d->up.uplink_state != NULL && stat(d->up.uplink_state, &stt) == 0
+                                 ? (long long)(lg_now_ms() - (long long)stt.st_mtime * 1000LL)
                                  : -1);
-    v5_buf_puts(out, ",\"reason\":");
-    if (have && v5_json_get_str(st, "reason", "")[0] != '\0') {
-        v5_buf_put_json_string(out, v5_json_get_str(st, "reason", ""));
+    lg_buf_puts(out, ",\"reason\":");
+    if (have && lg_json_get_str(st, "reason", "")[0] != '\0') {
+        lg_buf_put_json_string(out, lg_json_get_str(st, "reason", ""));
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, ",\"plan\":");
+    lg_buf_puts(out, ",\"plan\":");
     if (d->up.uplink_plan == NULL) {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     } else {
-        v5_buf_puts(out, access(d->up.uplink_plan, F_OK) == 0 ? "true" : "false");
+        lg_buf_puts(out, access(d->up.uplink_plan, F_OK) == 0 ? "true" : "false");
     }
-    v5_buf_puts(out, ",\"tls\":");
-    if (have && v5_json_get_str(st, "tls", "")[0] != '\0') {
-        v5_buf_put_json_string(out, v5_json_get_str(st, "tls", ""));
+    lg_buf_puts(out, ",\"tls\":");
+    if (have && lg_json_get_str(st, "tls", "")[0] != '\0') {
+        lg_buf_put_json_string(out, lg_json_get_str(st, "tls", ""));
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_json_free(st);
-    v5_buf_puts(out, "}");
+    lg_json_free(st);
+    lg_buf_puts(out, "}");
 }
 
 /* The view: the document's links (the image default's while there is no
@@ -3485,12 +3485,12 @@ static void uplink_live(struct v5webd *d, struct v5_buf *out)
  * the owner's listing of its packages, which passwords are set - a file is
  * there or it is not, never a value - and, while the engine counts a window,
  * the trial. There is no trial member when none is open. */
-static int uplink_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz)
+static int uplink_view(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz)
 {
     static char text[CTL_DOC_MAX], rec[CTL_TRIAL_RECORD_MAX];
-    struct v5_buf dflt;
-    struct v5_json *doc = NULL, *dfltdoc = NULL, *listing = NULL, *record = NULL, *prevdoc = NULL;
-    const struct v5_json *links, *flist, *fields, *address, *paddress, *changed;
+    struct lg_buf dflt;
+    struct lg_json *doc = NULL, *dfltdoc = NULL, *listing = NULL, *record = NULL, *prevdoc = NULL;
+    const struct lg_json *links, *flist, *fields, *address, *paddress, *changed;
     struct ctl_trial *t;
     char jerr[96], lerr[160], path[512];
     const char *docpath = ctl_path(d, "uplink"), *ptext, *plugin;
@@ -3500,84 +3500,84 @@ static int uplink_view(struct v5webd *d, struct v5_buf *out, char *err, size_t e
 
     (void)err;
     (void)errsz;
-    v5_buf_init(&dflt);
+    lg_buf_init(&dflt);
     if (docpath != NULL && ctl_slurp(docpath, text, sizeof(text), &len) == 0) {
-        doc = v5_json_parse(text, jerr, sizeof(jerr));
+        doc = lg_json_parse(text, jerr, sizeof(jerr));
     }
     if (uplink_default_doc(d, &dflt, lerr, sizeof(lerr)) == 0) {
-        dfltdoc = v5_json_parse(v5_buf_cstr(&dflt), jerr, sizeof(jerr));
+        dfltdoc = lg_json_parse(lg_buf_cstr(&dflt), jerr, sizeof(jerr));
     }
-    links = doc != NULL ? v5_json_obj_get(doc, "links") : NULL;
+    links = doc != NULL ? lg_json_obj_get(doc, "links") : NULL;
     if (links == NULL && dfltdoc != NULL) {
-        links = v5_json_obj_get(dfltdoc, "links");
+        links = lg_json_obj_get(dfltdoc, "links");
     }
-    v5_buf_puts(out, "{\"data\":{\"links\":");
+    lg_buf_puts(out, "{\"data\":{\"links\":");
     if (links != NULL) {
-        v5_json_serialize(links, out);
+        lg_json_serialize(links, out);
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, "},\"defaults\":{\"links\":");
-    if (dfltdoc != NULL && v5_json_obj_get(dfltdoc, "links") != NULL) {
-        v5_json_serialize(v5_json_obj_get(dfltdoc, "links"), out);
+    lg_buf_puts(out, "},\"defaults\":{\"links\":");
+    if (dfltdoc != NULL && lg_json_obj_get(dfltdoc, "links") != NULL) {
+        lg_json_serialize(lg_json_obj_get(dfltdoc, "links"), out);
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, "},\"live\":");
+    lg_buf_puts(out, "},\"live\":");
     uplink_live(d, out);
     /* The packages as the owner lists them: ids, names, versions, verdicts
      * and the fields a valid one declares - and nothing else. */
     ptext = uplink_plugins_text(d, lerr, sizeof(lerr));
-    v5_buf_puts(out, ",\"plugins\":");
-    v5_buf_puts(out, ptext != NULL ? ptext : "null");
-    v5_buf_puts(out, ",\"secrets\":{");
+    lg_buf_puts(out, ",\"plugins\":");
+    lg_buf_puts(out, ptext != NULL ? ptext : "null");
+    lg_buf_puts(out, ",\"secrets\":{");
     if (ptext != NULL && d->up.uplink_secrets != NULL &&
-        (listing = v5_json_parse(ptext, jerr, sizeof(jerr))) != NULL &&
-        (flist = v5_json_obj_get(listing, "plugins")) != NULL && flist->type == V5_JSON_ARR) {
+        (listing = lg_json_parse(ptext, jerr, sizeof(jerr))) != NULL &&
+        (flist = lg_json_obj_get(listing, "plugins")) != NULL && flist->type == LG_JSON_ARR) {
         n = 0;
         for (size_t i = 0; i < flist->count; i++) {
-            const struct v5_json *p = v5_json_at(flist, i);
+            const struct lg_json *p = lg_json_at(flist, i);
 
-            if (p->type != V5_JSON_OBJ || !v5_json_get_bool(p, "ok", 0)) {
+            if (p->type != LG_JSON_OBJ || !lg_json_get_bool(p, "ok", 0)) {
                 continue;
             }
-            fields = v5_json_obj_get(p, "fields");
-            if (fields == NULL || fields->type != V5_JSON_ARR) {
+            fields = lg_json_obj_get(p, "fields");
+            if (fields == NULL || fields->type != LG_JSON_ARR) {
                 continue;
             }
-            plugin = v5_json_get_str(p, "id", "");
+            plugin = lg_json_get_str(p, "id", "");
             m = 0;
             for (size_t k = 0; k < fields->count; k++) {
-                const struct v5_json *f = v5_json_at(fields, k);
-                const char *key = v5_json_get_str(f, "key", "");
+                const struct lg_json *f = lg_json_at(fields, k);
+                const char *key = lg_json_get_str(f, "key", "");
 
-                if (f->type != V5_JSON_OBJ || key[0] == '\0' ||
-                    strcmp(v5_json_get_str(f, "type", ""), "password") != 0) {
+                if (f->type != LG_JSON_OBJ || key[0] == '\0' ||
+                    strcmp(lg_json_get_str(f, "type", ""), "password") != 0) {
                     continue;
                 }
                 if (m == 0) {
                     if (n > 0) {
-                        v5_buf_putc(out, ',');
+                        lg_buf_putc(out, ',');
                     }
-                    v5_buf_put_json_string(out, plugin);
-                    v5_buf_puts(out, ":{");
+                    lg_buf_put_json_string(out, plugin);
+                    lg_buf_puts(out, ":{");
                 } else {
-                    v5_buf_putc(out, ',');
+                    lg_buf_putc(out, ',');
                 }
-                v5_buf_put_json_string(out, key);
-                v5_buf_puts(out, ":");
+                lg_buf_put_json_string(out, key);
+                lg_buf_puts(out, ":");
                 snprintf(path, sizeof(path), "%s/%s/%s/%s", d->up.uplink_secrets, UPLINK_SECRET_DIR,
                          plugin, key);
-                v5_buf_puts(out, access(path, R_OK) == 0 ? "true" : "false");
+                lg_buf_puts(out, access(path, R_OK) == 0 ? "true" : "false");
                 m++;
             }
             if (m > 0) {
-                v5_buf_puts(out, "}");
+                lg_buf_puts(out, "}");
                 n++;
             }
         }
     }
-    v5_buf_puts(out, "}");
+    lg_buf_puts(out, "}");
     /* A trial, while its record is on the disk: the record's own words - so
      * every browser shows the same trial - and what is left of the window
      * from memory. A record with no window is an undo on its way (the engine
@@ -3587,48 +3587,48 @@ static int uplink_view(struct v5webd *d, struct v5_buf *out, char *err, size_t e
     if (docpath != NULL) {
         snprintf(path, sizeof(path), "%s.pending", docpath);
         if (ctl_slurp(path, rec, sizeof(rec), &len) == 0) {
-            record = v5_json_parse(rec, jerr, sizeof(jerr));
+            record = lg_json_parse(rec, jerr, sizeof(jerr));
         }
     }
     if (record != NULL) {
         left = t != NULL && t->ends_ms > mono_ms() ? (t->ends_ms - mono_ms() + 999) / 1000 : 0;
-        changed = v5_json_obj_get(record, "changed");
-        v5_buf_puts(out, ",\"trial\":{\"changed\":");
-        if (changed != NULL && changed->type == V5_JSON_ARR) {
-            v5_json_serialize(changed, out);
+        changed = lg_json_obj_get(record, "changed");
+        lg_buf_puts(out, ",\"trial\":{\"changed\":");
+        if (changed != NULL && changed->type == LG_JSON_ARR) {
+            lg_json_serialize(changed, out);
         } else {
-            v5_buf_puts(out, "[]");
+            lg_buf_puts(out, "[]");
         }
-        v5_buf_putf(out, ",\"confirm_by_s\":%llu,\"on_trial\":", left);
-        address = uplink_link_of(doc) != NULL ? v5_json_obj_get(uplink_link_of(doc), "address") : NULL;
+        lg_buf_putf(out, ",\"confirm_by_s\":%llu,\"on_trial\":", left);
+        address = uplink_link_of(doc) != NULL ? lg_json_obj_get(uplink_link_of(doc), "address") : NULL;
         if (address != NULL) {
-            v5_json_serialize(address, out);
+            lg_json_serialize(address, out);
         } else {
-            v5_buf_puts(out, "null");
+            lg_buf_puts(out, "null");
         }
-        v5_buf_puts(out, ",\"previous\":");
+        lg_buf_puts(out, ",\"previous\":");
         snprintf(path, sizeof(path), "%s.prev", docpath);
         if (ctl_slurp(path, text, sizeof(text), &len) == 0) {
-            prevdoc = v5_json_parse(text, jerr, sizeof(jerr));
+            prevdoc = lg_json_parse(text, jerr, sizeof(jerr));
         }
         paddress = uplink_link_of(prevdoc) != NULL
-                       ? v5_json_obj_get(uplink_link_of(prevdoc), "address")
+                       ? lg_json_obj_get(uplink_link_of(prevdoc), "address")
                        : NULL;
         if (paddress != NULL) {
-            v5_json_serialize(paddress, out);
+            lg_json_serialize(paddress, out);
         } else {
-            v5_buf_puts(out, "null");
+            lg_buf_puts(out, "null");
         }
-        v5_buf_puts(out, "}");
+        lg_buf_puts(out, "}");
     }
-    v5_buf_puts(out, "}");
+    lg_buf_puts(out, "}");
     rc = 0;
-    v5_buf_free(&dflt);
-    v5_json_free(doc);
-    v5_json_free(dfltdoc);
-    v5_json_free(listing);
-    v5_json_free(record);
-    v5_json_free(prevdoc);
+    lg_buf_free(&dflt);
+    lg_json_free(doc);
+    lg_json_free(dfltdoc);
+    lg_json_free(listing);
+    lg_json_free(record);
+    lg_json_free(prevdoc);
     return rc;
 }
 
@@ -3650,7 +3650,7 @@ static int uplink_view(struct v5webd *d, struct v5_buf *out, char *err, size_t e
 /* Parse the JSON object in a tool's merged output: v5qos prints its answer on
  * stdout and run_tool folds stderr in, so the object is taken by brace and
  * string-aware scan rather than assumed to be the whole buffer. */
-static struct v5_json *qos_json_of(const char *text)
+static struct lg_json *qos_json_of(const char *text)
 {
     static char doc[CTL_DOC_MAX];
     char jerr[64];
@@ -3682,36 +3682,36 @@ static struct v5_json *qos_json_of(const char *text)
         }
     }
     doc[n] = '\0';
-    return v5_json_parse(doc, jerr, sizeof(jerr));
+    return lg_json_parse(doc, jerr, sizeof(jerr));
 }
 
-static int qos_build(struct v5webd *d, const struct v5_json *data, struct ctl_out *o, char *err,
+static int qos_build(struct v5webd *d, const struct lg_json *data, struct ctl_out *o, char *err,
                      size_t errsz)
 {
-    struct v5_buf b;
+    struct lg_buf b;
 
     (void)d;
-    if (data == NULL || data->type != V5_JSON_OBJ) {
+    if (data == NULL || data->type != LG_JSON_OBJ) {
         snprintf(err, errsz, "qos: data must be the v5.qos.v1 document");
         return -1;
     }
     /* The shape is checked here because the envelope needs a document; every
      * field is v5qos's to judge, and this plane does not grow a second opinion
      * about a rate or a mode. */
-    if (strcmp(v5_json_get_str(data, "schema", ""), "v5.qos.v1") != 0) {
+    if (strcmp(lg_json_get_str(data, "schema", ""), "v5.qos.v1") != 0) {
         snprintf(err, errsz, "qos: schema must be v5.qos.v1");
         return -1;
     }
-    v5_buf_init(&b);
-    if (v5_json_serialize(data, &b) != 0 || b.len + 1 > sizeof(o->doc)) {
-        v5_buf_free(&b);
+    lg_buf_init(&b);
+    if (lg_json_serialize(data, &b) != 0 || b.len + 1 > sizeof(o->doc)) {
+        lg_buf_free(&b);
         snprintf(err, errsz, "qos: the document did not fit");
         return -1;
     }
     memcpy(o->doc, b.data, b.len);
     o->doc[b.len] = '\0';
     o->doclen = b.len;
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return 0;
 }
 
@@ -3722,7 +3722,7 @@ static int qos_check(struct v5webd *d, const char *path, char *err, size_t errsz
 {
     char out[4096];
     char *argv[7];
-    struct v5_json *doc;
+    struct lg_json *doc;
     const char *why;
     int rc;
 
@@ -3738,22 +3738,22 @@ static int qos_check(struct v5webd *d, const char *path, char *err, size_t errsz
         return 0;
     }
     doc = qos_json_of(out);
-    why = doc != NULL ? v5_json_get_str(doc, "error", NULL) : NULL;
+    why = doc != NULL ? lg_json_get_str(doc, "error", NULL) : NULL;
     snprintf(err, errsz, "qos: %s",
              why != NULL && why[0] != '\0' ? why
                                            : (out[0] != '\0' ? out : "the checker refused the document"));
-    v5_json_free(doc);
+    lg_json_free(doc);
     return -1;
 }
 
 /* The daemon's own per-device answer, as {"state":…,"state_age_ms":…}. A missing
  * or unparsable file is not an error: a box that has not finished its first pass
  * has no verdict yet, and the page says so. */
-static int qos_state_json(struct v5webd *d, struct v5_buf *out, long long *age_ms)
+static int qos_state_json(struct v5webd *d, struct lg_buf *out, long long *age_ms)
 {
     static char text[CTL_DOC_MAX];
     size_t len = 0;
-    struct v5_json *doc;
+    struct lg_json *doc;
     struct stat st;
     char jerr[96];
 
@@ -3761,27 +3761,27 @@ static int qos_state_json(struct v5webd *d, struct v5_buf *out, long long *age_m
     if (d->up.qos_state == NULL || ctl_slurp(d->up.qos_state, text, sizeof(text), &len) != 0) {
         return -1;
     }
-    doc = v5_json_parse(text, jerr, sizeof(jerr));
+    doc = lg_json_parse(text, jerr, sizeof(jerr));
     if (doc == NULL) {
         return -1;
     }
     if (stat(d->up.qos_state, &st) == 0) {
-        *age_ms = (long long)(v5_now_ms() - (long long)st.st_mtime * 1000LL);
+        *age_ms = (long long)(lg_now_ms() - (long long)st.st_mtime * 1000LL);
     }
-    (void)v5_json_serialize(doc, out);
-    v5_json_free(doc);
+    (void)lg_json_serialize(doc, out);
+    lg_json_free(doc);
     return 0;
 }
 
-static int qos_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errsz)
+static int qos_view(struct v5webd *d, struct lg_buf *out, char *err, size_t errsz)
 {
     static char text[CTL_DOC_MAX];
     size_t len = 0;
-    struct v5_json *doc = NULL;
-    const struct v5_json *data = NULL;
-    struct v5_json *def = NULL;
-    const struct v5_json *dd = NULL;
-    struct v5_buf state;
+    struct lg_json *doc = NULL;
+    const struct lg_json *data = NULL;
+    struct lg_json *def = NULL;
+    const struct lg_json *dd = NULL;
+    struct lg_buf state;
     long long state_age = -1;
     char jerr[96] = "";
     char merr[96] = "";
@@ -3789,7 +3789,7 @@ static int qos_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errs
     int broken = 0;
 
     if (d->up.qos_user != NULL && ctl_slurp(d->up.qos_user, text, sizeof(text), &len) == 0) {
-        doc = v5_json_parse(text, jerr, sizeof(jerr));
+        doc = lg_json_parse(text, jerr, sizeof(jerr));
         if (doc == NULL) {
             /* A broken operator document is an error the daemon also refuses;
              * the page must not be handed the image's default as if it were
@@ -3802,43 +3802,43 @@ static int qos_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errs
     if (ctl_open_doc(d->up.qos_model, &def, &dd, merr, sizeof(merr)) != 0) {
         dd = NULL;
     }
-    v5_buf_init(&state);
+    lg_buf_init(&state);
     have_state = qos_state_json(d, &state, &state_age) == 0;
 
-    v5_buf_puts(out, "{\"data\":");
-    if (data != NULL && data->type == V5_JSON_OBJ) {
-        (void)v5_json_serialize(data, out);
-    } else if (!broken && dd != NULL && dd->type == V5_JSON_OBJ) {
-        (void)v5_json_serialize(dd, out);
+    lg_buf_puts(out, "{\"data\":");
+    if (data != NULL && data->type == LG_JSON_OBJ) {
+        (void)lg_json_serialize(data, out);
+    } else if (!broken && dd != NULL && dd->type == LG_JSON_OBJ) {
+        (void)lg_json_serialize(dd, out);
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, ",\"defaults\":");
-    if (dd != NULL && dd->type == V5_JSON_OBJ) {
-        (void)v5_json_serialize(dd, out);
+    lg_buf_puts(out, ",\"defaults\":");
+    if (dd != NULL && dd->type == LG_JSON_OBJ) {
+        (void)lg_json_serialize(dd, out);
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, ",\"live\":{\"state_file\":");
-    v5_buf_put_json_string(out, d->up.qos_state != NULL ? d->up.qos_state : "");
-    v5_buf_puts(out, ",\"state\":");
+    lg_buf_puts(out, ",\"live\":{\"state_file\":");
+    lg_buf_put_json_string(out, d->up.qos_state != NULL ? d->up.qos_state : "");
+    lg_buf_puts(out, ",\"state\":");
     if (have_state) {
-        v5_buf_puts(out, v5_buf_cstr(&state));
+        lg_buf_puts(out, lg_buf_cstr(&state));
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, ",\"state_age_ms\":");
-    v5_buf_put_json_int(out, state_age);
-    v5_buf_puts(out, ",\"document_error\":");
+    lg_buf_puts(out, ",\"state_age_ms\":");
+    lg_buf_put_json_int(out, state_age);
+    lg_buf_puts(out, ",\"document_error\":");
     if (broken) {
-        v5_buf_put_json_string(out, jerr);
+        lg_buf_put_json_string(out, jerr);
     } else {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
     }
-    v5_buf_puts(out, "}}");
-    v5_buf_free(&state);
-    v5_json_free(doc);
-    v5_json_free(def);
+    lg_buf_puts(out, "}}");
+    lg_buf_free(&state);
+    lg_json_free(doc);
+    lg_json_free(def);
     (void)err;
     (void)errsz;
     return 0;
@@ -3848,13 +3848,13 @@ static int qos_view(struct v5webd *d, struct v5_buf *out, char *err, size_t errs
  * (the engine has just installed it, or removed it on a reset), renders tc,
  * reads the kernel back and prints v5.qos.status.v1 - which is the read-back
  * this control answers with. */
-static int qos_apply(struct v5webd *d, const char *path, struct v5_buf *verify, char *err,
+static int qos_apply(struct v5webd *d, const char *path, struct lg_buf *verify, char *err,
                      size_t errsz)
 {
     char out[16384];
     char *argv[12];
-    struct v5_json *doc;
-    const struct v5_json *devs;
+    struct lg_json *doc;
+    const struct lg_json *devs;
     int n = 0;
     int rc, ok = 0;
 
@@ -3881,25 +3881,25 @@ static int qos_apply(struct v5webd *d, const char *path, struct v5_buf *verify, 
                  rc == 127 ? "it cannot be run" : "its answer did not parse");
         return -1;
     }
-    ok = v5_json_get_bool(doc, "ok", 0);
+    ok = lg_json_get_bool(doc, "ok", 0);
     if (rc != 0 || !ok) {
-        const char *perr = v5_json_get_str(doc, "error", NULL);
+        const char *perr = lg_json_get_str(doc, "error", NULL);
         char why[256];
         int named = 0;
 
         why[0] = '\0';
-        devs = v5_json_obj_get(doc, "devices");
-        for (size_t i = 0; devs != NULL && i < v5_json_len(devs) && !named; i++) {
-            const struct v5_json *dev = v5_json_at(devs, i);
+        devs = lg_json_obj_get(doc, "devices");
+        for (size_t i = 0; devs != NULL && i < lg_json_len(devs) && !named; i++) {
+            const struct lg_json *dev = lg_json_at(devs, i);
 
-            if (dev == NULL || v5_json_get_bool(dev, "ok", 1)) {
+            if (dev == NULL || lg_json_get_bool(dev, "ok", 1)) {
                 continue;
             }
             snprintf(why, sizeof(why), "%s is %s (%s), want %lld kbit, the kernel has %lld",
-                     v5_json_get_str(dev, "dev", "?"), v5_json_get_str(dev, "state", "?"),
-                     v5_json_get_str(dev, "code", "?"),
-                     v5_json_get_int(dev, "want_kbit", 0),
-                     v5_json_get_int(dev, "have_kbit", -1));
+                     lg_json_get_str(dev, "dev", "?"), lg_json_get_str(dev, "state", "?"),
+                     lg_json_get_str(dev, "code", "?"),
+                     lg_json_get_int(dev, "want_kbit", 0),
+                     lg_json_get_int(dev, "have_kbit", -1));
             named = 1;
         }
         snprintf(err, errsz, "qos: %s",
@@ -3908,11 +3908,11 @@ static int qos_apply(struct v5webd *d, const char *path, struct v5_buf *verify, 
                               ? perr
                               : (rc == 0 ? "the kernel does not match the document"
                                          : "the apply failed")));
-        v5_json_free(doc);
+        lg_json_free(doc);
         return -1;
     }
-    (void)v5_json_serialize(doc, verify);
-    v5_json_free(doc);
+    (void)lg_json_serialize(doc, verify);
+    lg_json_free(doc);
     return 0;
 }
 
@@ -4124,68 +4124,68 @@ static void ctl_secrets_drop_prev(struct v5webd *d, const struct ctl_domain *dom
 static int ctl_trial_record_write(struct v5webd *d, const struct ctl_domain *dom,
                                   const struct ctl_out *o, char *err, size_t errsz)
 {
-    struct v5_buf b;
+    struct lg_buf b;
     char path[300];
     const char *doc = ctl_path(d, dom->name);
     size_t n = 0;
     int rc = -1;
 
-    v5_buf_init(&b);
-    v5_buf_puts(&b, "{\"schema\":\"v5.control.pending.v1\",\"domain\":");
-    v5_buf_put_json_string(&b, dom->name);
-    v5_buf_puts(&b, ",\"changed\":[");
-    v5_buf_puts(&b, g_ctl_changed);
-    v5_buf_puts(&b, "],\"secrets\":[");
+    lg_buf_init(&b);
+    lg_buf_puts(&b, "{\"schema\":\"v5.control.pending.v1\",\"domain\":");
+    lg_buf_put_json_string(&b, dom->name);
+    lg_buf_puts(&b, ",\"changed\":[");
+    lg_buf_puts(&b, g_ctl_changed);
+    lg_buf_puts(&b, "],\"secrets\":[");
     for (size_t i = 0; o != NULL && i < CTL_FILE_SECRETS_MAX; i++) {
         if (!o->secrets[i].present) {
             continue;
         }
         if (n++ > 0) {
-            v5_buf_putc(&b, ',');
+            lg_buf_putc(&b, ',');
         }
-        v5_buf_put_json_string(&b, o->secrets[i].rel);
+        lg_buf_put_json_string(&b, o->secrets[i].rel);
     }
-    v5_buf_puts(&b, "],\"secrets_added\":[");
+    lg_buf_puts(&b, "],\"secrets_added\":[");
     n = 0;
     for (size_t i = 0; o != NULL && i < CTL_FILE_SECRETS_MAX; i++) {
         if (!o->secrets[i].present || !g_ctl_added[i]) {
             continue;
         }
         if (n++ > 0) {
-            v5_buf_putc(&b, ',');
+            lg_buf_putc(&b, ',');
         }
-        v5_buf_put_json_string(&b, o->secrets[i].rel);
+        lg_buf_put_json_string(&b, o->secrets[i].rel);
     }
-    v5_buf_puts(&b, "]}");
+    lg_buf_puts(&b, "]}");
     snprintf(path, sizeof(path), "%s.pending", doc);
-    if (b.failed || ctl_put(path, v5_buf_cstr(&b), b.len, 0600) != 0) {
+    if (b.failed || ctl_put(path, lg_buf_cstr(&b), b.len, 0600) != 0) {
         snprintf(err, errsz, "the trial's record could not be written: %s", strerror(errno));
     } else {
         rc = 0;
     }
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return rc;
 }
 
 /* The keys that differ between two documents: the domain's own halves when it
  * names them, else the top-level keys of the data. */
 static void ctl_changed_of(const struct ctl_domain *dom, const char *before, const char *after,
-                           struct v5_buf *out)
+                           struct lg_buf *out)
 {
-    struct v5_json *b = NULL, *a = NULL;
+    struct lg_json *b = NULL, *a = NULL;
     char jerr[96];
 
     if (before != NULL) {
-        b = v5_json_parse(before, jerr, sizeof(jerr));
+        b = lg_json_parse(before, jerr, sizeof(jerr));
     }
-    a = v5_json_parse(after, jerr, sizeof(jerr));
+    a = lg_json_parse(after, jerr, sizeof(jerr));
     if (dom->changed != NULL) {
         dom->changed(b, a, out);
     } else {
         ctl_key_diff(ctl_data_of(b), ctl_data_of(a), out);
     }
-    v5_json_free(b);
-    v5_json_free(a);
+    lg_json_free(b);
+    lg_json_free(a);
 }
 
 /* The engine: stage, check, install, apply, verify - and on any failure put the
@@ -4193,20 +4193,20 @@ static void ctl_changed_of(const struct ctl_domain *dom, const char *before, con
  * attempt rather than at the next boot. A domain that is a trial ends with the
  * record on the disk and `tentative` in the answer instead (ADR-0055). */
 static int ctl_apply(struct v5webd *d, const struct ctl_domain *dom, const char *doc,
-                     size_t len, const struct ctl_out *o, struct v5_buf *out, int *status)
+                     size_t len, const struct ctl_out *o, struct lg_buf *out, int *status)
 {
     char path[256], stage[300], prev[300];
     static char old[CTL_DOC_MAX];
     size_t oldlen = 0;
     char err[1024];
-    struct v5_buf verify, changed, canon;
+    struct lg_buf verify, changed, canon;
     unsigned long long t0 = mono_ms();
     int have_old, secret_change = 0, ok = 0, reverted = 0, tentative = 0;
 
     *status = 200;
     err[0] = '\0';
-    v5_buf_init(&verify);
-    v5_buf_init(&canon);
+    lg_buf_init(&verify);
+    lg_buf_init(&canon);
     snprintf(path, sizeof(path), "%s", ctl_path(d, dom->name));
     if (path[0] == '\0') {
         *status = 500;
@@ -4253,22 +4253,22 @@ static int ctl_apply(struct v5webd *d, const struct ctl_domain *dom, const char 
             error_body(out, "invalid", err[0] != '\0' ? err : "the owner refused the document");
             goto out;
         }
-        doc = v5_buf_cstr(&canon);
+        doc = lg_buf_cstr(&canon);
         len = canon.len;
     }
     if (have_old && oldlen == len && memcmp(old, doc, len) == 0 && !secret_change) {
         (void)unlink(stage);
-        v5_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,\"applied\":false,"
+        lg_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,\"applied\":false,"
                          "\"unchanged\":true,\"audit_ms\":0}");
         goto out;
     }
     /* changed: the keys that differ - the domain's own halves when it names
      * them - for the ledger's row, the page, and a trial's record. The
      * applier reads the same list. */
-    v5_buf_init(&changed);
+    lg_buf_init(&changed);
     ctl_changed_of(dom, have_old ? old : NULL, doc, &changed);
-    snprintf(g_ctl_changed, sizeof(g_ctl_changed), "%s", v5_buf_cstr(&changed));
-    v5_buf_free(&changed);
+    snprintf(g_ctl_changed, sizeof(g_ctl_changed), "%s", lg_buf_cstr(&changed));
+    lg_buf_free(&changed);
     /* A request's secret moved its half, though the document's bytes say
      * nothing of it: so the applier restarts the runner, and the login runs at
      * once with what was sent. Without this the runner kept its cadence, and
@@ -4346,11 +4346,11 @@ static int ctl_apply(struct v5webd *d, const struct ctl_domain *dom, const char 
 
     if (!ok) {
         /* Revert: the previous document, applied again, before the answer. */
-        struct v5_buf v2;
+        struct lg_buf v2;
         char err2[512];
         int back = 0;
 
-        v5_buf_init(&v2);
+        lg_buf_init(&v2);
         ctl_secrets_restore(d, dom, o);
         if (have_old) {
             back = rename(prev, path) == 0 &&
@@ -4359,14 +4359,14 @@ static int ctl_apply(struct v5webd *d, const struct ctl_domain *dom, const char 
             back = unlink(path) == 0 && dom->apply(d, NULL, &v2, err2, sizeof(err2)) == 0;
         }
         reverted = back;
-        v5_buf_free(&v2);
+        lg_buf_free(&v2);
         ctl_audit(d, dom->name, "-", reverted ? "reverted" : "error", reverted ? 1 : 0);
         *status = 502;
-        v5_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":false,\"reverted\":");
-        v5_buf_puts(out, reverted ? "true" : "false");
-        v5_buf_puts(out, ",\"reason\":");
-        v5_buf_put_json_string(out, err);
-        v5_buf_puts(out, "}");
+        lg_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":false,\"reverted\":");
+        lg_buf_puts(out, reverted ? "true" : "false");
+        lg_buf_puts(out, ",\"reason\":");
+        lg_buf_put_json_string(out, err);
+        lg_buf_puts(out, "}");
         goto out;
     }
 
@@ -4375,9 +4375,9 @@ static int ctl_apply(struct v5webd *d, const struct ctl_domain *dom, const char 
          * what the undo needs; the window is the engine's memory, which starts
          * when this job's answer lands. */
         ctl_audit(d, dom->name, g_ctl_changed, "tentative", 0);
-        v5_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,\"applied\":true,"
+        lg_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,\"applied\":true,"
                          "\"tentative\":true,\"confirm_by_s\":");
-        v5_buf_put_json_int(out, ((long long)d->trial_window_ms + 999) / 1000);
+        lg_buf_put_json_int(out, ((long long)d->trial_window_ms + 999) / 1000);
     } else {
         /* No trial: nothing is left to go back to. */
         if (dom->trial_half != NULL) {
@@ -4385,20 +4385,20 @@ static int ctl_apply(struct v5webd *d, const struct ctl_domain *dom, const char 
         }
         ctl_secrets_drop_prev(d, dom, o);
         ctl_audit(d, dom->name, g_ctl_changed, "ok", 0);
-        v5_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,\"applied\":true");
+        lg_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,\"applied\":true");
     }
-    v5_buf_puts(out, ",\"changed\":[");
+    lg_buf_puts(out, ",\"changed\":[");
     if (g_ctl_changed[0] != '\0') {
-        v5_buf_puts(out, g_ctl_changed);
+        lg_buf_puts(out, g_ctl_changed);
     }
-    v5_buf_puts(out, "],\"verify\":");
-    v5_buf_puts(out, verify.len > 0 ? v5_buf_cstr(&verify) : "null");
-    v5_buf_puts(out, ",\"audit_ms\":");
-    v5_buf_put_json_int(out, (long long)(mono_ms() - t0));
-    v5_buf_puts(out, "}");
+    lg_buf_puts(out, "],\"verify\":");
+    lg_buf_puts(out, verify.len > 0 ? lg_buf_cstr(&verify) : "null");
+    lg_buf_puts(out, ",\"audit_ms\":");
+    lg_buf_put_json_int(out, (long long)(mono_ms() - t0));
+    lg_buf_puts(out, "}");
 out:
-    v5_buf_free(&verify);
-    v5_buf_free(&canon);
+    lg_buf_free(&verify);
+    lg_buf_free(&canon);
     return 0;
 }
 
@@ -4448,12 +4448,12 @@ static void close_client(struct client *c);
 /* The reset engine, extracted so the forked child can run it: remove the
  * operator's document, apply the image default, revert on failure. The
  * caller owns the domain lookup and the 404. */
-static int ctl_reset_engine(struct v5webd *d, const struct ctl_domain *dom, struct v5_buf *out,
+static int ctl_reset_engine(struct v5webd *d, const struct ctl_domain *dom, struct lg_buf *out,
                             int *status)
 {
     const char *path;
     char prev[300], err[512];
-    struct v5_buf verify;
+    struct lg_buf verify;
     struct stat st;
 
     *status = 200;
@@ -4461,24 +4461,24 @@ static int ctl_reset_engine(struct v5webd *d, const struct ctl_domain *dom, stru
         /* A domain whose image default is a document (the link's) always has
          * one: DELETE installs the default through the engine, so it is a
          * trial too when it moves the address (ADR-0055). */
-        struct v5_buf dflt;
+        struct lg_buf dflt;
         int rc;
 
-        v5_buf_init(&dflt);
+        lg_buf_init(&dflt);
         if (dom->default_doc(d, &dflt, err, sizeof(err)) != 0) {
-            v5_buf_free(&dflt);
+            lg_buf_free(&dflt);
             *status = 502;
             error_body(out, "default",
                        err[0] != '\0' ? err : "the image default could not be read");
             return 0;
         }
-        rc = ctl_apply(d, dom, v5_buf_cstr(&dflt), dflt.len, NULL, out, status);
-        v5_buf_free(&dflt);
+        rc = ctl_apply(d, dom, lg_buf_cstr(&dflt), dflt.len, NULL, out, status);
+        lg_buf_free(&dflt);
         return rc;
     }
     path = ctl_path(d, dom->name);
     if (path == NULL || stat(path, &st) != 0) {
-        v5_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,\"applied\":false,"
+        lg_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,\"applied\":false,"
                          "\"unchanged\":true,\"audit_ms\":0}");
         return 0;
     }
@@ -4488,31 +4488,31 @@ static int ctl_reset_engine(struct v5webd *d, const struct ctl_domain *dom, stru
         error_body(out, "write", "cannot move the document aside");
         return 0;
     }
-    v5_buf_init(&verify);
+    lg_buf_init(&verify);
     if (dom->apply(d, NULL, &verify, err, sizeof(err)) != 0) {
-        struct v5_buf v2;
+        struct lg_buf v2;
         char err2[512];
         int back;
 
-        v5_buf_init(&v2);
+        lg_buf_init(&v2);
         back = rename(prev, path) == 0 && dom->apply(d, path, &v2, err2, sizeof(err2)) == 0;
-        v5_buf_free(&v2);
+        lg_buf_free(&v2);
         ctl_audit(d, dom->name, "-", back ? "reverted" : "error", back ? 1 : 0);
         *status = 502;
-        v5_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":false,\"reverted\":");
-        v5_buf_puts(out, back ? "true" : "false");
-        v5_buf_puts(out, ",\"reason\":");
-        v5_buf_put_json_string(out, err[0] != '\0' ? err : "the default did not apply");
-        v5_buf_puts(out, "}");
-        v5_buf_free(&verify);
+        lg_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":false,\"reverted\":");
+        lg_buf_puts(out, back ? "true" : "false");
+        lg_buf_puts(out, ",\"reason\":");
+        lg_buf_put_json_string(out, err[0] != '\0' ? err : "the default did not apply");
+        lg_buf_puts(out, "}");
+        lg_buf_free(&verify);
         return 0;
     }
     ctl_audit(d, dom->name, "reset", "ok", 0);
-    v5_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,\"applied\":true,"
+    lg_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":true,\"applied\":true,"
                      "\"changed\":[\"reset\"],\"verify\":");
-    v5_buf_puts(out, verify.len > 0 ? v5_buf_cstr(&verify) : "null");
-    v5_buf_puts(out, ",\"audit_ms\":0}");
-    v5_buf_free(&verify);
+    lg_buf_puts(out, verify.len > 0 ? lg_buf_cstr(&verify) : "null");
+    lg_buf_puts(out, ",\"audit_ms\":0}");
+    lg_buf_free(&verify);
     return 0;
 }
 
@@ -4525,7 +4525,7 @@ static const char *sms_find_json(const char *raw)
 }
 
 static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len,
-                        struct v5_buf *out, int *status)
+                        struct lg_buf *out, int *status)
 {
     static char raw[CTL_DOC_MAX];
     char jerr[96];
@@ -4541,7 +4541,7 @@ static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len
         char *argv[4];
         int rc;
         const char *js;
-        struct v5_json *doc;
+        struct lg_json *doc;
 
         argv[0] = d->v5modemd;
         argv[1] = (char *)"sms";
@@ -4549,18 +4549,18 @@ static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len
         argv[3] = NULL;
         rc = run_tool(d->v5modemd, argv, raw, sizeof(raw), 25000);
         js = sms_find_json(raw);
-        doc = js[0] == '{' ? v5_json_parse(js, jerr, sizeof(jerr)) : NULL;
+        doc = js[0] == '{' ? lg_json_parse(js, jerr, sizeof(jerr)) : NULL;
         if (rc == 0 && doc != NULL) {
             *status = 200;
-            (void)v5_json_serialize(doc, out);
-            v5_json_free(doc);
+            (void)lg_json_serialize(doc, out);
+            lg_json_free(doc);
             return;
         }
         if (doc != NULL) {
-            const char *msg = v5_json_get_str(doc, "error", "SMS inbox unavailable");
+            const char *msg = lg_json_get_str(doc, "error", "SMS inbox unavailable");
             *status = 502;
             error_body(out, "sms_list", msg);
-            v5_json_free(doc);
+            lg_json_free(doc);
             return;
         }
         *status = 502;
@@ -4570,13 +4570,13 @@ static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len
 
     if (kind == CTLJOB_SMS_SEND) {
         char *copy = malloc(len + 1);
-        struct v5_json *req;
+        struct lg_json *req;
         const char *to;
         const char *text;
         char *argv[6];
         int rc;
         const char *js;
-        struct v5_json *doc;
+        struct lg_json *doc;
 
         if (copy == NULL) {
             *status = 500;
@@ -4585,16 +4585,16 @@ static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len
         }
         memcpy(copy, body, len);
         copy[len] = '\0';
-        req = v5_json_parse(copy, jerr, sizeof(jerr));
+        req = lg_json_parse(copy, jerr, sizeof(jerr));
         free(copy);
-        if (req == NULL || req->type != V5_JSON_OBJ) {
-            v5_json_free(req);
+        if (req == NULL || req->type != LG_JSON_OBJ) {
+            lg_json_free(req);
             *status = 400;
             error_body(out, "bad_request", "invalid JSON body");
             return;
         }
-        to = v5_json_get_str(req, "to", "");
-        text = v5_json_get_str(req, "text", "");
+        to = lg_json_get_str(req, "to", "");
+        text = lg_json_get_str(req, "text", "");
         argv[0] = d->v5modemd;
         argv[1] = (char *)"sms";
         argv[2] = (char *)"send";
@@ -4602,20 +4602,20 @@ static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len
         argv[4] = (char *)text;
         argv[5] = NULL;
         rc = run_tool(d->v5modemd, argv, raw, sizeof(raw), 30000);
-        v5_json_free(req);
+        lg_json_free(req);
         js = sms_find_json(raw);
-        doc = js[0] == '{' ? v5_json_parse(js, jerr, sizeof(jerr)) : NULL;
+        doc = js[0] == '{' ? lg_json_parse(js, jerr, sizeof(jerr)) : NULL;
         if (rc == 0 && doc != NULL) {
             *status = 200;
-            (void)v5_json_serialize(doc, out);
-            v5_json_free(doc);
+            (void)lg_json_serialize(doc, out);
+            lg_json_free(doc);
             return;
         }
         if (doc != NULL) {
-            const char *msg = v5_json_get_str(doc, "error", "SMS send failed");
+            const char *msg = lg_json_get_str(doc, "error", "SMS send failed");
             *status = rc == 2 ? 400 : 502;
             error_body(out, rc == 2 ? "bad_request" : "sms_send", msg);
-            v5_json_free(doc);
+            lg_json_free(doc);
             return;
         }
         *status = 502;
@@ -4625,14 +4625,14 @@ static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len
 
     if (kind == CTLJOB_SMS_DELETE) {
         char *copy = malloc(len + 1);
-        struct v5_json *req;
-        const struct v5_json *arr;
+        struct lg_json *req;
+        const struct lg_json *arr;
         char idxbuf[8][12];
         char *argv[12];
         int argc = 0;
         int rc;
         const char *js;
-        struct v5_json *doc;
+        struct lg_json *doc;
 
         if (copy == NULL) {
             *status = 500;
@@ -4641,11 +4641,11 @@ static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len
         }
         memcpy(copy, body, len);
         copy[len] = '\0';
-        req = v5_json_parse(copy, jerr, sizeof(jerr));
+        req = lg_json_parse(copy, jerr, sizeof(jerr));
         free(copy);
-        arr = req != NULL ? v5_json_obj_get(req, "indices") : NULL;
-        if (arr == NULL || arr->type != V5_JSON_ARR || arr->count == 0 || arr->count > 8) {
-            v5_json_free(req);
+        arr = req != NULL ? lg_json_obj_get(req, "indices") : NULL;
+        if (arr == NULL || arr->type != LG_JSON_ARR || arr->count == 0 || arr->count > 8) {
+            lg_json_free(req);
             *status = 400;
             error_body(out, "bad_request", "indices must be a non-empty array of 1..8 slot numbers");
             return;
@@ -4654,9 +4654,9 @@ static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len
         argv[argc++] = (char *)"sms";
         argv[argc++] = (char *)"delete";
         for (size_t i = 0; i < arr->count; i++) {
-            long long v = v5_json_int(v5_json_at(arr, i), -1);
+            long long v = lg_json_int(lg_json_at(arr, i), -1);
             if (v < 1 || v > 255) {
-                v5_json_free(req);
+                lg_json_free(req);
                 *status = 400;
                 error_body(out, "bad_request", "slot index must be between 1 and 255");
                 return;
@@ -4665,21 +4665,21 @@ static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len
             argv[argc++] = idxbuf[i];
         }
         argv[argc] = NULL;
-        v5_json_free(req);
+        lg_json_free(req);
         rc = run_tool(d->v5modemd, argv, raw, sizeof(raw), 20000);
         js = sms_find_json(raw);
-        doc = js[0] == '{' ? v5_json_parse(js, jerr, sizeof(jerr)) : NULL;
+        doc = js[0] == '{' ? lg_json_parse(js, jerr, sizeof(jerr)) : NULL;
         if (rc == 0 && doc != NULL) {
             *status = 200;
-            (void)v5_json_serialize(doc, out);
-            v5_json_free(doc);
+            (void)lg_json_serialize(doc, out);
+            lg_json_free(doc);
             return;
         }
         if (doc != NULL) {
-            const char *msg = v5_json_get_str(doc, "error", "SMS delete failed");
+            const char *msg = lg_json_get_str(doc, "error", "SMS delete failed");
             *status = rc == 2 ? 400 : 502;
             error_body(out, rc == 2 ? "bad_request" : "sms_delete", msg);
-            v5_json_free(doc);
+            lg_json_free(doc);
             return;
         }
         *status = 502;
@@ -4688,9 +4688,9 @@ static void sms_job_run(struct v5webd *d, int kind, const char *body, size_t len
     }
 }
 
-static int ctl_undo_engine(struct v5webd *d, const struct ctl_domain *dom, struct v5_buf *out,
+static int ctl_undo_engine(struct v5webd *d, const struct ctl_domain *dom, struct lg_buf *out,
                            int *status);
-static int ctl_record_engine(struct v5webd *d, const struct ctl_domain *dom, struct v5_buf *out,
+static int ctl_record_engine(struct v5webd *d, const struct ctl_domain *dom, struct lg_buf *out,
                              int *status);
 
 /* The child: nobody to serve, so every socket closes first; then the real
@@ -4698,7 +4698,7 @@ static int ctl_record_engine(struct v5webd *d, const struct ctl_domain *dom, str
 static void ctl_job_child(struct v5webd *d, const struct ctl_domain *dom, int kind, int wrfd,
                           const char *doc, size_t len, const struct ctl_out *o)
 {
-    struct v5_buf out;
+    struct lg_buf out;
     int status = 200;
     char head[32];
     int n;
@@ -4722,7 +4722,7 @@ static void ctl_job_child(struct v5webd *d, const struct ctl_domain *dom, int ki
     signal(SIGTERM, SIG_DFL);
     signal(SIGINT, SIG_DFL);
     signal(SIGHUP, SIG_DFL);
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     if (kind == CTLJOB_APPLY) {
         (void)ctl_apply(d, dom, doc, len, o, &out, &status);
     } else if (kind == CTLJOB_RESET) {
@@ -4736,7 +4736,7 @@ static void ctl_job_child(struct v5webd *d, const struct ctl_domain *dom, int ki
     }
     n = snprintf(head, sizeof(head), CTLJOB_MAGIC "%d\n", status);
     if (n > 0 && (size_t)n < sizeof(head) && write_all(wrfd, head, (size_t)n) == 0) {
-        (void)write_all(wrfd, v5_buf_cstr(&out), out.len);
+        (void)write_all(wrfd, lg_buf_cstr(&out), out.len);
     }
     close(wrfd);
     _exit(0);
@@ -4754,7 +4754,7 @@ static struct client *client_of_slot(int slot)
  * (the caller answers with the deferred sentinel); -1: a live job already
  * holds this domain, and out/status carry the 409. */
 static int ctl_spawn(struct v5webd *d, const struct ctl_domain *dom, int kind, struct client *c,
-                     const char *doc, size_t len, const struct ctl_out *o, struct v5_buf *out,
+                     const char *doc, size_t len, const struct ctl_out *o, struct lg_buf *out,
                      int *status)
 {
     int fds[2];
@@ -4840,7 +4840,7 @@ static int ctl_spawn(struct v5webd *d, const struct ctl_domain *dom, int kind, s
 }
 
 static int sms_spawn(struct v5webd *d, int kind, struct client *c,
-                     const char *body, size_t len, struct v5_buf *out, int *status)
+                     const char *body, size_t len, struct lg_buf *out, int *status)
 {
     int fds[2];
     pid_t pid;
@@ -4908,7 +4908,7 @@ static int sms_spawn(struct v5webd *d, int kind, struct client *c,
     return 0;
 }
 
-static int p_sms_list(struct v5web_app *app, struct v5_buf *out, int *status)
+static int p_sms_list(struct v5web_app *app, struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
 
@@ -4920,11 +4920,11 @@ static int p_sms_list(struct v5web_app *app, struct v5_buf *out, int *status)
 }
 
 static int p_sms_send(struct v5web_app *app, const char *body, size_t len,
-                      struct v5_buf *out, int *status)
+                      struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
     char *copy;
-    struct v5_json *req;
+    struct lg_json *req;
     char jerr[96];
     const char *to;
     const char *text;
@@ -4937,23 +4937,23 @@ static int p_sms_send(struct v5web_app *app, const char *body, size_t len,
     }
     memcpy(copy, body, len);
     copy[len] = '\0';
-    req = v5_json_parse(copy, jerr, sizeof(jerr));
+    req = lg_json_parse(copy, jerr, sizeof(jerr));
     free(copy);
-    if (req == NULL || req->type != V5_JSON_OBJ) {
-        v5_json_free(req);
+    if (req == NULL || req->type != LG_JSON_OBJ) {
+        lg_json_free(req);
         *status = 400;
         error_body(out, "bad_request", "body must be JSON {\"to\":\"...\",\"text\":\"...\"}");
         return 0;
     }
-    to = v5_json_get_str(req, "to", "");
-    text = v5_json_get_str(req, "text", "");
+    to = lg_json_get_str(req, "to", "");
+    text = lg_json_get_str(req, "text", "");
     if (to[0] == '\0' || text[0] == '\0') {
-        v5_json_free(req);
+        lg_json_free(req);
         *status = 400;
         error_body(out, "bad_request", "both 'to' and 'text' are required");
         return 0;
     }
-    v5_json_free(req);
+    lg_json_free(req);
 
     *status = 200;
     if (sms_spawn(d, CTLJOB_SMS_SEND, d->cur_client, body, len, out, status) == 0) {
@@ -4963,12 +4963,12 @@ static int p_sms_send(struct v5web_app *app, const char *body, size_t len,
 }
 
 static int p_sms_delete(struct v5web_app *app, const char *body, size_t len,
-                        struct v5_buf *out, int *status)
+                        struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
     char *copy;
-    struct v5_json *req;
-    const struct v5_json *arr;
+    struct lg_json *req;
+    const struct lg_json *arr;
     char jerr[96];
 
     copy = malloc(len + 1);
@@ -4979,25 +4979,25 @@ static int p_sms_delete(struct v5web_app *app, const char *body, size_t len,
     }
     memcpy(copy, body, len);
     copy[len] = '\0';
-    req = v5_json_parse(copy, jerr, sizeof(jerr));
+    req = lg_json_parse(copy, jerr, sizeof(jerr));
     free(copy);
-    arr = req != NULL ? v5_json_obj_get(req, "indices") : NULL;
-    if (arr == NULL || arr->type != V5_JSON_ARR || arr->count == 0 || arr->count > 8) {
-        v5_json_free(req);
+    arr = req != NULL ? lg_json_obj_get(req, "indices") : NULL;
+    if (arr == NULL || arr->type != LG_JSON_ARR || arr->count == 0 || arr->count > 8) {
+        lg_json_free(req);
         *status = 400;
         error_body(out, "bad_request", "indices must be a non-empty array of 1..8 slot numbers");
         return 0;
     }
     for (size_t i = 0; i < arr->count; i++) {
-        long long v = v5_json_int(v5_json_at(arr, i), -1);
+        long long v = lg_json_int(lg_json_at(arr, i), -1);
         if (v < 1 || v > 255) {
-            v5_json_free(req);
+            lg_json_free(req);
             *status = 400;
             error_body(out, "bad_request", "slot index must be between 1 and 255");
             return 0;
         }
     }
-    v5_json_free(req);
+    lg_json_free(req);
 
     *status = 200;
     if (sms_spawn(d, CTLJOB_SMS_DELETE, d->cur_client, body, len, out, status) == 0) {
@@ -5018,31 +5018,31 @@ static int p_sms_delete(struct v5web_app *app, const char *body, size_t len,
  * keeps an undo from being stopped by the web.serve row it would starve. */
 
 /* The record's list, as the ledger's row and the applier read it: "a","b". */
-static void ctl_record_list(const struct v5_json *rec, const char *key, struct v5_buf *out)
+static void ctl_record_list(const struct lg_json *rec, const char *key, struct lg_buf *out)
 {
-    const struct v5_json *list = rec != NULL ? v5_json_obj_get(rec, key) : NULL;
+    const struct lg_json *list = rec != NULL ? lg_json_obj_get(rec, key) : NULL;
 
-    for (size_t i = 0; list != NULL && list->type == V5_JSON_ARR && i < list->count; i++) {
-        const struct v5_json *v = v5_json_at(list, i);
+    for (size_t i = 0; list != NULL && list->type == LG_JSON_ARR && i < list->count; i++) {
+        const struct lg_json *v = lg_json_at(list, i);
 
-        if (v->type != V5_JSON_STR || v->str == NULL) {
+        if (v->type != LG_JSON_STR || v->str == NULL) {
             continue;
         }
         if (out->len > 0) {
-            v5_buf_putc(out, ',');
+            lg_buf_putc(out, ',');
         }
-        v5_buf_put_json_string(out, v->str);
+        lg_buf_put_json_string(out, v->str);
     }
 }
 
-static int ctl_record_has(const struct v5_json *rec, const char *key, const char *rel)
+static int ctl_record_has(const struct lg_json *rec, const char *key, const char *rel)
 {
-    const struct v5_json *list = rec != NULL ? v5_json_obj_get(rec, key) : NULL;
+    const struct lg_json *list = rec != NULL ? lg_json_obj_get(rec, key) : NULL;
 
-    for (size_t i = 0; list != NULL && list->type == V5_JSON_ARR && i < list->count; i++) {
-        const struct v5_json *v = v5_json_at(list, i);
+    for (size_t i = 0; list != NULL && list->type == LG_JSON_ARR && i < list->count; i++) {
+        const struct lg_json *v = lg_json_at(list, i);
 
-        if (v->type == V5_JSON_STR && v->str != NULL && strcmp(v->str, rel) == 0) {
+        if (v->type == LG_JSON_STR && v->str != NULL && strcmp(v->str, rel) == 0) {
             return 1;
         }
     }
@@ -5056,21 +5056,21 @@ static int ctl_record_has(const struct v5_json *rec, const char *key, const char
  * beside the record nothing is deleted and what is in place is rendered: the
  * previous document is lost, or the owner's boot verb has already put it back.
  * The row says unconfirmed, and whether there was a previous document. */
-static int ctl_undo_engine(struct v5webd *d, const struct ctl_domain *dom, struct v5_buf *out,
+static int ctl_undo_engine(struct v5webd *d, const struct ctl_domain *dom, struct lg_buf *out,
                            int *status)
 {
     static char record[CTL_TRIAL_RECORD_MAX];
-    struct v5_buf verify, changed;
-    struct v5_json *rec = NULL;
-    const struct v5_json *list;
+    struct lg_buf verify, changed;
+    struct lg_json *rec = NULL;
+    const struct lg_json *list;
     const char *docpath = ctl_path(d, dom->name);
     char pending[300], prev[300], path[512], sprev[520], err[512], jerr[96];
     struct stat st;
     size_t len = 0;
     int have_prev, rc = 0;
 
-    v5_buf_init(&verify);
-    v5_buf_init(&changed);
+    lg_buf_init(&verify);
+    lg_buf_init(&changed);
     err[0] = '\0';
     *status = 200;
     if (docpath == NULL || docpath[0] == '\0') {
@@ -5081,15 +5081,15 @@ static int ctl_undo_engine(struct v5webd *d, const struct ctl_domain *dom, struc
     if (ctl_slurp(pending, record, sizeof(record), &len) != 0) {
         goto done;                   /* nothing is open: nothing to answer */
     }
-    rec = v5_json_parse(record, jerr, sizeof(jerr));
+    rec = lg_json_parse(record, jerr, sizeof(jerr));
     have_prev = lstat(prev, &st) == 0;
     if (have_prev) {
         (void)rename(prev, docpath);
-        list = v5_json_obj_get(rec, "secrets");
-        for (size_t i = 0; list != NULL && list->type == V5_JSON_ARR && i < list->count; i++) {
-            const struct v5_json *v = v5_json_at(list, i);
+        list = lg_json_obj_get(rec, "secrets");
+        for (size_t i = 0; list != NULL && list->type == LG_JSON_ARR && i < list->count; i++) {
+            const struct lg_json *v = lg_json_at(list, i);
 
-            if (v->type != V5_JSON_STR || v->str == NULL ||
+            if (v->type != LG_JSON_STR || v->str == NULL ||
                 ctl_secret_path(path, sizeof(path), d, dom, v->str) != 0) {
                 continue;
             }
@@ -5104,7 +5104,7 @@ static int ctl_undo_engine(struct v5webd *d, const struct ctl_domain *dom, struc
         }
     }
     ctl_record_list(rec, "changed", &changed);
-    snprintf(g_ctl_changed, sizeof(g_ctl_changed), "%s", v5_buf_cstr(&changed));
+    snprintf(g_ctl_changed, sizeof(g_ctl_changed), "%s", lg_buf_cstr(&changed));
     rc = dom->apply(d, docpath, &verify, err, sizeof(err));
     (void)unlink(pending);
     ctl_audit(d, dom->name, g_ctl_changed[0] != '\0' ? g_ctl_changed : "-", "unconfirmed",
@@ -5112,23 +5112,23 @@ static int ctl_undo_engine(struct v5webd *d, const struct ctl_domain *dom, struc
     if (rc != 0) {
         logmsg(d, "error", err);
     }
-    v5_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":");
-    v5_buf_puts(out, rc == 0 ? "true" : "false");
-    v5_buf_puts(out, ",\"undone\":true,\"reverted\":");
-    v5_buf_puts(out, have_prev ? "true" : "false");
-    v5_buf_puts(out, ",\"changed\":[");
-    v5_buf_puts(out, g_ctl_changed);
-    v5_buf_puts(out, "],\"verify\":");
-    v5_buf_puts(out, verify.len > 0 ? v5_buf_cstr(&verify) : "null");
+    lg_buf_puts(out, "{\"schema\":\"v5.control.result.v1\",\"ok\":");
+    lg_buf_puts(out, rc == 0 ? "true" : "false");
+    lg_buf_puts(out, ",\"undone\":true,\"reverted\":");
+    lg_buf_puts(out, have_prev ? "true" : "false");
+    lg_buf_puts(out, ",\"changed\":[");
+    lg_buf_puts(out, g_ctl_changed);
+    lg_buf_puts(out, "],\"verify\":");
+    lg_buf_puts(out, verify.len > 0 ? lg_buf_cstr(&verify) : "null");
     if (rc != 0) {
-        v5_buf_puts(out, ",\"reason\":");
-        v5_buf_put_json_string(out, err);
+        lg_buf_puts(out, ",\"reason\":");
+        lg_buf_put_json_string(out, err);
     }
-    v5_buf_puts(out, "}");
+    lg_buf_puts(out, "}");
 done:
-    v5_buf_free(&verify);
-    v5_buf_free(&changed);
-    v5_json_free(rec);
+    lg_buf_free(&verify);
+    lg_buf_free(&changed);
+    lg_json_free(rec);
     return 0;
 }
 
@@ -5137,20 +5137,20 @@ done:
  * previous document to come back; .confirmed - kept, and every previous copy
  * goes with it. The loop's keep already removed those; a power cut between
  * that and this job is why it is done again. */
-static int ctl_record_engine(struct v5webd *d, const struct ctl_domain *dom, struct v5_buf *out,
+static int ctl_record_engine(struct v5webd *d, const struct ctl_domain *dom, struct lg_buf *out,
                              int *status)
 {
     static char record[CTL_TRIAL_RECORD_MAX];
     static const char *const suffix[2] = { ".pending.undone", ".pending.confirmed" };
-    struct v5_buf changed;
-    struct v5_json *rec;
-    const struct v5_json *list;
+    struct lg_buf changed;
+    struct lg_json *rec;
+    const struct lg_json *list;
     const char *docpath = ctl_path(d, dom->name), *row;
     char rpath[300], path[512], sprev[520], jerr[96];
     size_t len;
     int n = 0;
 
-    v5_buf_init(&changed);
+    lg_buf_init(&changed);
     (void)status;
     if (docpath == NULL || docpath[0] == '\0') {
         goto done;
@@ -5160,21 +5160,21 @@ static int ctl_record_engine(struct v5webd *d, const struct ctl_domain *dom, str
         if (ctl_slurp(rpath, record, sizeof(record), &len) != 0) {
             continue;
         }
-        rec = v5_json_parse(record, jerr, sizeof(jerr));
-        v5_buf_free(&changed);
-        v5_buf_init(&changed);
+        rec = lg_json_parse(record, jerr, sizeof(jerr));
+        lg_buf_free(&changed);
+        lg_buf_init(&changed);
         ctl_record_list(rec, "changed", &changed);
-        row = changed.len > 0 ? v5_buf_cstr(&changed) : dom->trial_half;
+        row = changed.len > 0 ? lg_buf_cstr(&changed) : dom->trial_half;
         if (k == 0) {
-            int no_previous = rec == NULL || v5_json_get_bool(rec, "no_previous", 0);
+            int no_previous = rec == NULL || lg_json_get_bool(rec, "no_previous", 0);
 
             ctl_audit(d, dom->name, row, "unconfirmed", no_previous ? 0 : 1);
         } else {
-            list = rec != NULL ? v5_json_obj_get(rec, "secrets") : NULL;
-            for (size_t i = 0; list != NULL && list->type == V5_JSON_ARR && i < list->count; i++) {
-                const struct v5_json *v = v5_json_at(list, i);
+            list = rec != NULL ? lg_json_obj_get(rec, "secrets") : NULL;
+            for (size_t i = 0; list != NULL && list->type == LG_JSON_ARR && i < list->count; i++) {
+                const struct lg_json *v = lg_json_at(list, i);
 
-                if (v->type != V5_JSON_STR || v->str == NULL ||
+                if (v->type != LG_JSON_STR || v->str == NULL ||
                     ctl_secret_path(path, sizeof(path), d, dom, v->str) != 0) {
                     continue;
                 }
@@ -5187,12 +5187,12 @@ static int ctl_record_engine(struct v5webd *d, const struct ctl_domain *dom, str
         }
         (void)unlink(rpath);
         n++;
-        v5_json_free(rec);
+        lg_json_free(rec);
         rec = NULL;
     }
 done:
-    v5_buf_free(&changed);
-    v5_buf_putf(out, "{\"schema\":\"v5.control.record.v1\",\"ok\":true,\"recorded\":%d}", n);
+    lg_buf_free(&changed);
+    lg_buf_putf(out, "{\"schema\":\"v5.control.record.v1\",\"ok\":true,\"recorded\":%d}", n);
     return 0;
 }
 
@@ -5293,7 +5293,7 @@ static void trial_open(struct v5webd *d, const char *domain, unsigned long long 
  * to finish first: the next turn asks again. */
 static void trial_scan(struct v5webd *d)
 {
-    struct v5_buf out;
+    struct lg_buf out;
     struct stat st;
     int status;
 
@@ -5327,12 +5327,12 @@ static void trial_scan(struct v5webd *d)
         if (has_pending && (t == NULL || mono_ms() >= t->ends_ms)) {
             /* The window closed, or a record nobody counts: unconfirmed. */
             trial_drop(dom->name);
-            v5_buf_init(&out);
+            lg_buf_init(&out);
             status = 200;
             if (ctl_spawn(d, dom, CTLJOB_UNDO, NULL, NULL, 0, NULL, &out, &status) != 0) {
-                logmsg(d, "error", v5_buf_cstr(&out));
+                logmsg(d, "error", lg_buf_cstr(&out));
             }
-            v5_buf_free(&out);
+            lg_buf_free(&out);
             continue;
         }
         if (t != NULL) {
@@ -5345,12 +5345,12 @@ static void trial_scan(struct v5webd *d)
                 continue;
             }
         }
-        v5_buf_init(&out);
+        lg_buf_init(&out);
         status = 200;
         if (ctl_spawn(d, dom, CTLJOB_RECORD, NULL, NULL, 0, NULL, &out, &status) != 0) {
-            logmsg(d, "error", v5_buf_cstr(&out));
+            logmsg(d, "error", lg_buf_cstr(&out));
         }
-        v5_buf_free(&out);
+        lg_buf_free(&out);
     }
 }
 
@@ -5359,7 +5359,7 @@ static void trial_scan(struct v5webd *d)
 static void ctl_job_answer(struct ctl_job *job, int fallback_status, const char *fallback_body)
 {
     struct client *c = client_of_slot(job->conn_slot);
-    struct v5_buf b;
+    struct lg_buf b;
     int status = fallback_status;
     const char *body = fallback_body;
     size_t body_len = strlen(fallback_body);
@@ -5389,16 +5389,16 @@ static void ctl_job_answer(struct ctl_job *job, int fallback_status, const char 
         snprintf(g_landed_domain, sizeof(g_landed_domain), "%s", job->domain);
     }
     if (c != NULL && c->parked && c->fd >= 0) {
-        v5_buf_init(&b);
+        lg_buf_init(&b);
         v5web_head(&b, status, "application/json", body_len, 1, NULL, c->keep_after,
                    c->tls != NULL ? 1 : 0);
         if (body_len > 0) {
-            v5_buf_puts(&b, body);
+            lg_buf_puts(&b, body);
         }
         if (client_write(c, b.data, b.len) != 0) {
             keep = 0;
         }
-        v5_buf_free(&b);
+        lg_buf_free(&b);
         c->requests++;
         c->len = 0;
         c->have_head = 0;
@@ -5465,15 +5465,15 @@ static void ctl_job_kill(struct ctl_job *job, int status, const char *body)
         struct client *c = client_of_slot(job->conn_slot);
 
         if (c != NULL && c->parked && c->fd >= 0) {
-            struct v5_buf b;
+            struct lg_buf b;
             size_t body_len = strlen(body);
 
-            v5_buf_init(&b);
+            lg_buf_init(&b);
             v5web_head(&b, status, "application/json", body_len, 1, NULL, c->keep_after,
                        c->tls != NULL ? 1 : 0);
-            v5_buf_puts(&b, body);
+            lg_buf_puts(&b, body);
             (void)client_write(c, b.data, b.len);
-            v5_buf_free(&b);
+            lg_buf_free(&b);
             c->requests++;
             c->len = 0;
             c->have_head = 0;
@@ -5498,7 +5498,7 @@ static void ctl_jobs_shutdown(void)
 }
 
 /* The last audit row for one domain, as {"ts_ms","changed","result","reverted"}. */
-static void ctl_last(struct v5webd *d, const char *domain, struct v5_buf *out)
+static void ctl_last(struct v5webd *d, const char *domain, struct lg_buf *out)
 {
     static char text[8192];
     size_t len = 0;
@@ -5507,7 +5507,7 @@ static void ctl_last(struct v5webd *d, const char *domain, struct v5_buf *out)
 
     if (d->up.control_audit == NULL || ctl_slurp(d->up.control_audit, text, sizeof(text), &len) != 0 ||
         len == 0) {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
         return;
     }
     /* Walk the whole (bounded) tail: the file is short by construction and one
@@ -5525,7 +5525,7 @@ static void ctl_last(struct v5webd *d, const char *domain, struct v5_buf *out)
         }
     }
     if (found < 0) {
-        v5_buf_puts(out, "null");
+        lg_buf_puts(out, "null");
         return;
     }
     start = (size_t)found;
@@ -5550,27 +5550,27 @@ static void ctl_last(struct v5webd *d, const char *domain, struct v5_buf *out)
                 }
             }
             if (nf >= 4) {
-                v5_buf_puts(out, "{\"ts_ms\":");
-                v5_buf_put_json_int(out, atoll(fields[0]));
-                v5_buf_puts(out, ",\"changed\":");
-                v5_buf_put_json_string(out, fields[2]);
-                v5_buf_puts(out, ",\"result\":");
-                v5_buf_put_json_string(out, fields[3]);
-                v5_buf_puts(out, ",\"reverted\":");
-                v5_buf_puts(out, nf >= 5 && atoi(fields[4]) != 0 ? "true" : "false");
-                v5_buf_puts(out, "}");
+                lg_buf_puts(out, "{\"ts_ms\":");
+                lg_buf_put_json_int(out, atoll(fields[0]));
+                lg_buf_puts(out, ",\"changed\":");
+                lg_buf_put_json_string(out, fields[2]);
+                lg_buf_puts(out, ",\"result\":");
+                lg_buf_put_json_string(out, fields[3]);
+                lg_buf_puts(out, ",\"reverted\":");
+                lg_buf_puts(out, nf >= 5 && atoi(fields[4]) != 0 ? "true" : "false");
+                lg_buf_puts(out, "}");
                 return;
             }
         }
     }
-    v5_buf_puts(out, "null");
+    lg_buf_puts(out, "null");
 }
 
 /* POST /api/v1/forwards: the body is the v5.portmap.v1 document. It becomes
  * the overlay only after v5nft has judged it, and the same call applies it -
  * so "saved" and "in force" are one answer, not two. */
 static int p_forwards_write(struct v5web_app *app, const char *body, size_t len,
-                            struct v5_buf *out, int *status)
+                            struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
     const struct ctl_domain *dom = ctl_find("ports");
@@ -5591,41 +5591,41 @@ static int p_forwards_write(struct v5web_app *app, const char *body, size_t len,
 
 /* ---- the control routes (ADR-0030) ------------------------------------- */
 
-static int p_control_list(struct v5web_app *app, struct v5_buf *out)
+static int p_control_list(struct v5web_app *app, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
     size_t n = sizeof(k_domains) / sizeof(k_domains[0]);
 
-    v5_buf_puts(out, "{\"schema\":\"v5.web.control.v1\",\"version\":1,\"domains\":[");
+    lg_buf_puts(out, "{\"schema\":\"v5.web.control.v1\",\"version\":1,\"domains\":[");
     for (size_t i = 0; i < n; i++) {
         const struct ctl_domain *dom = &k_domains[i];
         const char *path = ctl_path(d, dom->name);
         struct stat st;
 
         if (i > 0) {
-            v5_buf_putc(out, ',');
+            lg_buf_putc(out, ',');
         }
-        v5_buf_puts(out, "{\"name\":");
-        v5_buf_put_json_string(out, dom->name);
-        v5_buf_puts(out, ",\"doc\":");
-        v5_buf_put_json_string(out, path != NULL ? path : "");
-        v5_buf_puts(out, ",\"present\":");
-        v5_buf_puts(out, path != NULL && stat(path, &st) == 0 ? "true" : "false");
-        v5_buf_puts(out, ",\"editable\":true,\"last\":");
+        lg_buf_puts(out, "{\"name\":");
+        lg_buf_put_json_string(out, dom->name);
+        lg_buf_puts(out, ",\"doc\":");
+        lg_buf_put_json_string(out, path != NULL ? path : "");
+        lg_buf_puts(out, ",\"present\":");
+        lg_buf_puts(out, path != NULL && stat(path, &st) == 0 ? "true" : "false");
+        lg_buf_puts(out, ",\"editable\":true,\"last\":");
         ctl_last(d, dom->name, out);
-        v5_buf_puts(out, "}");
+        lg_buf_puts(out, "}");
     }
-    v5_buf_puts(out, "]}");
+    lg_buf_puts(out, "]}");
     return 0;
 }
 
-static int p_control_get(struct v5web_app *app, const char *domain, struct v5_buf *out,
+static int p_control_get(struct v5web_app *app, const char *domain, struct lg_buf *out,
                          int *status)
 {
     struct v5webd *d = app->ctx;
     const struct ctl_domain *dom = ctl_find(domain);
     const char *path;
-    struct v5_buf body;
+    struct lg_buf body;
     struct stat st;
     char err[256];
 
@@ -5635,31 +5635,31 @@ static int p_control_get(struct v5web_app *app, const char *domain, struct v5_bu
         return 0;
     }
     path = ctl_path(d, dom->name);
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     if (dom->view(d, &body, err, sizeof(err)) != 0) {
         *status = 502;
         error_body(out, "internal", err);
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
-    v5_buf_puts(out, "{\"schema\":\"v5.control.view.v1\",\"version\":1,\"name\":");
-    v5_buf_put_json_string(out, dom->name);
-    v5_buf_puts(out, ",\"doc\":");
-    v5_buf_put_json_string(out, path != NULL ? path : "");
-    v5_buf_puts(out, ",\"present\":");
-    v5_buf_puts(out, path != NULL && stat(path, &st) == 0 ? "true" : "false");
-    v5_buf_puts(out, ",\"editable\":true,\"why\":");
-    v5_buf_put_json_string(out, dom->why);
-    v5_buf_puts(out, ",\"last\":");
+    lg_buf_puts(out, "{\"schema\":\"v5.control.view.v1\",\"version\":1,\"name\":");
+    lg_buf_put_json_string(out, dom->name);
+    lg_buf_puts(out, ",\"doc\":");
+    lg_buf_put_json_string(out, path != NULL ? path : "");
+    lg_buf_puts(out, ",\"present\":");
+    lg_buf_puts(out, path != NULL && stat(path, &st) == 0 ? "true" : "false");
+    lg_buf_puts(out, ",\"editable\":true,\"why\":");
+    lg_buf_put_json_string(out, dom->why);
+    lg_buf_puts(out, ",\"last\":");
     ctl_last(d, dom->name, out);
     /* body is {"data":…,"defaults":…,"live":…}; splice it without its brace. */
     if (body.len > 1 && body.data[0] == '{') {
-        v5_buf_putc(out, ',');
-        v5_buf_puts(out, v5_buf_cstr(&body) + 1);
+        lg_buf_putc(out, ',');
+        lg_buf_puts(out, lg_buf_cstr(&body) + 1);
     } else {
-        v5_buf_puts(out, "}");
+        lg_buf_puts(out, "}");
     }
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
@@ -5676,7 +5676,7 @@ static int p_control_get(struct v5web_app *app, const char *domain, struct v5_bu
 #define SSH_KEYS_MAX 16
 #define SSH_FILE_MAX 65536
 
-static int p_ssh_keys(struct v5web_app *app, struct v5_buf *out)
+static int p_ssh_keys(struct v5web_app *app, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
     char *text;
@@ -5688,16 +5688,16 @@ static int p_ssh_keys(struct v5web_app *app, struct v5_buf *out)
     if (text == NULL) {
         return -1;
     }
-    present = v5_read_file(d->ssh_keys, text, SSH_FILE_MAX, &len) == 0;
+    present = lg_read_file(d->ssh_keys, text, SSH_FILE_MAX, &len) == 0;
     if (!present) {
         len = 0;
     }
     text[len] = 0;
-    v5_buf_puts(out, "{\"schema\":\"v5.web.ssh.v1\",\"path\":");
-    v5_buf_put_json_string(out, d->ssh_keys);
-    v5_buf_puts(out, ",\"present\":");
-    v5_buf_puts(out, present ? "true" : "false");
-    v5_buf_puts(out, ",\"keys\":[");
+    lg_buf_puts(out, "{\"schema\":\"v5.web.ssh.v1\",\"path\":");
+    lg_buf_put_json_string(out, d->ssh_keys);
+    lg_buf_puts(out, ",\"present\":");
+    lg_buf_puts(out, present ? "true" : "false");
+    lg_buf_puts(out, ",\"keys\":[");
     for (i = 0; i <= len; i++) {
         if (i == len || text[i] == '\n') {
             size_t end = i;
@@ -5707,31 +5707,31 @@ static int p_ssh_keys(struct v5web_app *app, struct v5_buf *out)
             while (end > start && (text[end - 1] == '\r' || text[end - 1] == ' ' ||
                                    text[end - 1] == '\t')) end--;
             if (end > start && text[start] != '#') {
-                if (count++ > 0) v5_buf_putc(out, ',');
+                if (count++ > 0) lg_buf_putc(out, ',');
                 saved = text[end];
                 text[end] = 0;
-                v5_buf_put_json_string(out, text + start);
+                lg_buf_put_json_string(out, text + start);
                 text[end] = saved;
             }
             start = i + 1;
         }
     }
     snprintf(num, sizeof(num), "%zu", count);
-    v5_buf_puts(out, "],\"count\":");
-    v5_buf_puts(out, num);
-    v5_buf_putc(out, '}');
+    lg_buf_puts(out, "],\"count\":");
+    lg_buf_puts(out, num);
+    lg_buf_putc(out, '}');
     free(text);
     return 0;
 }
 
 static int p_ssh_keys_write(struct v5web_app *app, const char *body, size_t len,
-                            struct v5_buf *out, int *status)
+                            struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
     char *copy, err[160], sout[512], num[24];
-    struct v5_json *req;
-    const struct v5_json *arr;
-    struct v5_buf text;
+    struct lg_json *req;
+    const struct lg_json *arr;
+    struct lg_buf text;
     const char *seen[SSH_KEYS_MAX];
     size_t n = 0, i;
     int rc;
@@ -5750,30 +5750,30 @@ static int p_ssh_keys_write(struct v5web_app *app, const char *body, size_t len,
     }
     memcpy(copy, body, len);
     copy[len] = 0;
-    req = v5_json_parse(copy, err, sizeof(err));
+    req = lg_json_parse(copy, err, sizeof(err));
     free(copy);
-    if (req == NULL || req->type != V5_JSON_OBJ) {
+    if (req == NULL || req->type != LG_JSON_OBJ) {
         *status = 400;
         error_body(out, "bad_request", req != NULL ? "body must be a JSON object" : err);
-        v5_json_free(req);
+        lg_json_free(req);
         return 0;
     }
-    if (strcmp(v5_json_get_str(req, "schema", ""), "v5.ssh.v1") != 0) {
+    if (strcmp(lg_json_get_str(req, "schema", ""), "v5.ssh.v1") != 0) {
         *status = 400;
         error_body(out, "bad_request", "schema must be v5.ssh.v1");
-        v5_json_free(req);
+        lg_json_free(req);
         return 0;
     }
-    arr = v5_json_obj_get(req, "keys");
-    if (arr == NULL || arr->type != V5_JSON_ARR || arr->count > SSH_KEYS_MAX) {
+    arr = lg_json_obj_get(req, "keys");
+    if (arr == NULL || arr->type != LG_JSON_ARR || arr->count > SSH_KEYS_MAX) {
         *status = 400;
         error_body(out, "bad_request", "keys must be an array of at most 16 public-key lines");
-        v5_json_free(req);
+        lg_json_free(req);
         return 0;
     }
-    v5_buf_init(&text);
+    lg_buf_init(&text);
     for (i = 0; i < arr->count; i++) {
-        const char *key = v5_json_str(arr->values[i]);
+        const char *key = lg_json_str(arr->values[i]);
         size_t j;
         int dup = 0;
 
@@ -5796,11 +5796,11 @@ static int p_ssh_keys_write(struct v5web_app *app, const char *body, size_t len,
             }
         }
         if (dup) continue;
-        if (n > 0) v5_buf_putc(&text, '\n');
-        v5_buf_puts(&text, key);
+        if (n > 0) lg_buf_putc(&text, '\n');
+        lg_buf_puts(&text, key);
         seen[n++] = key;
     }
-    if (v5_atomic_write_path_mode(d->ssh_keys, text.len > 0 ? text.data : "", text.len, 0600) != 0) {
+    if (lg_atomic_write_path_mode(d->ssh_keys, text.len > 0 ? text.data : "", text.len, 0600) != 0) {
         *status = 500;
         error_body(out, "write_failed", "the key file could not be written");
         goto done;
@@ -5809,37 +5809,37 @@ static int p_ssh_keys_write(struct v5web_app *app, const char *body, size_t len,
         char *argv[] = { d->ssh_stager, NULL };
         rc = run_tool(d->ssh_stager, argv, sout, sizeof(sout), 5000);
     }
-    v5_buf_puts(out, "{\"schema\":\"v5.web.ssh.v1\",\"path\":");
-    v5_buf_put_json_string(out, d->ssh_keys);
-    v5_buf_puts(out, ",\"keys\":[");
+    lg_buf_puts(out, "{\"schema\":\"v5.web.ssh.v1\",\"path\":");
+    lg_buf_put_json_string(out, d->ssh_keys);
+    lg_buf_puts(out, ",\"keys\":[");
     for (i = 0; i < n; i++) {
-        if (i > 0) v5_buf_putc(out, ',');
-        v5_buf_put_json_string(out, seen[i]);
+        if (i > 0) lg_buf_putc(out, ',');
+        lg_buf_put_json_string(out, seen[i]);
     }
     snprintf(num, sizeof(num), "%zu", n);
-    v5_buf_puts(out, "],\"count\":");
-    v5_buf_puts(out, num);
-    v5_buf_puts(out, ",\"applied\":");
-    v5_buf_puts(out, rc == 0 ? "true" : "false");
+    lg_buf_puts(out, "],\"count\":");
+    lg_buf_puts(out, num);
+    lg_buf_puts(out, ",\"applied\":");
+    lg_buf_puts(out, rc == 0 ? "true" : "false");
     if (rc != 0) {
-        v5_buf_puts(out, ",\"error\":");
-        v5_buf_put_json_string(out, sout[0] != 0 ? sout : "the stager did not run");
+        lg_buf_puts(out, ",\"error\":");
+        lg_buf_put_json_string(out, sout[0] != 0 ? sout : "the stager did not run");
     }
-    v5_buf_putc(out, '}');
+    lg_buf_putc(out, '}');
     *status = 200;
 done:
-    v5_buf_free(&text);
-    v5_json_free(req);
+    lg_buf_free(&text);
+    lg_json_free(req);
     return 0;
 }
 
 static int p_control_post(struct v5web_app *app, const char *domain, const char *body, size_t len,
-                          struct v5_buf *out, int *status)
+                          struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
     const struct ctl_domain *dom = ctl_find(domain);
-    struct v5_json *root;
-    const struct v5_json *data;
+    struct lg_json *root;
+    const struct lg_json *data;
     char err[256];
 
     if (dom == NULL) {
@@ -5862,39 +5862,39 @@ static int p_control_post(struct v5web_app *app, const char *domain, const char 
         error_body(out, "too_large", "the body is bounded to 32 KiB");
         return 0;
     }
-    root = v5_json_parse(body, err, sizeof(err));
+    root = lg_json_parse(body, err, sizeof(err));
     if (root == NULL) {
         *status = 400;
         error_body(out, "bad_request", err);
         return 0;
     }
-    if (strcmp(v5_json_get_str(root, "schema", ""), "v5.control.v1") != 0) {
+    if (strcmp(lg_json_get_str(root, "schema", ""), "v5.control.v1") != 0) {
         *status = 400;
         error_body(out, "bad_request", "schema must be v5.control.v1");
-        v5_json_free(root);
+        lg_json_free(root);
         return 0;
     }
-    if (v5_json_get_int(root, "version", 0) != 1) {
+    if (lg_json_get_int(root, "version", 0) != 1) {
         *status = 400;
         error_body(out, "bad_request", "version must be 1");
-        v5_json_free(root);
+        lg_json_free(root);
         return 0;
     }
-    data = v5_json_obj_get(root, "data");
-    if (data == NULL || data->type != V5_JSON_OBJ) {
+    data = lg_json_obj_get(root, "data");
+    if (data == NULL || data->type != LG_JSON_OBJ) {
         *status = 400;
         error_body(out, "bad_request", "data must be an object");
-        v5_json_free(root);
+        lg_json_free(root);
         return 0;
     }
     memset(&g_ctl, 0, sizeof(g_ctl));
     if (dom->build(d, data, &g_ctl, err, sizeof(err)) != 0) {
         *status = 400;
         error_body(out, "invalid", err);
-        v5_json_free(root);
+        lg_json_free(root);
         return 0;
     }
-    v5_json_free(root);
+    lg_json_free(root);
     if (ctl_spawn(d, dom, CTLJOB_APPLY, d->cur_client, g_ctl.doc, g_ctl.doclen, &g_ctl, out,
                   status) == 0) {
         *status = 0; /* deferred (ADR-0034): the loop owns the answer */
@@ -5904,7 +5904,7 @@ static int p_control_post(struct v5web_app *app, const char *domain, const char 
 
 /* DELETE: back to the image default. The user document goes, the owner applies
  * the built-in one, and a failure puts the operator's document back. */
-static int p_control_reset(struct v5web_app *app, const char *domain, struct v5_buf *out,
+static int p_control_reset(struct v5web_app *app, const char *domain, struct lg_buf *out,
                            int *status)
 {
     struct v5webd *d = app->ctx;
@@ -5936,13 +5936,13 @@ static int p_control_reset(struct v5web_app *app, const char *domain, struct v5_
  * record's - and the job that finds it renamed writes the row and lets the
  * previous copies go; undoing is a job like the window's own close. */
 static int p_control_confirm(struct v5web_app *app, const char *domain, const char *body,
-                             size_t len, struct v5_buf *out, int *status)
+                             size_t len, struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
     const struct ctl_domain *dom = ctl_find(domain);
-    struct v5_json *req;
+    struct lg_json *req;
     char jerr[96], err[160];
-    const struct v5_json *keep;
+    const struct lg_json *keep;
     int rc;
 
     *status = 200;
@@ -5951,16 +5951,16 @@ static int p_control_confirm(struct v5web_app *app, const char *domain, const ch
         error_body(out, "not_found", "no such control domain with a trial");
         return 0;
     }
-    req = len > 0 && len <= 4096 ? v5_json_parse(body, jerr, sizeof(jerr)) : NULL;
-    keep = req != NULL ? v5_json_obj_get(req, "keep") : NULL;
-    if (req == NULL || req->type != V5_JSON_OBJ || keep == NULL || keep->type != V5_JSON_BOOL) {
-        v5_json_free(req);
+    req = len > 0 && len <= 4096 ? lg_json_parse(body, jerr, sizeof(jerr)) : NULL;
+    keep = req != NULL ? lg_json_obj_get(req, "keep") : NULL;
+    if (req == NULL || req->type != LG_JSON_OBJ || keep == NULL || keep->type != LG_JSON_BOOL) {
+        lg_json_free(req);
         *status = 400;
         error_body(out, "bad_request", "the body must be {\"keep\":true} or {\"keep\":false}");
         return 0;
     }
     rc = keep->boolean;
-    v5_json_free(req);
+    lg_json_free(req);
     if (rc) {
         rc = trial_keep(d, dom, err, sizeof(err));
         if (rc == 1) {
@@ -5973,7 +5973,7 @@ static int p_control_confirm(struct v5web_app *app, const char *domain, const ch
             error_body(out, "write", err);
             return 0;
         }
-        v5_buf_puts(out, "{\"schema\":\"v5.control.confirm.v1\",\"ok\":true,\"kept\":true}");
+        lg_buf_puts(out, "{\"schema\":\"v5.control.confirm.v1\",\"ok\":true,\"kept\":true}");
         return 0;
     }
     if (!trial_pending(d, dom)) {
@@ -5986,77 +5986,77 @@ static int p_control_confirm(struct v5web_app *app, const char *domain, const ch
         return 0;                   /* 409 busy, or 503: out and status say which */
     }
     *status = 202;
-    v5_buf_puts(out, "{\"schema\":\"v5.control.confirm.v1\",\"ok\":true,\"kept\":false,"
+    lg_buf_puts(out, "{\"schema\":\"v5.control.confirm.v1\",\"ok\":true,\"kept\":false,"
                      "\"undoing\":true}");
     return 0;
 }
 
 /* POST /api/v1/system/reboot: answered 202, then the poll loop acts, because a
  * request path that reboots the box never gets to send its answer. */
-static int p_reboot(struct v5web_app *app, struct v5_buf *out, int *status)
+static int p_reboot(struct v5web_app *app, struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
 
     d->reboot_at_ms = mono_ms() + 300;
     ctl_audit(d, "system", "reboot", "scheduled", 0);
-    v5_buf_puts(out, "{\"schema\":\"v5.web.reboot.v1\",\"ok\":true,\"reboot\":\"scheduled\","
+    lg_buf_puts(out, "{\"schema\":\"v5.web.reboot.v1\",\"ok\":true,\"reboot\":\"scheduled\","
                      "\"in_ms\":300}");
     *status = 202;
     return 0;
 }
 
-static int p_forwards(struct v5web_app *app, struct v5_buf *out)
+static int p_forwards(struct v5web_app *app, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
-    struct v5_buf doc;
+    struct lg_buf doc;
     long long age = -1;
     char err[96];
     int ok;
 
-    v5_buf_init(&doc);
+    lg_buf_init(&doc);
     ok = up_json_file(d->up.portmap, &doc, &age, err, sizeof(err)) == 0;
-    v5_buf_puts(out, "{\"schema\":\"v5.web.forwards.v1\",\"present\":");
-    v5_buf_puts(out, ok ? "true" : "false");
-    v5_buf_puts(out, ",\"age_ms\":");
-    v5_buf_put_json_int(out, age);
-    v5_buf_puts(out, ",\"doc\":");
-    v5_buf_puts(out, ok ? v5_buf_cstr(&doc) : "null");
-    v5_buf_puts(out, ",\"editable\":true,\"why\":");
-    v5_buf_put_json_string(out,
+    lg_buf_puts(out, "{\"schema\":\"v5.web.forwards.v1\",\"present\":");
+    lg_buf_puts(out, ok ? "true" : "false");
+    lg_buf_puts(out, ",\"age_ms\":");
+    lg_buf_put_json_int(out, age);
+    lg_buf_puts(out, ",\"doc\":");
+    lg_buf_puts(out, ok ? lg_buf_cstr(&doc) : "null");
+    lg_buf_puts(out, ",\"editable\":true,\"why\":");
+    lg_buf_put_json_string(out,
                            "a forward may only name a host on this LAN and a port the image does "
                            "not serve; the box judges the document with v5nft and applies it in "
                            "the same call (docs/archive/reference/port-forwards.md)");
-    v5_buf_puts(out, ",\"rows\":0}");
-    v5_buf_free(&doc);
+    lg_buf_puts(out, ",\"rows\":0}");
+    lg_buf_free(&doc);
     return 0;
 }
 
-static int p_config(struct v5web_app *app, struct v5_buf *out)
+static int p_config(struct v5web_app *app, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
     return up_config_view(&d->up, out) == 0 ? 0 : -1;
 }
 
 static int p_config_write(struct v5web_app *app, const char *body, int reset,
-                          struct v5_buf *out, int *status)
+                          struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
     return up_config_write(&d->up, body, reset, out, status);
 }
 
-static int p_services(struct v5web_app *app, struct v5_buf *out)
+static int p_services(struct v5web_app *app, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
     char line[V5WEB_JSON_MAX];
-    v5_buf_puts(out, "{\"schema\":\"v5.web.services.v1\",\"ok\":");
+    lg_buf_puts(out, "{\"schema\":\"v5.web.services.v1\",\"ok\":");
     if (up_unix_line(d->up.super_socket, "STATUS", line, sizeof(line), 500) == 0 &&
         strncmp(line, "OK ", 3) == 0) {
-        v5_buf_puts(out, "true,\"doc\":");
-        v5_buf_puts(out, line + 3);
+        lg_buf_puts(out, "true,\"doc\":");
+        lg_buf_puts(out, line + 3);
     } else {
-        v5_buf_puts(out, "false,\"doc\":null");
+        lg_buf_puts(out, "false,\"doc\":null");
     }
-    v5_buf_puts(out, "}");
+    lg_buf_puts(out, "}");
     return 0;
 }
 
@@ -6070,7 +6070,7 @@ static int unit_exists(const char *dir, const char *unit)
     if (strlen(unit) + 5 > sizeof(path)) {
         return 0;
     }
-    if (v5_path_join(path, sizeof(path), dir, unit) != 0) {
+    if (lg_path_join(path, sizeof(path), dir, unit) != 0) {
         return 0;
     }
     strncat(path, ".svc", sizeof(path) - strlen(path) - 1);
@@ -6084,7 +6084,7 @@ static int core_unit(const char *unit)
 }
 
 static int p_action(struct v5web_app *app, const char *unit, const char *action,
-                    struct v5_buf *out, int *status)
+                    struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
     char line[256];
@@ -6093,18 +6093,18 @@ static int p_action(struct v5web_app *app, const char *unit, const char *action,
 
     if (!unit_exists(d->manifest_dir, unit)) {
         *status = 404;
-        v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"not_found\","
+        lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"not_found\","
                          "\"message\":\"no such unit\"}}");
         return -1;
     }
     if (strcmp(action, "stop") == 0 && core_unit(unit)) {
         *status = 403;
-        v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"core_unit\","
+        lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"core_unit\","
                          "\"message\":");
-        v5_buf_put_json_string(out,
+        lg_buf_put_json_string(out,
                                "a browser must not remove the plane's own supervision; restart it "
                                "or use SSH");
-        v5_buf_puts(out, "}}");
+        lg_buf_puts(out, "}}");
         return -1;
     }
     if (strcmp(action, "start") == 0) {
@@ -6115,27 +6115,27 @@ static int p_action(struct v5web_app *app, const char *unit, const char *action,
         snprintf(line, sizeof(line), "RESTART %s", unit);
     }
     rc = up_unix_line(d->up.super_socket, line, reply, sizeof(reply), 800);
-    v5_buf_puts(out, "{\"schema\":\"v5.web.action.v1\",\"unit\":");
-    v5_buf_put_json_string(out, unit);
-    v5_buf_puts(out, ",\"action\":");
-    v5_buf_put_json_string(out, action);
-    v5_buf_puts(out, ",\"accepted\":");
-    v5_buf_puts(out, (rc == 0 && strncmp(reply, "OK", 2) == 0) ? "true" : "false");
-    v5_buf_puts(out, ",\"reply\":");
-    v5_buf_put_json_string(out, rc == 0 ? reply : "supervisor unreachable");
-    v5_buf_puts(out, ",\"status\":");
+    lg_buf_puts(out, "{\"schema\":\"v5.web.action.v1\",\"unit\":");
+    lg_buf_put_json_string(out, unit);
+    lg_buf_puts(out, ",\"action\":");
+    lg_buf_put_json_string(out, action);
+    lg_buf_puts(out, ",\"accepted\":");
+    lg_buf_puts(out, (rc == 0 && strncmp(reply, "OK", 2) == 0) ? "true" : "false");
+    lg_buf_puts(out, ",\"reply\":");
+    lg_buf_put_json_string(out, rc == 0 ? reply : "supervisor unreachable");
+    lg_buf_puts(out, ",\"status\":");
     {
         char one[4096];
         char cmd[96];
         snprintf(cmd, sizeof(cmd), "STATUS %s", unit);
         if (up_unix_line(d->up.super_socket, cmd, one, sizeof(one), 500) == 0 &&
             strncmp(one, "OK ", 3) == 0) {
-            (void)v5_buf_puts(out, one + 3);
+            (void)lg_buf_puts(out, one + 3);
         } else {
-            v5_buf_puts(out, "null");
+            lg_buf_puts(out, "null");
         }
     }
-    v5_buf_puts(out, "}");
+    lg_buf_puts(out, "}");
     if (rc != 0) {
         *status = 502;
         return -1;
@@ -6143,18 +6143,18 @@ static int p_action(struct v5web_app *app, const char *unit, const char *action,
     return 0;
 }
 
-static int p_logs(struct v5web_app *app, const char *file, int n, struct v5_buf *out,
+static int p_logs(struct v5web_app *app, const char *file, int n, struct lg_buf *out,
                   int *status)
 {
     struct v5webd *d = app->ctx;
     char err[128];
-    struct v5_buf tail;
+    struct lg_buf tail;
 
     if (file == NULL || file[0] == '\0') {
         DIR *dir = opendir(d->up.log_dir);
         int first = 1;
         struct dirent *de;
-        v5_buf_puts(out, "{\"schema\":\"v5.web.logs.v1\",\"files\":[");
+        lg_buf_puts(out, "{\"schema\":\"v5.web.logs.v1\",\"files\":[");
         while (dir != NULL && (de = readdir(dir)) != NULL) {
             size_t len = strlen(de->d_name);
             if (len < 5 || strstr(de->d_name, "..") != NULL || strchr(de->d_name, '/') != NULL) {
@@ -6165,82 +6165,82 @@ static int p_logs(struct v5web_app *app, const char *file, int n, struct v5_buf 
                 continue;
             }
             if (!first) {
-                v5_buf_putc(out, ',');
+                lg_buf_putc(out, ',');
             }
             first = 0;
-            v5_buf_put_json_string(out, de->d_name);
+            lg_buf_put_json_string(out, de->d_name);
         }
         if (dir != NULL) {
             (void)closedir(dir);
         }
-        v5_buf_puts(out, "]}");
+        lg_buf_puts(out, "]}");
         return 0;
     }
-    v5_buf_init(&tail);
+    lg_buf_init(&tail);
     if (up_log_tail(d->up.log_dir, file, n, &tail, err, sizeof(err)) != 0) {
-        v5_buf_free(&tail);
+        lg_buf_free(&tail);
         *status = 404;
-        v5_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"log\",\"message\":");
-        v5_buf_put_json_string(out, err);
-        v5_buf_puts(out, "}}");
+        lg_buf_puts(out, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"log\",\"message\":");
+        lg_buf_put_json_string(out, err);
+        lg_buf_puts(out, "}}");
         return -1;
     }
-    v5_buf_puts(out, "{\"schema\":\"v5.web.logs.v1\",\"file\":");
-    v5_buf_put_json_string(out, file);
-    v5_buf_puts(out, ",\"lines\":");
-    (void)v5_buf_puts(out, v5_buf_cstr(&tail));
-    v5_buf_puts(out, "}");
-    v5_buf_free(&tail);
+    lg_buf_puts(out, "{\"schema\":\"v5.web.logs.v1\",\"file\":");
+    lg_buf_put_json_string(out, file);
+    lg_buf_puts(out, ",\"lines\":");
+    (void)lg_buf_puts(out, lg_buf_cstr(&tail));
+    lg_buf_puts(out, "}");
+    lg_buf_free(&tail);
     return 0;
 }
 
-static int p_incidents(struct v5web_app *app, int n, struct v5_buf *out)
+static int p_incidents(struct v5web_app *app, int n, struct lg_buf *out)
 {
     struct v5webd *d = app->ctx;
-    struct v5_buf tail;
+    struct lg_buf tail;
     char err[128];
-    v5_buf_init(&tail);
-    v5_buf_puts(out, "{\"schema\":\"v5.web.incidents.v1\",\"rows\":");
+    lg_buf_init(&tail);
+    lg_buf_puts(out, "{\"schema\":\"v5.web.incidents.v1\",\"rows\":");
     if (up_incident_tail(d->up.incident_file, n, &tail, err, sizeof(err)) == 0) {
-        (void)v5_buf_puts(out, v5_buf_cstr(&tail));
+        (void)lg_buf_puts(out, lg_buf_cstr(&tail));
     } else {
-        v5_buf_puts(out, "[]");
-        v5_buf_puts(out, ",\"error\":");
-        v5_buf_put_json_string(out, err);
+        lg_buf_puts(out, "[]");
+        lg_buf_puts(out, ",\"error\":");
+        lg_buf_put_json_string(out, err);
     }
-    v5_buf_puts(out, "}");
-    v5_buf_free(&tail);
+    lg_buf_puts(out, "}");
+    lg_buf_free(&tail);
     return 0;
 }
 
 static int p_render(struct v5web_app *app, const char *body, const char *src,
-                    struct v5_buf *out, int *status)
+                    struct lg_buf *out, int *status)
 {
     struct v5webd *d = app->ctx;
     char perr[64];
-    struct v5_json *root = v5_json_parse(body != NULL ? body : "", perr, sizeof(perr));
+    struct lg_json *root = lg_json_parse(body != NULL ? body : "", perr, sizeof(perr));
     long long generation = 0, client_ms = 0, age = -1;
-    struct v5_buf state;
+    struct lg_buf state;
     char err[96];
     char line[256];
 
     (void)out;
     (void)src;
     if (root != NULL) {
-        generation = v5_json_get_int(root, "generation", 0);
-        client_ms = v5_json_get_int(root, "t_client_ms", 0);
-        v5_json_free(root);
+        generation = lg_json_get_int(root, "generation", 0);
+        client_ms = lg_json_get_int(root, "t_client_ms", 0);
+        lg_json_free(root);
     }
-    v5_buf_init(&state);
+    lg_buf_init(&state);
     (void)up_json_file(join_tmp(d->up.state_dir, "state.json"), &state, &age, err,
                        sizeof(err));
-    v5_buf_free(&state);
+    lg_buf_free(&state);
     {
         /* At most one row per second across the whole box: a page repainting
          * once a second is the intended rate, and eight sessions must not turn
          * the ledger into a write amplifier (gui-plane.md: 60 rows/min). */
         static unsigned long long last_lag_ms;
-        unsigned long long now = v5_now_ms();
+        unsigned long long now = lg_now_ms();
         if (last_lag_ms != 0 && now - last_lag_ms < 1000) {
             *status = 204;
             return 0;
@@ -6272,7 +6272,7 @@ static int client_write(struct client *c, const char *data, size_t len)
     if (c->tls != NULL) {
         return v5tls_write(c->tls, data, len, REQUEST_DEADLINE_MS) == (long)len ? 0 : -1;
     }
-    return v5_write_all(c->fd, data, len);
+    return lg_write_all(c->fd, data, len);
 }
 
 static void close_client(struct client *c)
@@ -6312,16 +6312,16 @@ static void close_client(struct client *c)
 /* The only thing port 80 ever sends: a head, never a body. */
 static size_t head_only(int status, char *out, size_t outsz)
 {
-    struct v5_buf b;
+    struct lg_buf b;
     size_t n;
 
-    v5_buf_init(&b);
+    lg_buf_init(&b);
     v5web_head(&b, status, "text/plain", 0, 1, NULL, 0, 0);
     n = b.len <= outsz ? b.len : 0;
     if (n > 0) {
         memcpy(out, b.data, n);
     }
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return n;
 }
 
@@ -6436,7 +6436,7 @@ static int handle_one(struct v5webd *d, struct client *c)
 {
     struct v5web_req req;
     struct v5web_app app;
-    struct v5_buf out;
+    struct lg_buf out;
     struct v5web_result res;
     int rc;
 
@@ -6449,7 +6449,7 @@ static int handle_one(struct v5webd *d, struct client *c)
     app.peer = c->peer;
     app.tls = c->tls != NULL ? 1 : 0;
     app.auth = &d->auth;
-    app.now_ms = v5_now_ms();
+    app.now_ms = lg_now_ms();
     app.keep_alive = 1;
     app.src.snapshot = p_snapshot;
     app.src.facts = p_facts;
@@ -6504,7 +6504,7 @@ static int handle_one(struct v5webd *d, struct client *c)
             /* ignore */
         }
     }
-    v5_buf_init(&out);
+    lg_buf_init(&out);
     d->cur_client = c; /* the control callbacks park the asking connection */
     (void)v5web_handle(&app, &req, &out, &res);
     d->cur_client = NULL;
@@ -6514,12 +6514,12 @@ static int handle_one(struct v5webd *d, struct client *c)
          * writes the answer when the job's pipe closes. */
         c->keep_after = app.keep_alive;
         c->last_ms = mono_ms();
-        v5_buf_free(&out);
+        lg_buf_free(&out);
         return 1;
     }
     if (res.kind == 1) {
-        v5_buf_free(&out);
-        v5_buf_init(&out);
+        lg_buf_free(&out);
+        lg_buf_init(&out);
         (void)serve_static(&app, &req, &res, &out);
     }
     if (out.len > 0) {
@@ -6527,7 +6527,7 @@ static int handle_one(struct v5webd *d, struct client *c)
             app.keep_alive = 0;
         }
     }
-    v5_buf_free(&out);
+    lg_buf_free(&out);
     c->requests++;
     c->len = 0;
     c->have_head = 0;
@@ -6771,7 +6771,7 @@ static void accept_control(struct v5webd *d, int lfd)
     if (fd < 0) {
         return;
     }
-    if (v5_recv_line(fd, line, sizeof(line), 800) != 0) {
+    if (lg_recv_line(fd, line, sizeof(line), 800) != 0) {
         (void)close(fd);
         return;
     }
@@ -6808,7 +6808,7 @@ static void accept_control(struct v5webd *d, int lfd)
     } else {
         snprintf(reply, sizeof(reply), "ERR command\n");
     }
-    (void)v5_write_all(fd, reply, strlen(reply));
+    (void)lg_write_all(fd, reply, strlen(reply));
     (void)close(fd);
 }
 
@@ -6829,7 +6829,7 @@ static void ensure_parent_dir(const char *path)
     }
     memcpy(dir, path, n);
     dir[n] = '\0';
-    (void)v5_mkdir_p(dir, 0700);
+    (void)lg_mkdir_p(dir, 0700);
 }
 
 /* Write the image default as a fresh record. must_change=1, always: the default
@@ -6840,7 +6840,7 @@ static int write_default_credential(const struct v5webd *d, int overwrite, char 
     char dflt[64];
     unsigned char salt[V5CRED_SALT_BYTES];
     struct v5cred rec;
-    struct v5_buf body;
+    struct lg_buf body;
     int rc = -1;
 
     if (!overwrite && access(d->cred_path, F_OK) == 0) {
@@ -6852,23 +6852,23 @@ static int write_default_credential(const struct v5webd *d, int overwrite, char 
         snprintf(err, errsz, "no entropy for a salt");
         return -1;
     }
-    if (v5cred_make(&rec, dflt, strlen(dflt), 1, salt, v5_now_ms()) != 0) {
+    if (v5cred_make(&rec, dflt, strlen(dflt), 1, salt, lg_now_ms()) != 0) {
         snprintf(err, errsz, "could not build the credential");
         return -1;
     }
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     if (v5cred_format(&rec, &body) != 0) {
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         snprintf(err, errsz, "could not serialize the credential");
         return -1;
     }
     ensure_parent_dir(d->cred_path);
-    if (v5_atomic_write_path_mode(d->cred_path, v5_buf_cstr(&body), body.len, 0600) != 0) {
+    if (lg_atomic_write_path_mode(d->cred_path, lg_buf_cstr(&body), body.len, 0600) != 0) {
         snprintf(err, errsz, "cannot write %.120s: %s", d->cred_path, strerror(errno));
     } else {
         rc = 0;
     }
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     memset(dflt, 0, sizeof(dflt));
     return rc;
 }
@@ -6926,7 +6926,7 @@ static int p_cred_store(struct v5web_app *app, const char *text, size_t len, int
     char err[320];
 
     ensure_parent_dir(d->cred_path);
-    if (v5_atomic_write_path_mode(d->cred_path, text, len, 0600) != 0) {
+    if (lg_atomic_write_path_mode(d->cred_path, text, len, 0600) != 0) {
         snprintf(err, sizeof(err), "cannot write %.120s: %s", d->cred_path, strerror(errno));
         logmsg(d, "error", err);
         *status = 500;
@@ -7372,7 +7372,7 @@ int main(int argc, char **argv)
         (void)signal(SIGPIPE, SIG_IGN);
     }
 
-    ufd = v5_unix_listen(d.socket_path, 8, err, sizeof(err));
+    ufd = lg_unix_listen(d.socket_path, 8, err, sizeof(err));
     if (ufd < 0) {
         logmsg(&d, "error", err);
         return 1;

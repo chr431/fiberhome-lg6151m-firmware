@@ -15,10 +15,10 @@ mkdir -p "$OUT"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/v5qos/qos_core.c" -o "$OUT/qos_core.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5json.c" -o "$OUT/v5json_qos.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_json.c" -o "$OUT/v5json_qos.o"
 # qos_parse_file reads a file: v5util is the one reader in this tree.
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5util.c" -o "$OUT/v5util_qos.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_util.c" -o "$OUT/v5util_qos.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC "$ROOT/tests/unit/c/test_v5qos.c" "$OUT/qos_core.o" \
     "$OUT/v5json_qos.o" "$OUT/v5util_qos.o" -o "$OUT/test_v5qos"
@@ -29,7 +29,7 @@ mkdir -p "$OUT"
 # may be reading this page through. (The verdicts are test_v5qos's business;
 # this proves plumbing.)
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5ipc.c" -o "$OUT/v5ipc_qos.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_ipc.c" -o "$OUT/v5ipc_qos.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC -c "$ROOT/src/v5qos/v5qos.c" -o "$OUT/v5qos_main.o"
 # shellcheck disable=SC2086

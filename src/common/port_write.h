@@ -9,8 +9,8 @@
  * responders answer on such a port, so this lives in common/ rather than
  * beside either of them.
  */
-#ifndef V5_PORT_WRITE_H
-#define V5_PORT_WRITE_H
+#ifndef LG_PORT_WRITE_H
+#define LG_PORT_WRITE_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -30,4 +30,4 @@ size_t port_write_bounded(int fd, const uint8_t *buf, size_t len,
 }
 #endif
 
-#endif /* V5_PORT_WRITE_H */
+#endif /* LG_PORT_WRITE_H */

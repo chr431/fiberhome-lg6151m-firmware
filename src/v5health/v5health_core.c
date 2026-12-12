@@ -4,7 +4,7 @@
  * unit-tested on the host. */
 #define _GNU_SOURCE
 #include "v5health.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -786,7 +786,7 @@ int v5_health_intake_parse(char *line, struct v5_health_intake_row *out)
     if (!ledger_severity(fields[0]) || !ledger_category(fields[1]) || fields[2][0] == '\0') {
         return -1;
     }
-    (void)v5_parse_u64(fields[3], &duration); /* not a number: none */
+    (void)lg_parse_u64(fields[3], &duration); /* not a number: none */
     out->severity = fields[0];
     out->category = fields[1];
     out->component = fields[2];
@@ -809,16 +809,16 @@ int v5_health_retention_days(const char *severity)
     return 7;
 }
 
-/* The date parser and the clock's sanity threshold live in v5util now, where
+/* The date parser and the clock's sanity threshold live in lg_util now, where
  * the log plane's retention bands read the same two facts. */
 long long v5_health_ts_epoch(const char *ts)
 {
-    return v5_iso8601_epoch(ts);
+    return lg_iso8601_epoch(ts);
 }
 
 int v5_health_clock_sane(long long epoch_s)
 {
-    return v5_clock_sane(epoch_s);
+    return lg_clock_sane(epoch_s);
 }
 
 /* The inverse of days_from_civil (same algorithm, same era arithmetic). */

@@ -221,12 +221,12 @@ def overlay_files(out: Path, repo: Path, profile: str = "dev") -> list[str]:
     # The modem bring-up script is tracked source: it owns the dial and must
     # not depend on anything under /data/v5/bin (that path held the vendor
     # client's script before 2026-11-12).
-    for src in sorted((repo / "src/v5modem").glob("*.sh")):
+    for src in sorted((repo / "src/lg6151m-modem").glob("*.sh")):
         copy_file(src, out / "usr/sbin" / src.name, 0o755)
         copied.append(str(src.relative_to(repo)))
     # The mount point of the modem's operator data - the R: drive of the file
     # service, the vendor rootfs's vendor/etc/md (ADR-0049). The tree itself
-    # is the vendor's and is never packed: v5modem-up.sh binds it there
+    # is the vendor's and is never packed: lg6151m-modem-up.sh binds it there
     # read-only at boot. The rootfs is a read-only squashfs, so an empty
     # directory in the image is the only place the bind can land.
     (out / "vendor/etc/md").mkdir(parents=True, exist_ok=True)
