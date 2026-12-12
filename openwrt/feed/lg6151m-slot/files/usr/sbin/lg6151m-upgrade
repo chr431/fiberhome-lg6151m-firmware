@@ -1,0 +1,535 @@
+#!/bin/sh
+# lg6151m-upgrade - Symmetric A/B signed update orchestrator for FiberHome LG6151M (ADR-0061).
+#
+# Subcommands:
+#   verify <sysupgrade.tar>
+#   apply <sysupgrade.tar> [--dry-run] [--no-backup] [--no-reboot] [--trial SEC]
+#   status
+#   commit
+#   rollback [--no-reboot]
+#
+# Every write to a slot partition goes through lg6151m-slot; this script holds no
+# raw partition writes.
+set -u
+
+USIGN=${LG_USIGN:-/usr/bin/usign}
+PUBKEY=${LG_PUBKEY:-/etc/lg6151m/keys/update.pub}
+RELEASE=${LG_RELEASE:-/etc/lg6151m-release}
+SLOT_BIN=${LG_SLOT_BIN:-/usr/sbin/lg6151m-slot}
+CMDLINE=${LG_CMDLINE:-/proc/cmdline}
+P25=${LG_P25:-/dev/mmcblk0p25}
+P26=${LG_P26:-/dev/mmcblk0p26}
+P38=${LG_P38:-/dev/mmcblk0p38}
+P39=${LG_P39:-/dev/mmcblk0p39}
+DATA_DEV=${LG_DATA_DEV:-/dev/mmcblk0p46}
+DATA_MNT=${LG_DATA_MNT:-/data}
+UPD=${LG_UPDATE_DIR:-/data/v6/update}
+REBOOT_BIN=${LG_REBOOT:-reboot}
+PENDING=$UPD/pending
+TRIAL=$UPD/trial
+STATE=$UPD/state
+BACKUP=$UPD/sysupgrade.tgz
+MAX_BOOT_SIZE=33554432
+MAX_ROOTFS_SIZE=134217728
+MAX_BACKUP_BYTES=16777216
+MAX_BACKUP_MEMBERS=4096
+
+SHA256=${LG_SHA256:-}
+if [ -z "$SHA256" ]; then
+    for c in /usr/sbin/lg6151m-sha256 /usr/bin/lg6151m-sha256; do
+        if [ -x "$c" ]; then SHA256=$c; break; fi
+    done
+fi
+
+log() { printf 'lg6151m-upgrade: %s\n' "$*" >&2; }
+die() { log "FAIL: $*"; exit 1; }
+
+usage() {
+    cat >&2 <<'EOF'
+usage: lg6151m-upgrade <command> [args]
+  verify <sysupgrade.tar>
+  apply <sysupgrade.tar> [--dry-run] [--no-backup] [--no-reboot] [--trial SEC]
+  status
+  commit
+  rollback [--no-reboot]
+EOF
+    exit 2
+}
+
+ver_key() {
+    [ -n "$1" ] || die "bad version: empty"
+    printf '%s' "$1" | awk -F'[.-]' '
+        $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ { exit 1 }
+        NF == 3 { printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, 3, 0, 1, 0; exit }
+        $4 != "alpha" && $4 != "beta" && $4 != "rc" { exit 1 }
+        $5 !~ /^[0-9]+$/ { exit 1 }
+        { s = ($4 == "alpha") ? 0 : ($4 == "beta") ? 1 : 2 }
+        NF == 5 { printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, s, $5, 1, 0; exit }
+        NF == 7 && $6 == "dev" && $7 ~ /^[0-9]+$/ {
+            printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, s, $5, 0, $7; exit }
+        { exit 1 }' || die "bad version: $1"
+}
+
+ver_cmp() {
+    local a b
+    a=$(ver_key "$1"); b=$(ver_key "$2")
+    [ -n "$a" ] && [ -n "$b" ] || die "cannot order versions '$1' and '$2'"
+    awk -v a="$a" -v b="$b" \
+        'BEGIN { print (a "" == b "") ? 0 : ((a "") < (b "")) ? -1 : 1 }'
+}
+
+manifest_get() {
+    awk -F= -v k="$2" '$1 == k { print substr($0, length($1) + 2); found = 1; exit }
+        END { exit found ? 0 : 1 }' "$1" | tr -d '\r'
+}
+
+running_version() {
+    local v
+    [ -f "$RELEASE" ] || return 1
+    v=$(awk -F'"' '/"version"/ { print $4; exit }' "$RELEASE" 2>/dev/null)
+    if [ -z "$v" ]; then
+        v=$(awk -F= '$1 == "version" { print substr($0, 9); exit }' "$RELEASE" 2>/dev/null | tr -d '"\r')
+    fi
+    [ -n "$v" ] || return 1
+    printf '%s\n' "$v"
+}
+
+active_slot() {
+    case " $(cat "$CMDLINE" 2>/dev/null) " in
+        *" bootslot=a "*) echo a ;;
+        *" bootslot=b "*) echo b ;;
+        *) return 1 ;;
+    esac
+}
+
+peer_of() {
+    case "$1" in
+        a) echo b ;;
+        b) echo a ;;
+        *) return 1 ;;
+    esac
+}
+
+hash_extent() {
+    local got
+    if [ -n "$SHA256" ]; then
+        got=$("$SHA256" "$1" "$2" 2>/dev/null) || got=""
+        if [ ${#got} -eq 64 ]; then
+            printf '%s\n' "$got"
+            return 0
+        fi
+    fi
+    head -c "$2" "$1" 2>/dev/null | sha256sum | awk '{print $1}'
+}
+
+sync_file() {
+    sync "$1" 2>/dev/null || sync
+    mv "$1" "$2"
+    sync
+}
+
+read_state() {
+    [ -f "$STATE" ] || return 1
+    manifest_get "$STATE" "$1"
+}
+
+write_state() {
+    local tmp=$UPD/state.new
+    mkdir -p "$UPD" || die "cannot create $UPD"
+    : > "$tmp"
+    if [ -f "$STATE" ]; then
+        grep -v -e '^floor=' -e '^committed=' -e '^prev_version=' -e '^updated_utc=' \
+            -e '^rollback_utc=' -e '^rollback_from=' -e '^oob_reset=' -e '^oob_prev_floor=' \
+            "$STATE" >> "$tmp" || true
+    fi
+    cat >> "$tmp"
+    sync_file "$tmp" "$STATE"
+}
+
+floor_of_box() {
+    local f rv
+    rv=$(running_version) || die "cannot read running version from $RELEASE"
+    ver_key "$rv" >/dev/null
+    if f=$(read_state floor 2>/dev/null) && [ -n "$f" ]; then
+        ver_key "$f" >/dev/null
+        # Out-of-band install recovery (ADR-0061 decision 6): if no job is pending
+        # and the running version is below the stored floor, the box was flashed
+        # out of band and the stale floor must not lock out the running version.
+        if [ ! -f "$PENDING" ] && [ "$(ver_cmp "$rv" "$f")" -lt 0 ]; then
+            printf '%s\n' "$rv"
+            return 0
+        fi
+        printf '%s\n' "$f"
+        return 0
+    fi
+    printf '%s\n' "$rv"
+}
+
+ensure_data_mounted() {
+    if [ -n "${LG_UPDATE_DIR:-}" ]; then
+        mkdir -p "$UPD" || die "cannot mkdir $UPD"
+        return 0
+    fi
+    [ -b "$DATA_DEV" ] || die "missing $DATA_DEV"
+    mkdir -p "$DATA_MNT"
+    if ! grep -qs " $DATA_MNT " /proc/mounts 2>/dev/null; then
+        mount -t ext4 "$DATA_DEV" "$DATA_MNT" 2>/dev/null || die "failed to mount $DATA_DEV on $DATA_MNT"
+    fi
+    mkdir -p "$UPD" || die "cannot mkdir $UPD"
+}
+
+require_ready() {
+    [ -e "$P25" ] && [ -e "$P26" ] && [ -e "$P38" ] && [ -e "$P39" ] || die "slot partitions missing"
+    [ -f "$RELEASE" ] || die "no release identity at $RELEASE"
+    [ -x "$USIGN" ] || die "no usign at $USIGN"
+    [ -f "$PUBKEY" ] || die "no public key at $PUBKEY"
+    [ -x "$SLOT_BIN" ] || die "no slot tool at $SLOT_BIN"
+}
+
+check_hex64() {
+    case "$1" in
+        '') return 1 ;;
+    esac
+    [ ${#1} -eq 64 ] || return 1
+    case "$1" in
+        *[!0-9a-f]*) return 1 ;;
+    esac
+    return 0
+}
+
+verify_bundle() {
+    local tar=$1 work=$2 members req fmt board ver boot_size rootfs_size boot_sha rootfs_sha
+    local got actual_sz floor
+    [ -f "$tar" ] || die "image not found: $tar"
+    members=$(tar -tf "$tar" 2>/dev/null) || die "invalid tar archive: $tar"
+    for m in $members; do
+        case "$m" in
+            /*|*../*|*/..|..) die "unsafe tar member path: $m" ;;
+        esac
+    done
+    for req in CONTROL CONTROL.sig boot.img rootfs.squashfs; do
+        printf '%s\n' "$members" | grep -qx "$req" || die "missing archive member: $req"
+    done
+
+    # Check signature before reading or extracting payload artifacts (ADR-0061 decision 1).
+    tar -xf "$tar" -C "$work" CONTROL CONTROL.sig 2>/dev/null || die "failed to extract CONTROL and CONTROL.sig"
+    [ -f "$work/CONTROL" ] || die "CONTROL missing after extract"
+    [ -f "$work/CONTROL.sig" ] || die "CONTROL.sig missing after extract"
+
+    "$USIGN" -V -q -p "$PUBKEY" -m "$work/CONTROL" -x "$work/CONTROL.sig" \
+        || die "signature verification failed"
+
+    fmt=$(manifest_get "$work/CONTROL" format) || die "CONTROL missing format"
+    board=$(manifest_get "$work/CONTROL" board) || die "CONTROL missing board"
+    ver=$(manifest_get "$work/CONTROL" version) || die "CONTROL missing version"
+    boot_size=$(manifest_get "$work/CONTROL" boot_size) || die "CONTROL missing boot_size"
+    rootfs_size=$(manifest_get "$work/CONTROL" rootfs_size) || die "CONTROL missing rootfs_size"
+    boot_sha=$(manifest_get "$work/CONTROL" boot_sha256) || die "CONTROL missing boot_sha256"
+    rootfs_sha=$(manifest_get "$work/CONTROL" rootfs_sha256) || die "CONTROL missing rootfs_sha256"
+
+    [ "$fmt" = "lg6151m-sysupgrade-v1" ] || die "unsupported format: $fmt"
+    [ "$board" = "fiberhome,lg6151m" ] || die "unsupported board: $board"
+    ver_key "$ver" >/dev/null
+    [ "$boot_size" = "$MAX_BOOT_SIZE" ] || die "invalid boot_size: $boot_size (must be $MAX_BOOT_SIZE)"
+    case "$rootfs_size" in
+        ''|*[!0-9]*) die "invalid rootfs_size: $rootfs_size" ;;
+    esac
+    [ "$rootfs_size" -gt 0 ] && [ "$rootfs_size" -le "$MAX_ROOTFS_SIZE" ] \
+        || die "rootfs_size out of range: $rootfs_size (ceiling $MAX_ROOTFS_SIZE)"
+    check_hex64 "$boot_sha" || die "invalid boot_sha256"
+    check_hex64 "$rootfs_sha" || die "invalid rootfs_sha256"
+
+    floor=$(floor_of_box)
+    [ "$(ver_cmp "$ver" "$floor")" -ge 0 ] \
+        || die "anti-rollback: bundle $ver is below floor $floor"
+
+    tar -xf "$tar" -C "$work" boot.img rootfs.squashfs 2>/dev/null || die "failed to extract payload"
+    [ -f "$work/boot.img" ] && [ -f "$work/rootfs.squashfs" ] || die "payload missing after extract"
+
+    actual_sz=$(wc -c < "$work/boot.img" | tr -d ' ')
+    [ "$actual_sz" = "$boot_size" ] || die "boot.img size mismatch: $actual_sz != $boot_size"
+    actual_sz=$(wc -c < "$work/rootfs.squashfs" | tr -d ' ')
+    [ "$actual_sz" = "$rootfs_size" ] || die "rootfs.squashfs size mismatch: $actual_sz != $rootfs_size"
+
+    got=$(hash_extent "$work/boot.img" "$boot_size")
+    [ "$got" = "$boot_sha" ] || die "boot.img sha256 mismatch: $got != $boot_sha"
+    got=$(hash_extent "$work/rootfs.squashfs" "$rootfs_size")
+    [ "$got" = "$rootfs_sha" ] || die "rootfs.squashfs sha256 mismatch: $got != $rootfs_sha"
+
+    VERSION_BUNDLE=$ver
+    BOOT_SIZE=$boot_size
+    ROOTFS_SIZE=$rootfs_size
+    BOOT_SHA=$boot_sha
+    ROOTFS_SHA=$rootfs_sha
+    FLOOR_BOX=$floor
+}
+
+WORK_DIR=""
+cleanup_work() {
+    [ -n "${WORK_DIR:-}" ] && rm -rf "$WORK_DIR"
+}
+trap cleanup_work EXIT INT TERM
+
+cmd_verify() {
+    local tar=$1
+    require_ready
+    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/lg6151m-verify.XXXXXX") || die "cannot create temp dir"
+    verify_bundle "$tar" "$WORK_DIR"
+    printf 'verify ok: %s (floor %s)\n' "$VERSION_BUNDLE" "$FLOOR_BOX"
+    printf '  format          lg6151m-sysupgrade-v1\n'
+    printf '  board           fiberhome,lg6151m\n'
+    printf '  boot.img        %s B\n' "$BOOT_SIZE"
+    printf '  rootfs.squashfs %s B\n' "$ROOTFS_SIZE"
+    cleanup_work
+    WORK_DIR=""
+}
+
+cmd_apply() {
+    local tar=$1 dry_run=0 no_backup=0 no_reboot=0 trial_sec=600
+    local active target rv bsha_bak="" buncomp_bak="" bmem_bak=""
+    shift
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --dry-run) dry_run=1 ;;
+            --no-backup) no_backup=1 ;;
+            --no-reboot) no_reboot=1 ;;
+            --trial)
+                [ $# -ge 2 ] || die "--trial requires seconds"
+                trial_sec=$2
+                shift
+                ;;
+            *) die "unknown apply option: $1" ;;
+        esac
+        shift
+    done
+    case "$trial_sec" in
+        ''|*[!0-9]*) die "invalid --trial seconds: $trial_sec" ;;
+    esac
+    [ "$trial_sec" -ge 30 ] || die "--trial must be >= 30 seconds"
+
+    require_ready
+    active=$(active_slot) || die "cannot determine active bootslot from $CMDLINE"
+    target=$(peer_of "$active")
+    rv=$(running_version) || die "cannot read running version from $RELEASE"
+    ensure_data_mounted
+
+    [ ! -f "$TRIAL" ] || die "active uncommitted trial in $TRIAL; commit or rollback before upgrading"
+    [ ! -f "$PENDING" ] || die "a pending job exists in $PENDING; commit or rollback before upgrading"
+
+    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/lg6151m-apply.XXXXXX") || die "cannot create temp dir"
+
+    verify_bundle "$tar" "$WORK_DIR"
+    log "bundle $VERSION_BUNDLE verified against floor $FLOOR_BOX (active=$active target=$target)"
+    if [ "$dry_run" -eq 1 ]; then
+        log "dry-run: nothing written, no reboot"
+        return 0
+    fi
+
+    "$SLOT_BIN" write-inactive \
+        --boot "$WORK_DIR/boot.img" \
+        --rootfs "$WORK_DIR/rootfs.squashfs" \
+        --boot-sha256 "$BOOT_SHA" \
+        --rootfs-sha256 "$ROOTFS_SHA" \
+        --yes || die "lg6151m-slot write-inactive failed"
+
+    rm -f "$WORK_DIR/boot.img" "$WORK_DIR/rootfs.squashfs"
+
+    if [ "$no_backup" -eq 0 ]; then
+        if [ -n "${UPGRADE_BACKUP:-}" ] && [ -f "$UPGRADE_BACKUP" ]; then
+            cp -f "$UPGRADE_BACKUP" "$BACKUP" || die "failed to stage UPGRADE_BACKUP"
+        elif command -v sysupgrade >/dev/null 2>&1; then
+            sysupgrade -b "$BACKUP" || die "sysupgrade -b config backup failed"
+        fi
+        if [ -f "$BACKUP" ]; then
+            bsha_bak=$(hash_extent "$BACKUP" "$(wc -c < "$BACKUP" | tr -d ' ')")
+            buncomp_bak=$(gzip -dc "$BACKUP" 2>/dev/null | wc -c | tr -d ' ')
+            bmem_bak=$(tar -tzf "$BACKUP" 2>/dev/null | wc -l | tr -d ' ')
+            [ "${buncomp_bak:-0}" -le "$MAX_BACKUP_BYTES" ] || die "backup exceeds $MAX_BACKUP_BYTES B"
+            [ "${bmem_bak:-0}" -le "$MAX_BACKUP_MEMBERS" ] || die "backup exceeds $MAX_BACKUP_MEMBERS members"
+        fi
+        sync
+    fi
+
+    {
+        printf 'mode=ab-apply\n'
+        printf 'version=%s\n' "$VERSION_BUNDLE"
+        printf 'prev_version=%s\n' "$rv"
+        printf 'staged_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
+        printf 'target_slot=%s\n' "$target"
+        printf 'peer_slot=%s\n' "$active"
+        printf 'new_boot_size=%s\n' "$BOOT_SIZE"
+        printf 'new_boot_sha256=%s\n' "$BOOT_SHA"
+        printf 'new_rootfs_size=%s\n' "$ROOTFS_SIZE"
+        printf 'new_rootfs_sha256=%s\n' "$ROOTFS_SHA"
+        [ -n "$bsha_bak" ] && printf 'backup_sha256=%s\n' "$bsha_bak"
+        [ -n "$buncomp_bak" ] && printf 'backup_uncompressed_bytes=%s\n' "$buncomp_bak"
+        [ -n "$bmem_bak" ] && printf 'backup_members=%s\n' "$bmem_bak"
+        printf 'phase=done\n'
+    } > "$UPD/pending.new"
+    sync_file "$UPD/pending.new" "$PENDING"
+
+    "$SLOT_BIN" switch "$target" --trial "$trial_sec" --version "$VERSION_BUNDLE" --yes \
+        || { rm -f "$PENDING"; die "lg6151m-slot switch $target failed"; }
+
+    log "upgrade staged on slot $target; rebooting"
+    if [ "$no_reboot" -eq 0 ]; then
+        sync
+        "$REBOOT_BIN" 2>/dev/null || reboot
+        sleep 5
+        "$REBOOT_BIN" -f 2>/dev/null || reboot -f 2>/dev/null || true
+    fi
+}
+
+cmd_status() {
+    local rv floor active trial="none" state_name="idle" ph target
+    rv=$(running_version 2>/dev/null || echo unknown)
+    floor=$(floor_of_box 2>/dev/null || echo none)
+    active=$(active_slot 2>/dev/null || echo unknown)
+    if [ -f "$TRIAL" ]; then
+        trial=$(manifest_get "$TRIAL" slot 2>/dev/null || echo active)
+        [ -n "$trial" ] || trial=active
+    fi
+    if [ -f "$PENDING" ]; then
+        ph=$(manifest_get "$PENDING" phase 2>/dev/null || echo "")
+        target=$(manifest_get "$PENDING" target_slot 2>/dev/null || echo "")
+        if [ "$ph" != "done" ]; then
+            state_name="staged"
+        elif [ "$active" = "$target" ] && [ -f "$TRIAL" ]; then
+            state_name="trial"
+        elif [ -n "$target" ] && [ "$active" != "$target" ]; then
+            state_name="returned"
+        else
+            state_name="trial"
+        fi
+    elif read_state committed >/dev/null 2>&1; then
+        state_name="committed"
+    fi
+    printf 'running=%s\n' "$rv"
+    printf 'floor=%s\n' "$floor"
+    printf 'active_slot=%s\n' "$active"
+    printf 'state=%s\n' "$state_name"
+    printf 'trial=%s\n' "$trial"
+    if [ -f "$PENDING" ]; then
+        printf 'pending='
+        tr '\n' ' ' < "$PENDING"
+        printf '\n'
+    else
+        printf 'pending=none\n'
+    fi
+}
+
+cmd_commit() {
+    local v cur target rv old_floor
+    require_ready
+    ensure_data_mounted
+    [ -f "$PENDING" ] || die "no pending job to commit"
+    [ "$(manifest_get "$PENDING" mode 2>/dev/null || echo '')" = "ab-apply" ] \
+        || die "unsupported pending job mode"
+    [ "$(manifest_get "$PENDING" phase 2>/dev/null || echo '')" = "done" ] \
+        || die "pending job is not ready to commit"
+
+    cur=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+    target=$(manifest_get "$PENDING" target_slot 2>/dev/null || echo '?')
+    [ "$cur" = "$target" ] \
+        || die "not on the job's slot: job targeted $target and box runs $cur (automatic return occurred); run rollback to clear"
+
+    v=$(manifest_get "$PENDING" version) || die "pending job has no version"
+    rv=$(running_version) || die "cannot read running version from $RELEASE"
+    [ "$rv" = "$v" ] \
+        || die "not on the job's version: job is $v and box runs $rv; run rollback to clear"
+
+    old_floor=$(read_state floor 2>/dev/null || echo "")
+    [ -n "$old_floor" ] || old_floor=$(manifest_get "$PENDING" prev_version 2>/dev/null || echo "")
+    [ -n "$old_floor" ] || old_floor=$(floor_of_box)
+    "$SLOT_BIN" commit || die "lg6151m-slot commit failed"
+
+    {
+        printf 'floor=%s\n' "$v"
+        printf 'committed=%s\n' "$v"
+        printf 'prev_version=%s\n' "$old_floor"
+        printf 'updated_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo -)"
+    } | write_state
+    rm -f "$PENDING"
+    sync
+    printf 'committed %s; the floor is now %s\n' "$v" "$v"
+}
+
+cmd_rollback() {
+    local no_reboot=0 cur peer prev_v rv new_floor
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --no-reboot) no_reboot=1 ;;
+            *) die "unknown rollback option: $1" ;;
+        esac
+        shift
+    done
+    require_ready
+    ensure_data_mounted
+    cur=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+    rv=$(running_version 2>/dev/null || echo unknown)
+
+    if [ -f "$PENDING" ] || [ -f "$TRIAL" ]; then
+        peer=""
+        if [ -f "$PENDING" ]; then
+            peer=$(manifest_get "$PENDING" peer_slot 2>/dev/null || echo "")
+        elif [ -f "$TRIAL" ]; then
+            peer=$(manifest_get "$TRIAL" peer 2>/dev/null || echo "")
+        fi
+        [ -n "$peer" ] || peer=$(peer_of "$cur")
+
+        if [ "$cur" = "$peer" ]; then
+            rm -f "$PENDING" "$TRIAL"
+            sync
+            log "already on slot $peer: pending job and trial cleared without reboot; floor unchanged"
+            return 0
+        fi
+
+        "$SLOT_BIN" switch "$peer" --yes || die "lg6151m-slot switch $peer failed"
+        rm -f "$PENDING" "$TRIAL"
+        sync
+        log "explicit trial rollback armed; rebooting into slot $peer"
+        if [ "$no_reboot" -eq 0 ]; then
+            "$REBOOT_BIN" 2>/dev/null || reboot
+            sleep 5
+            "$REBOOT_BIN" -f 2>/dev/null || reboot -f 2>/dev/null || true
+        fi
+        return 0
+    fi
+
+    # Post-commit explicit rollback (ADR-0061 decision 6): gate the peer, switch to it,
+    # and lower the floor so the returned image is not below the floor.
+    peer=$(peer_of "$cur")
+    "$SLOT_BIN" switch "$peer" --yes || die "lg6151m-slot switch $peer failed"
+    prev_v=$(read_state prev_version 2>/dev/null || echo "")
+    if [ -n "$prev_v" ] && ver_key "$prev_v" >/dev/null 2>&1; then
+        new_floor=$prev_v
+    else
+        new_floor="0.0.0"
+    fi
+    {
+        printf 'floor=%s\n' "$new_floor"
+        printf 'committed=%s\n' "$new_floor"
+        printf 'prev_version=%s\n' "$rv"
+        printf 'rollback_from=%s\n' "$rv"
+        printf 'rollback_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo -)"
+    } | write_state
+    log "explicit post-commit rollback armed to slot $peer; floor lowered to $new_floor"
+    if [ "$no_reboot" -eq 0 ]; then
+        sync
+        "$REBOOT_BIN" 2>/dev/null || reboot
+        sleep 5
+        "$REBOOT_BIN" -f 2>/dev/null || reboot -f 2>/dev/null || true
+    fi
+}
+
+[ $# -ge 1 ] || usage
+CMD=$1; shift
+case "$CMD" in
+    verify) [ $# -eq 1 ] || usage; cmd_verify "$1" ;;
+    apply) [ $# -ge 1 ] || usage; cmd_apply "$@" ;;
+    status) [ $# -eq 0 ] || usage; cmd_status ;;
+    commit) [ $# -eq 0 ] || usage; cmd_commit ;;
+    rollback) cmd_rollback "$@" ;;
+    -h|--help|help) usage ;;
+    *) usage ;;
+esac

@@ -1,0 +1,77 @@
+# Per-slot OverlayFS mount on /dev/mmcblk0p46 (/data/v6/overlay/<slot>/) (ADR-0061 decision 8).
+# Runs in preinit_main instead of stock 80_mount_root so slot A and slot B keep
+# isolated upper/work directories and a returned slot never inherits the failed
+# slot's configuration.
+
+lg6151m_active_slot() {
+	local cmdline="${LG_CMDLINE:-/proc/cmdline}" tok
+	for tok in $(cat "$cmdline" 2>/dev/null); do
+		case "$tok" in
+			bootslot=a) echo a; return 0 ;;
+			bootslot=b) echo b; return 0 ;;
+		esac
+	done
+	return 1
+}
+
+lg6151m_mount_per_slot_overlay() {
+	local dev="${LG_DATA_DEV:-/dev/mmcblk0p46}"
+	local data_mnt="${LG_DATA_MNT:-/data}"
+	local mounts="${LG_MOUNTS:-/proc/mounts}"
+	local ovl_mnt="${LG_OVL_DIR:-/overlay}"
+	local mount_bin="${LG_MOUNT_BIN:-/bin/mount}"
+	local e2fsck_bin="${LG_E2FSCK_BIN:-/usr/sbin/e2fsck}"
+	local slot ovl
+
+	slot=$(lg6151m_active_slot) || {
+		echo "lg6151m_overlay: no bootslot=a|b on cmdline; falling back to ramoverlay" >&2
+		ramoverlay
+		return 0
+	}
+
+	if [ -z "${LG_DATA_DEV:-}" ] && [ ! -b "$dev" ]; then
+		echo "lg6151m_overlay: missing $dev; falling back to ramoverlay" >&2
+		ramoverlay
+		return 0
+	fi
+	[ -e "$dev" ] || {
+		echo "lg6151m_overlay: missing $dev; falling back to ramoverlay" >&2
+		ramoverlay
+		return 0
+	}
+
+	mkdir -p "$data_mnt" 2>/dev/null || true
+	if ! grep -qs " $data_mnt " "$mounts" 2>/dev/null; then
+		if ! "$mount_bin" -t ext4 "$dev" "$data_mnt" 2>/dev/null; then
+			[ -x "$e2fsck_bin" ] && "$e2fsck_bin" -p "$dev" >/dev/null 2>&1 || true
+			if ! "$mount_bin" -t ext4 "$dev" "$data_mnt" 2>/dev/null; then
+				echo "lg6151m_overlay: failed to mount $dev on $data_mnt; falling back to ramoverlay" >&2
+				ramoverlay
+				return 0
+			fi
+		fi
+	fi
+
+	ovl="$data_mnt/v6/overlay/$slot"
+	mkdir -p "$data_mnt/v6/logs" "$data_mnt/v6/update" "$ovl/upper" "$ovl/work" "$ovl_mnt" || {
+		ramoverlay
+		return 0
+	}
+
+	if "$mount_bin" --bind "$ovl" "$ovl_mnt" 2>/dev/null && fopivot "$ovl_mnt/upper" "$ovl_mnt/work" /rom; then
+		mkdir -p "$data_mnt" 2>/dev/null || true
+		"$mount_bin" -o noatime,move /rom/data "$data_mnt" 2>/dev/null || true
+		return 0
+	fi
+
+	echo "lg6151m_overlay: per-slot overlay pivot failed for slot $slot; falling back to ramoverlay" >&2
+	ramoverlay
+	return 0
+}
+
+if [ "$INITRAMFS" != "1" ]; then
+	do_mount_root() {
+		lg6151m_mount_per_slot_overlay
+		boot_run_hook preinit_mount_root
+	}
+fi

@@ -1,0 +1,8 @@
+#!/bin/sh /etc/rc.common
+# Clear the active slot TRY byte once procd reaches late init (ADR-0061).
+
+START=98
+
+start() {
+	/usr/sbin/lg6151m-boot-done
+}
