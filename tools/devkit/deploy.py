@@ -63,6 +63,11 @@ REMOTE_DIR = "/data/v5/update"
 # fix; update_bundle.py then refuses any pair whose DTBs disagree.
 UPDATE_KERNEL = ROOT / "out" / "release" / "update-image" / "boot-update.img"
 SIGN_KEY = ROOT / "_local" / "keys" / "v5-update" / "update.key"
+# Every SSH call deploy makes is root (boot_audit.ssh), so the push must use the
+# same identity. push.py's own default is the V5 legacy `toor`, which the
+# production image does not have (measured 2026-12-12: both deploy runs needed
+# LG_TOOR_USER=root set by hand before push.py would connect).
+PUSH_USER = "root"
 
 
 def boot_candidates(gen, build_root=None):
@@ -251,6 +256,31 @@ def verify_command(bundle, windows=None, root=None):
     return ["wsl", "-d", wsl_distro(), "--"] + inner
 
 
+def push_user(explicit=""):
+    """The account push.py is told: --user, else LG_TOOR_USER, else PUSH_USER.
+
+    The precedence is push.py's own, with `root` where its `toor` default sits:
+    the default must be the account the image actually has, and an operator who
+    names another one for another box is still obeyed.
+    """
+    return explicit or os.environ.get("LG_TOOR_USER", "") or PUSH_USER
+
+
+def push_command(local, remote, user, host=""):
+    """The push.py argv: the bundle and the trust key take the same account.
+
+    The account is an argument, not push.py's default, because the default is
+    the V5 legacy `toor` and the production image has no such account
+    (measured 2026-12-12: `Authentication failed` before either deploy).
+    """
+    cmd = [sys.executable, str(ROOT / "tools/devkit/push.py"),
+           "--local", str(local), "--remote", remote,
+           "--user", user, "--yes", "--skip-if-match"]
+    if host:
+        cmd += ["--host", host]
+    return cmd
+
+
 def apply_dispatched(rc):
     """Did `v5update apply` get past its own refusals?
 
@@ -421,6 +451,9 @@ def main(argv=None):
                          "(the first deploy of an image built with a new update key)")
     ap.add_argument("--host", default="",
                     help="device host IP/hostname (default from sshopts / LG_HOST; use 169.254.9.1 over usb0)")
+    ap.add_argument("--user", default="",
+                    help="SSH account push.py uses (default LG_TOOR_USER, else %s; "
+                         "the production image has no `toor`)" % PUSH_USER)
     ap.add_argument("--bar", choices=sorted(boot_audit.DEADLINES), default="down")
     ap.add_argument("--deadline", type=float, default=None)
     ap.add_argument("--settle-s", type=float, default=60.0)
@@ -440,6 +473,7 @@ def main(argv=None):
         ap.error("--ab and --legacy-v1 are mutually exclusive")
     use_ab = not args.legacy_v1
     host = args.host or None
+    user = push_user(args.user)
     if args.trust_pubkey and not pathlib.Path(args.trust_pubkey).is_file():
         print("deploy: --trust-pubkey %s is not a file; nothing written"
               % args.trust_pubkey, file=sys.stderr)
@@ -545,10 +579,8 @@ def main(argv=None):
                 if p.returncode != 0:
                     return 1
 
-            push_cmd = [sys.executable, str(ROOT / "tools/devkit/push.py"), "--local", str(bundle),
-                        "--remote", "%s/%s" % (REMOTE_DIR, bundle.name), "--yes", "--skip-if-match"]
-            if host:
-                push_cmd += ["--host", host]
+            push_cmd = push_command(bundle, "%s/%s" % (REMOTE_DIR, bundle.name),
+                                    user, args.host)
             p = sh(push_cmd, log, 900)
             step("push", p.returncode == 0, bundle.name)
             if p.returncode != 0:
@@ -565,11 +597,8 @@ def main(argv=None):
                 if not pub.is_file():
                     step("trust", False, "no such public key: %s" % pub)
                     return 2
-                push_pub = [sys.executable, str(ROOT / "tools/devkit/push.py"),
-                            "--local", str(pub), "--remote", REMOTE_DIR + "/update.pub",
-                            "--yes", "--skip-if-match"]
-                if host:
-                    push_pub += ["--host", host]
+                push_pub = push_command(pub, REMOTE_DIR + "/update.pub", user,
+                                        args.host)
                 p = sh(push_pub, log, 120)
                 step("trust", p.returncode == 0, pub.name)
                 if p.returncode != 0:
