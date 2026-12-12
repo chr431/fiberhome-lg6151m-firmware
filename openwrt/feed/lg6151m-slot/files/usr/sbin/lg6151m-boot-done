@@ -1,0 +1,166 @@
+#!/bin/sh
+# lg6151m-boot-done - Late-init TRY-byte clear handshake and slot reconciliation (ADR-0061).
+#
+# Responsibilities:
+#   1. Publish active slot (/run/lg6151m/slot.active) and peer fallback marker
+#      (/run/lg6151m/slot.fallback) when peer TRY >= 4.
+#   2. Bury a stale pending job (and its trial) whose target_slot != active slot.
+#   3. Reset a stale floor after an out-of-band serial install (no pending job and
+#      running version < stored floor).
+#   4. Defer clearing TRY while an uncommitted trial targets the active slot.
+#   5. Otherwise clear ONLY the active slot's TRY byte on /dev/mmcblk0p1 and verify
+#      with 1-byte read-back.
+set -u
+
+CMDLINE=${LG_CMDLINE:-/proc/cmdline}
+P1=${LG_P1:-/dev/mmcblk0p1}
+UPD=${LG_UPDATE_DIR:-/data/v6/update}
+RUN_DIR=${LG_RUN_DIR:-/run/lg6151m}
+RELEASE=${LG_RELEASE:-/etc/lg6151m-release}
+TRIAL_FILE=$UPD/trial
+PENDING_FILE=$UPD/pending
+STATE_FILE=$UPD/state
+
+log() {
+    printf 'lg6151m_boot_done: %s\n' "$*" >&2
+    if command -v logger >/dev/null 2>&1; then
+        logger -t lg6151m_boot_done "$*" 2>/dev/null || true
+    fi
+}
+
+gate_fail() {
+    log "skip: $*"
+    exit 0
+}
+
+ver_key() {
+    [ -n "$1" ] || return 1
+    printf '%s' "$1" | awk -F'[.-]' '
+        $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ { exit 1 }
+        NF == 3 { printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, 3, 0, 1, 0; exit }
+        $4 != "alpha" && $4 != "beta" && $4 != "rc" { exit 1 }
+        $5 !~ /^[0-9]+$/ { exit 1 }
+        { s = ($4 == "alpha") ? 0 : ($4 == "beta") ? 1 : 2 }
+        NF == 5 { printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, s, $5, 1, 0; exit }
+        NF == 7 && $6 == "dev" && $7 ~ /^[0-9]+$/ {
+            printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, s, $5, 0, $7; exit }
+        { exit 1 }'
+}
+
+ver_cmp() {
+    local a b
+    a=$(ver_key "$1") || return 2
+    b=$(ver_key "$2") || return 2
+    awk -v a="$a" -v b="$b" \
+        'BEGIN { print (a "" == b "") ? 0 : ((a "") < (b "")) ? -1 : 1 }'
+}
+
+running_version() {
+    local v
+    [ -f "$RELEASE" ] || return 1
+    v=$(awk -F'"' '/"version"/ { print $4; exit }' "$RELEASE" 2>/dev/null)
+    if [ -z "$v" ]; then
+        v=$(awk -F= '$1 == "version" { print substr($0, 9); exit }' "$RELEASE" 2>/dev/null | tr -d '"\r')
+    fi
+    [ -n "$v" ] || return 1
+    printf '%s\n' "$v"
+}
+
+case "$P1" in
+    /dev/mmcblk0) gate_fail "refusing raw whole-disk device $P1" ;;
+esac
+
+SLOT=""
+PEER=""
+TRY_OFFSET=""
+PEER_OFFSET=""
+for tok in $(cat "$CMDLINE" 2>/dev/null); do
+    case "$tok" in
+        bootslot=a) SLOT="a"; PEER="b"; TRY_OFFSET=2061; PEER_OFFSET=2066 ;;
+        bootslot=b) SLOT="b"; PEER="a"; TRY_OFFSET=2066; PEER_OFFSET=2061 ;;
+    esac
+done
+[ -n "$SLOT" ] || gate_fail "no bootslot=a|b in $CMDLINE"
+[ -e "$P1" ] || gate_fail "missing $P1"
+
+mkdir -p "$RUN_DIR" 2>/dev/null || true
+printf '%s\n' "$SLOT" > "$RUN_DIR/slot.active" 2>/dev/null || true
+
+peer_try=$(dd if="$P1" bs=1 skip="$PEER_OFFSET" count=1 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+peer_dec=$(printf '%d' "0x${peer_try:-00}" 2>/dev/null || echo 0)
+if [ "${peer_dec:-0}" -ge 4 ] 2>/dev/null; then
+    printf '%s\n' "$PEER" > "$RUN_DIR/slot.fallback" 2>/dev/null || true
+    log "fallback detected from slot $PEER (peer_try=0x$peer_try)"
+else
+    printf 'none\n' > "$RUN_DIR/slot.fallback" 2>/dev/null || true
+fi
+
+# Bury a pending A/B job whose slot is not this one (automatic return occurred).
+if [ -f "$PENDING_FILE" ]; then
+    job_slot=$(sed -n 's/^target_slot=//p' "$PENDING_FILE" 2>/dev/null | head -n 1 | tr -d '\r')
+    if [ -n "$job_slot" ] && [ "$job_slot" != "$SLOT" ] \
+        && grep -q '^mode=ab-apply$' "$PENDING_FILE" 2>/dev/null; then
+        log "pending job for slot $job_slot is not running on slot $SLOT; burying it"
+        if [ -f "$TRIAL_FILE" ] \
+            && [ "$(sed -n 's/^slot=//p' "$TRIAL_FILE" 2>/dev/null | head -n 1 | tr -d '\r')" = "$job_slot" ]; then
+            rm -f "$TRIAL_FILE"
+        fi
+        rm -f "$PENDING_FILE"
+        sync
+    fi
+fi
+
+# Out-of-band install recovery (ADR-0061 decision 6): reset stale floor when
+# no job is pending and the running version is below the stored floor.
+if [ ! -f "$PENDING_FILE" ] && [ -f "$STATE_FILE" ]; then
+    stored_floor=$(awk -F= '$1 == "floor" { print substr($0, 7); exit }' "$STATE_FILE" 2>/dev/null | tr -d '\r')
+    rv=$(running_version 2>/dev/null || echo "")
+    if [ -n "$stored_floor" ] && [ -n "$rv" ]; then
+        cmp=$(ver_cmp "$rv" "$stored_floor" 2>/dev/null || echo "0")
+        if [ "$cmp" -lt 0 ]; then
+            tmp=$UPD/state.new
+            : > "$tmp"
+            grep -v -e '^floor=' -e '^committed=' -e '^oob_reset=' -e '^oob_prev_floor=' -e '^updated_utc=' \
+                "$STATE_FILE" >> "$tmp" 2>/dev/null || true
+            {
+                printf 'floor=%s\n' "$rv"
+                printf 'committed=%s\n' "$rv"
+                printf 'oob_reset=1\n'
+                printf 'oob_prev_floor=%s\n' "$stored_floor"
+                printf 'updated_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo -)"
+            } >> "$tmp"
+            mv "$tmp" "$STATE_FILE"
+            sync
+            log "out-of-band install detected ($rv < $stored_floor); reset floor to $rv"
+        fi
+    fi
+fi
+
+# Trial-or-Rollback hook (ADR-0061 decision 4): defer TRY clear while this slot
+# is under an uncommitted trial.
+if [ -f "$TRIAL_FILE" ]; then
+    trial_slot=$(sed -n 's/^slot=//p' "$TRIAL_FILE" 2>/dev/null | head -n 1 | tr -d '\r')
+    if [ "$trial_slot" = "$SLOT" ]; then
+        log "slot $SLOT in trial; deferring TRY clear to commit"
+        exit 0
+    fi
+fi
+
+active_try=$(dd if="$P1" bs=1 skip="$TRY_OFFSET" count=1 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+if [ "$active_try" = "00" ]; then
+    log "TRY_$SLOT already clear"
+    exit 0
+fi
+
+bin_tmp=$RUN_DIR/bootctrl-try.bin
+printf '\000' > "$bin_tmp" 2>/dev/null || gate_fail "cannot stage zero byte in $RUN_DIR"
+dd if="$bin_tmp" of="$P1" bs=1 seek="$TRY_OFFSET" count=1 conv=notrunc 2>/dev/null \
+    || gate_fail "bootctrl write failed on $P1"
+sync
+readback=$(dd if="$P1" bs=1 skip="$TRY_OFFSET" count=1 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+if [ "$readback" != "00" ]; then
+    log "FAIL readback TRY_$SLOT=$readback"
+    exit 0
+fi
+log "cleared TRY for active slot $SLOT (was $active_try, p1@$TRY_OFFSET=00)"
+exit 0

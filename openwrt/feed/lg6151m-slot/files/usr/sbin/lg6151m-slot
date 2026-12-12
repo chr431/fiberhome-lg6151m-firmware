@@ -1,0 +1,438 @@
+#!/bin/sh
+# lg6151m-slot - Symmetric A/B slot status, inactive-slot writer, switcher, and commit (ADR-0061).
+#
+# Invariants enforced:
+#   1. Active slot is determined solely from /proc/cmdline (bootslot=a|b).
+#      If neither token is present, mutating commands fail closed.
+#   2. write-inactive strictly targets the INACTIVE slot (a -> p38/p39,
+#      b -> p25/p26), refuses mounted partitions, refuses an active trial,
+#      clears the 1 MiB stale overlay tail at the first 64 KiB boundary after
+#      the rootfs extent, and verifies full read-back SHA-256 of both images.
+#   3. Every boot image must carry ANDROID! magic and the MTK cert1 marker; every
+#      rootfs must pass the V6 rootfs gate (/etc/openwrt_release, executable
+#      /sbin/procd, executable /etc/init.d/lg6151m_boot_done, no S99zmtk_boot_done)
+#      or the registered V5 interoperation gate (rcS, toor, S98v5boot, no
+#      S99zmtk_boot_done) unless --allow-vendor-forensics is explicit.
+#   4. bootctrl writes target ONLY /dev/mmcblk0p1 at offset 2060..2069 (never
+#      raw /dev/mmcblk0) and verify by full 10-byte read-back before returning.
+set -u
+
+CMDLINE=${LG_CMDLINE:-/proc/cmdline}
+MOUNTS=${LG_MOUNTS:-/proc/mounts}
+P1=${LG_P1:-/dev/mmcblk0p1}
+P25=${LG_P25:-/dev/mmcblk0p25}
+P26=${LG_P26:-/dev/mmcblk0p26}
+P38=${LG_P38:-/dev/mmcblk0p38}
+P39=${LG_P39:-/dev/mmcblk0p39}
+UPD=${LG_UPDATE_DIR:-/data/v6/update}
+TRIAL_FILE=$UPD/trial
+RUN_DIR=${LG_RUN_DIR:-/run/lg6151m}
+FALLBACK_FILE=${LG_FALLBACK_FILE:-$RUN_DIR/slot.fallback}
+MNT_BASE=${LG_SLOT_MNT:-$RUN_DIR/slot-gate}
+BOOT_SIZE=33554432
+
+SHA256=${LG_SHA256:-}
+if [ -z "$SHA256" ]; then
+    for c in /usr/sbin/lg6151m-sha256 /usr/bin/lg6151m-sha256; do
+        if [ -x "$c" ]; then SHA256=$c; break; fi
+    done
+fi
+
+log() { printf 'lg6151m-slot: %s\n' "$*" >&2; }
+die() { log "FAIL: $*"; exit 1; }
+
+usage() {
+    cat >&2 <<'EOF'
+usage: lg6151m-slot <command> [options]
+  status [--hashes]
+  write-inactive --boot FILE --rootfs FILE --boot-sha256 HEX --rootfs-sha256 HEX
+                 [--allow-vendor-forensics] [--yes]
+  switch <a|b> [--trial SEC] [--version VER] [--allow-vendor-forensics] [--uncommitted] [--force-physical] [--yes]
+  commit
+EOF
+}
+
+active_slot() {
+    case " $(cat "$CMDLINE" 2>/dev/null) " in
+        *" bootslot=a "*) echo a ;;
+        *" bootslot=b "*) echo b ;;
+        *) return 1 ;;
+    esac
+}
+
+peer_of() {
+    case "$1" in
+        a) echo b ;;
+        b) echo a ;;
+        *) return 1 ;;
+    esac
+}
+
+slot_boot_dev() {
+    case "$1" in
+        a) echo "$P25" ;;
+        b) echo "$P38" ;;
+        *) return 1 ;;
+    esac
+}
+
+slot_rootfs_dev() {
+    case "$1" in
+        a) echo "$P26" ;;
+        b) echo "$P39" ;;
+        *) return 1 ;;
+    esac
+}
+
+assert_safe_dev() {
+    case "$1" in
+        /dev/mmcblk0) die "refusing raw whole-disk device $1" ;;
+    esac
+    [ -e "$1" ] || die "partition missing: $1"
+}
+
+assert_safe_p1() {
+    assert_safe_dev "$P1"
+}
+
+hash_extent() {
+    local got
+    if [ -n "$SHA256" ]; then
+        got=$("$SHA256" "$1" "$2" 2>/dev/null) || got=""
+        if [ ${#got} -eq 64 ]; then
+            printf '%s\n' "$got"
+            return 0
+        fi
+    fi
+    head -c "$2" "$1" 2>/dev/null | sha256sum | awk '{print $1}'
+}
+
+rootfs_extent() {
+    local node=$1 magic ext hex le
+    magic=$(dd if="$node" bs=1 skip=0 count=4 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    [ "$magic" = "68737173" ] || return 1
+    ext=$(dd if="$node" bs=1 skip=40 count=8 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    [ ${#ext} -eq 16 ] || return 1
+    hex=$(printf '%s' "$ext" | awk '{ for (i = length($0) - 1; i >= 1; i -= 2) printf "%s", substr($0, i, 2) }')
+    le=$((0x$hex))
+    [ "$le" -ge 4096 ] && [ "$le" -le $((128 * 1024 * 1024)) ] || return 1
+    echo $(( (le + 4095) / 4096 * 4096 ))
+}
+
+read_bootctrl_hex() {
+    assert_safe_p1
+    dd if="$P1" bs=1 skip=2060 count=10 2>/dev/null | od -An -tx1 -v | tr -d ' \n'
+}
+
+hex_byte() {
+    printf '%s' "$1" | awk -v i="$2" '{ print substr($0, i * 2 + 1, 2) }'
+}
+
+check_boot_image() {
+    local target=$1 magic
+    assert_safe_dev "$target"
+    magic=$(dd if="$target" bs=1 skip=0 count=8 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    [ "$magic" = "414e44524f494421" ] || die "boot image $target lacks ANDROID! header"
+    if ! grep -a -q 'cert1' "$target" 2>/dev/null; then
+        die "boot image $target lacks the MTK cert1 marker"
+    fi
+}
+
+check_rootfs_gate() {
+    local target=$1 is_file=$2 opts="ro" rc=1 lodev="" src="$1"
+    assert_safe_dev "$target"
+    rootfs_extent "$target" >/dev/null 2>&1 || die "rootfs $target is not a valid squashfs"
+    mkdir -p "$MNT_BASE" 2>/dev/null || die "cannot mkdir $MNT_BASE"
+    if [ "$is_file" = "1" ]; then
+        if [ -b /dev/loop0 ] && command -v losetup >/dev/null 2>&1; then
+            for dev in /dev/loop0 /dev/loop1 /dev/loop2 /dev/loop3 /dev/loop4 /dev/loop5 /dev/loop6 /dev/loop7; do
+                [ -b "$dev" ] || continue
+                if losetup -r "$dev" "$target" 2>/dev/null; then
+                    lodev=$dev
+                    src=$dev
+                    break
+                fi
+            done
+            [ -n "$lodev" ] || die "no free /dev/loop[0-7] device for $target"
+        else
+            opts="ro,loop"
+        fi
+    fi
+    if ! mount -n -t squashfs -o "$opts" "$src" "$MNT_BASE" 2>/dev/null; then
+        [ -n "$lodev" ] && losetup -d "$lodev" 2>/dev/null || true
+        rmdir "$MNT_BASE" 2>/dev/null || true
+        die "cannot mount $target read-only for rootfs gate"
+    fi
+
+    if [ -e "$MNT_BASE/etc/rc.d/S99zmtk_boot_done" ]; then
+        log "gate FAIL: vendor S99zmtk_boot_done present"
+        rc=1
+    elif [ -f "$MNT_BASE/etc/openwrt_release" ] \
+        && [ -x "$MNT_BASE/sbin/procd" ] \
+        && [ -x "$MNT_BASE/etc/init.d/lg6151m_boot_done" ]; then
+        log "gate OK: V6 rootfs gate passed for $target"
+        rc=0
+    elif [ -f "$MNT_BASE/etc/init.d/rcS" ] \
+        && grep -q '^toor:' "$MNT_BASE/etc/passwd" 2>/dev/null \
+        && grep -q '^toor:' "$MNT_BASE/etc/shadow" 2>/dev/null \
+        && [ -e "$MNT_BASE/etc/rc.d/S98v5boot" ]; then
+        log "gate OK: V5 interoperation rootfs gate passed for $target"
+        rc=0
+    else
+        log "gate FAIL: rootfs $target satisfies neither V6 gate (openwrt_release, procd, lg6151m_boot_done) nor V5 interop gate"
+        rc=1
+    fi
+
+    umount "$MNT_BASE" 2>/dev/null || true
+    [ -n "$lodev" ] && losetup -d "$lodev" 2>/dev/null || true
+    rmdir "$MNT_BASE" 2>/dev/null || true
+    [ "$rc" = "0" ] || die "rootfs gate failed for $target"
+}
+
+is_mounted() {
+    grep -q "^$1 " "$MOUNTS" 2>/dev/null
+}
+
+write_bootctrl_pair() {
+    local target=$1 uncommitted=${2:-0} want bin_tmp rb
+    assert_safe_p1
+    bin_tmp=$RUN_DIR/slot-bootctrl.bin
+    mkdir -p "${bin_tmp%/*}" 2>/dev/null || die "cannot mkdir ${bin_tmp%/*}"
+    if [ "$uncommitted" = "1" ]; then
+        if [ "$target" = "a" ]; then
+            want="0f000000000e00010000"
+            printf '\017\000\000\000\000\016\000\001\000\000' > "$bin_tmp"
+        else
+            want="0e000100000f00000000"
+            printf '\016\000\001\000\000\017\000\000\000\000' > "$bin_tmp"
+        fi
+    else
+        if [ "$target" = "a" ]; then
+            want="0f000100000e00010000"
+            printf '\017\000\001\000\000\016\000\001\000\000' > "$bin_tmp"
+        else
+            want="0e000100000f00010000"
+            printf '\016\000\001\000\000\017\000\001\000\000' > "$bin_tmp"
+        fi
+    fi
+    dd if="$bin_tmp" of="$P1" bs=1 seek=2060 count=10 conv=notrunc 2>/dev/null \
+        || die "bootctrl write failed"
+    sync
+    rb=$(read_bootctrl_hex)
+    [ "$rb" = "$want" ] || die "bootctrl read-back mismatch: got $rb want $want"
+}
+
+cmd_status() {
+    local do_hashes=0 slot bc pri_a try_a suc_a pri_b try_b suc_b fb trial="none"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --hashes) do_hashes=1 ;;
+            *) die "unknown status option: $1" ;;
+        esac
+        shift
+    done
+    slot=$(active_slot 2>/dev/null || echo unknown)
+    bc=$(read_bootctrl_hex)
+    [ ${#bc} -eq 20 ] || die "short bootctrl read from $P1"
+    pri_a=$(hex_byte "$bc" 0); try_a=$(hex_byte "$bc" 1); suc_a=$(hex_byte "$bc" 2)
+    pri_b=$(hex_byte "$bc" 5); try_b=$(hex_byte "$bc" 6); suc_b=$(hex_byte "$bc" 7)
+    fb=$(head -n 1 "$FALLBACK_FILE" 2>/dev/null || true)
+    [ -n "$fb" ] || fb=none
+    if [ -f "$TRIAL_FILE" ]; then
+        trial=$(awk -F= '$1 == "slot" { print $2; exit }' "$TRIAL_FILE" 2>/dev/null)
+        [ -n "$trial" ] || trial=active
+    fi
+    printf 'active_slot=%s\n' "$slot"
+    printf 'bootctrl=%s\n' "$bc"
+    printf 'slot_a=pri:0x%s try:0x%s succ:0x%s\n' "$pri_a" "$try_a" "$suc_a"
+    printf 'slot_b=pri:0x%s try:0x%s succ:0x%s\n' "$pri_b" "$try_b" "$suc_b"
+    printf 'fallback_from=%s\n' "$fb"
+    printf 'trial=%s\n' "$trial"
+    if [ "$do_hashes" = "1" ]; then
+        for s in a b; do
+            local bd rd ext bsha rsha
+            bd=$(slot_boot_dev "$s")
+            rd=$(slot_rootfs_dev "$s")
+            bsha=$(hash_extent "$bd" "$BOOT_SIZE" 2>/dev/null || echo unavailable)
+            ext=$(rootfs_extent "$rd" 2>/dev/null || echo 0)
+            if [ "${ext:-0}" -gt 0 ]; then
+                rsha=$(hash_extent "$rd" "$ext" 2>/dev/null || echo unavailable)
+            else
+                rsha=invalid-squashfs
+            fi
+            printf 'slot_%s_boot_sha256=%s\n' "$s" "$bsha"
+            printf 'slot_%s_rootfs_bytes=%s\n' "$s" "$ext"
+            printf 'slot_%s_rootfs_sha256=%s\n' "$s" "$rsha"
+        done
+    fi
+}
+
+cmd_write_inactive() {
+    local boot="" rootfs="" boot_sha="" rootfs_sha="" allow_vendor=0 yes=0
+    local cur target t_boot t_rootfs boot_sz rootfs_sz off_kb got
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --boot) [ $# -ge 2 ] || die "--boot needs a path"; boot=$2; shift ;;
+            --rootfs) [ $# -ge 2 ] || die "--rootfs needs a path"; rootfs=$2; shift ;;
+            --boot-sha256) [ $# -ge 2 ] || die "--boot-sha256 needs a hex digest"; boot_sha=$2; shift ;;
+            --rootfs-sha256) [ $# -ge 2 ] || die "--rootfs-sha256 needs a hex digest"; rootfs_sha=$2; shift ;;
+            --allow-vendor-forensics) allow_vendor=1 ;;
+            --yes) yes=1 ;;
+            *) die "unknown write-inactive option: $1" ;;
+        esac
+        shift
+    done
+    [ -n "$boot" ] && [ -n "$rootfs" ] && [ -n "$boot_sha" ] && [ -n "$rootfs_sha" ] \
+        || die "write-inactive requires --boot, --rootfs, --boot-sha256, --rootfs-sha256"
+    [ -f "$boot" ] || die "boot file not found: $boot"
+    [ -f "$rootfs" ] || die "rootfs file not found: $rootfs"
+    if [ -f "$TRIAL_FILE" ]; then
+        die "active trial in $TRIAL_FILE; commit or rollback before writing inactive slot"
+    fi
+    cur=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+    target=$(peer_of "$cur")
+    t_boot=$(slot_boot_dev "$target")
+    t_rootfs=$(slot_rootfs_dev "$target")
+    assert_safe_dev "$t_boot"
+    assert_safe_dev "$t_rootfs"
+    is_mounted "$t_rootfs" && die "refusing to write mounted partition $t_rootfs"
+    is_mounted "$t_boot" && die "refusing to write mounted partition $t_boot"
+
+    boot_sz=$(wc -c < "$boot" 2>/dev/null || echo 0)
+    rootfs_sz=$(wc -c < "$rootfs" 2>/dev/null || echo 0)
+    [ "$boot_sz" -gt 0 ] || die "empty boot image"
+    [ "$rootfs_sz" -ge 4096 ] || die "rootfs image too small: $rootfs_sz"
+
+    got=$(hash_extent "$boot" "$boot_sz")
+    [ "$got" = "$boot_sha" ] || die "source boot sha256 mismatch: $got != $boot_sha"
+    got=$(hash_extent "$rootfs" "$rootfs_sz")
+    [ "$got" = "$rootfs_sha" ] || die "source rootfs sha256 mismatch: $got != $rootfs_sha"
+
+    check_boot_image "$boot"
+    if [ "$allow_vendor" = "0" ]; then
+        check_rootfs_gate "$rootfs" 1
+    else
+        log "WARN: --allow-vendor-forensics set; bypassing rootfs gate"
+    fi
+
+    if [ "$yes" != "1" ]; then
+        log "dry-run checks passed for inactive slot $target ($t_boot, $t_rootfs); pass --yes to write"
+        return 0
+    fi
+
+    log "writing rootfs ($rootfs_sz B) to slot $target ($t_rootfs)"
+    dd if="$rootfs" of="$t_rootfs" bs=1M conv=notrunc 2>/dev/null || die "rootfs write to $t_rootfs failed"
+    off_kb=$(( ((rootfs_sz + 65535) / 65536) * 64 ))
+    log "clearing stale overlay tail on $t_rootfs at ${off_kb} KiB (1024 KiB zeros)"
+    dd if=/dev/zero of="$t_rootfs" bs=1024 seek="$off_kb" count=1024 conv=notrunc 2>/dev/null \
+        || die "failed to clear overlay tail on $t_rootfs"
+    sync
+    got=$(hash_extent "$t_rootfs" "$rootfs_sz")
+    [ "$got" = "$rootfs_sha" ] || die "rootfs read-back mismatch on $t_rootfs: $got != $rootfs_sha"
+
+    log "writing boot ($boot_sz B) to slot $target ($t_boot)"
+    dd if="$boot" of="$t_boot" bs=1M conv=notrunc 2>/dev/null || die "boot write to $t_boot failed"
+    sync
+    got=$(hash_extent "$t_boot" "$boot_sz")
+    [ "$got" = "$boot_sha" ] || die "boot read-back mismatch on $t_boot: $got != $boot_sha"
+
+    log "write-inactive OK: slot $target verified (boot=$boot_sha rootfs=$rootfs_sha)"
+}
+
+cmd_switch() {
+    local target="" trial_sec="" trial_ver="" allow_vendor=0 uncommitted=0 force_phys=0 yes=0
+    local cur t_boot t_rootfs tmp
+    [ $# -ge 1 ] || die "switch requires target slot (a or b)"
+    target=$1; shift
+    case "$target" in
+        a|b) ;;
+        *) die "invalid target slot: $target (expected a or b)" ;;
+    esac
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --trial) [ $# -ge 2 ] || die "--trial needs seconds"; trial_sec=$2; shift ;;
+            --version) [ $# -ge 2 ] || die "--version needs a value"; trial_ver=$2; shift ;;
+            --allow-vendor-forensics) allow_vendor=1 ;;
+            --uncommitted) uncommitted=1 ;;
+            --force-physical) force_phys=1 ;;
+            --yes) yes=1 ;;
+            *) die "unknown switch option: $1" ;;
+        esac
+        shift
+    done
+    if [ "$uncommitted" = "1" ]; then
+        [ "$allow_vendor" = "1" ] || die "--uncommitted requires --allow-vendor-forensics"
+        [ -z "$trial_sec" ] || die "--uncommitted cannot be combined with --trial"
+    fi
+    if [ -n "$trial_sec" ]; then
+        case "$trial_sec" in
+            ''|*[!0-9]*) die "invalid --trial seconds: $trial_sec" ;;
+        esac
+        [ "$trial_sec" -ge 30 ] || die "--trial must be >= 30 seconds"
+    fi
+    cur=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+    t_boot=$(slot_boot_dev "$target")
+    t_rootfs=$(slot_rootfs_dev "$target")
+    check_boot_image "$t_boot"
+    if [ "$allow_vendor" = "0" ]; then
+        check_rootfs_gate "$t_rootfs" 0
+    else
+        log "WARN: --allow-vendor-forensics set; bypassing rootfs gate on $t_rootfs"
+    fi
+
+    if [ "$yes" != "1" ] && [ "$force_phys" != "1" ]; then
+        log "dry-run checks passed for switch $cur -> $target; pass --yes to update bootctrl"
+        return 0
+    fi
+
+    if [ -n "$trial_sec" ]; then
+        mkdir -p "$UPD" 2>/dev/null || die "cannot mkdir $UPD"
+        tmp=$UPD/trial.new
+        {
+            printf 'slot=%s\n' "$target"
+            printf 'peer=%s\n' "$cur"
+            [ -n "$trial_ver" ] && printf 'version=%s\n' "$trial_ver"
+            printf 'deadline_uptime_s=%s\n' "$trial_sec"
+        } > "$tmp" || die "cannot write $tmp"
+        sync
+        mv "$tmp" "$TRIAL_FILE" || die "cannot install $TRIAL_FILE"
+        sync
+    fi
+
+    write_bootctrl_pair "$target" "$uncommitted"
+    log "switch OK: bootctrl now selects slot $target (reboot to activate)"
+}
+
+cmd_commit() {
+    local cur off bin_tmp rb
+    cur=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+    assert_safe_p1
+    case "$cur" in
+        a) off=2061 ;;
+        b) off=2066 ;;
+    esac
+    bin_tmp=$RUN_DIR/slot-try.bin
+    mkdir -p "${bin_tmp%/*}" 2>/dev/null || die "cannot mkdir ${bin_tmp%/*}"
+    printf '\000' > "$bin_tmp" || die "cannot stage zero byte"
+    dd if="$bin_tmp" of="$P1" bs=1 seek="$off" count=1 conv=notrunc 2>/dev/null \
+        || die "failed to clear TRY_$cur"
+    sync
+    rb=$(dd if="$P1" bs=1 skip="$off" count=1 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    [ "$rb" = "00" ] || die "TRY_$cur read-back mismatch: $rb"
+    if [ -f "$TRIAL_FILE" ]; then
+        rm -f "$TRIAL_FILE" || die "failed to remove $TRIAL_FILE"
+        sync
+    fi
+    log "commit OK: slot $cur committed (TRY_$cur=00)"
+}
+
+[ $# -ge 1 ] || { usage; exit 2; }
+CMD=$1; shift
+case "$CMD" in
+    status) cmd_status "$@" ;;
+    write-inactive) cmd_write_inactive "$@" ;;
+    switch) cmd_switch "$@" ;;
+    commit) cmd_commit "$@" ;;
+    -h|--help|help) usage; exit 0 ;;
+    *) usage; die "unknown command: $CMD" ;;
+esac

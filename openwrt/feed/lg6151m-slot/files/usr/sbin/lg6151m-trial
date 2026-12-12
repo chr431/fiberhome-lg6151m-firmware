@@ -1,0 +1,91 @@
+#!/bin/sh
+# lg6151m-trial - Monotonic uptime trial-or-rollback watcher for A/B slot trials (ADR-0061).
+#
+# Reads /data/v6/update/trial (written by lg6151m-slot switch --trial) with:
+#   slot=<a|b>
+#   peer=<b|a>
+#   deadline_uptime_s=<seconds>
+#
+# Checks /proc/uptime against deadline_uptime_s (monotonic, not a relative sleep).
+# If expired uncommitted, switches back to peer through the V6/V5 rootfs gate
+# (WITHOUT --allow-vendor-forensics), removes the trial file, and reboots.
+set -u
+
+UPD=${LG_UPDATE_DIR:-/data/v6/update}
+TRIAL_FILE=${LG_TRIAL_FILE:-$UPD/trial}
+UPTIME_FILE=${LG_UPTIME:-/proc/uptime}
+CMDLINE_FILE=${LG_CMDLINE:-/proc/cmdline}
+SLOT_BIN=${LG_SLOT_BIN:-/usr/sbin/lg6151m-slot}
+REBOOT_BIN=${LG_REBOOT:-reboot}
+POLL_S=${LG_POLL_S:-5}
+ONCE=${LG_ONCE:-0}
+
+log() {
+    printf 'lg6151m_trial: %s\n' "$*" >&2
+    if command -v logger >/dev/null 2>&1; then
+        logger -t lg6151m_trial "$*" 2>/dev/null || true
+    fi
+}
+
+active_slot() {
+    case " $(cat "$CMDLINE_FILE" 2>/dev/null) " in
+        *" bootslot=a "*) echo a ;;
+        *" bootslot=b "*) echo b ;;
+        *) echo "" ;;
+    esac
+}
+
+uptime_secs() {
+    awk '{ split($1, a, "."); print a[1] + 0; exit }' "$UPTIME_FILE" 2>/dev/null || echo 0
+}
+
+check_once() {
+    [ -f "$TRIAL_FILE" ] || return 0
+    local cur t_slot t_peer t_dead up
+    cur=$(active_slot)
+    [ -n "$cur" ] || return 0
+    t_slot=$(sed -n 's/^slot=//p' "$TRIAL_FILE" 2>/dev/null | head -n 1 | tr -d '\r')
+    t_peer=$(sed -n 's/^peer=//p' "$TRIAL_FILE" 2>/dev/null | head -n 1 | tr -d '\r')
+    t_dead=$(sed -n 's/^deadline_uptime_s=//p' "$TRIAL_FILE" 2>/dev/null | head -n 1 | tr -d '\r')
+    case "$t_dead" in ''|*[!0-9]*) t_dead=600 ;; esac
+    [ "$t_dead" -ge 30 ] || t_dead=30
+
+    if [ -n "$t_slot" ] && [ "$t_slot" != "$cur" ]; then
+        log "active slot $cur differs from trial slot $t_slot (fallback occurred); clearing stale trial"
+        rm -f "$TRIAL_FILE"
+        sync
+        return 0
+    fi
+    if [ -z "$t_peer" ]; then
+        if [ "$cur" = "a" ]; then t_peer=b; else t_peer=a; fi
+    fi
+
+    up=$(uptime_secs)
+    if [ "${up:-0}" -ge "$t_dead" ]; then
+        log "trial on slot $cur expired (uptime ${up}s >= ${t_dead}s); rolling back to slot $t_peer"
+        if "$SLOT_BIN" switch "$t_peer" --yes; then
+            rm -f "$TRIAL_FILE"
+            sync
+            log "bootctrl flipped to $t_peer; forcing reboot"
+            "$REBOOT_BIN" -f 2>/dev/null || reboot -f 2>/dev/null || true
+            return 0
+        else
+            log "FAIL: lg6151m-slot switch $t_peer refused by gate; leaving trial active"
+            return 1
+        fi
+    fi
+    return 0
+}
+
+if [ "$ONCE" = "1" ]; then
+    check_once
+    exit $?
+fi
+
+[ -f "$TRIAL_FILE" ] || exit 0
+while [ -f "$TRIAL_FILE" ]; do
+    check_once || true
+    [ -f "$TRIAL_FILE" ] || break
+    sleep "$POLL_S"
+done
+exit 0
