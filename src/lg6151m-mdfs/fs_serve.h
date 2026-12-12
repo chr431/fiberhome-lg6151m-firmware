@@ -6,8 +6,8 @@
  * get-file-size, 0x100c move/delete, 0x1022 composite read, 0x1024 composite
  * write.
  */
-#ifndef V5MDFS_FS_SERVE_H
-#define V5MDFS_FS_SERVE_H
+#ifndef LG_MDFS_FS_SERVE_H
+#define LG_MDFS_FS_SERVE_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -119,4 +119,4 @@ size_t fs_serve_emit(struct fs_server *s, const uint8_t *req, size_t req_len,
 }
 #endif
 
-#endif /* V5MDFS_FS_SERVE_H */
+#endif /* LG_MDFS_FS_SERVE_H */

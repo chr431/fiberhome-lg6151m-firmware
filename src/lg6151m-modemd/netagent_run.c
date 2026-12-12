@@ -14,7 +14,7 @@
 #include "netagent.h"
 #include "mipc.h"
 #include "sms_pdu.h"
-#include "lg_ipc.h"
+#include "lg_sink.h"
 #include "lg_util.h"
 
 #include <arpa/inet.h>
@@ -36,15 +36,15 @@
 #define NA_MAX_PORTS 32
 #define NA_MAX_IFACES 8
 #define NA_MAX_RULES 3
-#define NA_WAN_MAP "/run/v5/wan.map"
-#define NA_DIAL_MARKER "/run/v5/modem.keep"
 #define NA_AT_MSGID 0x0003u
 #define NA_AT_TLV 0x8100u
 #define NA_AT_RSP_TLV 0x0100u
 
 static volatile sig_atomic_t na_stop;
 static int na_trace;
-static const char *g_log_sock;
+static lg_sink_t *g_sink;
+static const char *g_wan_map;
+static const char *g_dial_marker;
 
 struct na_port {
     int used;
@@ -125,8 +125,8 @@ static void na_logf(const char *level, const char *fmt, ...)
            (unsigned long long)(lg_mono_ms() / 1000u),
            (unsigned long long)(lg_mono_ms() % 1000u), msg);
     fflush(stdout);
-    if (g_log_sock != NULL && strcmp(level, "debug") != 0) {
-        (void)lg_log_line(g_log_sock, NA_SRC, level, msg, 200);
+    if (g_sink != NULL && strcmp(level, "debug") != 0) {
+        (void)lg_sink_log(g_sink, level, msg, 200);
     }
 }
 
@@ -184,7 +184,8 @@ static void na_load_bearer(struct na_ctx *na)
     size_t n = 0;
 
     na->bearer_orig[0] = '\0';
-    if (lg_read_file(NA_WAN_MAP, buf, sizeof buf - 1, &n) != 0 || n == 0) {
+    if (g_wan_map == NULL || g_wan_map[0] == '\0' ||
+        lg_read_file(g_wan_map, buf, sizeof buf - 1, &n) != 0 || n == 0) {
         return;
     }
     buf[n] = '\0';
@@ -210,7 +211,8 @@ static int na_is_v5_bearer(const struct na_ctx *na, const char *ifname)
  * netdev the chain is about to rename. */
 static int na_dial_idle(void)
 {
-    return access(NA_DIAL_MARKER, F_OK) == 0;
+    return g_dial_marker != NULL && g_dial_marker[0] != '\0' &&
+           access(g_dial_marker, F_OK) == 0;
 }
 
 static int na_req_active(const struct na_ctx *na)
@@ -1196,14 +1198,16 @@ static void na_dispatch(struct na_ctx *na, const struct mipc_frame *f)
     }
 }
 
-int netagent_run(const char *log_sock)
+int netagent_run(lg_sink_t *sink, const char *wan_map, const char *marker)
 {
     struct na_ctx na;
     struct mipc_chan chan;
     struct sigaction sa;
-    const char *trace_env = getenv("V5M_TRACE");
+    const char *trace_env = getenv("LG_MIPC_TRACE");
 
-    g_log_sock = log_sock;
+    g_sink = sink;
+    g_wan_map = wan_map;
+    g_dial_marker = marker;
     na_trace = trace_env != NULL && trace_env[0] == '1' && trace_env[1] == '\0';
     memset(&na, 0, sizeof na);
     na.chan = &chan;

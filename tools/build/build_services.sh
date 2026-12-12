@@ -31,6 +31,7 @@ COMMON="\
     $ROOT/src/common/lg_util.c \
     $ROOT/src/common/lg_json.c \
     $ROOT/src/common/lg_ipc.c \
+    $ROOT/src/v5state/v5_sink.c \
     $ROOT/src/common/lg_proc.c \
     $ROOT/src/common/lg_manifest.c \
     $ROOT/src/common/lg_backoff.c"

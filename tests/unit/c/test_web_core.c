@@ -1306,7 +1306,7 @@ static int fake_sms_list(struct v5web_app *a, struct lg_buf *o, int *st)
     if (sms_defer) { *st = 0; return 0; }
     if (sms_fail) { *st = 502; return -1; }
     *st = 200;
-    lg_buf_puts(o, "{\"schema\":\"v5.sms.list.v1\",\"ok\":true,\"messages\":[]}");
+    lg_buf_puts(o, "{\"schema\":\"lg6151m.sms.list.v1\",\"ok\":true,\"messages\":[]}");
     return 0;
 }
 
@@ -1317,7 +1317,7 @@ static int fake_sms_send(struct v5web_app *a, const char *b, size_t l, struct lg
     if (sms_defer) { *st = 0; return 0; }
     if (sms_fail) { *st = 502; return -1; }
     *st = 200;
-    lg_buf_puts(o, "{\"schema\":\"v5.sms.send.v1\",\"ok\":true}");
+    lg_buf_puts(o, "{\"schema\":\"lg6151m.sms.send.v1\",\"ok\":true}");
     return 0;
 }
 
@@ -1327,7 +1327,7 @@ static int fake_sms_delete(struct v5web_app *a, const char *b, size_t l, struct 
     snprintf(sms_last_body, sizeof(sms_last_body), "%.*s", (int)l, b ? b : "");
     if (sms_defer) { *st = 0; return 0; }
     *st = 200;
-    lg_buf_puts(o, "{\"schema\":\"v5.sms.delete.v1\",\"ok\":true,\"deleted\":[1]}");
+    lg_buf_puts(o, "{\"schema\":\"lg6151m.sms.delete.v1\",\"ok\":true,\"deleted\":[1]}");
     return 0;
 }
 
@@ -1370,7 +1370,7 @@ static void test_sms_routes(void)
                                  "Cookie: v5s=%s\r\n\r\n", sid);
     parse(head, &r);
     CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
-              strstr(lg_buf_cstr(&out), "v5.sms.list.v1") != NULL,
+              strstr(lg_buf_cstr(&out), "lg6151m.sms.list.v1") != NULL,
           "sms: GET /api/v1/sms answers 200");
     lg_buf_free(&out);
 
@@ -1423,7 +1423,7 @@ static void test_sms_routes(void)
                  sid, csrf, strlen(jb));
         v5web_parse_request(head, strlen(head), jb, strlen(jb), &r);
         CHECK(v5web_handle(&app, &r, &out, &res) == 0 && strstr(lg_buf_cstr(&out), "200") != NULL &&
-                  strstr(lg_buf_cstr(&out), "v5.sms.delete.v1") != NULL,
+                  strstr(lg_buf_cstr(&out), "lg6151m.sms.delete.v1") != NULL,
               "sms: delete answers 200");
     }
     lg_buf_free(&out);

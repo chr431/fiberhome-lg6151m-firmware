@@ -7,8 +7,8 @@
  * The vendor dispatch (annot-ccci_mdinit.txt 00402bdc..00402f40) is decoded in
  * docs/investigations/ccci-mdinit-behaviour.md; this header mirrors the ids
  * from fsm/ccci_fsm_internal.h enum CCCI_MD_MSG. */
-#ifndef V5MDBOOT_MONITOR_H
-#define V5MDBOOT_MONITOR_H
+#ifndef LG_MDBOOT_MONITOR_H
+#define LG_MDBOOT_MONITOR_H
 
 #include <stdint.h>
 

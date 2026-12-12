@@ -91,12 +91,19 @@ class DaemonLogChannelTests(unittest.TestCase):
             (SRC / "v5logd" / "v5logd.c").read_text(encoding="utf-8"), "socket_path")
         self.assertEqual(len(listener), 1,
                          "v5logd must bind one socket path: %r" % listener)
+        sink_text = (SRC / "v5state" / "v5_sink.c").read_text(encoding="utf-8")
         for name, rel_src in LOGGING_DAEMONS:
             with self.subTest(daemon=name):
                 text = (SRC / rel_src).read_text(encoding="utf-8")
-                default = absolute_literals_for(text, "log_socket")
-                self.assertEqual(default, listener,
-                                 "%s must default to the socket v5logd binds" % name)
+                if "lg_sink_init(" in text:
+                    default = absolute_literals_for(
+                        sink_text.split("LG_PATH_LOG_SOCK:")[1].split("case ")[0], "return")
+                    self.assertEqual(default, listener,
+                                     "%s (via lg_sink_v5) must default to the socket v5logd binds" % name)
+                else:
+                    default = absolute_literals_for(text, "log_socket")
+                    self.assertEqual(default, listener,
+                                     "%s must default to the socket v5logd binds" % name)
 
     def test_the_sink_does_not_depend_on_the_state_bus(self):
         # A bus failure must not take the log sink with it (2026-11-22): the

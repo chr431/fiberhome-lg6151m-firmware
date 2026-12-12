@@ -179,3 +179,4 @@ test_v6_pin_check	loop	-	2	-	tools/check/v6_pin_check.py - a feed without a full
 test_v6_prepare_tree	loop	-	2	-	openwrt/scripts/v6_prepare_tree.sh - --plan lists the pin, the registry and the feeds and writes nothing; --from-zero refuses an existing destination.
 test_v6_single_source_check	loop	-	2	-	tools/check/v6_single_source_check.py - a file under openwrt/target with no row, or a row without a real source or reason, is refused.
 test_no_v5_identifiers	loop	-	2	-	tools/check/no_v5_identifiers.py - a v5-named file in openwrt/ or patches/, or a v5_ identifier in platform src/, is refused.
+test_v6_boundary_check	loop	-	2	-	tools/check/v6_boundary_check.py - V5/V6 service-plane coupling in platform src/ or sed/outside-whitelist reads in feed Makefiles are refused, and platform daemons link under -DLG_SINK_V6.

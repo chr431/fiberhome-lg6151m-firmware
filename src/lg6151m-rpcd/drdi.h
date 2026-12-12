@@ -45,8 +45,8 @@
  *   [4] version 3 for init; for copy 0x00 when the flag is 1, else 0xff
  *   [6] -1 when the request was rejected
  */
-#ifndef V5RPCD_DRDI_H
-#define V5RPCD_DRDI_H
+#ifndef LG_RPCD_DRDI_H
+#define LG_RPCD_DRDI_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -107,4 +107,4 @@ int drdi_copy_run(int img_fd, uint64_t img_base, uint8_t *window,
 }
 #endif
 
-#endif /* V5RPCD_DRDI_H */
+#endif /* LG_RPCD_DRDI_H */

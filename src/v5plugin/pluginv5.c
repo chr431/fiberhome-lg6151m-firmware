@@ -608,7 +608,7 @@ static int v5_eap_send(lua_State *L)
     }
     cap = 4 * ((len + 2) / 3) + 1;
     b64 = lua_newuserdatauv(L, cap, 0);
-    if (v5b64_encode(b64, cap, (const unsigned char *)s, len, V5B64_PADDED) < 0) {
+    if (lg_b64_encode(b64, cap, (const unsigned char *)s, len, LG_B64_PADDED) < 0) {
         return host_refuse(L, "forbidden", "the body would not encode");
     }
     jb_kv_str(host_call_begin("eap_send"), "data", b64);
@@ -642,7 +642,7 @@ static int v5_eap_recv(lua_State *L)
     (void)jstr(v, &s);
     len = strlen(s);
     out = lua_newuserdatauv(L, len + 1, 0);
-    n = v5b64_decode(s, len, out, len);
+    n = lg_b64_decode(s, len, out, len);
     if (n < 0) {
         return host_refuse(L, "value_error", "the answer's data is not base64");
     }
@@ -748,7 +748,7 @@ static int code_base64(lua_State *L)
     }
     cap = 4 * ((len + 2) / 3) + 1;
     out = lua_newuserdatauv(L, cap, 0);
-    return push_coded(L, v5b64_encode(out, cap, (const unsigned char *)s, len, V5B64_PADDED),
+    return push_coded(L, lg_b64_encode(out, cap, (const unsigned char *)s, len, LG_B64_PADDED),
                       "base64");
 }
 
@@ -763,7 +763,7 @@ static int code_unbase64(lua_State *L)
         return 0;
     }
     out = lua_newuserdatauv(L, len + 1, 0);
-    return push_coded(L, v5b64_decode(s, len, out, len), "base64");
+    return push_coded(L, lg_b64_decode(s, len, out, len), "base64");
 }
 
 static int code_hex(lua_State *L)
@@ -778,7 +778,7 @@ static int code_hex(lua_State *L)
     }
     cap = 2 * len + 1;
     out = lua_newuserdatauv(L, cap, 0);
-    return push_coded(L, v5hex_encode(out, cap, (const unsigned char *)s, len, 0), "hex");
+    return push_coded(L, lg_hex_encode(out, cap, (const unsigned char *)s, len, 0), "hex");
 }
 
 static int code_unhex(lua_State *L)
@@ -795,7 +795,7 @@ static int code_unhex(lua_State *L)
         return host_refuse(L, "value_error", "the text is not hex: an odd number of digits");
     }
     out = lua_newuserdatauv(L, len / 2 + 1, 0);
-    return push_coded(L, v5hex_decode(s, len, out, len / 2), "hex");
+    return push_coded(L, lg_hex_decode(s, len, out, len / 2), "hex");
 }
 
 static int code_url_encode(lua_State *L)
@@ -810,7 +810,7 @@ static int code_url_encode(lua_State *L)
     }
     cap = 3 * len + 1;
     out = lua_newuserdatauv(L, cap, 0);
-    return push_coded(L, v5pct_encode(out, cap, (const unsigned char *)s, len, 1), "percents");
+    return push_coded(L, lg_pct_encode(out, cap, (const unsigned char *)s, len, 1), "percents");
 }
 
 static int code_url_decode(lua_State *L)
@@ -824,7 +824,7 @@ static int code_url_decode(lua_State *L)
         return 0;
     }
     out = lua_newuserdatauv(L, len + 1, 0);
-    return push_coded(L, v5pct_decode(s, len, out, len), "percents");
+    return push_coded(L, lg_pct_decode(s, len, out, len), "percents");
 }
 
 static int code_json(lua_State *L)

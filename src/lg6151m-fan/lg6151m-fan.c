@@ -17,7 +17,7 @@
  */
 #define _GNU_SOURCE
 #include "fan_core.h"
-#include "lg_ipc.h"
+#include "lg_sink.h"
 #include "lg_util.h"
 
 #include <dirent.h>
@@ -44,9 +44,9 @@ static void on_term(int sig)
 static void usage(const char *argv0)
 {
     fprintf(stderr,
-            "usage: %s [--thermal-root DIR] [--hwmon-root DIR] [--state-socket PATH]\n"
-            "          [--log-socket PATH] [--conf PATH] [--beat PATH] [--zone NAME]\n"
-            "          [--interval-ms N] [--once] [--version]\n"
+            "usage: %s [--thermal-root DIR] [--hwmon-root DIR] [--state-dir DIR]\n"
+            "          [--state-socket PATH] [--log-socket PATH] [--conf PATH]\n"
+            "          [--beat PATH] [--zone NAME] [--interval-ms N] [--once] [--version]\n"
             "  Drives the fan from soc_max by the ladder in fan_core: one writer,\n"
             "  every write read back, a clean stop back at the boot speed.\n",
             argv0);
@@ -229,10 +229,14 @@ int main(int argc, char **argv)
 {
     const char *thermal_root = "/sys/class/thermal";
     const char *hwmon_root = "/sys/class/hwmon";
-    const char *state_socket = "/run/v5/state.sock";
-    const char *log_socket = "/run/v5/log.sock";
-    const char *conf = "/data/v5/etc/fan.conf";
-    const char *beat = "/run/v5/fan.beat";
+    const char *state_dir = NULL;
+    const char *state_socket = NULL;
+    const char *log_socket = NULL;
+    const char *conf_arg = NULL;
+    const char *beat_arg = NULL;
+    char conf[256] = "";
+    char beat[256] = "";
+    lg_sink_t sink;
     const char *zone_name = "soc_max";
     unsigned long long interval_ms = 5000;
     int once = 0;
@@ -254,14 +258,16 @@ int main(int argc, char **argv)
             thermal_root = argv[++i];
         } else if (strcmp(argv[i], "--hwmon-root") == 0 && i + 1 < argc) {
             hwmon_root = argv[++i];
+        } else if (strcmp(argv[i], "--state-dir") == 0 && i + 1 < argc) {
+            state_dir = argv[++i];
         } else if (strcmp(argv[i], "--state-socket") == 0 && i + 1 < argc) {
             state_socket = argv[++i];
         } else if (strcmp(argv[i], "--log-socket") == 0 && i + 1 < argc) {
             log_socket = argv[++i];
         } else if (strcmp(argv[i], "--conf") == 0 && i + 1 < argc) {
-            conf = argv[++i];
+            conf_arg = argv[++i];
         } else if (strcmp(argv[i], "--beat") == 0 && i + 1 < argc) {
-            beat = argv[++i];
+            beat_arg = argv[++i];
         } else if (strcmp(argv[i], "--zone") == 0 && i + 1 < argc) {
             zone_name = argv[++i];
         } else if (strcmp(argv[i], "--interval-ms") == 0 && i + 1 < argc) {
@@ -283,6 +289,24 @@ int main(int argc, char **argv)
             return 2;
         }
     }
+    if (!once) {
+        if (lg_sink_init(&sink, state_socket, log_socket, state_dir, "lg6151m-fan") != 0) {
+            fprintf(stderr, "lg6151m-fan: missing run directory (--state-dir or LG_RUN_DIR)\n");
+            return 2;
+        }
+        if (lg_sink_resolve(beat, sizeof(beat), beat_arg, state_dir, "LG_RUN_DIR",
+                            "fan.beat", LG_PATH_FAN_BEAT) != 0) {
+            fprintf(stderr, "lg6151m-fan: missing beat path (--beat or --state-dir)\n");
+            return 2;
+        }
+    } else {
+        (void)lg_sink_init(&sink, state_socket, log_socket, state_dir, "lg6151m-fan");
+    }
+    if (lg_sink_resolve(conf, sizeof(conf), conf_arg, NULL, "LG_DATA_DIR",
+                        "etc/fan.conf", LG_PATH_FAN_CONF) != 0) {
+        conf[0] = '\0';
+    }
+
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = on_term;
     sigaction(SIGTERM, &sa, NULL);
@@ -293,7 +317,7 @@ int main(int argc, char **argv)
     if (find_fan(hwmon_root, fan_dir, sizeof(fan_dir)) != 0) {
         fprintf(stderr, "lg6151m-fan: no pwm-fan with a tachometer under %s; the fan stays at "
                         "its boot speed\n", hwmon_root);
-        (void)lg_log_line(log_socket, "lg6151m-fan", "error",
+        (void)lg_sink_log(&sink, "error",
                           "no pwm-fan with a tachometer; not driving any fan", 400);
         return 1;
     }
@@ -340,7 +364,9 @@ int main(int argc, char **argv)
                 zone_path[0] = '\0';
             }
         }
-        read_mode(conf, mode, sizeof(mode));
+        if (conf[0] != '\0') {
+            read_mode(conf, mode, sizeof(mode));
+        }
         offset = lg_fan_mode_offset(mode, table);
         next = lg_fan_level(temp, (int)cur_level, offset, table);
         wanted = lg_fan_pwm(next, table);
@@ -358,7 +384,7 @@ int main(int argc, char **argv)
             }
             snprintf(msg, sizeof(msg), "level %d pwm %d temp %s mode %s%s", next, wanted, text,
                      mode, failed ? " WRITE FAILED" : "");
-            (void)lg_log_line(log_socket, "lg6151m-fan", failed ? "error" : "info", msg, 400);
+            (void)lg_sink_log(&sink, failed ? "error" : "info", msg, 400);
         }
 
         duty_read = -1;
@@ -379,18 +405,18 @@ int main(int argc, char **argv)
                                                "read %lld level %d",
                              mismatches, wanted, duty_read, (int)cur_level);
                 }
-                (void)lg_log_line(log_socket, "lg6151m-fan", ok ? "info" : "warn", msg, 400);
+                (void)lg_sink_log(&sink, ok ? "info" : "warn", msg, 400);
             }
             write_ok = ok;
         }
 
         snprintf(text, sizeof(text), "%d", (int)cur_level);
-        (void)lg_state_push(state_socket, "fan.level", text, 400);
-        (void)lg_state_push(state_socket, "fan.mode", mode, 400);
+        (void)lg_sink_state_push(&sink, "fan.level", text, 400);
+        (void)lg_sink_state_push(&sink, "fan.mode", mode, 400);
         snprintf(text, sizeof(text), "%d", wanted);
-        (void)lg_state_push(state_socket, "fan.pwm", text, 400);
+        (void)lg_sink_state_push(&sink, "fan.pwm", text, 400);
         snprintf(text, sizeof(text), "%d", write_ok);
-        (void)lg_state_push(state_socket, "fan.write_ok", text, 400);
+        (void)lg_sink_state_push(&sink, "fan.write_ok", text, 400);
 
         if (once) {
             printf("lg6151m-fan: temp=%lld level=%d pwm=%d read=%lld write_ok=%d mode=%s\n", temp,
@@ -402,10 +428,10 @@ int main(int argc, char **argv)
     /* A clean stop leaves the fan at the speed the kernel boots it at, never
      * at a low level a stopped daemon would freeze in place. */
     if (write_duty(pwm_path, LG_FAN_STANDARD) == 0) {
-        (void)lg_log_line(log_socket, "lg6151m-fan", "info",
+        (void)lg_sink_log(&sink, "info",
                           "stopped; fan back at the boot speed (100)", 400);
     } else {
-        (void)lg_log_line(log_socket, "lg6151m-fan", "warn",
+        (void)lg_sink_log(&sink, "warn",
                           "stopped but could not write the boot speed", 400);
     }
     return 0;

@@ -12,7 +12,7 @@
  */
 #define _GNU_SOURCE
 #include "lg6151m-led_core.h"
-#include "lg_ipc.h"
+#include "lg_sink.h"
 #include "lg_json.h"
 #include "lg_util.h"
 
@@ -63,8 +63,7 @@ static void usage(const char *argv0)
 struct led_ctx {
     const char *led_root;
     const char *state_dir;
-    const char *state_socket;
-    const char *log_socket;
+    lg_sink_t sink;
     const char *netdev;
     unsigned long long interval_ms;
     unsigned long long dwell_ms;
@@ -239,31 +238,32 @@ static void publish(struct led_ctx *c, unsigned errors, int driven)
     char err_text[16];
     char driven_text[16];
 
-    if (c->state_socket == NULL || c->state_socket[0] == '\0') {
-        return;
-    }
     snprintf(bound_text, sizeof(bound_text), "%d", c->bound_count);
     snprintf(err_text, sizeof(err_text), "%llu", (unsigned long long)errors);
     snprintf(driven_text, sizeof(driven_text), "%d", driven);
-    (void)lg_state_push(c->state_socket, "led.bound", bound_text, 400);
-    (void)lg_state_push(c->state_socket, "led.driven", driven_text, 400);
+    (void)lg_sink_state_push(&c->sink, "led.bound", bound_text, 400);
+    (void)lg_sink_state_push(&c->sink, "led.driven", driven_text, 400);
     /* What the signal columns say, as a word: the panel's own verdict, so a
      * drill reads one fact instead of poking brightness files. */
-    (void)lg_state_push(c->state_socket, "led.signal", colour_name(c->sig.colour), 400);
+    (void)lg_sink_state_push(&c->sink, "led.signal", colour_name(c->sig.colour), 400);
     /* ... and WHY, so a red panel can be attributed from the box. The
      * 2026-11-18 report could not be: the colour was on the bus with no
      * reason behind it and no transition in any log. */
-    (void)lg_state_push(c->state_socket, "led.why", lg_led_reason_name(c->sig.why), 400);
+    (void)lg_sink_state_push(&c->sink, "led.why", lg_led_reason_name(c->sig.why), 400);
     /* led.errors only exists when the panel does: with no channel bound the
      * honest value is "no fact", not a zero nobody measured. */
     if (c->bound_count > 0) {
-        (void)lg_state_push(c->state_socket, "led.errors", err_text, 400);
+        (void)lg_sink_state_push(&c->sink, "led.errors", err_text, 400);
     }
 }
 
 int main(int argc, char **argv)
 {
     struct led_ctx c;
+    const char *state_dir_arg = NULL;
+    const char *state_socket_arg = NULL;
+    const char *log_socket_arg = NULL;
+    char state_dir_buf[256] = "";
     struct sigaction sa;
     char *body;
     unsigned long long last_pass = 0;
@@ -271,9 +271,6 @@ int main(int argc, char **argv)
 
     memset(&c, 0, sizeof(c));
     c.led_root = "/sys/class/leds";
-    c.state_dir = "/run/v5";
-    c.state_socket = "/run/v5/state.sock";
-    c.log_socket = "/run/v5/log.sock";
     c.netdev = "ap-mld0";
     c.interval_ms = 2000;
     /* A worse colour must hold this long before the panel believes it: the
@@ -288,11 +285,11 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "--led-root") == 0 && i + 1 < argc) {
             c.led_root = argv[++i];
         } else if (strcmp(argv[i], "--state-dir") == 0 && i + 1 < argc) {
-            c.state_dir = argv[++i];
+            state_dir_arg = argv[++i];
         } else if (strcmp(argv[i], "--state-socket") == 0 && i + 1 < argc) {
-            c.state_socket = argv[++i];
+            state_socket_arg = argv[++i];
         } else if (strcmp(argv[i], "--log-socket") == 0 && i + 1 < argc) {
-            c.log_socket = argv[++i];
+            log_socket_arg = argv[++i];
         } else if (strcmp(argv[i], "--netdev") == 0 && i + 1 < argc) {
             c.netdev = argv[++i];
         } else if (strcmp(argv[i], "--interval-ms") == 0 && i + 1 < argc) {
@@ -316,6 +313,14 @@ int main(int argc, char **argv)
             fprintf(stderr, "lg6151m-led: unknown argument %s\n", argv[i]);
             return 2;
         }
+    }
+    if (lg_sink_resolve(state_dir_buf, sizeof(state_dir_buf), state_dir_arg, NULL,
+                        "LG_RUN_DIR", NULL, LG_PATH_RUN_DIR) == 0) {
+        c.state_dir = state_dir_buf;
+    }
+    if (lg_sink_init(&c.sink, state_socket_arg, log_socket_arg, c.state_dir, "lg6151m-led") != 0) {
+        fprintf(stderr, "lg6151m-led: missing run directory (--state-dir or LG_RUN_DIR)\n");
+        return 2;
     }
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = on_term;
@@ -385,7 +390,7 @@ int main(int argc, char **argv)
             char msg[96];
             snprintf(msg, sizeof(msg), "led readback mismatch errors=%u bound=%d",
                      errors, c.bound_count);
-            (void)lg_log_line(c.log_socket, "lg6151m-led", "warn", msg, 400);
+            (void)lg_sink_log(&c.sink, "warn", msg, 400);
         }
         c.mismatch_logged = errors;
         /* One line per colour change, naming every input that decided it. A
@@ -406,7 +411,7 @@ int main(int argc, char **argv)
                      in.have_path ? in.path : "?",
                      in.have_wire_probe ? in.wire_probe : "?",
                      in.have_health ? in.health : "?");
-            (void)lg_log_line(c.log_socket, "lg6151m-led", "info", msg, 400);
+            (void)lg_sink_log(&c.sink, "info", msg, 400);
             c.last_colour = c.sig.colour;
         }
         /* The Reset key taking the panel is a line too (ADR-0043). The bar
@@ -421,7 +426,7 @@ int main(int argc, char **argv)
 
                 snprintf(msg, sizeof(msg), "panel %s the reset key (%s)",
                          owns ? "goes to" : "returns from", owns ? word : c.key_word);
-                (void)lg_log_line(c.log_socket, "lg6151m-led", "info", msg, 400);
+                (void)lg_sink_log(&c.sink, "info", msg, 400);
                 c.key_owns = owns;
                 snprintf(c.key_word, sizeof(c.key_word), "%s", owns && !said ? word : "hold");
             }
@@ -437,7 +442,7 @@ int main(int argc, char **argv)
                          wan_on ? "on" : "off",
                          in.have_path ? in.path : "?",
                          in.have_wire_probe ? in.wire_probe : "?");
-                (void)lg_log_line(c.log_socket, "lg6151m-led", "info", msg, 400);
+                (void)lg_sink_log(&c.sink, "info", msg, 400);
                 c.last_wan = wan_on;
             }
         }
@@ -457,7 +462,7 @@ int main(int argc, char **argv)
                          in.have_wifi_ap ? in.wifi_ap : "?", c.netdev,
                          in.wifi_ap_up ? "up" : "down",
                          in.have_health ? in.health : "?");
-                (void)lg_log_line(c.log_socket, "lg6151m-led", "info", msg, 400);
+                (void)lg_sink_log(&c.sink, "info", msg, 400);
                 c.last_wifi = serving;
             }
         }

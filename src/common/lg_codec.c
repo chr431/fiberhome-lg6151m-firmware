@@ -9,9 +9,9 @@ static const char b64_url[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvw
 static const char hex_lower[] = "0123456789abcdef";
 static const char hex_upper[] = "0123456789ABCDEF";
 
-int v5b64_encode(char *out, size_t outsz, const unsigned char *in, size_t n, unsigned flags)
+int lg_b64_encode(char *out, size_t outsz, const unsigned char *in, size_t n, unsigned flags)
 {
-    const char *ab = (flags & V5B64_URL) ? b64_url : b64_std;
+    const char *ab = (flags & LG_B64_URL) ? b64_url : b64_std;
     size_t i, o = 0;
 
     if (outsz < 4 * ((n + 2) / 3) + 1) {
@@ -37,10 +37,10 @@ int v5b64_encode(char *out, size_t outsz, const unsigned char *in, size_t n, uns
         out[o++] = ab[(v >> 12) & 63];
         if (i + 1 < n) {
             out[o++] = ab[(v >> 6) & 63];
-            if (flags & V5B64_PADDED) {
+            if (flags & LG_B64_PADDED) {
                 out[o++] = '=';
             }
-        } else if (flags & V5B64_PADDED) {
+        } else if (flags & LG_B64_PADDED) {
             out[o++] = '=';
             out[o++] = '=';
         }
@@ -69,7 +69,7 @@ static int b64_value(int c)
     return -1;
 }
 
-int v5b64_decode(const char *in, size_t n, char *out, size_t outsz)
+int lg_b64_decode(const char *in, size_t n, char *out, size_t outsz)
 {
     size_t i, o = 0;
     unsigned acc = 0;
@@ -117,7 +117,7 @@ int v5b64_decode(const char *in, size_t n, char *out, size_t outsz)
     return (o > 0x7fffffff) ? -1 : (int)o;
 }
 
-int v5hex_encode(char *out, size_t outsz, const unsigned char *in, size_t n, int upper)
+int lg_hex_encode(char *out, size_t outsz, const unsigned char *in, size_t n, int upper)
 {
     const char *hex = upper ? hex_upper : hex_lower;
     size_t i;
@@ -147,7 +147,7 @@ static int hex_value(int c)
     return -1;
 }
 
-int v5hex_decode(const char *in, size_t n, char *out, size_t outsz)
+int lg_hex_decode(const char *in, size_t n, char *out, size_t outsz)
 {
     size_t i;
 
@@ -172,7 +172,7 @@ static int unreserved(int c)
            c == '-' || c == '.' || c == '_' || c == '~';
 }
 
-int v5pct_encode(char *out, size_t outsz, const unsigned char *in, size_t n, int upper)
+int lg_pct_encode(char *out, size_t outsz, const unsigned char *in, size_t n, int upper)
 {
     const char *hex = upper ? hex_upper : hex_lower;
     size_t i, o = 0;
@@ -193,7 +193,7 @@ int v5pct_encode(char *out, size_t outsz, const unsigned char *in, size_t n, int
     return (o > 0x7fffffff) ? -1 : (int)o;
 }
 
-int v5pct_decode(const char *in, size_t n, char *out, size_t outsz)
+int lg_pct_decode(const char *in, size_t n, char *out, size_t outsz)
 {
     size_t i, o = 0;
 

@@ -1278,7 +1278,7 @@ static void serve_eap(struct plugin_input *in, const struct jval *root, const ch
                         BROKER_EAP_BODY_MAX);
             return;
         }
-        n = v5b64_decode(s, len, (char *)body, sizeof(body));
+        n = lg_b64_decode(s, len, (char *)body, sizeof(body));
         if (n < 0) {
             refuse_call(reply, replysz, id, "eap_refused", 0, "the call's data is not base64");
             return;
@@ -1310,7 +1310,7 @@ static void serve_eap(struct plugin_input *in, const struct jval *root, const ch
         return;
     }
     memcpy(members, ",\"data\":\"", 9);
-    if (v5b64_encode(members + 9, sizeof(members) - 9, body, (size_t)n, V5B64_PADDED) < 0) {
+    if (lg_b64_encode(members + 9, sizeof(members) - 9, body, (size_t)n, LG_B64_PADDED) < 0) {
         refuse_call(reply, replysz, id, "eap_refused", 0, "the body that came would not encode");
         return;
     }

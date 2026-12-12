@@ -259,7 +259,7 @@ int main(int argc, char **argv)
     const char *super_sock = "/run/v5/super.sock";
     const char *netd_sock = "/run/v5netd.sock";
     const char *panic_streak = "/data/v5/logs/panic-streak";
-    const char *ssh_port_file = LG_SSH_PORT_FILE;
+    const char *ssh_port_file = "/run/v5/ssh.port";
     int ssh_port_default = 22;
     int ssh_port = 0;
     int interval = 0;

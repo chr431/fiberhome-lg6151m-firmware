@@ -28,7 +28,7 @@
 #define _GNU_SOURCE
 #include "key_core.h"
 #include "../lg6151m-led/lg6151m-led_core.h"
-#include "lg_ipc.h"
+#include "lg_sink.h"
 #include "lg_util.h"
 
 #include <errno.h>
@@ -73,12 +73,12 @@ static void on_term(int sig)
 static void usage(const char *argv0)
 {
     fprintf(stderr,
-            "usage: %s [--event PATH] [--state-socket PATH] [--log-socket PATH]\n"
+            "usage: %s [--event PATH] [--state-dir DIR] [--state-socket PATH] [--log-socket PATH]\n"
             "          [--reset-tool PATH] [--hold-ms N] [--ack-ms N] [--refused-ms N]\n"
             "          [--power-event PATH] [--no-power] [--power-tool PATH] [--power-hold-ms N]\n"
             "          [--power-wait-ms N]\n"
             "          [--down-at-start] [--no-reboot] [--no-poweroff] [--version]\n"
-            "  Reads the Reset key (KEY_RESTART) and asks v5reset for the defaults\n"
+            "  Reads the Reset key (KEY_RESTART) and runs the reset tool for the defaults\n"
             "  after a hold of --hold-ms; reads the POWER key (KEY_POWER) and runs the\n"
             "  power tool after a hold of --power-hold-ms. A key down at the start is\n"
             "  ignored.\n",
@@ -87,9 +87,11 @@ static void usage(const char *argv0)
 
 struct cfg {
     const char *event;       /* NULL: the first device that carries KEY_RESTART */
+    const char *state_dir;
     const char *state_socket;
     const char *log_socket;
     const char *reset_tool;
+    lg_sink_t sink;
     unsigned long long hold_ms;
     unsigned long long min_press_ms;
     unsigned long long ack_ms;
@@ -108,7 +110,7 @@ static void say(struct cfg *c, const char *level, const char *msg)
 {
     printf("lg6151m-keyd: %s\n", msg);
     fflush(stdout);
-    (void)lg_log_line(c->log_socket, "lg6151m-keyd", level, msg, 400);
+    (void)lg_sink_log(&c->sink, level, msg, 400);
 }
 
 /* One bit out of the key state or the key capability set; -1 when the device
@@ -271,18 +273,13 @@ static int boot_check_key(int code, unsigned long long hold_ms)
 }
 
 struct published {
-    const char *state_socket;
+    const lg_sink_t *sink;
     char stuck[24];   /* "0" or "1"; the same width as every fact's text */
     char presses[24];
     char panel[24];
     char power[24];
 };
 
-/* Publish what changed. Returns 0 once every fact is on the bus; a push the
- * bus refused (it is restarting, or not there yet) leaves the value pending
- * for the next pass, because a transition lost here - stuck going back to 0
- * - would read as a key still held. `power` is NULL while the POWER key is
- * not read on this box: power.state is then never published. */
 static int publish(struct published *p, int stuck, unsigned long long presses,
                    const char *panel, const char *power)
 {
@@ -290,7 +287,7 @@ static int publish(struct published *p, int stuck, unsigned long long presses,
     int pending = 0;
 
     if (power != NULL && strcmp(power, p->power) != 0) {
-        if (lg_state_push(p->state_socket, "power.state", power, 400) == 0) {
+        if (lg_sink_state_push(p->sink, "power.state", power, 400) == 0) {
             snprintf(p->power, sizeof(p->power), "%s", power);
         } else {
             pending = 1;
@@ -298,7 +295,7 @@ static int publish(struct published *p, int stuck, unsigned long long presses,
     }
     snprintf(text, sizeof(text), "%d", stuck);
     if (strcmp(text, p->stuck) != 0) {
-        if (lg_state_push(p->state_socket, "key.stuck", text, 400) == 0) {
+        if (lg_sink_state_push(p->sink, "key.stuck", text, 400) == 0) {
             snprintf(p->stuck, sizeof(p->stuck), "%s", text);
         } else {
             pending = 1;
@@ -306,14 +303,14 @@ static int publish(struct published *p, int stuck, unsigned long long presses,
     }
     snprintf(text, sizeof(text), "%llu", presses);
     if (strcmp(text, p->presses) != 0) {
-        if (lg_state_push(p->state_socket, "key.presses", text, 400) == 0) {
+        if (lg_sink_state_push(p->sink, "key.presses", text, 400) == 0) {
             snprintf(p->presses, sizeof(p->presses), "%s", text);
         } else {
             pending = 1;
         }
     }
     if (strcmp(panel, p->panel) != 0) {
-        if (lg_state_push(p->state_socket, "key.panel", panel, 400) == 0) {
+        if (lg_sink_state_push(p->sink, "key.panel", panel, 400) == 0) {
             snprintf(p->panel, sizeof(p->panel), "%s", panel);
         } else {
             pending = 1;
@@ -337,6 +334,10 @@ static int ask_for_reset(struct cfg *c, char *why, size_t whysz)
     char out[512];
     int exit_code = -1;
 
+    if (c->reset_tool == NULL || c->reset_tool[0] == '\0') {
+        snprintf(why, whysz, "reset tool not configured");
+        return -1;
+    }
     argv[0] = c->reset_tool;
     argv[1] = "request";
     argv[2] = "--yes";
@@ -429,9 +430,7 @@ int main(int argc, char **argv)
     unsigned long long power_deadline_ms = 0;
 
     memset(&c, 0, sizeof(c));
-    c.state_socket = "/run/v5/state.sock";
-    c.log_socket = "/run/v5/log.sock";
-    c.reset_tool = "/usr/sbin/v5reset";
+    c.reset_tool = lg_sink_default_path(LG_PATH_RESET_TOOL);
     c.power_tool = "/bin/poweroff";
     c.hold_ms = 10000;
     c.min_press_ms = 50;
@@ -443,6 +442,8 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--event") == 0 && i + 1 < argc) {
             c.event = argv[++i];
+        } else if (strcmp(argv[i], "--state-dir") == 0 && i + 1 < argc) {
+            c.state_dir = argv[++i];
         } else if (strcmp(argv[i], "--state-socket") == 0 && i + 1 < argc) {
             c.state_socket = argv[++i];
         } else if (strcmp(argv[i], "--log-socket") == 0 && i + 1 < argc) {
@@ -513,6 +514,11 @@ int main(int argc, char **argv)
         }
     }
 
+    if (lg_sink_init(&c.sink, c.state_socket, c.log_socket, c.state_dir, "lg6151m-keyd") != 0) {
+        fprintf(stderr, "lg6151m-keyd: missing run directory (--state-dir or LG_RUN_DIR)\n");
+        return 2;
+    }
+
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = on_term;
     sigaction(SIGTERM, &sa, NULL);
@@ -526,7 +532,7 @@ int main(int argc, char **argv)
          * kernel names no key has to say so in its own record. */
         snprintf(msg, sizeof(msg), "%s (the board DT of this kernel gives no Reset key)", err);
         printf("lg6151m-keyd: %s\n", msg);
-        (void)lg_log_line(c.log_socket, "lg6151m-keyd", "error", msg, 400);
+        (void)lg_sink_log(&c.sink, "error", msg, 400);
         return 1;
     }
 
@@ -553,7 +559,7 @@ int main(int argc, char **argv)
     lg_key_init(&pkey, pfd >= 0 ? p_down_at_start : 0);
 
     memset(&pub, 0, sizeof(pub));
-    pub.state_socket = c.state_socket;
+    pub.sink = &c.sink;
     (void)lg_key_panel_text(&key, 0, 0, 0, panel, sizeof(panel));
     power_text(&pkey, 0, 0, power, sizeof(power));
     publish(&pub, lg_key_is_ignored(&key), presses, panel, pfd >= 0 ? power : NULL);
@@ -669,7 +675,7 @@ int main(int argc, char **argv)
             snprintf(msg, sizeof(msg), "reset key held %llu ms: asking for the image's defaults", held);
             say(&c, "info", msg);
             if (ask_for_reset(&c, why, sizeof(why)) == 0) {
-                say(&c, "info", "v5reset staged the reset; the defaults return on the next boot");
+                say(&c, "info", "reset staged; the defaults return on the next boot");
                 if (c.no_reboot) {
                     say(&c, "info", "--no-reboot: the reboot is the operator's");
                 } else {

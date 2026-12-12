@@ -28,7 +28,7 @@ INC="-I$ROOT/src/common -I$ROOT/src/v5state -I$ROOT/src/v5logd -I$ROOT/src/v5sup
     -I$ROOT/src/lg6151m-led -I$ROOT/src/lg6151m-hwmon -I$ROOT/src/v5timed -I$ROOT/src/v5netd -I$ROOT/src/v5webd \
     -I$ROOT/src/lg6151m-keyd"
 
-COMMON="src/common/lg_util.c src/common/lg_json.c src/common/lg_ipc.c src/common/lg_proc.c \
+COMMON="src/common/lg_util.c src/common/lg_json.c src/common/lg_ipc.c src/v5state/v5_sink.c src/common/lg_proc.c \
         src/common/lg_manifest.c src/common/lg_backoff.c"
 CORES="src/v5state/v5state_core.c src/v5logd/v5logd_core.c src/v5super/v5super_core.c \
        src/v5health/v5health_core.c src/v5health/snapshot.c src/v5cfg/v5cfg_core.c"

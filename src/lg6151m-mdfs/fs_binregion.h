@@ -20,8 +20,8 @@
  * The paths inside AllMap are absolute (not modem drive letters), so a lookup
  * is a plain strcmp against the path this daemon resolved.
  */
-#ifndef V5MDFS_FS_BINREGION_H
-#define V5MDFS_FS_BINREGION_H
+#ifndef LG_MDFS_FS_BINREGION_H
+#define LG_MDFS_FS_BINREGION_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -79,4 +79,4 @@ int fs_binregion_find(struct fs_binregion *br, const char *path,
 }
 #endif
 
-#endif /* V5MDFS_FS_BINREGION_H */
+#endif /* LG_MDFS_FS_BINREGION_H */

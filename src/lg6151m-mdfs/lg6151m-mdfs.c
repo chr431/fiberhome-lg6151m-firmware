@@ -37,7 +37,7 @@
 #include "port_write.h"
 #include "lg_ccci.h"
 
-#define V5MDFS_VERSION "0.2.0"
+#define LG_MDFS_VERSION "0.2.0"
 #define DEFAULT_NODE "/dev/ccci_fs"
 
 static volatile sig_atomic_t g_stop;
@@ -295,7 +295,7 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--version")) {
             printf("lg6151m-mdfs %s (source-built CCCI file-service daemon)\n",
-                   V5MDFS_VERSION);
+                   LG_MDFS_VERSION);
             return 0;
         } else if (!strcmp(argv[i], "--node") && i + 1 < argc) {
             node = argv[++i];
@@ -398,7 +398,7 @@ int main(int argc, char **argv)
     fs_serve_set_talk(!quiet);
     ccci_frame_frag_hook = quiet ? NULL : on_frag;
     printf("mdfs.version=%s node=%s echo=%s all=%d ops=%zu table=%zu serve=%d\n",
-           V5MDFS_VERSION, node, n_echo ? "yes" : "no", echo_all, n_echo,
+           LG_MDFS_VERSION, node, n_echo ? "yes" : "no", echo_all, n_echo,
            fs_op_count(), serve);
     /* Only a bench sets this; it says so, because a reply built against a
      * fixture tree is not a reply built against the device's NVRAM. */

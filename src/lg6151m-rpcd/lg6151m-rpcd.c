@@ -48,7 +48,7 @@
 #include "rpc_msg.h"
 #include "lg_ccci.h"
 
-#define V5RPCD_VERSION "0.8.0"
+#define LG_RPCD_VERSION "0.8.0"
 #define DEFAULT_IMG_NODE "/dev/block/md1img"
 
 struct drdi_state {
@@ -313,7 +313,7 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--version")) {
             printf("lg6151m-rpcd %s (source-built CCCI RPC responder)\n",
-                   V5RPCD_VERSION);
+                   LG_RPCD_VERSION);
             return 0;
         } else if (!strcmp(argv[i], "--node") && i + 1 < argc) {
             node = argv[++i];
@@ -378,7 +378,7 @@ int main(int argc, char **argv)
         printf("rpcd.error=open %s: %s\n", node, strerror(errno));
         return 2;
     }
-    printf("rpcd.version=%s\n", V5RPCD_VERSION);
+    printf("rpcd.version=%s\n", LG_RPCD_VERSION);
     printf("rpcd.node=%s\n", node);
     printf("rpcd.answer=%s all=%d ops=%zu\n", n_answer ? "yes" : "no",
            answer_all, n_answer);

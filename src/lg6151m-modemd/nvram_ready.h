@@ -7,8 +7,8 @@
  * supplied evidence. A marker is written only by an explicit caller action
  * after all gates pass; no fixed device path is embedded in the library.
  */
-#ifndef V5MODEMD_NVRAM_READY_H
-#define V5MODEMD_NVRAM_READY_H
+#ifndef LG_MODEMD_NVRAM_READY_H
+#define LG_MODEMD_NVRAM_READY_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -70,4 +70,4 @@ int nvram_ready_emit_marker(const char *path,
 }
 #endif
 
-#endif /* V5MODEMD_NVRAM_READY_H */
+#endif /* LG_MODEMD_NVRAM_READY_H */
