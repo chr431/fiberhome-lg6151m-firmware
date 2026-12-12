@@ -1,8 +1,8 @@
-# V5 maintenance: the three accepted classes, the flow, and the end of support
+# V5 maintenance: the accepted classes, the flow, and the end of support
 
 > `release/5.0` is the frozen V5 snapshot: userspace, tools, tests and docs,
-> self-consistent and maintained only through the three classes accepted
-> below. This page owns the admission rules, the flow a fix takes, the
+> self-consistent and maintained only through the classes accepted below -
+> the three, plus the time-limited closeout exception that ends with `5.0.1`. This page owns the admission rules, the flow a fix takes, the
 > forward-port rule and the end of support. Security reporting is
 > [SECURITY.md](../../SECURITY.md); the pre-release gates are
 > [the charter](../charter.md) 6.2; the GA marker is
@@ -32,9 +32,32 @@ Only three classes of change are accepted on `release/5.0`:
 
 Features, refactors, routine dependency updates, documentation restyling and
 anything that is not one of the three classes are declined. There is no
-planned exception: there is no bridge release to V6, and the closeout release
-is `5.0.1` - the first release that ships a final version identity over the GA
-payload, which is `5.0.0-beta.1`'s ([why](../releases/v5.0.0.md)).
+planned exception beyond the closeout window below: there is no bridge release
+to V6, and the closeout release is `5.0.1` - the first release that ships a
+final version identity over the GA payload, which is `5.0.0-beta.1`'s
+([why](../releases/v5.0.0.md)).
+
+## Closeout-support changes
+
+While `5.0.1` is the open closeout release, two further classes are accepted
+on `release/5.0`, and nothing else:
+
+1. **A documentation correction without which the closeout cannot be cut by a
+   runbook that is true.** What qualifies is measured against the tools: a
+   step the tools refuse, or a command that no longer names what the tree
+   carries. A restyle is not in this class.
+2. **A test-hygiene fix that keeps the suite sound.** It changes no shipped
+   byte; the defect is in the test's own harness or venue, and the script
+   under test is untouched.
+
+Each pull request in these classes names the closeout in its description.
+The window closes when `5.0.1` is released; after it, the three classes
+stand alone.
+
+The changes this reading covers are the two corrections to
+[release.md](../runbooks/release.md) that landed before this rule was written -
+the flow rewritten as the tools do it, and the flags a boot-image release
+passes - and the modem-window harness reap in `tests/unit/test_modem_up.py`.
 
 ## The flow
 

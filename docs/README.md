@@ -155,7 +155,7 @@ Start here:
 - [TTL and MAC Rewrite Design](reference/ttl-mac-design.md)
 - [V4 Baseline Snapshot (P0.1)](reference/baseline-v4.md)
 - [V4 to V5 migration ledger](reference/v4-migration.md)
-- [V5 maintenance: the three accepted classes, the flow, and the end of support](reference/v5-maintenance.md)
+- [V5 maintenance: the accepted classes, the flow, and the end of support](reference/v5-maintenance.md)
 - [V5 Parity Matrix (frozen baseline, 75 rows)](reference/V5_PARITY_MATRIX.md)
 - [V5 Reliability Contract](reference/reliability.md)
 - [Vendor components and their replacement state](reference/vendor-components.md)
