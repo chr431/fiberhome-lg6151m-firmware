@@ -246,15 +246,59 @@ apply_row() {
             mkdir -p "$(dirname -- "$dest/$path")"
             sed 's#drivers/net/wireless/mediatek/mt76/##g' "$src" > "$dest/$path"
             ;;
-        append-missing-lines)
+        merge-config-fail-closed)
             src=$(file_source "$source")
             [ -f "$src" ] || fail "source does not exist: $src"
             target=$dest/$path
-            [ -f "$target" ] || fail "append target does not exist: $target"
-            while IFS= read -r line || [ -n "$line" ]; do
-                [ -n "$line" ] || continue
-                grep -qxF -- "$line" "$target" || printf '%s\n' "$line" >> "$target"
-            done < "$src"
+            [ -f "$target" ] || fail "merge target does not exist: $target"
+            python3 - "$target" "$src" "apply" <<'PY' || fail "fail-closed config merge refused $path"
+import re, sys
+
+target_path, src_path, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+SYM_RE = re.compile(r"^(?:(CONFIG_[A-Za-z0-9_]+)=(.*)|#\s*(CONFIG_[A-Za-z0-9_]+)\s+is not set)\s*$")
+
+def parse(path):
+    syms = {}
+    lines = []
+    with open(path, encoding="utf-8") as f:
+        for lineno, raw in enumerate(f, 1):
+            ln = raw.rstrip("\r\n")
+            lines.append(ln)
+            m = SYM_RE.match(ln)
+            if not m:
+                continue
+            sym = m.group(1) or m.group(3)
+            val = m.group(2) if m.group(1) else "__NOT_SET__"
+            if sym in syms and syms[sym] != val:
+                sys.stderr.write(f"{path}:{lineno}: conflicting definition for {sym}: {syms[sym]} vs {val}\n")
+                sys.exit(1)
+            syms[sym] = val
+    return syms, lines
+
+target_syms, _ = parse(target_path)
+src_syms, src_lines = parse(src_path)
+
+to_append = []
+for sym, val in src_syms.items():
+    if sym in target_syms:
+        if target_syms[sym] != val:
+            sys.stderr.write(f"config conflict on {sym}: target has {target_syms[sym]!r}, fragment has {val!r}\n")
+            sys.exit(1)
+    else:
+        for ln in src_lines:
+            m = SYM_RE.match(ln)
+            if m and (m.group(1) or m.group(3)) == sym:
+                to_append.append(ln)
+                break
+
+if mode == "apply" and to_append:
+    with open(target_path, "a", encoding="utf-8", newline="\n") as f:
+        for ln in to_append:
+            f.write(ln + "\n")
+elif mode == "verify" and to_append:
+    sys.stderr.write(f"{target_path} is missing {len(to_append)} symbol(s) from {src_path}: {to_append[0]}\n")
+    sys.exit(1)
+PY
             ;;
         append-block-if-absent)
             src=$(file_source "$source")
@@ -335,13 +379,50 @@ verify_row() {
             sed 's#drivers/net/wireless/mediatek/mt76/##g' "$src" > "$expected"
             cmp -s "$expected" "$dest/$path" || fail "$path does not equal the rewritten $source"
             ;;
-        append-missing-lines)
+        merge-config-fail-closed)
             src=$(file_source "$source")
             target=$dest/$path
-            while IFS= read -r line || [ -n "$line" ]; do
-                [ -n "$line" ] || continue
-                grep -qxF -- "$line" "$target" || fail "$path is missing the line: $line"
-            done < "$src"
+            [ -f "$target" ] || fail "$path is missing"
+            python3 - "$target" "$src" "verify" <<'PY' || fail "$path failed fail-closed config verify"
+import re, sys
+
+target_path, src_path, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+SYM_RE = re.compile(r"^(?:(CONFIG_[A-Za-z0-9_]+)=(.*)|#\s*(CONFIG_[A-Za-z0-9_]+)\s+is not set)\s*$")
+
+def parse(path):
+    syms = {}
+    lines = []
+    with open(path, encoding="utf-8") as f:
+        for lineno, raw in enumerate(f, 1):
+            ln = raw.rstrip("\r\n")
+            lines.append(ln)
+            m = SYM_RE.match(ln)
+            if not m:
+                continue
+            sym = m.group(1) or m.group(3)
+            val = m.group(2) if m.group(1) else "__NOT_SET__"
+            if sym in syms and syms[sym] != val:
+                sys.stderr.write(f"{path}:{lineno}: conflicting definition for {sym}: {syms[sym]} vs {val}\n")
+                sys.exit(1)
+            syms[sym] = val
+    return syms, lines
+
+target_syms, _ = parse(target_path)
+src_syms, src_lines = parse(src_path)
+
+missing = []
+for sym, val in src_syms.items():
+    if sym in target_syms:
+        if target_syms[sym] != val:
+            sys.stderr.write(f"config conflict on {sym}: target has {target_syms[sym]!r}, fragment has {val!r}\n")
+            sys.exit(1)
+    else:
+        missing.append(sym)
+
+if missing:
+    sys.stderr.write(f"{target_path} is missing symbol(s): {', '.join(missing[:5])}\n")
+    sys.exit(1)
+PY
             ;;
         append-block-if-absent)
             src=$(file_source "$source")
