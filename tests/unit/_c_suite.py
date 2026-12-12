@@ -71,8 +71,8 @@ class WebdBuild:
     real-time section, the contracts tier with it."""
 
     SOURCES = [
-        "src/common/v5util.c", "src/common/v5json.c", "src/common/v5ipc.c",
-        "src/common/v5proc.c", "src/common/v5manifest.c", "src/common/v5backoff.c",
+        "src/common/lg_util.c", "src/common/lg_json.c", "src/common/lg_ipc.c",
+        "src/common/lg_proc.c", "src/common/lg_manifest.c", "src/common/lg_backoff.c",
         "src/v5cfg/v5cfg_core.c", "src/v5webd/web_core.c", "src/v5webd/cred.c",
         "src/v5webd/reap.c", "src/v5webd/tls.c", "src/v5webd/upstream.c",
         "src/v5webd/sshkeys.c", "src/v5webd/v5webd.c",

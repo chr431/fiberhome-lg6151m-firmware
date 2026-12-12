@@ -28,7 +28,7 @@ out of scope here; see
    runtime restart can and cannot prove.
 4. **Host tests.** Every decision that does not need the device (boot-data
    layout, the `/sys/kernel/ccci/boot` line, the NVRAM marker contract) lives
-   in [src/v5mdboot/mdboot.c](../../src/v5mdboot/mdboot.c) and is covered by
+   in [src/lg6151m-mdboot/mdboot.c](../../src/lg6151m-mdboot/mdboot.c) and is covered by
    [tests/unit/c/test_v5mdboot.c](../../tests/unit/c/test_v5mdboot.c).
 
 Raw disassembly, string dumps and the boot transcript stay outside git under
@@ -154,12 +154,12 @@ the same shape as the rule already recorded in [p5-modem](p5-modem.md): every
   read. Without it every boot from the evening of 2026-11-12 ended at
   `md1:5` (`ccci_shm_bm.c:602`) - across rootfs versions, cold and warm
   boots, restored NVRAM and a wiped protect_s; with it (commit f015253,
-  `src/v5mdboot/ccb.c`) alpha.16.dev.10 reaches `md1:4` at 9 s and the
+  `src/lg6151m-mdboot/ccb.c`) alpha.16.dev.10 reaches `md1:4` at 9 s and the
   data call passes ([round 24](ccci-rpcd-fsd.md)). The check call needs no
   counterpart: it is a stub in the vendor binary.
 - **Battery-info monitor - implemented 2026-11-13 (8f76a71).** The vendor
   event loop (`read(fd, buf, 16)` dispatch, annot-ccci_mdinit.txt
-  00402bdc..00402f40) is now reproduced in `src/v5mdboot/monitor.{h,c}` and
+  00402bdc..00402f40) is now reproduced in `src/lg6151m-mdboot/monitor.{h,c}` and
   wired into v5mdboot's hold loop: force/flight stop (DO_STOP_MD with the
   md-type arg vs 1), force/flight start and reset (re-run the start sequence
   without CCB re-registration), exception (flag; recovery arrives via the
@@ -196,7 +196,7 @@ Three measured facts, found the hard way on 2026-11-12:
    itself (@@signal number=10@@). An earlier reading of the same line blamed the
    RPC responder; the ordering says otherwise.
 
-Fix, in [v5mdboot](../../src/v5mdboot/v5mdboot.c): readiness is read from
+Fix, in [v5mdboot](../../src/lg6151m-mdboot/lg6151m-mdboot.c): readiness is read from
 @@/sys/kernel/ccci/boot@@, the ioctl is only logged, and a timeout keeps
 holding the node instead of releasing it. Verified on alpha.16.dev.7: @@md1:4@@ at
 35, 95 and 195 s, @@ping@@ 0% loss, @@mdboot.ready=1@@.

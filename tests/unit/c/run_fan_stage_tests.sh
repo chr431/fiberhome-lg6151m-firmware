@@ -12,20 +12,20 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 CC=${1:-${CC:-cc}}
 OUT=${OUT:-"$ROOT/_local/build/host-tests"}
 CFLAGS=${CFLAGS:--std=c11 -O1 -g -Wall -Wextra -Werror}
-INC="-I$ROOT/src/v5fan -I$ROOT/src/common"
+INC="-I$ROOT/src/lg6151m-fan -I$ROOT/src/common"
 
 mkdir -p "$OUT"
 
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/v5fan/fan_core.c" -o "$OUT/fan_core.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/lg6151m-fan/fan_core.c" -o "$OUT/fan_core.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5ipc.c" -o "$OUT/v5ipc_fan.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_ipc.c" -o "$OUT/v5ipc_fan.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5json.c" -o "$OUT/v5json_fan.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_json.c" -o "$OUT/v5json_fan.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/common/v5util.c" -o "$OUT/v5util_fan.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/common/lg_util.c" -o "$OUT/v5util_fan.o"
 # shellcheck disable=SC2086
-"$CC" $CFLAGS $INC -c "$ROOT/src/v5fan/v5fan.c" -o "$OUT/v5fan_main.o"
+"$CC" $CFLAGS $INC -c "$ROOT/src/lg6151m-fan/lg6151m-fan.c" -o "$OUT/v5fan_main.o"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS "$OUT/v5fan_main.o" "$OUT/fan_core.o" "$OUT/v5ipc_fan.o" \
     "$OUT/v5json_fan.o" "$OUT/v5util_fan.o" -o "$OUT/v5fan"

@@ -10,7 +10,7 @@
 #include "netjson.h"
 #include "netmodel.h"
 #include "nl.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -522,7 +522,7 @@ static int reconcile(int dry_run, struct apply_result *res)
          * fresh without moving v5state's generation (ADR-0033 semantics:
          * content changes count, traffic does not). */
         if (g_sysctl.applied > 0 || g_last_apply[0] == '\0') {
-            v5_iso8601(g_last_apply, sizeof(g_last_apply));
+            lg_iso8601(g_last_apply, sizeof(g_last_apply));
         }
         net_lock_release(&lock_fd);
         return 0;
@@ -546,7 +546,7 @@ static int reconcile(int dry_run, struct apply_result *res)
     nl_close(&sock);
     nl_state_free(&st);
     net_lock_release(&lock_fd);
-    v5_iso8601(g_last_apply, sizeof(g_last_apply));
+    lg_iso8601(g_last_apply, sizeof(g_last_apply));
     /* Verify against the kernel instead of trusting the op result. */
     memset(&st, 0, sizeof(st));
     if (read_state(&st, err, sizeof(err)) == 0) {
@@ -607,27 +607,27 @@ static void publish_facts(void)
         return;
     }
     snprintf(line, sizeof(line), "SET network.converged=%s\n", g_converged == 1 ? "true" : "false");
-    if (v5_write_all(fd, line, strlen(line)) != 0) {
+    if (lg_write_all(fd, line, strlen(line)) != 0) {
         close(fd);
         return;
     }
     snprintf(line, sizeof(line), "SET network.generation=%llu\n", g_generation);
-    (void)v5_write_all(fd, line, strlen(line));
+    (void)lg_write_all(fd, line, strlen(line));
     snprintf(line, sizeof(line), "SET network.ops_last=%zu\n", g_residual);
-    (void)v5_write_all(fd, line, strlen(line));
+    (void)lg_write_all(fd, line, strlen(line));
     snprintf(line, sizeof(line), "SET network.links=%zu\n", g_actual_links);
-    (void)v5_write_all(fd, line, strlen(line));
+    (void)lg_write_all(fd, line, strlen(line));
     snprintf(line, sizeof(line), "SET network.updated_at=%s\n", g_last_apply);
-    (void)v5_write_all(fd, line, strlen(line));
+    (void)lg_write_all(fd, line, strlen(line));
     /* Which path carries the box and whether the wire's first hop answers
      * (ADR-0021). Both are published on every tick so a stale fact means the
      * daemon stopped, not that the path was never chosen. */
     snprintf(line, sizeof(line), "SET network.path=%s\n", g_path);
-    (void)v5_write_all(fd, line, strlen(line));
+    (void)lg_write_all(fd, line, strlen(line));
     snprintf(line, sizeof(line), "SET network.wire_probe=%s\n", probe_verdict_name(g_probe.verdict));
-    (void)v5_write_all(fd, line, strlen(line));
+    (void)lg_write_all(fd, line, strlen(line));
     snprintf(line, sizeof(line), "SET network.eth0_heals=%llu\n", g_eth_heal.total_heals);
-    (void)v5_write_all(fd, line, strlen(line));
+    (void)lg_write_all(fd, line, strlen(line));
     /* v5state replies to every SET line and closes the connection when a reply
      * cannot be written, so a client that writes five lines and closes at once
      * loses all but the first (measured 2026-11-17 on the box: only
@@ -1391,7 +1391,7 @@ static int status_json(char *out, size_t outsz)
 
 static int send_all(int fd, const char *text)
 {
-    return v5_write_all(fd, text, strlen(text));
+    return lg_write_all(fd, text, strlen(text));
 }
 
 static int send_json(int fd, const char *json)
@@ -1526,7 +1526,7 @@ static int serve(void)
             }
             memcpy(dir, g_socket_path, n);
             dir[n] = '\0';
-            (void)v5_mkdir_p(dir, 0755);
+            (void)lg_mkdir_p(dir, 0755);
         }
     }
     if (strlen(g_socket_path) >= sizeof(sa.sun_path)) {
@@ -1874,7 +1874,7 @@ int main(int argc, char **argv)
     sigaction(SIGINT, &sa, NULL);
     sa.sa_handler = on_hup;
     sigaction(SIGHUP, &sa, NULL);
-    (void)v5_mkdir_p(g_state_dir, 0755);
+    (void)lg_mkdir_p(g_state_dir, 0755);
 
     if (strcmp(command, "version") == 0) {
         printf("v5netd %s\n", V5NETD_VERSION);

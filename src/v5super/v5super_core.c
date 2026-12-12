@@ -1,8 +1,8 @@
 /* v5super - supervisor state machine (pure logic, host testable). */
 #define _GNU_SOURCE
 #include "v5super.h"
-#include "v5json.h"
-#include "v5util.h"
+#include "lg_json.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -18,11 +18,11 @@ void v5_super_init(struct v5_super *s)
         return;
     }
     memset(s, 0, sizeof(*s));
-    v5_manifest_init(&s->man);
-    for (int i = 0; i < V5_MANIFEST_MAX_SERVICES; i++) {
+    lg_manifest_init(&s->man);
+    for (int i = 0; i < LG_MANIFEST_MAX_SERVICES; i++) {
         s->svc[i].log_fd = -1;
     }
-    s->boot_ms = v5_mono_ms();
+    s->boot_ms = lg_mono_ms();
 }
 
 /* Read a decimal pid from a one-line pidfile. Anything unparsable, absurd
@@ -66,11 +66,11 @@ pid_t v5_parse_pidfile(const char *path)
  * exercises exactly that shape, and so does any manual v5super start beside
  * a live service plane). */
 /* argv[0] basename of a live pid, read raw: the identity a takeover may
- * kill on must not pass through v5_read_cmdline's per-argument display cap
- * (V5_ARG_MAX-1), which amputates a deep install path mid-name - the host
+ * kill on must not pass through lg_read_cmdline's per-argument display cap
+ * (LG_ARG_MAX-1), which amputates a deep install path mid-name - the host
  * suite's content-addressed cache is ~140 chars, CI's ~150 - and turned
  * "p2_unit" into 60 hexadecimal characters of key. Exact argv[0] basename,
- * the v5proc doctrine; anything else is an innocent process on a recycled
+ * the lg_proc doctrine; anything else is an innocent process on a recycled
  * pid and is left alone. */
 static int argv0_is(pid_t pid, const char *expect)
 {
@@ -150,7 +150,7 @@ int v5_takeover_sink(const char *pidfile, const char *log_socket,
      * proof of ownership: the bootstrap sink binds only log.sock, yet the
      * old code removed state.sock too - a socket another service owns - and
      * removing log.sock opened a window in which every producer's line was
-     * refused. v5_unix_listen already unlinks a stale log.sock after a
+     * refused. lg_unix_listen already unlinks a stale log.sock after a
      * connect proves nobody is home, so the next sink can bind without this
      * helper deleting anything it did not create. */
     (void)had_pidfile;
@@ -245,18 +245,18 @@ void v5_super_death_describe(const struct v5_svc_runtime *rt, int status,
     }
     if (code == 0) {
         /* A service that is meant to stay up has no business leaving. */
-        out->level = (rt->spec.respawn == V5_RESPAWN_ALWAYS) ? "warn" : "info";
+        out->level = (rt->spec.respawn == LG_RESPAWN_ALWAYS) ? "warn" : "info";
         return;
     }
     /* 127 is the child's own word for "execv failed". */
-    out->level = (rt->spec.respawn == V5_RESPAWN_NEVER) ? "warn" : "error";
+    out->level = (rt->spec.respawn == LG_RESPAWN_NEVER) ? "warn" : "error";
 }
 
-int v5_super_add(struct v5_super *s, const struct v5_service_spec *spec)
+int v5_super_add(struct v5_super *s, const struct lg_service_spec *spec)
 {
     struct v5_svc_runtime *rt;
 
-    if (s == NULL || spec == NULL || s->count >= V5_MANIFEST_MAX_SERVICES) {
+    if (s == NULL || spec == NULL || s->count >= LG_MANIFEST_MAX_SERVICES) {
         return -1;
     }
     rt = &s->svc[s->count];
@@ -266,8 +266,8 @@ int v5_super_add(struct v5_super *s, const struct v5_service_spec *spec)
     rt->state = V5_SVC_STOPPED;
     rt->want_running = 1;
     rt->pid = 0;
-    rt->last_change_ms = v5_mono_ms();
-    v5_backoff_init(&rt->backoff, spec->backoff_base_ms, spec->backoff_max_ms, spec->stable_ms);
+    rt->last_change_ms = lg_mono_ms();
+    lg_backoff_init(&rt->backoff, spec->backoff_base_ms, spec->backoff_max_ms, spec->stable_ms);
     s->man.svc[s->man.count++] = *spec;
     s->count++;
     return s->count - 1;
@@ -366,7 +366,7 @@ int v5_super_plan(struct v5_super *s, unsigned long long now_ms,
 void v5_super_on_spawned(struct v5_super *s, int index, pid_t pid, unsigned long long now_ms)
 {
     struct v5_svc_runtime *rt;
-    char probe[V5_PATH_MAX];
+    char probe[LG_PATH_MAX];
 
     if (s == NULL || index < 0 || index >= s->count) {
         return;
@@ -375,14 +375,14 @@ void v5_super_on_spawned(struct v5_super *s, int index, pid_t pid, unsigned long
     rt->pid = pid;
     rt->state = V5_SVC_RUNNING;
     rt->start_ms = now_ms;
-    rt->started_at_ms = v5_now_ms();
+    rt->started_at_ms = lg_now_ms();
     rt->kill_sent = 0;
     rt->last_change_ms = now_ms;
     /* ADR-0036: readiness starts over with every spawn. A service without a
      * socket probe is ready at fork (the old contract, honestly kept); one
      * with a probe waits for the first accept, bounded. */
     rt->probe_released = 0;
-    if (v5_service_is_socket_probe(&rt->spec, probe, sizeof(probe))) {
+    if (lg_service_is_socket_probe(&rt->spec, probe, sizeof(probe))) {
         rt->ready = 0;
         rt->probe_deadline_ms = now_ms + V5_PROBE_TIMEOUT_MS;
     } else {
@@ -402,7 +402,7 @@ int v5_super_probe_pending(const struct v5_super *s, int index, char *path, size
     if (rt->state != V5_SVC_RUNNING || rt->ready) {
         return 0;
     }
-    return v5_service_is_socket_probe(&rt->spec, path, pathsz);
+    return lg_service_is_socket_probe(&rt->spec, path, pathsz);
 }
 
 int v5_super_on_probe(struct v5_super *s, int index, int ok, unsigned long long now_ms)
@@ -444,11 +444,11 @@ void v5_super_on_spawn_failed(struct v5_super *s, int index, unsigned long long 
     rt->last_status = 127;
     rt->restarts++;
     rt->last_change_ms = now_ms;
-    if (rt->spec.respawn == V5_RESPAWN_NEVER || !rt->want_running) {
+    if (rt->spec.respawn == LG_RESPAWN_NEVER || !rt->want_running) {
         rt->state = V5_SVC_STOPPED;
         return;
     }
-    delay = v5_backoff_on_exit(&rt->backoff, 0);
+    delay = lg_backoff_on_exit(&rt->backoff, 0);
     rt->state = V5_SVC_BACKOFF;
     rt->next_start_ms = now_ms + delay;
 }
@@ -484,7 +484,7 @@ int v5_super_on_exit(struct v5_super *s, pid_t pid, int status, unsigned long lo
         rt->want_running = 1;
         rt->next_start_ms = now_ms;
         rt->restarts++; /* an operator/system restart is still a restart */
-        v5_backoff_reset(&rt->backoff);
+        lg_backoff_reset(&rt->backoff);
         return index;
     }
     if (rt->state == V5_SVC_STOPPING || !rt->want_running) {
@@ -496,15 +496,15 @@ int v5_super_on_exit(struct v5_super *s, pid_t pid, int status, unsigned long lo
         if ((status & 0x7f) == 0 && ((status >> 8) & 0xff) == 0) {
             clean = 1;
         }
-        if (rt->spec.respawn == V5_RESPAWN_NEVER ||
-            (rt->spec.respawn == V5_RESPAWN_ON_FAILURE && clean)) {
+        if (rt->spec.respawn == LG_RESPAWN_NEVER ||
+            (rt->spec.respawn == LG_RESPAWN_ON_FAILURE && clean)) {
             rt->state = V5_SVC_STOPPED;
             rt->want_running = 0;
             return index;
         }
     }
     {
-        unsigned delay = v5_backoff_on_exit(&rt->backoff, uptime);
+        unsigned delay = lg_backoff_on_exit(&rt->backoff, uptime);
         rt->state = V5_SVC_BACKOFF;
         rt->next_start_ms = now_ms + delay;
         rt->restarts++;
@@ -541,7 +541,7 @@ void v5_super_request_start(struct v5_super *s, int index, unsigned long long no
     rt->last_change_ms = now_ms;
     if (rt->state == V5_SVC_STOPPED) {
         rt->next_start_ms = now_ms;
-        v5_backoff_reset(&rt->backoff);
+        lg_backoff_reset(&rt->backoff);
     }
 }
 
@@ -572,7 +572,7 @@ void v5_super_request_restart(struct v5_super *s, int index, unsigned long long 
     } else if (rt->state == V5_SVC_STOPPED || rt->state == V5_SVC_BACKOFF) {
         rt->restart_after_stop = 0;
         rt->next_start_ms = now_ms;
-        v5_backoff_reset(&rt->backoff);
+        lg_backoff_reset(&rt->backoff);
     }
 }
 
@@ -643,23 +643,23 @@ int v5_super_service_json(const struct v5_super *s, int index, char *out, size_t
              rt->restarts, rt->backoff.fails, rt->started_at_ms,
              rt->last_status, rt->want_running,
              rt->ready ? 1 : 0, rt->probe_released ? 1 : 0,
-             rt->spec.respawn == V5_RESPAWN_NEVER ? "true" : "false");
+             rt->spec.respawn == LG_RESPAWN_NEVER ? "true" : "false");
     return 0;
 }
 
 void v5_super_status_json(const struct v5_super *s, char *out, size_t outsz)
 {
-    struct v5_buf buf;
+    struct lg_buf buf;
     size_t used;
 
     if (s == NULL || out == NULL || outsz == 0) {
         return;
     }
-    v5_buf_init(&buf);
-    if (v5_buf_putf(&buf, "{\"super\":{\"pid\":%ld,\"services\":%d,\"uptime_ms\":%llu},\"services\":{",
+    lg_buf_init(&buf);
+    if (lg_buf_putf(&buf, "{\"super\":{\"pid\":%ld,\"services\":%d,\"uptime_ms\":%llu},\"services\":{",
                     (long)getpid(), s->count,
-                    (unsigned long long)(v5_mono_ms() - s->boot_ms)) != 0) {
-        v5_buf_free(&buf);
+                    (unsigned long long)(lg_mono_ms() - s->boot_ms)) != 0) {
+        lg_buf_free(&buf);
         out[0] = '\0';
         return;
     }
@@ -668,24 +668,24 @@ void v5_super_status_json(const struct v5_super *s, char *out, size_t outsz)
         if (v5_super_service_json(s, i, one, sizeof(one)) != 0) {
             continue;
         }
-        if (i > 0 && v5_buf_putc(&buf, ',') != 0) {
+        if (i > 0 && lg_buf_putc(&buf, ',') != 0) {
             break;
         }
-        if (v5_buf_put_json_string(&buf, s->svc[i].spec.name) != 0 ||
-            v5_buf_putc(&buf, ':') != 0 ||
-            v5_buf_puts(&buf, one) != 0) {
+        if (lg_buf_put_json_string(&buf, s->svc[i].spec.name) != 0 ||
+            lg_buf_putc(&buf, ':') != 0 ||
+            lg_buf_puts(&buf, one) != 0) {
             break;
         }
     }
-    (void)v5_buf_putc(&buf, '}');
-    (void)v5_buf_putc(&buf, '}');
+    (void)lg_buf_putc(&buf, '}');
+    (void)lg_buf_putc(&buf, '}');
     used = buf.len + 1 < outsz ? buf.len : outsz - 1;
-    memcpy(out, v5_buf_cstr(&buf), used);
+    memcpy(out, lg_buf_cstr(&buf), used);
     out[used] = '\0';
-    v5_buf_free(&buf);
+    lg_buf_free(&buf);
 }
 
-int v5_super_reload(struct v5_super *s, const struct v5_manifest *next,
+int v5_super_reload(struct v5_super *s, const struct lg_manifest *next,
                     unsigned long long now_ms, struct v5_reload_report *rep)
 {
     struct v5_reload_report local;
@@ -699,14 +699,14 @@ int v5_super_reload(struct v5_super *s, const struct v5_manifest *next,
     memset(&local, 0, sizeof(local));
     /* mark removals and changes */
     for (int i = 0; i < s->count; i++) {
-        const struct v5_service_spec *want = v5_manifest_find(next, s->svc[i].spec.name);
+        const struct lg_service_spec *want = lg_manifest_find(next, s->svc[i].spec.name);
         if (want == NULL) {
             s->svc[i].remove_after_stop = 1;
             v5_super_request_stop(s, i, now_ms);
             removed++;
             continue;
         }
-        if (!v5_manifest_equal(&s->svc[i].spec, want)) {
+        if (!lg_manifest_equal(&s->svc[i].spec, want)) {
             changed++;
             s->svc[i].spec = *want;
             if (s->svc[i].state == V5_SVC_RUNNING || s->svc[i].state == V5_SVC_STARTING) {

@@ -59,7 +59,7 @@ The hash must equal the one the replay and the hold name
 
 ## 4. Set the knobs, one role only
 
-[v5modem-up.sh](../../../src/v5modem/v5modem-up.sh) reads
+[v5modem-up.sh](../../../src/lg6151m-modem/lg6151m-modem-up.sh) reads
 `/data/v5/etc/modem.env` first. For T3 (the file service alone, the RPC daemon
 left vendor):
 

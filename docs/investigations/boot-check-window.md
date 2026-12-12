@@ -18,7 +18,7 @@ reported it as a fault.
 
 ## The window
 
-Section 6 of [`v5modem-up.sh`](../../src/v5modem/v5modem-up.sh) is a window
+Section 6 of [`v5modem-up.sh`](../../src/lg6151m-modem/lg6151m-modem-up.sh) is a window
 now: each round tries both gateways, the round is announced with the countdown
 that is left, and the window ends with one conclusion line that names the
 gateway and the seconds it took. `V5_MODEM_WAIT` is the window in seconds

@@ -8,7 +8,7 @@
 #define _GNU_SOURCE
 #include "dhcpgen.h"
 #include "netjson.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -200,7 +200,7 @@ static int write_atomic(const char *path, const char *data, char *err, size_t er
     }
     memcpy(dir, path, n);
     dir[n] = '\0';
-    if (v5_mkdir_p(dir, 0755) != 0) {
+    if (lg_mkdir_p(dir, 0755) != 0) {
         snprintf(err, errsz, "%s: %s", dir, strerror(errno));
         return -1;
     }
@@ -210,7 +210,7 @@ static int write_atomic(const char *path, const char *data, char *err, size_t er
         snprintf(err, errsz, "%s: %s", tmp, strerror(errno));
         return -1;
     }
-    if (v5_write_all(fd, data, strlen(data)) != 0 || fsync(fd) != 0) {
+    if (lg_write_all(fd, data, strlen(data)) != 0 || fsync(fd) != 0) {
         snprintf(err, errsz, "write %s: %s", tmp, strerror(errno));
         close(fd);
         unlink(tmp);
@@ -447,7 +447,7 @@ int main(int argc, char **argv)
         char reload_detail[384] = "";
 
         /* dnsmasq --test refuses a missing conf-dir; create it like the runtime would. */
-        (void)v5_mkdir_p(m.conf_dir, 0755);
+        (void)lg_mkdir_p(m.conf_dir, 0755);
         if (!present) {
             /* Without dnsmasq, still write the config on apply but report the blocker. */
             if (strcmp(command, "apply") == 0) {

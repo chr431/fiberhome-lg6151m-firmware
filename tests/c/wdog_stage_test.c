@@ -20,7 +20,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "v5util.h"
+#include "lg_util.h"
 
 #define NAME "wdog_stage_test"
 
@@ -237,22 +237,22 @@ static void ssh_port_file(void)
     int fd;
 
     snprintf(scratch, sizeof(scratch), "%s/port", dir);
-    CHECK(v5_ssh_port(scratch, 22) == 22);
+    CHECK(lg_ssh_port(scratch, 22) == 22);
     fd = open(scratch, O_WRONLY | O_CREAT, 0644);
     CHECK(fd >= 0);
     CHECK(write(fd, "2222\n", 5) == 5);
     close(fd);
-    CHECK(v5_ssh_port(scratch, 22) == 2222);
-    CHECK(v5_ssh_port(scratch, 2022) == 2222);
+    CHECK(lg_ssh_port(scratch, 22) == 2222);
+    CHECK(lg_ssh_port(scratch, 2022) == 2222);
     fd = open(scratch, O_WRONLY | O_TRUNC, 0644);
     CHECK(write(fd, "dropbear\n", 9) == 9);
     close(fd);
-    CHECK(v5_ssh_port(scratch, 22) == 22);
+    CHECK(lg_ssh_port(scratch, 22) == 22);
     fd = open(scratch, O_WRONLY | O_TRUNC, 0644);
     CHECK(write(fd, "70000\n", 6) == 6);
     close(fd);
-    CHECK(v5_ssh_port(scratch, 22) == 22);
-    CHECK(v5_ssh_port("/nonexistent/ssh.port", 22) == 22);
+    CHECK(lg_ssh_port(scratch, 22) == 22);
+    CHECK(lg_ssh_port("/nonexistent/ssh.port", 22) == 22);
 }
 
 /* 6. The supervised stage probes the port S40ssh serves, not a fixed 22, and

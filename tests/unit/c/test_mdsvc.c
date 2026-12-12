@@ -1,4 +1,4 @@
-/* Host unit tests for src/v5modemd/mdsvc.c. Original code, MIT.
+/* Host unit tests for src/lg6151m-modemd/mdsvc.c. Original code, MIT.
  *
  * The vectors are frames captured on the box on 2026-11-30
  * (_local/evidence/2026-11-30-sms-ims/exp4-ims-cfg-csms.log and
@@ -10,7 +10,7 @@
 #include "mdsvc.h"
 #include "mipc.h"
 #include "sms_pdu.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -109,24 +109,24 @@ static void test_at_final(void)
     static const char broken[] = "XBROKEN\r\n\0";
     int ok = -1;
 
-    CHECK(v5_at_final(bare, sizeof bare - 1, &ok) == 1 && ok == 1,
+    CHECK(lg_at_final(bare, sizeof bare - 1, &ok) == 1 && ok == 1,
           "a bare answer is whole: OK, its CRs and its NUL");
-    CHECK(v5_at_final("OK", 2, &ok) == 1 && ok == 1, "OK alone");
-    CHECK(v5_at_final("OK\r", 3, &ok) == 1 && ok == 1, "OK and a CR, the NUL not yet read");
-    CHECK(v5_at_final(csms_set, sizeof csms_set - 1, &ok) == 1 && ok == 1, "lines, then OK");
-    CHECK(v5_at_final(cmgs, sizeof cmgs - 1, &ok) == 1 && ok == 1, "+CMGS, then OK");
-    CHECK(v5_at_final(prompt, sizeof prompt - 1, &ok) == 0, "a prompt is not a final code");
-    CHECK(v5_at_final(refused, sizeof refused - 1, &ok) == 1 && ok == 0, "an error is final");
-    CHECK(v5_at_final("ERROR\0", 6, &ok) == 1 && ok == 0, "a bare ERROR is final");
-    CHECK(v5_at_final(no_ok, sizeof no_ok - 1, &ok) == 0, "a value without a code is not whole");
-    CHECK(v5_at_final(broken, sizeof broken - 1, &ok) == 0, "OK inside a word is no code");
+    CHECK(lg_at_final("OK", 2, &ok) == 1 && ok == 1, "OK alone");
+    CHECK(lg_at_final("OK\r", 3, &ok) == 1 && ok == 1, "OK and a CR, the NUL not yet read");
+    CHECK(lg_at_final(csms_set, sizeof csms_set - 1, &ok) == 1 && ok == 1, "lines, then OK");
+    CHECK(lg_at_final(cmgs, sizeof cmgs - 1, &ok) == 1 && ok == 1, "+CMGS, then OK");
+    CHECK(lg_at_final(prompt, sizeof prompt - 1, &ok) == 0, "a prompt is not a final code");
+    CHECK(lg_at_final(refused, sizeof refused - 1, &ok) == 1 && ok == 0, "an error is final");
+    CHECK(lg_at_final("ERROR\0", 6, &ok) == 1 && ok == 0, "a bare ERROR is final");
+    CHECK(lg_at_final(no_ok, sizeof no_ok - 1, &ok) == 0, "a value without a code is not whole");
+    CHECK(lg_at_final(broken, sizeof broken - 1, &ok) == 0, "OK inside a word is no code");
     {
         static const char then_more[] = "\r\nOK\r\n+CREG: 1\r\n";
 
-        CHECK(v5_at_final(then_more, sizeof then_more - 1, &ok) == 1 && ok == 1,
+        CHECK(lg_at_final(then_more, sizeof then_more - 1, &ok) == 1 && ok == 1,
               "a code in the middle still ends the answer");
     }
-    CHECK(v5_at_final(NULL, 4, &ok) == 0 && v5_at_final("OK", 2, NULL) == 0, "nothing to judge");
+    CHECK(lg_at_final(NULL, 4, &ok) == 0 && lg_at_final("OK", 2, NULL) == 0, "nothing to judge");
 }
 
 static void test_clock_codec(void)

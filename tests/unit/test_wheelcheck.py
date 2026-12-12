@@ -46,7 +46,7 @@ class WheelcheckTests(unittest.TestCase):
         root = self.venue({
             "src/v5webd/cred.c": "void v5cred_hash_pw(void) {}\n",
             "tools/build/build_services.sh": (
-                'COMMON="src/common/v5json.c"\n'
+                'COMMON="src/common/lg_json.c"\n'
                 '"$CC" -o "$OUT/v5webd" $COMMON src/v5webd/cred.c\n'
             ),
         })
@@ -65,7 +65,7 @@ class WheelcheckTests(unittest.TestCase):
 
     def test_allowlisted_v5hash_passes(self) -> None:
         root = self.venue({
-            "src/common/v5hash.c": "static void sha256_block(void) {}\n",
+            "src/common/lg_hash.c": "static void sha256_block(void) {}\n",
         })
         printed, rc = self.run_check(root)
         self.assertEqual(rc, 0, printed)
@@ -74,8 +74,8 @@ class WheelcheckTests(unittest.TestCase):
         root = self.venue({
             "tools/build/build_net.sh": (
                 'COMMON="src/v5netd/netjson.c"\n'
-                '"$CC" $COMMON src/common/v5json.c -o "$OUT/v5uplink"\n'
-                '"$CC" $COMMON src/common/v5json.c -o "$OUT/v5newbin"\n'
+                '"$CC" $COMMON src/common/lg_json.c -o "$OUT/v5uplink"\n'
+                '"$CC" $COMMON src/common/lg_json.c -o "$OUT/v5newbin"\n'
             ),
         })
         printed, rc = self.run_check(root)

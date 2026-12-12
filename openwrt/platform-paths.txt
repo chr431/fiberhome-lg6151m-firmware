@@ -1,0 +1,18 @@
+# Platform layer paths (ADR-0062 decision 1 and 3).
+# Single source of truth for what V6 consumes from the platform layer.
+src/common
+src/libmipc
+src/lg6151m-modem
+src/lg6151m-modemd
+src/lg6151m-mdboot
+src/lg6151m-mdfs
+src/lg6151m-rpcd
+src/lg6151m-fan
+src/lg6151m-pmic
+src/lg6151m-hwmon
+src/lg6151m-led
+src/lg6151m-keyd
+patches/kernel
+patches/wifi
+board/lg6151m
+configs/boot

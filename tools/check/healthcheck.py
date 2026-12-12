@@ -25,7 +25,7 @@ manifest already declares (counting a shared argv[0] is how one status client
 once read as a second instance).
 
 Rule 6 is capacity: every proc:/argv0: row takes one slot in the plane's
-roster (V5_PROC_ROSTER_MAX in src/common/v5proc.h), and a roster that cannot
+roster (LG_PROC_ROSTER_MAX in src/common/lg_proc.h), and a roster that cannot
 fit them fails silently - the row reads "no identity" forever. Measured
 2026-11-18: service.v5fw became the 17th row needing a slot while the cap was
 16, and service.urngd - the last row in the registry - went `unknown` on the
@@ -344,16 +344,16 @@ def coverage_rows(rows, manifests) -> list[list[str]]:
 def roster_capacity(rows):
     """Rule 6: the registry must fit both the process roster and checks table."""
     errors: list[str] = []
-    proc_header = (ROOT / "src" / "common" / "v5proc.h").read_text(encoding="utf-8")
-    m = re.search("#define\\s+V5_PROC_ROSTER_MAX\\s+(\\d+)", proc_header)
+    proc_header = (ROOT / "src" / "common" / "lg_proc.h").read_text(encoding="utf-8")
+    m = re.search("#define\\s+LG_PROC_ROSTER_MAX\\s+(\\d+)", proc_header)
     if not m:
-        errors.append("V5_PROC_ROSTER_MAX is not declared in src/common/v5proc.h")
+        errors.append("LG_PROC_ROSTER_MAX is not declared in src/common/lg_proc.h")
     else:
         cap = int(m.group(1))
         need = sum(1 for r in rows if r["observe"].startswith(("proc:", "argv0:")))
         if need > cap:
             errors.append("the registry needs %d roster slots (proc: and argv0: rows) but "
-                          "V5_PROC_ROSTER_MAX is %d; a row past the cap reads 'no identity' "
+                          "LG_PROC_ROSTER_MAX is %d; a row past the cap reads 'no identity' "
                           "and never judges anything" % (need, cap))
     health_header = (ROOT / "src" / "v5health" / "v5health.h").read_text(encoding="utf-8")
     cm = re.search("#define\\s+V5_HEALTH_MAX_CHECKS\\s+(\\d+)", health_header)

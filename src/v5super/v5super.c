@@ -7,8 +7,8 @@
  */
 #define _GNU_SOURCE
 #include "v5super.h"
-#include "v5ipc.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -47,7 +47,7 @@
  * starts in one tick instead of overflowing silently (audit A9: the
  * 16-vs-20 gap was the same shape as the roster/fact-table caps that
  * each bought an incident). */
-#define MAX_ACTIONS V5_MANIFEST_MAX_SERVICES
+#define MAX_ACTIONS LG_MANIFEST_MAX_SERVICES
 
 static volatile sig_atomic_t stop_requested;
 static volatile sig_atomic_t reload_requested;
@@ -93,7 +93,7 @@ static void log_msg(const char *sock, int verbose, const char *level, const char
     if (verbose) {
         fprintf(stderr, "v5super: %s: %s\n", level, msg);
     }
-    (void)v5_log_line(sock, "v5super", level, msg, 150);
+    (void)lg_log_line(sock, "v5super", level, msg, 150);
 }
 
 static const char *state_sock(const char *sock, int disabled)
@@ -143,27 +143,27 @@ static void retire_service_facts(const char *sock, const char *name)
         char reply[64];
 
         snprintf(cmd, sizeof(cmd), "DEL services.%.95s.%.31s", name, facets[i]);
-        (void)v5_request(sock, cmd, reply, sizeof(reply), 250);
+        (void)lg_request(sock, cmd, reply, sizeof(reply), 250);
     }
 }
 
 /* One bound for the four arrays: four header facts plus five per service
  * (state, ready, pid, restarts, since_ms), which is what the loop below
  * writes. The value pointer array used to be computed as
- * V5_MANIFEST_MAX_SERVICES * 4 + 4 - four short, so from the seventeenth
+ * LG_MANIFEST_MAX_SERVICES * 4 + 4 - four short, so from the seventeenth
  * service on the copy loop wrote past its end and the publish was built out of
  * whatever the stack held. On 2026-11-22 that was "SET 0=<pid>", five times a
  * second, refused as invalid-key: the rejected row was this overflow, and no
  * amount of stopping daemons could name a producer because the producer was
  * the supervisor. */
-#define PUB_MAX (V5_MANIFEST_MAX_SERVICES * 5 + 4)
+#define PUB_MAX (LG_MANIFEST_MAX_SERVICES * 5 + 4)
 
 /* Publish the whole supervisor/service fact set in one connection. */
 static void publish_facts(const struct v5_super *s, const char *sock, int verbose)
 {
     static char keys[PUB_MAX][96];
     static char values[PUB_MAX][64];
-    static char last_names[V5_MANIFEST_MAX_SERVICES][V5_NAME_MAX];
+    static char last_names[LG_MANIFEST_MAX_SERVICES][LG_NAME_MAX];
     static int last_n;
     const char *kp[PUB_MAX];
     const char *vp[PUB_MAX];
@@ -220,26 +220,26 @@ static void publish_facts(const struct v5_super *s, const char *sock, int verbos
         kp[i] = keys[i];
         vp[i] = values[i];
     }
-    if (v5_state_push_many(sock, kp, vp, n, 250) != 0 && verbose) {
+    if (lg_state_push_many(sock, kp, vp, n, 250) != 0 && verbose) {
         fprintf(stderr, "v5super: state push failed\n");
     }
     /* Remember this roster so the next pass can retire what left it. */
     last_n = 0;
-    for (int i = 0; i < s->count && last_n < V5_MANIFEST_MAX_SERVICES; i++) {
+    for (int i = 0; i < s->count && last_n < LG_MANIFEST_MAX_SERVICES; i++) {
         snprintf(last_names[last_n], sizeof(last_names[last_n]), "%s", s->svc[i].spec.name);
         last_n++;
     }
 }
 
-static pid_t spawn_service(const struct v5_service_spec *spec, int capture, int *log_read)
+static pid_t spawn_service(const struct lg_service_spec *spec, int capture, int *log_read)
 {
-    char *argv[V5_MANIFEST_MAX_ARGS + 2];
+    char *argv[LG_MANIFEST_MAX_ARGS + 2];
     pid_t pid;
     struct sigaction sa;
     int pipefd[2] = { -1, -1 };
 
     *log_read = -1;
-    if (v5_service_argv(spec, argv, V5_MANIFEST_MAX_ARGS + 2) < 0) {
+    if (lg_service_argv(spec, argv, LG_MANIFEST_MAX_ARGS + 2) < 0) {
         return -1;
     }
     if (capture && pipe2(pipefd, O_CLOEXEC) != 0) {
@@ -340,25 +340,25 @@ static pid_t spawn_service(const struct v5_service_spec *spec, int capture, int 
 static void forward_child_line(int *stream, const char *sock, const char *src,
                                const char *line)
 {
-    const char *level = v5_log_text_level(line);
+    const char *level = lg_log_text_level(line);
 
     if (sock == NULL || sock[0] == '\0') {
         return;
     }
     if (*stream < 0) {
-        *stream = v5_log_stream_open(sock, 200);
+        *stream = lg_log_stream_open(sock, 200);
         if (*stream >= 0) {
             (void)fcntl(*stream, F_SETFL, O_NONBLOCK);
         }
     }
-    if (*stream >= 0 && v5_log_stream_write(*stream, sock, src, level, line) == 0) {
+    if (*stream >= 0 && lg_log_stream_write(*stream, sock, src, level, line) == 0) {
         return;
     }
     if (*stream >= 0) {
         (void)close(*stream);
         *stream = -1;
     }
-    (void)v5_log_line(sock, src, level, line, 50);
+    (void)lg_log_line(sock, src, level, line, 50);
 }
 
 /* A file beside the supervisor's own socket, the way a producer's spool is
@@ -393,14 +393,14 @@ static void note_instance(const char *socket_path, const char *log_sock, const c
     char prev_boot[40] = "";
     unsigned long long prev_start = 0;
     unsigned long long prev_pid = 0;
-    unsigned long long now = v5_mono_ms();
+    unsigned long long now = lg_mono_ms();
 
     if (beside_socket(socket_path, "super.start", path, sizeof(path)) != 0) {
         return;
     }
     boot[0] = '\0';
-    (void)v5_boot_id(boot, sizeof(boot));
-    if (boot[0] != '\0' && v5_read_file(path, body, sizeof(body), NULL) == 0) {
+    (void)lg_boot_id(boot, sizeof(boot));
+    if (boot[0] != '\0' && lg_read_file(path, body, sizeof(body), NULL) == 0) {
         (void)sscanf(body, "boot=%39s\nstart_ms=%llu\npid=%llu", prev_boot, &prev_start,
                      &prev_pid);
     }
@@ -408,12 +408,12 @@ static void note_instance(const char *socket_path, const char *log_sock, const c
         log_msg(log_sock, verbose, "crit",
                 "supervisor restarted: the previous instance (pid %llu) ran %llu ms of this boot",
                 prev_pid, now - prev_start);
-        (void)v5_incident_intake(intake, "SEV1", "process", "v5super", now - prev_start,
+        (void)lg_incident_intake(intake, "SEV1", "process", "v5super", now - prev_start,
                                  "critical.log", "the supervisor restarted inside one boot");
     }
     snprintf(body, sizeof(body), "boot=%s\nstart_ms=%llu\npid=%ld\n", boot, now,
              (long)getpid());
-    (void)v5_atomic_write_path(path, body, strlen(body));
+    (void)lg_atomic_write_path(path, body, strlen(body));
 }
 
 /* Read one pipe chunk and forward the complete lines in it. Returns 1 when
@@ -517,9 +517,9 @@ static void execute_actions(struct v5_super *s, const struct v5_super_action *ac
             }
             if (pid < 0) {
                 log_msg(log_sock, verbose, "error", "spawn %s failed: %s", rt->spec.name, strerror(errno));
-                v5_super_on_spawn_failed(s, a->index, v5_mono_ms());
+                v5_super_on_spawn_failed(s, a->index, lg_mono_ms());
             } else {
-                v5_super_on_spawned(s, a->index, pid, v5_mono_ms());
+                v5_super_on_spawned(s, a->index, pid, lg_mono_ms());
                 log_msg(log_sock, verbose, "info", "started %s pid=%ld", rt->spec.name, (long)pid);
             }
             break;
@@ -583,7 +583,7 @@ static int handle_command(struct v5_super *s, const char *line, char *reply, siz
         if (idx < 0) {
             snprintf(reply, replysz, "ERR unknown");
         } else {
-            v5_super_request_restart(s, idx, v5_mono_ms());
+            v5_super_request_restart(s, idx, lg_mono_ms());
             log_msg(log_sock, verbose, "info", "restart requested for %s", line + 8);
             snprintf(reply, replysz, "OK");
         }
@@ -594,7 +594,7 @@ static int handle_command(struct v5_super *s, const char *line, char *reply, siz
         if (idx < 0) {
             snprintf(reply, replysz, "ERR unknown");
         } else {
-            v5_super_request_stop(s, idx, v5_mono_ms());
+            v5_super_request_stop(s, idx, lg_mono_ms());
             snprintf(reply, replysz, "OK");
         }
         return 1;
@@ -604,20 +604,20 @@ static int handle_command(struct v5_super *s, const char *line, char *reply, siz
         if (idx < 0) {
             snprintf(reply, replysz, "ERR unknown");
         } else {
-            v5_super_request_start(s, idx, v5_mono_ms());
+            v5_super_request_start(s, idx, lg_mono_ms());
             snprintf(reply, replysz, "OK");
         }
         return 1;
     }
     if (strcmp(line, "RELOAD") == 0) {
-        struct v5_manifest next;
+        struct lg_manifest next;
         struct v5_reload_report rep;
         char err[200];
-        if (v5_manifest_load_dir(manifest_dir, &next, err, sizeof(err)) != 0 && next.count == 0) {
+        if (lg_manifest_load_dir(manifest_dir, &next, err, sizeof(err)) != 0 && next.count == 0) {
             snprintf(reply, replysz, "ERR manifest %s", err);
             return 1;
         }
-        (void)v5_super_reload(s, &next, v5_mono_ms(), &rep);
+        (void)v5_super_reload(s, &next, lg_mono_ms(), &rep);
         log_msg(log_sock, verbose, "info", "reload added=%d removed=%d changed=%d",
                 rep.added, rep.removed, rep.changed);
         snprintf(reply, replysz, "OK {\"added\":%d,\"removed\":%d,\"changed\":%d}",
@@ -772,8 +772,8 @@ int main(int argc, char **argv)
     }
     v5_super_init(&super);
     {
-        struct v5_manifest m;
-        if (v5_manifest_load_dir(manifest_dir, &m, err, sizeof(err)) != 0 && m.count == 0) {
+        struct lg_manifest m;
+        if (lg_manifest_load_dir(manifest_dir, &m, err, sizeof(err)) != 0 && m.count == 0) {
             fprintf(stderr, "v5super: manifest load failed: %s\n", err);
             return 1;
         }
@@ -794,7 +794,7 @@ int main(int argc, char **argv)
     (void)sigaction(SIGPIPE, &sa, NULL);
     {
         char serr[160];
-        listen_fd = v5_unix_listen(socket_arg, 8, serr, sizeof(serr));
+        listen_fd = lg_unix_listen(socket_arg, 8, serr, sizeof(serr));
         if (listen_fd < 0) {
             fprintf(stderr, "v5super: %s\n", serr);
             return 1;
@@ -824,8 +824,8 @@ int main(int argc, char **argv)
                     watchdog_path, wdt.timeout_s);
             snprintf(t_text, sizeof(t_text), "%d", wdt.timeout_s);
             if (state_socket != NULL) {
-                (void)v5_state_push(state_socket, "super.watchdog", "1", 400);
-                (void)v5_state_push(state_socket, "super.watchdog_timeout_s", t_text, 400);
+                (void)lg_state_push(state_socket, "super.watchdog", "1", 400);
+                (void)lg_state_push(state_socket, "super.watchdog_timeout_s", t_text, 400);
             }
         } else {
             log_msg(log_socket, verbose, "warn", "watchdog arm failed %s errno=%d",
@@ -833,14 +833,14 @@ int main(int argc, char **argv)
         }
     }
     publish_facts(&super, state_socket, verbose);
-    last_publish = v5_mono_ms();
+    last_publish = lg_mono_ms();
     printf("v5super: pid=%ld services=%d socket=%s\n", (long)getpid(), super.count, socket_arg);
     fflush(stdout);
 
     while (!stop_requested) {
-        struct pollfd pfds[MAX_CLIENTS + V5_MANIFEST_MAX_SERVICES + 1];
+        struct pollfd pfds[MAX_CLIENTS + LG_MANIFEST_MAX_SERVICES + 1];
         int nfds = 1;
-        unsigned long long now = v5_mono_ms();
+        unsigned long long now = lg_mono_ms();
         unsigned long long deadline = v5_super_next_deadline(&super, now);
         int timeout;
         int actions_n;
@@ -875,7 +875,7 @@ int main(int argc, char **argv)
             }
             break;
         }
-        now = v5_mono_ms();
+        now = lg_mono_ms();
         while ((pid = waitpid(-1, &status, WNOHANG)) > 0) {
             /* Judged before on_exit(): that is where the runtime forgets the
              * unit meant to keep running. The name comes from the wait
@@ -897,7 +897,7 @@ int main(int argc, char **argv)
                 log_msg(log_socket, verbose, death.level, "%s %s after %llu ms; restarts=%u",
                         super.svc[idx].spec.name, death.name, ran, super.svc[idx].restarts);
                 if (death.crash) {
-                    (void)v5_incident_intake(intake, "SEV2", "process",
+                    (void)lg_incident_intake(intake, "SEV2", "process",
                                              super.svc[idx].spec.name, ran, "critical.log",
                                              death.name);
                 }
@@ -919,10 +919,10 @@ int main(int argc, char **argv)
         }
         v5_super_prune(&super);
         if (reload_requested) {
-            struct v5_manifest next;
+            struct lg_manifest next;
             struct v5_reload_report rep;
             reload_requested = 0;
-            if (v5_manifest_load_dir(manifest_dir, &next, err, sizeof(err)) == 0 || next.count > 0) {
+            if (lg_manifest_load_dir(manifest_dir, &next, err, sizeof(err)) == 0 || next.count > 0) {
                 (void)v5_super_reload(&super, &next, now, &rep);
                 log_msg(log_socket, verbose, "info", "reload added=%d removed=%d changed=%d",
                         rep.added, rep.removed, rep.changed);
@@ -935,7 +935,7 @@ int main(int argc, char **argv)
          * in the same pass. The connect is here, the bookkeeping is core. */
         probe_transitions = 0;
         for (int i = 0; i < super.count; i++) {
-            char probe[V5_PATH_MAX];
+            char probe[LG_PATH_MAX];
             int rc;
 
             if (!v5_super_probe_pending(&super, i, probe, sizeof(probe))) {
@@ -975,7 +975,7 @@ int main(int argc, char **argv)
                     }
                 }
                 if (!placed) {
-                    (void)v5_write_all(cfd, "ERR busy\n", 9);
+                    (void)lg_write_all(cfd, "ERR busy\n", 9);
                     (void)close(cfd);
                 }
             }
@@ -1017,8 +1017,8 @@ int main(int argc, char **argv)
                 }
                 keep = handle_command(&super, start, reply, REPLY_MAX, manifest_dir,
                                       verbose, log_socket);
-                (void)v5_write_all(clients[i].fd, reply, strlen(reply));
-                (void)v5_write_all(clients[i].fd, "\n", 1);
+                (void)lg_write_all(clients[i].fd, reply, strlen(reply));
+                (void)lg_write_all(clients[i].fd, "\n", 1);
                 start = nl + 1;
                 if (!keep) {
                     close(clients[i].fd);
@@ -1066,7 +1066,7 @@ int main(int argc, char **argv)
         }
     }
     {
-        unsigned long long deadline = v5_mono_ms() + 5000;
+        unsigned long long deadline = lg_mono_ms() + 5000;
         for (;;) {
             int alive = 0;
             for (int i = 0; i < super.count; i++) {
@@ -1089,7 +1089,7 @@ int main(int argc, char **argv)
                 }
                 alive++;
             }
-            if (alive == 0 || v5_mono_ms() >= deadline) {
+            if (alive == 0 || lg_mono_ms() >= deadline) {
                 break;
             }
             (void)poll(NULL, 0, 10);

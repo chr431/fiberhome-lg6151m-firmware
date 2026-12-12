@@ -10,7 +10,7 @@
  */
 #define _GNU_SOURCE
 #include "stats_core.h"
-#include "v5json.h"
+#include "lg_json.h"
 
 #include <linux/netfilter/nfnetlink.h>
 #include <linux/netfilter/nfnetlink_conntrack.h>
@@ -85,12 +85,12 @@ static void venue(char *out, size_t outsz, const char *tag)
     (void)snprintf(out, outsz, "%s/%s", root, tag);
 }
 
-static struct v5_json *query(const char *dir, enum stats_range range, enum stats_by by,
+static struct lg_json *query(const char *dir, enum stats_range range, enum stats_by by,
                              size_t top, long long now_hour, const char *order,
                              const struct stats_labels *labels, char *err, size_t errsz)
 {
     struct stats_query q;
-    struct v5_json *doc;
+    struct lg_json *doc;
     char reason[160] = "";
 
     memset(&q, 0, sizeof(q));
@@ -106,7 +106,7 @@ static struct v5_json *query(const char *dir, enum stats_range range, enum stats
         (void)snprintf(err, errsz, "%s", reason);
         return NULL;
     }
-    doc = v5_json_parse(answer, err, errsz);
+    doc = lg_json_parse(answer, err, errsz);
     return doc;
 }
 
@@ -251,7 +251,7 @@ static void test_store(void)
     struct stats_row row;
     struct stats_scan scan;
     struct sum_ctx sum;
-    struct v5_json *doc;
+    struct lg_json *doc;
     char path[640];
     char first[256];
     char err[160] = "";
@@ -321,16 +321,16 @@ static void test_store(void)
                 sizeof(err));
     CHECK(doc != NULL);
     if (doc != NULL) {
-        const struct v5_json *series = v5_json_obj_get(doc, "series");
-        const struct v5_json *s0 = v5_json_at(series, 0);
-        const struct v5_json *up = v5_json_obj_get(s0, "up");
-        const struct v5_json *totals = v5_json_obj_get(doc, "totals");
+        const struct lg_json *series = lg_json_obj_get(doc, "series");
+        const struct lg_json *s0 = lg_json_at(series, 0);
+        const struct lg_json *up = lg_json_obj_get(s0, "up");
+        const struct lg_json *totals = lg_json_obj_get(doc, "totals");
 
-        CHECK(v5_json_len(series) == 1);
-        CHECK(v5_json_int(v5_json_at(up, STATS_BUCKETS_WEEK - 1), -1) == 20);
-        CHECK(v5_json_int(v5_json_obj_get(totals, "up"), -1) == 20);
-        CHECK(v5_json_int(v5_json_obj_get(totals, "down"), -1) == 40);
-        v5_json_free(doc);
+        CHECK(lg_json_len(series) == 1);
+        CHECK(lg_json_int(lg_json_at(up, STATS_BUCKETS_WEEK - 1), -1) == 20);
+        CHECK(lg_json_int(lg_json_obj_get(totals, "up"), -1) == 20);
+        CHECK(lg_json_int(lg_json_obj_get(totals, "down"), -1) == 40);
+        lg_json_free(doc);
     }
 }
 
@@ -388,7 +388,7 @@ static void test_window(void)
     venue(dir, sizeof(dir), "window");
     struct stats_accum a;
     struct stats_sample d;
-    struct v5_json *doc;
+    struct lg_json *doc;
     char err[160] = "";
 
     memset(&a, 0, sizeof(a));
@@ -406,30 +406,30 @@ static void test_window(void)
                 NULL, err, sizeof(err));
     CHECK(doc != NULL);
     if (doc != NULL) {
-        const struct v5_json *buckets = v5_json_obj_get(doc, "buckets");
-        const struct v5_json *series = v5_json_obj_get(doc, "series");
-        const struct v5_json *s0 = v5_json_at(series, 0);
-        const struct v5_json *up = v5_json_obj_get(s0, "up");
-        const struct v5_json *down = v5_json_obj_get(s0, "down");
+        const struct lg_json *buckets = lg_json_obj_get(doc, "buckets");
+        const struct lg_json *series = lg_json_obj_get(doc, "series");
+        const struct lg_json *s0 = lg_json_at(series, 0);
+        const struct lg_json *up = lg_json_obj_get(s0, "up");
+        const struct lg_json *down = lg_json_obj_get(s0, "down");
         unsigned long long total = 0;
 
-        CHECK(v5_json_len(buckets) == STATS_BUCKETS_WEEK);
-        CHECK(v5_json_len(up) == STATS_BUCKETS_WEEK);
-        CHECK(v5_json_len(down) == STATS_BUCKETS_WEEK);
-        CHECK(v5_json_int(v5_json_at(buckets, 0), -1) == k_hour - 162 * STATS_HOUR_S);
-        CHECK(v5_json_int(v5_json_at(buckets, STATS_BUCKETS_WEEK - 1), -1) ==
+        CHECK(lg_json_len(buckets) == STATS_BUCKETS_WEEK);
+        CHECK(lg_json_len(up) == STATS_BUCKETS_WEEK);
+        CHECK(lg_json_len(down) == STATS_BUCKETS_WEEK);
+        CHECK(lg_json_int(lg_json_at(buckets, 0), -1) == k_hour - 162 * STATS_HOUR_S);
+        CHECK(lg_json_int(lg_json_at(buckets, STATS_BUCKETS_WEEK - 1), -1) ==
               k_hour + 5 * STATS_HOUR_S);
-        for (size_t i = 0; i < v5_json_len(up); i++) {
-            total += (unsigned long long)v5_json_int(v5_json_at(up, i), 0);
+        for (size_t i = 0; i < lg_json_len(up); i++) {
+            total += (unsigned long long)lg_json_int(lg_json_at(up, i), 0);
         }
         CHECK(total == 4096);
         /* index 162 holds the hour k_hour; 161 is the hour before it and 163
          * the hour after, both empty. */
-        CHECK(v5_json_int(v5_json_at(up, STATS_BUCKETS_WEEK - 6), -1) == 4096);
-        CHECK(v5_json_int(v5_json_at(down, STATS_BUCKETS_WEEK - 6), -1) == 8192);
-        CHECK(v5_json_int(v5_json_at(up, STATS_BUCKETS_WEEK - 7), -1) == 0);
-        CHECK(v5_json_int(v5_json_at(up, STATS_BUCKETS_WEEK - 5), -1) == 0);
-        v5_json_free(doc);
+        CHECK(lg_json_int(lg_json_at(up, STATS_BUCKETS_WEEK - 6), -1) == 4096);
+        CHECK(lg_json_int(lg_json_at(down, STATS_BUCKETS_WEEK - 6), -1) == 8192);
+        CHECK(lg_json_int(lg_json_at(up, STATS_BUCKETS_WEEK - 7), -1) == 0);
+        CHECK(lg_json_int(lg_json_at(up, STATS_BUCKETS_WEEK - 5), -1) == 0);
+        lg_json_free(doc);
     }
 
     /* The month range is the same arithmetic folded four hours to a bucket:
@@ -439,20 +439,20 @@ static void test_window(void)
                 sizeof(err));
     CHECK(doc != NULL);
     if (doc != NULL) {
-        const struct v5_json *buckets = v5_json_obj_get(doc, "buckets");
-        const struct v5_json *series = v5_json_obj_get(doc, "series");
-        const struct v5_json *s0 = v5_json_at(series, 0);
+        const struct lg_json *buckets = lg_json_obj_get(doc, "buckets");
+        const struct lg_json *series = lg_json_obj_get(doc, "series");
+        const struct lg_json *s0 = lg_json_at(series, 0);
 
-        CHECK_STR(v5_json_get_str(doc, "range", ""), "month");
-        CHECK(v5_json_len(buckets) ==
+        CHECK_STR(lg_json_get_str(doc, "range", ""), "month");
+        CHECK(lg_json_len(buckets) ==
               STATS_BUCKETS_MONTH / STATS_HOURS_PER_BUCKET_MONTH);
-        CHECK(v5_json_len(v5_json_obj_get(s0, "up")) ==
+        CHECK(lg_json_len(lg_json_obj_get(s0, "up")) ==
               STATS_BUCKETS_MONTH / STATS_HOURS_PER_BUCKET_MONTH);
-        CHECK(v5_json_len(v5_json_obj_get(s0, "down")) ==
+        CHECK(lg_json_len(lg_json_obj_get(s0, "down")) ==
               STATS_BUCKETS_MONTH / STATS_HOURS_PER_BUCKET_MONTH);
-        CHECK(v5_json_get_int(doc, "bucket_s", 0) ==
+        CHECK(lg_json_get_int(doc, "bucket_s", 0) ==
               STATS_HOURS_PER_BUCKET_MONTH * STATS_HOUR_S);
-        v5_json_free(doc);
+        lg_json_free(doc);
     }
 
     /* No store at all is an answerable state: a full week of zeros and a note,
@@ -466,12 +466,12 @@ static void test_window(void)
     }
     CHECK(doc != NULL);
     if (doc != NULL) {
-        const struct v5_json *series = v5_json_obj_get(doc, "series");
+        const struct lg_json *series = lg_json_obj_get(doc, "series");
 
-        CHECK(v5_json_len(series) == 0);
-        CHECK(v5_json_int(v5_json_obj_get(v5_json_obj_get(doc, "totals"), "up"), -1) == 0);
-        CHECK(strstr(v5_json_get_str(doc, "note", ""), "no store files") != NULL);
-        v5_json_free(doc);
+        CHECK(lg_json_len(series) == 0);
+        CHECK(lg_json_int(lg_json_obj_get(lg_json_obj_get(doc, "totals"), "up"), -1) == 0);
+        CHECK(strstr(lg_json_get_str(doc, "note", ""), "no store files") != NULL);
+        lg_json_free(doc);
     }
 }
 
@@ -524,7 +524,7 @@ static void test_shape(void)
     venue(dir, sizeof(dir), "shape");
     struct stats_accum a;
     struct stats_sample d;
-    struct v5_json *doc;
+    struct lg_json *doc;
     char err[160] = "";
 
     memset(&a, 0, sizeof(a));
@@ -539,28 +539,28 @@ static void test_shape(void)
                 sizeof(err));
     CHECK(doc != NULL);
     if (doc != NULL) {
-        const struct v5_json *series = v5_json_obj_get(doc, "series");
-        const struct v5_json *s0 = v5_json_at(series, 0);
-        const struct v5_json *up = v5_json_obj_get(s0, "up");
-        const struct v5_json *down = v5_json_obj_get(s0, "down");
+        const struct lg_json *series = lg_json_obj_get(doc, "series");
+        const struct lg_json *s0 = lg_json_at(series, 0);
+        const struct lg_json *up = lg_json_obj_get(s0, "up");
+        const struct lg_json *down = lg_json_obj_get(s0, "down");
 
-        CHECK_STR(v5_json_get_str(doc, "schema", ""), "v5.stats.query.v1");
-        CHECK_STR(v5_json_get_str(doc, "range", ""), "week");
-        CHECK_STR(v5_json_get_str(doc, "by", ""), "device");
-        CHECK(v5_json_get_int(doc, "bucket_s", 0) == 3600);
-        CHECK(v5_json_get_int(doc, "as_of_ms", 0) == 1700000000123LL);
-        CHECK_STR(v5_json_get_str(doc, "from", ""), "2023-11-07T23:00:00Z");
-        CHECK_STR(v5_json_get_str(doc, "to", ""), "2023-11-14T22:00:00Z");
-        CHECK(v5_json_len(series) == 1);
-        CHECK_STR(v5_json_get_str(s0, "id", ""), "10.0.0.5");
+        CHECK_STR(lg_json_get_str(doc, "schema", ""), "v5.stats.query.v1");
+        CHECK_STR(lg_json_get_str(doc, "range", ""), "week");
+        CHECK_STR(lg_json_get_str(doc, "by", ""), "device");
+        CHECK(lg_json_get_int(doc, "bucket_s", 0) == 3600);
+        CHECK(lg_json_get_int(doc, "as_of_ms", 0) == 1700000000123LL);
+        CHECK_STR(lg_json_get_str(doc, "from", ""), "2023-11-07T23:00:00Z");
+        CHECK_STR(lg_json_get_str(doc, "to", ""), "2023-11-14T22:00:00Z");
+        CHECK(lg_json_len(series) == 1);
+        CHECK_STR(lg_json_get_str(s0, "id", ""), "10.0.0.5");
         /* No lease for this address: the address is the label, because an
          * unnamed device still carried the bytes. */
-        CHECK_STR(v5_json_get_str(s0, "label", ""), "10.0.0.5");
-        CHECK(v5_json_len(up) == v5_json_len(v5_json_obj_get(doc, "buckets")));
-        CHECK(v5_json_len(down) == v5_json_len(v5_json_obj_get(doc, "buckets")));
-        CHECK(v5_json_int(v5_json_at(up, STATS_BUCKETS_WEEK - 1), -1) == 1234);
-        CHECK(v5_json_int(v5_json_at(down, STATS_BUCKETS_WEEK - 1), -1) == 5678);
-        v5_json_free(doc);
+        CHECK_STR(lg_json_get_str(s0, "label", ""), "10.0.0.5");
+        CHECK(lg_json_len(up) == lg_json_len(lg_json_obj_get(doc, "buckets")));
+        CHECK(lg_json_len(down) == lg_json_len(lg_json_obj_get(doc, "buckets")));
+        CHECK(lg_json_int(lg_json_at(up, STATS_BUCKETS_WEEK - 1), -1) == 1234);
+        CHECK(lg_json_int(lg_json_at(down, STATS_BUCKETS_WEEK - 1), -1) == 5678);
+        lg_json_free(doc);
     }
 
     /* A cap smaller than the answer refuses instead of truncating: half a JSON
@@ -589,7 +589,7 @@ static void test_top_n(void)
     struct stats_accum a;
     struct stats_sample d;
     struct stats_labels labels;
-    struct v5_json *doc;
+    struct lg_json *doc;
     char lease_text[512];
     char m1[24];
     char m2[24];
@@ -635,23 +635,23 @@ static void test_top_n(void)
                 sizeof(err));
     CHECK(doc != NULL);
     if (doc != NULL) {
-        const struct v5_json *series = v5_json_obj_get(doc, "series");
-        const struct v5_json *last = v5_json_at(series, 12);
-        const struct v5_json *up = v5_json_obj_get(last, "up");
+        const struct lg_json *series = lg_json_obj_get(doc, "series");
+        const struct lg_json *last = lg_json_at(series, 12);
+        const struct lg_json *up = lg_json_obj_get(last, "up");
         unsigned long long other = 0;
 
-        CHECK(v5_json_len(series) == 13); /* 12 + "other" */
-        CHECK_STR(v5_json_get_str(v5_json_at(series, 0), "id", ""), "10.0.0.1");
-        CHECK_STR(v5_json_get_str(v5_json_at(series, 0), "label", ""), "alpha");
-        CHECK_STR(v5_json_get_str(last, "id", ""), "other");
-        CHECK_STR(v5_json_get_str(last, "label", ""), "other");
-        for (size_t i = 0; i < v5_json_len(up); i++) {
-            other += (unsigned long long)v5_json_int(v5_json_at(up, i), 0);
+        CHECK(lg_json_len(series) == 13); /* 12 + "other" */
+        CHECK_STR(lg_json_get_str(lg_json_at(series, 0), "id", ""), "10.0.0.1");
+        CHECK_STR(lg_json_get_str(lg_json_at(series, 0), "label", ""), "alpha");
+        CHECK_STR(lg_json_get_str(last, "id", ""), "other");
+        CHECK_STR(lg_json_get_str(last, "label", ""), "other");
+        for (size_t i = 0; i < lg_json_len(up); i++) {
+            other += (unsigned long long)lg_json_int(lg_json_at(up, i), 0);
         }
         CHECK(other == expected_other);
-        CHECK(strstr(v5_json_get_str(doc, "note", ""), "top 12") != NULL);
-        CHECK(strstr(v5_json_get_str(doc, "note", ""), "other") != NULL);
-        v5_json_free(doc);
+        CHECK(strstr(lg_json_get_str(doc, "note", ""), "top 12") != NULL);
+        CHECK(strstr(lg_json_get_str(doc, "note", ""), "other") != NULL);
+        lg_json_free(doc);
     }
 
     /* All 20 fit under a 24 cap: no "other" series, and no note about one. */
@@ -659,9 +659,9 @@ static void test_top_n(void)
                 sizeof(err));
     CHECK(doc != NULL);
     if (doc != NULL) {
-        CHECK(v5_json_len(v5_json_obj_get(doc, "series")) == 20);
-        CHECK(v5_json_get_str(doc, "note", NULL) == NULL);
-        v5_json_free(doc);
+        CHECK(lg_json_len(lg_json_obj_get(doc, "series")) == 20);
+        CHECK(lg_json_get_str(doc, "note", NULL) == NULL);
+        lg_json_free(doc);
     }
 }
 
@@ -673,7 +673,7 @@ static void test_order_and_labels(void)
     struct stats_accum a;
     struct stats_sample d;
     struct stats_labels labels;
-    struct v5_json *doc;
+    struct lg_json *doc;
     char lease_text[512];
     char m1[24];
     char m2[24];
@@ -716,14 +716,14 @@ static void test_order_and_labels(void)
                 sizeof(err));
     CHECK(doc != NULL);
     if (doc != NULL) {
-        const struct v5_json *series = v5_json_obj_get(doc, "series");
+        const struct lg_json *series = lg_json_obj_get(doc, "series");
 
-        CHECK(v5_json_len(series) == 4);
-        CHECK_STR(v5_json_get_str(v5_json_at(series, 0), "id", ""), "eth1");
-        CHECK_STR(v5_json_get_str(v5_json_at(series, 1), "id", ""), "wwan0");
-        CHECK_STR(v5_json_get_str(v5_json_at(series, 2), "id", ""), "ap0");
-        CHECK_STR(v5_json_get_str(v5_json_at(series, 3), "id", ""), "eth0");
-        v5_json_free(doc);
+        CHECK(lg_json_len(series) == 4);
+        CHECK_STR(lg_json_get_str(lg_json_at(series, 0), "id", ""), "eth1");
+        CHECK_STR(lg_json_get_str(lg_json_at(series, 1), "id", ""), "wwan0");
+        CHECK_STR(lg_json_get_str(lg_json_at(series, 2), "id", ""), "ap0");
+        CHECK_STR(lg_json_get_str(lg_json_at(series, 3), "id", ""), "eth0");
+        lg_json_free(doc);
     }
 }
 
@@ -740,7 +740,7 @@ static void test_multicast(void)
     char dir[640];
     struct stats_accum a;
     struct stats_sample d;
-    struct v5_json *doc;
+    struct lg_json *doc;
     char err[160] = "";
 
     venue(dir, sizeof(dir), "multicast");
@@ -760,15 +760,15 @@ static void test_multicast(void)
                 sizeof(err));
     CHECK(doc != NULL);
     if (doc != NULL) {
-        const struct v5_json *series = v5_json_obj_get(doc, "series");
-        const struct v5_json *totals = v5_json_obj_get(doc, "totals");
+        const struct lg_json *series = lg_json_obj_get(doc, "series");
+        const struct lg_json *totals = lg_json_obj_get(doc, "totals");
 
-        CHECK(v5_json_len(series) == 2);
-        CHECK_STR(v5_json_get_str(v5_json_at(series, 0), "id", ""), "10.0.0.1");
-        CHECK_STR(v5_json_get_str(v5_json_at(series, 1), "id", ""), "10.0.0.2");
-        CHECK(v5_json_int(v5_json_obj_get(totals, "down"), -1) == 200);
-        CHECK(v5_json_int(v5_json_obj_get(totals, "up"), -1) == 110);
-        v5_json_free(doc);
+        CHECK(lg_json_len(series) == 2);
+        CHECK_STR(lg_json_get_str(lg_json_at(series, 0), "id", ""), "10.0.0.1");
+        CHECK_STR(lg_json_get_str(lg_json_at(series, 1), "id", ""), "10.0.0.2");
+        CHECK(lg_json_int(lg_json_obj_get(totals, "down"), -1) == 200);
+        CHECK(lg_json_int(lg_json_obj_get(totals, "up"), -1) == 110);
+        lg_json_free(doc);
     }
 }
 
@@ -851,7 +851,7 @@ static void test_answer_size(void)
     char dir[640];
     struct stats_accum a;
     struct stats_sample d;
-    struct v5_json *doc;
+    struct lg_json *doc;
     char err[160] = "";
     size_t len;
 
@@ -876,8 +876,8 @@ static void test_answer_size(void)
            "(cap %d)\n", len, STATS_ANSWER_MAX);
     CHECK(len < STATS_ANSWER_MAX);
     if (doc != NULL) {
-        CHECK(v5_json_len(v5_json_obj_get(doc, "series")) == 13);
-        v5_json_free(doc);
+        CHECK(lg_json_len(lg_json_obj_get(doc, "series")) == 13);
+        lg_json_free(doc);
     }
 }
 

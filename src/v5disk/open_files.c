@@ -8,7 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../common/v5util.h"
+#include "../common/lg_util.h"
 
 static int already_have(char out[][256], int n, const char *path)
 {
@@ -43,10 +43,10 @@ int v5_open_paths(const char *proc, char out[][256], int max)
         if (pe->d_name[0] < '0' || pe->d_name[0] > '9') {
             continue;
         }
-        if (v5_path_join(pdir, sizeof(pdir), proc, pe->d_name) != 0) {
+        if (lg_path_join(pdir, sizeof(pdir), proc, pe->d_name) != 0) {
             continue;
         }
-        if (v5_path_join(fddir, sizeof(fddir), pdir, "fd") != 0) {
+        if (lg_path_join(fddir, sizeof(fddir), pdir, "fd") != 0) {
             continue;
         }
         fd = opendir(fddir);
@@ -60,7 +60,7 @@ int v5_open_paths(const char *proc, char out[][256], int max)
             if (fe->d_name[0] == '.') {
                 continue;
             }
-            if (v5_path_join(link, sizeof(link), fddir, fe->d_name) != 0) {
+            if (lg_path_join(link, sizeof(link), fddir, fe->d_name) != 0) {
                 continue;
             }
             len = readlink(link, target, sizeof(target) - 1);

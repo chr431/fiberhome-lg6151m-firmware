@@ -49,7 +49,7 @@ Local workstation capture (`host-checks.txt`, `vendor-stock-scripts/`).
 | `p3`, `p4`, `p5`, `p6` | V5 mounts `nvcfg`, `nvdata`, `protect1`, `protect2` rw | Leave untouched (same stock `md1img` firmware) |
 | B0, preloader, GPT, `p45` `fh_conf`, etc. | No write path in V5; `fh_conf` unmounted | Leave untouched |
 
-Tracked block-device writes target only `p25`, `p26`, `p38`, `p39`, and `p1` (10 bytes). [v5modem-up.sh](../../src/v5modem/v5modem-up.sh) mounts `p3`–`p6` rw for `v5mdfs` using the stock modem firmware ([firmware.lock](../../firmware.lock)), so they remain consistent for stock.
+Tracked block-device writes target only `p25`, `p26`, `p38`, `p39`, and `p1` (10 bytes). [v5modem-up.sh](../../src/lg6151m-modem/lg6151m-modem-up.sh) mounts `p3`–`p6` rw for `v5mdfs` using the stock modem firmware ([firmware.lock](../../firmware.lock)), so they remain consistent for stock.
 
 ### 2. Only Two Backup Images Are Needed
 

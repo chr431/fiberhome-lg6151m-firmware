@@ -72,7 +72,7 @@ slots:
   changing that one token to `root=/dev/mmcblk0p24` makes a single signed
   `boot.img` work identically in both slots.
 - **Only one V5 runtime path touches `p39`**:
-  [v5modem-up.sh](../../src/v5modem/v5modem-up.sh) mounts `p39` read-only for
+  [v5modem-up.sh](../../src/lg6151m-modem/lg6151m-modem-up.sh) mounts `p39` read-only for
   one directory, `/vendor/etc/md` (768 files, 132 KB;
   [ADR-0049](../archive/adr/0049-modem-operator-data.md)). The V5 kernel already builds
   `CONFIG_BLK_DEV_LOOP=y`.

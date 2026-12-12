@@ -2,7 +2,7 @@
 #define _GNU_SOURCE
 #include "pluginredact.h"
 
-#include "v5codec.h"
+#include "lg_codec.h"
 
 #include <string.h>
 

@@ -38,7 +38,7 @@ lua_stage "$stage"
 "$CC" $CFLAGS $INC "$ROOT/src/v5plugin/pluginhost.c" "$ROOT/src/v5plugin/pluginv5.c" \
     "$ROOT/src/v5uplink/pluginproto.c" "$ROOT/src/v5uplink/pluginseccomp.c" \
     "$ROOT/src/v5uplink/pluginmanifest.c" "$ROOT/src/v5netd/netjson.c" \
-    "$ROOT/src/common/v5util.c" "$ROOT/src/common/v5hash.c" "$ROOT/src/common/v5codec.c" \
+    "$ROOT/src/common/lg_util.c" "$ROOT/src/common/lg_hash.c" "$ROOT/src/common/lg_codec.c" \
     $LUA_CFLAGS $LUA_LIBS -lm -o "$OUT/v5plugin-bare" &
 host_pid=$!
 # shellcheck disable=SC2086

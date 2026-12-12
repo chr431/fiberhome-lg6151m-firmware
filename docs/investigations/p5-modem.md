@@ -799,8 +799,8 @@ home could not be told from roaming. A third report ends that (evidence
 
 `v5modemd`'s keep loop reads the three reports in that order and stops at
 the first that says registered (`read_registration()` in
-[v5modemd.c](../../src/v5modemd/v5modemd.c); the parsers are
-[modemd_query.c](../../src/v5modemd/modemd_query.c)): CFUN 0 means no
+[v5modemd.c](../../src/lg6151m-modemd/lg6151m-modemd.c); the parsers are
+[modemd_query.c](../../src/lg6151m-modemd/modemd_query.c)): CFUN 0 means no
 registration and the loop does not ask; `modem.reg` carries the modem's
 own word - `home`, `roaming`, `searching`, `denied` or `none` - and a new
 fact, `modem.registered`, is `1` for home or roaming and `0` otherwise.

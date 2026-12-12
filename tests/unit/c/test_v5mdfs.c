@@ -82,10 +82,10 @@ static void test_parse(void)
     struct fs_msg_view v;
 
     memset(buf, 0, sizeof buf);
-    v5ccci_wr32(buf + 4, 24);            /* data[1]: declared length */
-    v5ccci_wr32(buf + 8, 0x20000180u);   /* channel */
-    v5ccci_wr32(buf + 16, 0x1234);       /* op id, right after the header */
-    v5ccci_wr32(buf + 20, 1);            /* packet count */
+    lg_ccci_wr32(buf + 4, 24);            /* data[1]: declared length */
+    lg_ccci_wr32(buf + 8, 0x20000180u);   /* channel */
+    lg_ccci_wr32(buf + 16, 0x1234);       /* op id, right after the header */
+    lg_ccci_wr32(buf + 20, 1);            /* packet count */
     buf[24] = 0xAA;
     buf[25] = 0xBB;
 
@@ -119,7 +119,7 @@ static void test_reply(void)
      * writes it on every request, so a zero there is a frame no capture ever
      * carried. Words 0 and 12 are the flags and the request's tag: nothing
      * noted yet, so both are zero. */
-    ok(buf[0] == 0 && v5ccci_rd32(buf + 4) == (uint32_t)len,
+    ok(buf[0] == 0 && lg_ccci_rd32(buf + 4) == (uint32_t)len,
        "word 4 is the frame's own length");
     ok(buf[12] == 0 && buf[13] == 0, "no request noted, so the tag is zero");
     ok(buf[16] == 0x01 && buf[17] == 0x20, "op id echoed little endian");
@@ -136,7 +136,7 @@ static void test_reply(void)
      * from every captured one. */
     fs_msg_note_request(0x8023000Eu, 0u);
     len = fs_msg_build_reply(buf, sizeof buf, 7, 0x2001, payload, sizeof payload);
-    ok(len != 0 && v5ccci_rd32(buf + 8) == 0x8023000Fu,
+    ok(len != 0 && lg_ccci_rd32(buf + 8) == 0x8023000Fu,
        "the reply acknowledges the request's sequence word");
     fs_msg_note_request(0, 0);
 
@@ -159,7 +159,7 @@ static void test_packet_reply(void)
     pk[0].len = 4; pk[0].data = zero;
     len = fs_reply_packets(buf, sizeof buf, 0x1005, 0x1005, pk, 1);
     ok(len == FS_MSG_HDR + 4 + 4 + 4 + 4, "close reply length");
-    ok(v5ccci_rd32(buf + 4) == (uint32_t)len,
+    ok(lg_ccci_rd32(buf + 4) == (uint32_t)len,
        "a packet reply carries its own length too");
     ok(fs_msg_parse(buf, len, &v) == 0, "close reply parses");
     ok(v.op_id == (0x1005u | 0xFFFF0000u), "close reply ids");
@@ -168,7 +168,7 @@ static void test_packet_reply(void)
 
     fs_msg_note_request(0x8024000Eu, 0u);
     len = fs_reply_packets(buf, sizeof buf, 0x1005, 0x1005, pk, 1);
-    ok(len != 0 && v5ccci_rd32(buf + 8) == 0x8024000Fu,
+    ok(len != 0 && lg_ccci_rd32(buf + 8) == 0x8024000Fu,
        "a packet reply carries the same acknowledgement");
     fs_msg_note_request(0, 0);
 
@@ -177,7 +177,7 @@ static void test_packet_reply(void)
     pk[1].len = 4; pk[1].data = size;
     len = fs_reply_packets(buf, sizeof buf, 0x1009, 0x1009, pk, 2);
     ok(len == FS_MSG_HDR + 4 + 4 + 8 + 8, "size reply length");
-    ok(v5ccci_rd32(buf + 4) == (uint32_t)len, "the length word follows the count");
+    ok(lg_ccci_rd32(buf + 4) == (uint32_t)len, "the length word follows the count");
     ok(buf[FS_MSG_HDR + 4] == 0x02, "packet count is two");
 
     ok(fs_reply_packets(buf, 20, 1, 1, pk, 2) == 0, "small buffer refused");
@@ -210,26 +210,26 @@ static void test_reply_tag(void)
     pt[0].data = zero;
 
     len = fs_reply_packets(buf, sizeof buf, 0, 0x1005, pt, 1);
-    ok(len != 0 && v5ccci_rd32(buf + 12) == 0u,
+    ok(len != 0 && lg_ccci_rd32(buf + 12) == 0u,
        "no request noted: a packet reply carries tag zero");
 
     fs_msg_note_request(0x80D2000Eu, 1u);
     len = fs_reply_packets(buf, sizeof buf, 0, 0x1012, pt, 1);
-    ok(len != 0 && v5ccci_rd32(buf + 12) == 1u,
+    ok(len != 0 && lg_ccci_rd32(buf + 12) == 1u,
        "a packet reply echoes the request's tag");
-    ok(v5ccci_rd32(buf + 8) == 0x80D2000Fu,
+    ok(lg_ccci_rd32(buf + 8) == 0x80D2000Fu,
        "beside the acknowledgement, which is unchanged");
     len = fs_msg_build_reply(buf, sizeof buf, 0, 0x1016, zero, 4);
-    ok(len != 0 && v5ccci_rd32(buf + 12) == 1u, "and so does a plain reply");
+    ok(len != 0 && lg_ccci_rd32(buf + 12) == 1u, "and so does a plain reply");
 
     fs_msg_note_request(0x80D3000Eu, 2u);
     len = fs_reply_packets(buf, sizeof buf, 0, 0x101Cu, pt, 1);
-    ok(len != 0 && v5ccci_rd32(buf + 12) == 2u,
+    ok(len != 0 && lg_ccci_rd32(buf + 12) == 2u,
        "the tag is a word, not a boolean: 0x101c asks with 2");
 
     memset(frame, 0, sizeof frame);
-    v5ccci_wr32(frame + 12, 1u);
-    v5ccci_wr32(frame + 16, 0x1012u);
+    lg_ccci_wr32(frame + 12, 1u);
+    lg_ccci_wr32(frame + 16, 0x1012u);
     ok(fs_msg_parse(frame, 24, &v) == 0 && v.reserved == 1u,
        "the parser hands the request's tag to the dispatcher");
 
@@ -269,13 +269,13 @@ static size_t req_frame(uint8_t *buf, uint32_t slot, uint32_t op,
 
     memset(buf, 0, 4096);
     (void)slot;
-    v5ccci_wr32(buf + FS_MSG_HDR, op);
-    v5ccci_wr32(buf + FS_MSG_HDR + 4, count);
+    lg_ccci_wr32(buf + FS_MSG_HDR, op);
+    lg_ccci_wr32(buf + FS_MSG_HDR + 4, count);
     off = FS_MSG_HDR + 8;
     for (i = 0; i < count; i++) {
         uint32_t padded = (len[i] + 3u) & ~3u;
 
-        v5ccci_wr32(buf + off, len[i]);
+        lg_ccci_wr32(buf + off, len[i]);
         for (j = 0; j < len[i]; j++)
             buf[off + 4 + j] = pkt[i][j];
         off += 4 + padded;
@@ -304,7 +304,7 @@ static void test_serve_dispatch(void)
         name[2 * i] = (uint8_t)modem[i];
         name[2 * i + 1] = 0;
     }
-    v5ccci_wr32(flags, 0x01010000u);
+    lg_ccci_wr32(flags, 0x01010000u);
 
     /* an unknown drive fails closed: the reply carries handle zero */
     pk[0] = name; ln[0] = (uint32_t)(2 * strlen(modem));
@@ -320,7 +320,7 @@ static void test_serve_dispatch(void)
     ok(srv.served == 1 && srv.failed == 0, "server counts a served request");
 
     /* close and size on a handle that was never opened stay consistent */
-    v5ccci_wr32(handle, 1);
+    lg_ccci_wr32(handle, 1);
     pk[0] = handle; ln[0] = 4;
     rlen = fs_serve(&srv, req, req_frame(req, 0x1005, 0x1005, pk, ln, 1), reply,
                     sizeof reply);
@@ -361,8 +361,8 @@ static void test_serve_dispatch(void)
         uint8_t loose[64];
 
         memset(loose, 0, sizeof loose);
-        v5ccci_wr32(loose + 16, 0x1004u);
-        v5ccci_wr32(loose + 20, 0x12345678u); /* text where a count belongs */
+        lg_ccci_wr32(loose + 16, 0x1004u);
+        lg_ccci_wr32(loose + 20, 0x12345678u); /* text where a count belongs */
         memset(loose + 24, 'x', 16);
         rlen = fs_serve(&srv, loose, 40, reply, sizeof reply);
         ok(rlen != 0,
@@ -441,7 +441,7 @@ static void test_open_echo(void)
         name[2 * i] = (uint8_t)modem[i];
         name[2 * i + 1] = 0;
     }
-    v5ccci_wr32(flags, 0);
+    lg_ccci_wr32(flags, 0);
     for (i = 0; i < 8; i++)
         token[i] = (uint8_t)(0xA0u + i);
     pk[0] = name; ln[0] = (uint32_t)(2 * strlen(modem));
@@ -696,9 +696,9 @@ static void test_frame_read(void)
     ssize_t n;
 
     memset(frame, 0, sizeof frame);
-    v5ccci_wr32(frame + 4, (uint32_t)sizeof frame); /* data[1]: frame length */
-    v5ccci_wr32(frame + 8, 0x8026000eu);
-    v5ccci_wr32(frame + 16, 0x1004u);
+    lg_ccci_wr32(frame + 4, (uint32_t)sizeof frame); /* data[1]: frame length */
+    lg_ccci_wr32(frame + 8, 0x8026000eu);
+    lg_ccci_wr32(frame + 16, 0x1004u);
     frame[sizeof frame - 1] = 0x5A;
 
     frag_calls = 0;
@@ -709,7 +709,7 @@ static void test_frame_read(void)
     n = ccci_frame_read(p[0], out, sizeof out);
     ok(n == (ssize_t)sizeof frame, "whole frame returned");
     ok(frag_calls == 0, "a whole frame raises no split notice");
-    ok(v5ccci_rd32(out + 16) == 0x1004u && out[sizeof out - 1] == 0x5A,
+    ok(lg_ccci_rd32(out + 16) == 0x1004u && out[sizeof out - 1] == 0x5A,
        "frame bytes intact");
     close(p[0]);
 
@@ -790,7 +790,7 @@ static void test_write_continuation(void)
     snprintf(s.path[0], sizeof s.path[0], "%s", "/tmp/v5mdfs-cont.bin");
 
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 16, 0x1004u);
+    lg_ccci_wr32(req + 16, 0x1004u);
     memset(req + 20, 0x41, 44);      /* 44 bytes of payload: no count word */
     ok(fs_serve_emit(&s, req, 64u, reply, sizeof reply, NULL, NULL) != 0,
        "a continuation that ends short of the wire is answered");
@@ -826,12 +826,12 @@ static void test_write_first_part_clipped(void)
     snprintf(s.path[0], sizeof s.path[0], "%s", "/tmp/v5mdfs-clip.bin");
 
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 8, 0x8000200eu);  /* this part's sequence word */
-    v5ccci_wr32(req + 16, 0x1004u);
-    v5ccci_wr32(req + 20, 3u);      /* one frame of a longer write */
-    v5ccci_wr32(req + 24, 4u);
-    v5ccci_wr32(req + 28, 7u);      /* the handle this part continues */
-    v5ccci_wr32(req + 32, 3660u);   /* the record's declared length */
+    lg_ccci_wr32(req + 8, 0x8000200eu);  /* this part's sequence word */
+    lg_ccci_wr32(req + 16, 0x1004u);
+    lg_ccci_wr32(req + 20, 3u);      /* one frame of a longer write */
+    lg_ccci_wr32(req + 24, 4u);
+    lg_ccci_wr32(req + 28, 7u);      /* the handle this part continues */
+    lg_ccci_wr32(req + 32, 3660u);   /* the record's declared length */
     memset(req + 36, 'B', sizeof req - 36u); /* every byte the frame can carry */
     memset(reply, 0, sizeof reply);
     /* Not answered: the part fills the wire frame, and the vendor leaves every
@@ -849,8 +849,8 @@ static void test_write_first_part_clipped(void)
     /* the rest of the same write: [op][raw bytes], no handle, no count word,
      * and a sequence word of its own */
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 8, 0x80002010u);
-    v5ccci_wr32(req + 16, 0x1004u);
+    lg_ccci_wr32(req + 8, 0x80002010u);
+    lg_ccci_wr32(req + 16, 0x1004u);
     memset(req + 20, 'C', 44);
     ok(fs_serve_emit(&s, req, 64u, reply, sizeof reply, NULL, NULL) != 0,
        "and its continuation, which completes the record, is answered");
@@ -858,10 +858,10 @@ static void test_write_first_part_clipped(void)
      * acknowledges is the continuation's, not the first part's. That is why the
      * number it carries is the record's total - by the time it is sent the
      * record really is complete (measured 2026-11-15, E57). */
-    ok(v5ccci_rd32(reply + 8) == 0x80002011u,
+    ok(lg_ccci_rd32(reply + 8) == 0x80002011u,
        "the answer acknowledges the last part's sequence word");
-    ok(v5ccci_rd32(reply + 16) == 0xFFFF1004u &&
-       v5ccci_rd32(reply + 36) == 3660u,
+    ok(lg_ccci_rd32(reply + 16) == 0xFFFF1004u &&
+       lg_ccci_rd32(reply + 36) == 3660u,
        "and it counts the record's declared length");
     n = lseek(fd, 0, SEEK_END);
     ok(n == (ssize_t)(FS_WIRE_CHUNK - 16u + 44u),
@@ -905,12 +905,12 @@ static void test_part_filling_the_wire_is_held(void)
 
     /* 0x1004: a full frame of a record that declares 3,660 bytes */
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 8, 0x8000300eu);
-    v5ccci_wr32(req + 16, 0x1004u);
-    v5ccci_wr32(req + 20, 3u);
-    v5ccci_wr32(req + 24, 4u);
-    v5ccci_wr32(req + 28, 7u);
-    v5ccci_wr32(req + 32, 3660u);
+    lg_ccci_wr32(req + 8, 0x8000300eu);
+    lg_ccci_wr32(req + 16, 0x1004u);
+    lg_ccci_wr32(req + 20, 3u);
+    lg_ccci_wr32(req + 24, 4u);
+    lg_ccci_wr32(req + 28, 7u);
+    lg_ccci_wr32(req + 32, 3660u);
     memset(req + 36, 'D', sizeof req - 36u);
     memset(reply, 0, sizeof reply);
     ok(fs_serve_emit(&s, req, sizeof req, reply, sizeof reply, NULL, NULL) == 0,
@@ -918,14 +918,14 @@ static void test_part_filling_the_wire_is_held(void)
 
     /* the short part that ends the record: its ack belongs here */
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 8, 0x80003010u);
-    v5ccci_wr32(req + 16, 0x1004u);
+    lg_ccci_wr32(req + 8, 0x80003010u);
+    lg_ccci_wr32(req + 16, 0x1004u);
     memset(req + 20, 'E', 44);
     ok(fs_serve_emit(&s, req, 64u, reply, sizeof reply, NULL, NULL) != 0,
        "the short part that ends the 0x1004 record is answered");
-    ok(v5ccci_rd32(reply + 8) == 0x80003011u,
+    ok(lg_ccci_rd32(reply + 8) == 0x80003011u,
        "with its own sequence word, not the full frame's");
-    ok(v5ccci_rd32(reply + 36) == 3660u,
+    ok(lg_ccci_rd32(reply + 36) == 3660u,
        "and the length of the whole record");
     n = lseek(fd, 0, SEEK_END);
     ok(n == (ssize_t)(FS_WIRE_CHUNK - 16u + 44u),
@@ -947,18 +947,18 @@ static void test_part_filling_the_wire_is_held(void)
 
     /* [count 3][name len 0][params len 44][params][data length][the data] */
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 8, 0x8000400eu);
-    v5ccci_wr32(req + 16, 0x1024u);
-    v5ccci_wr32(req + 20, 3u);
-    v5ccci_wr32(req + 24, 0u);                /* no name: write to the handle */
-    v5ccci_wr32(req + 28, 44u);               /* the write block's length */
-    v5ccci_wr32(req + 32, 0x20u);             /* write data, no seek */
-    v5ccci_wr32(req + 32 + 28, 3660u);        /* the record's declared length */
-    v5ccci_wr32(req + 32 + 32, 0xFFFFFFFFu);  /* the handle it names */
+    lg_ccci_wr32(req + 8, 0x8000400eu);
+    lg_ccci_wr32(req + 16, 0x1024u);
+    lg_ccci_wr32(req + 20, 3u);
+    lg_ccci_wr32(req + 24, 0u);                /* no name: write to the handle */
+    lg_ccci_wr32(req + 28, 44u);               /* the write block's length */
+    lg_ccci_wr32(req + 32, 0x20u);             /* write data, no seek */
+    lg_ccci_wr32(req + 32 + 28, 3660u);        /* the record's declared length */
+    lg_ccci_wr32(req + 32 + 32, 0xFFFFFFFFu);  /* the handle it names */
     /* the data packet declares the record's length, which is more than the
      * frame carries - that clip is what makes it a part of a record and sends
      * it down the loose path instead of the single-frame one */
-    v5ccci_wr32(req + 32 + 44, 3660u);
+    lg_ccci_wr32(req + 32 + 44, 3660u);
     memset(req + 32 + 48, 'G', FS_WIRE_CHUNK - 60u);
     memset(reply, 0, sizeof reply);
     ok(fs_serve_emit(&s, req, sizeof req, reply, sizeof reply, NULL, NULL) == 0,
@@ -966,18 +966,18 @@ static void test_part_filling_the_wire_is_held(void)
 
     /* [op][a zero word][the bytes that end the record] */
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 8, 0x80004010u);
-    v5ccci_wr32(req + 16, 0x1024u);
+    lg_ccci_wr32(req + 8, 0x80004010u);
+    lg_ccci_wr32(req + 16, 0x1024u);
     memset(req + 20, 0, 8);
     memset(req + 28, 'H', 32);
     ok(fs_serve_emit(&s, req, 60u, reply, sizeof reply, NULL, NULL) != 0,
        "the short part that ends the 0x1024 record is answered");
-    ok(v5ccci_rd32(reply + 8) == 0x80004011u,
+    ok(lg_ccci_rd32(reply + 8) == 0x80004011u,
        "with its own sequence word");
     /* the ack echoes the record's declared length, not the bytes that arrived:
      * the vendor answers 16,384 to a 16,384-byte record that arrives as 16,356
      * (an_fsack7.py, six such records in one boot) */
-    ok(v5ccci_rd32(reply + 48) == 3660u,
+    ok(lg_ccci_rd32(reply + 48) == 3660u,
        "and it echoes the record's declared length");
     /* the closing part contributes its two framing words and its 32 bytes: a
      * record's declared length counts them, eight per continuation (16,384 =
@@ -991,8 +991,8 @@ static void test_part_filling_the_wire_is_held(void)
      * record leaves behind (the census holds no such frame, so this is the rule
      * applied rather than a measured case) */
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 8, 0x80004012u);
-    v5ccci_wr32(req + 16, 0x1024u);
+    lg_ccci_wr32(req + 8, 0x80004012u);
+    lg_ccci_wr32(req + 16, 0x1024u);
     memset(req + 20, 0, 8);
     memset(req + 28, 'I', 32);
     memset(reply, 0, sizeof reply);
@@ -1037,14 +1037,14 @@ static void test_continuation_without_zero_word(void)
 
     memset(req, 0xFF, sizeof req);
     memset(req, 0, 16);
-    v5ccci_wr32(req + 16, 0x1024u);
+    lg_ccci_wr32(req + 16, 0x1024u);
     memset(reply, 0, sizeof reply);
     ok(fs_serve_emit(&s, req, 64u, reply, sizeof reply, NULL, NULL) != 0,
        "a short continuation is answered even with its zero word lost");
     ok(lseek(fd, 0, SEEK_END) == (ssize_t)(sizeof req - 20u),
        "its payload is written where the record ends, not at 4 GiB");
     for (i = 0; i + 4u <= sizeof reply; i += 4u) {
-        if (v5ccci_rd32(reply + i) == 0xFFFFFFFFu)
+        if (lg_ccci_rd32(reply + i) == 0xFFFFFFFFu)
             magic = 1;
     }
     ok(!magic, "the reply carries no 4 GiB record length");
@@ -1077,8 +1077,8 @@ static void test_cmpt_continuation_writes_its_framing_words(void)
     s.last_handle = 7u;
 
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 4, (uint32_t)sizeof req);
-    v5ccci_wr32(req + 16, 0x1024u); /* op, then count 0 and the zero word */
+    lg_ccci_wr32(req + 4, (uint32_t)sizeof req);
+    lg_ccci_wr32(req + 16, 0x1024u); /* op, then count 0 and the zero word */
     memset(req + 28, 0xA5, 36);
     memset(reply, 0, sizeof reply);
     (void)fs_serve_emit(&s, req, sizeof req, reply, sizeof reply, NULL, NULL);
@@ -1118,9 +1118,9 @@ static void test_cont_head_word_is_payload(void)
     s.last_handle = 7u;
 
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 4, (uint32_t)sizeof req);
-    v5ccci_wr32(req + 16, 0x1024u);
-    v5ccci_wr32(req + 20, 0xffffffffu);
+    lg_ccci_wr32(req + 4, (uint32_t)sizeof req);
+    lg_ccci_wr32(req + 16, 0x1024u);
+    lg_ccci_wr32(req + 20, 0xffffffffu);
     memset(req + 24, 0x5A, 36);
     memset(reply, 0, sizeof reply);
     (void)fs_serve_emit(&s, req, sizeof req, reply, sizeof reply, NULL, NULL);
@@ -1177,13 +1177,13 @@ static void test_bulk_stream(void)
     snprintf(s.path[0], sizeof s.path[0], "%s", "/tmp/v5mdfs-bulk.bin");
 
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 16, 0x1003u);   /* op */
-    v5ccci_wr32(req + 20, 2u);        /* two packets */
-    v5ccci_wr32(req + 12, 7u);        /* the request's tag */
-    v5ccci_wr32(req + 24, 4u);
-    v5ccci_wr32(req + 28, 7u);        /* handle */
-    v5ccci_wr32(req + 32, 4u);
-    v5ccci_wr32(req + 36, 16384u);    /* bytes wanted */
+    lg_ccci_wr32(req + 16, 0x1003u);   /* op */
+    lg_ccci_wr32(req + 20, 2u);        /* two packets */
+    lg_ccci_wr32(req + 12, 7u);        /* the request's tag */
+    lg_ccci_wr32(req + 24, 4u);
+    lg_ccci_wr32(req + 28, 7u);        /* handle */
+    lg_ccci_wr32(req + 32, 4u);
+    lg_ccci_wr32(req + 36, 16384u);    /* bytes wanted */
 
     ok(fs_serve_emit(&s, req, 40u, reply, sizeof reply, capture_frame, &cap) == 0,
        "a streamed answer returns no single frame");
@@ -1191,16 +1191,16 @@ static void test_bulk_stream(void)
     ok(cap.size[0] == 3476u && cap.size[1] == 3476u && cap.size[2] == 3476u &&
        cap.size[3] == 3476u, "full frames are 3,476 bytes");
     ok(cap.size[4] == 2604u, "the last frame is the 2,604 bytes the vendor sends");
-    ok(v5ccci_rd32(cap.first) == 0x80000000u,
+    ok(lg_ccci_rd32(cap.first) == 0x80000000u,
        "data0 is only the more-follows marker, as the vendor sends it");
-    ok(v5ccci_rd32(cap.first + 4) == 3476u, "data1 is the frame length");
-    ok(v5ccci_rd32(cap.first + 16) == 0xFFFF1003u, "the op word repeats at +16");
+    ok(lg_ccci_rd32(cap.first + 4) == 3476u, "data1 is the frame length");
+    ok(lg_ccci_rd32(cap.first + 16) == 0xFFFF1003u, "the op word repeats at +16");
     /* The list's leading word is the packet count, and the modem walks it: a
      * head that says zero packets delivers no data whatever follows. Measured
      * on one vendor boot (2026-11-15): every 0x1003 head declares three. */
-    ok(v5ccci_rd32(cap.first + 20) == 3u,
+    ok(lg_ccci_rd32(cap.first + 20) == 3u,
        "the head declares the three packets it carries, as the vendor's does");
-    ok(v5ccci_rd32(cap.first + 12) == 7u,
+    ok(lg_ccci_rd32(cap.first + 12) == 7u,
        "a streamed frame carries the request's tag on every frame");
     close(fd);
     s.fd[0] = -1;
@@ -1244,10 +1244,10 @@ static void test_composite_steps(void)
 
     /* a read without its read flag is refused before any file is opened */
     memset(par, 0, sizeof par);
-    v5ccci_wr32(par, 0x18);          /* seek + read data + close, no read flag */
-    v5ccci_wr32(par + 12, 0x700);
-    v5ccci_wr32(par + 16, 0x24336608u);  /* the modem's cached timestamp */
-    v5ccci_wr32(par + 32, 64);
+    lg_ccci_wr32(par, 0x18);          /* seek + read data + close, no read flag */
+    lg_ccci_wr32(par + 12, 0x700);
+    lg_ccci_wr32(par + 16, 0x24336608u);  /* the modem's cached timestamp */
+    lg_ccci_wr32(par + 32, 64);
     pk[0] = name; ln[0] = (uint32_t)(2 * strlen(modem));
     pk[1] = par;  ln[1] = 40;   /* a read block, not a write block */
     rlen = fs_serve(&srv, req, req_frame(req, 0x1022, 0x1022, pk, ln, 2), reply,
@@ -1262,14 +1262,14 @@ static void test_composite_steps(void)
     /* The second packet is the request's own timestamp, echoed: measured over
      * all six 0x1022 exchanges of the capture, and 0x24336608 is the value the
      * vendor answered for exactly this failing read of NVRA56C1012.log. */
-    ok(v5ccci_rd32(reply + FS_MSG_HDR + 24) == 0x24336608u,
+    ok(lg_ccci_rd32(reply + FS_MSG_HDR + 24) == 0x24336608u,
        "the refusal echoes the request's timestamp");
 
     /* a write that names a file but clears the open bit is refused too */
     memset(par, 0, sizeof par);
-    v5ccci_wr32(par, 0x20);              /* write data only: no open, no handle */
-    v5ccci_wr32(par + 28, 4);            /* length */
-    v5ccci_wr32(par + 32, 0xFFFFFFFFu);  /* file_handle -1 */
+    lg_ccci_wr32(par, 0x20);              /* write data only: no open, no handle */
+    lg_ccci_wr32(par + 28, 4);            /* length */
+    lg_ccci_wr32(par + 32, 0xFFFFFFFFu);  /* file_handle -1 */
     pk[0] = name; ln[0] = (uint32_t)(2 * strlen(modem));
     pk[1] = par;  ln[1] = sizeof par;
     pk[2] = name; ln[2] = 4;
@@ -1290,9 +1290,9 @@ static void test_composite_steps(void)
      * steps, without that one bit. What the bit means is not established;
      * that the vendor clears it is. */
     memset(par, 0, sizeof par);
-    v5ccci_wr32(par, 0xb5);
-    v5ccci_wr32(par + 28, 44);
-    v5ccci_wr32(par + 32, 0xFFFFFFFFu);
+    lg_ccci_wr32(par, 0xb5);
+    lg_ccci_wr32(par + 28, 44);
+    lg_ccci_wr32(par + 32, 0xFFFFFFFFu);
     pk[0] = name; ln[0] = (uint32_t)(2 * strlen(modem));
     pk[1] = par;  ln[1] = sizeof par;
     pk[2] = name; ln[2] = 4;
@@ -1375,9 +1375,9 @@ static void test_cmpt_stream(void)
         name[2 * i + 1] = 0;
     }
     memset(par, 0, sizeof par);
-    v5ccci_wr32(par, 0x1d);        /* read flag + size + seek + read + close */
-    v5ccci_wr32(par + 12, 0x700);  /* the open flags the modem sends */
-    v5ccci_wr32(par + 32, 43808u); /* the length it reads with */
+    lg_ccci_wr32(par, 0x1d);        /* read flag + size + seek + read + close */
+    lg_ccci_wr32(par + 12, 0x700);  /* the open flags the modem sends */
+    lg_ccci_wr32(par + 32, 43808u); /* the length it reads with */
     pk[0] = name;
     ln[0] = (uint32_t)(2 * strlen(modem));
     pk[1] = par;
@@ -1389,12 +1389,12 @@ static void test_cmpt_stream(void)
     ok(cap.size[0] == 3476u, "every full frame is 3,476 bytes");
     ok(cap.size[11] == 3476u, "twelve full frames");
     ok(cap.size[12] == 2392u, "and the last one carries the tail");
-    ok(v5ccci_rd32(cap.first) == 0x80000000u,
+    ok(lg_ccci_rd32(cap.first) == 0x80000000u,
        "data0 is only the more-follows marker");
-    ok(v5ccci_rd32(cap.first + 20) == 4u,
+    ok(lg_ccci_rd32(cap.first + 20) == 4u,
        "a composite head declares its four packets");
-    ok(v5ccci_rd32(cap.first + 4) == 3476u, "data1 is the frame length");
-    ok(v5ccci_rd32(cap.first + 16) == 0xFFFF1022u, "the op word is 0x1022");
+    ok(lg_ccci_rd32(cap.first + 4) == 3476u, "data1 is the frame length");
+    ok(lg_ccci_rd32(cap.first + 16) == 0xFFFF1022u, "the op word is 0x1022");
     unlink(path);
     fs_path_set_prefix(NULL);
     v5_test_rmdirs(dir);
@@ -1441,9 +1441,9 @@ static void test_cmpt_missing(void)
         name[2 * i + 1] = 0;
     }
     memset(par, 0, sizeof par);
-    v5ccci_wr32(par, 0x1d);
-    v5ccci_wr32(par + 12, 0x700);
-    v5ccci_wr32(par + 32, 2u);   /* the two bytes the modem asked for */
+    lg_ccci_wr32(par, 0x1d);
+    lg_ccci_wr32(par + 12, 0x700);
+    lg_ccci_wr32(par + 32, 2u);   /* the two bytes the modem asked for */
     pk[0] = name;
     ln[0] = (uint32_t)(2 * strlen(modem));
     pk[1] = par;
@@ -1451,19 +1451,19 @@ static void test_cmpt_missing(void)
     rlen = fs_serve_emit(&srv, req, req_frame(req, 0x1022, 0x1022, pk, ln, 2),
                          reply, sizeof reply, NULL, NULL);
     ok(rlen > 0, "a read of a missing file is answered");
-    ok(v5ccci_rd32(reply + 16) == 0xFFFF1022u, "answered 0x1022");
-    ok(v5ccci_rd32(reply + 20) == 4u, "with four packets");
-    ok(v5ccci_rd32(reply + 24) == 8u && v5ccci_rd32(reply + 28) == 0u,
+    ok(lg_ccci_rd32(reply + 16) == 0xFFFF1022u, "answered 0x1022");
+    ok(lg_ccci_rd32(reply + 20) == 4u, "with four packets");
+    ok(lg_ccci_rd32(reply + 24) == 8u && lg_ccci_rd32(reply + 28) == 0u,
        "the head's first word is zero: the read failed before any step ran, so "
        "the map of steps that ran is empty (the vendor's own bytes: "
        "8: 00 00 00 00 f7 ff ff ff)");
-    ok(v5ccci_rd32(reply + 32) == 0xfffffff7u,
+    ok(lg_ccci_rd32(reply + 32) == 0xfffffff7u,
        "and the second word is the errno, not a generic code");
-    ok(v5ccci_rd32(reply + 36) == 4u && v5ccci_rd32(reply + 40) == 0u,
+    ok(lg_ccci_rd32(reply + 36) == 4u && lg_ccci_rd32(reply + 40) == 0u,
        "packet1 is the stat slot, zero because nothing was stat'ed");
-    ok(v5ccci_rd32(reply + 44) == 4u && v5ccci_rd32(reply + 48) == 0u,
+    ok(lg_ccci_rd32(reply + 44) == 4u && lg_ccci_rd32(reply + 48) == 0u,
        "packet2 is the byte count and a failure reads nothing");
-    ok(v5ccci_rd32(reply + 52) == 0u, "and no payload follows");
+    ok(lg_ccci_rd32(reply + 52) == 0u, "and no payload follows");
     fs_path_set_prefix(NULL);
     v5_test_rmdirs(dir);
 }
@@ -1478,7 +1478,7 @@ static void test_params(void)
     size_t i;
 
     for (i = 0; i < 10; i++)
-        v5ccci_wr32(block + i * 4, words[i]);
+        lg_ccci_wr32(block + i * 4, words[i]);
     ok(fs_params_parse(block, 40, &p) == 0, "read block parses");
     ok(p.map == 0x19u, "map word");
     ok(p.flag == 0x700u, "flag is the fourth word");
@@ -1492,11 +1492,11 @@ static void test_params(void)
      * record length sits one word earlier and the handle takes the place the
      * read block keeps its length in (the vendor daemon prints the same frame
      * as "Length:16384 file_handle:2" and answers 16,384 in its reply). */
-    v5ccci_wr32(block + 16, 160u);   /* the offset the vendor's decode prints */
-    v5ccci_wr32(block + 20, 0u);     /* whence */
-    v5ccci_wr32(block + 28, 16384u);
-    v5ccci_wr32(block + 32, 7u);
-    v5ccci_wr32(block + 40, 0x243365e8u);  /* the write block's timestamp */
+    lg_ccci_wr32(block + 16, 160u);   /* the offset the vendor's decode prints */
+    lg_ccci_wr32(block + 20, 0u);     /* whence */
+    lg_ccci_wr32(block + 28, 16384u);
+    lg_ccci_wr32(block + 32, 7u);
+    lg_ccci_wr32(block + 40, 0x243365e8u);  /* the write block's timestamp */
     ok(fs_params_parse(block, 44, &p) == 0, "a 44-byte block parses");
     ok(p.offset == 160u, "the write block's offset is its fifth word");
     ok(p.whence == 0u, "the write block's whence is its sixth word");
@@ -2006,7 +2006,7 @@ static void test_move_flags(void)
     ln[2] = 4;
 
     /* 0x10001: copy, keep the source, the destination may exist */
-    v5ccci_wr32(flag, 0x10001u);
+    lg_ccci_wr32(flag, 0x10001u);
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x100c, pk, ln, 3), reply,
                     sizeof reply);
     ok(rlen != 0 && fs_msg_parse(reply, rlen, &v) == 0 &&
@@ -2021,7 +2021,7 @@ static void test_move_flags(void)
 
     /* 0x2: delete the source, copy nothing */
     ok(br_put(to, "world", 5) == 0, "reset the destination");
-    v5ccci_wr32(flag, 2u);
+    lg_ccci_wr32(flag, 2u);
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x100c, pk, ln, 3), reply,
                     sizeof reply);
     ok(rlen != 0 && fs_msg_parse(reply, rlen, &v) == 0 &&
@@ -2035,7 +2035,7 @@ static void test_move_flags(void)
 
     /* 0x3: copy and then delete the source */
     ok(br_put(from, "again", 5) == 0, "wrote the source again");
-    v5ccci_wr32(flag, 3u);
+    lg_ccci_wr32(flag, 3u);
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x100c, pk, ln, 3), reply,
                     sizeof reply);
     ok(rlen != 0 && fs_msg_parse(reply, rlen, &v) == 0 &&
@@ -2048,7 +2048,7 @@ static void test_move_flags(void)
 
     /* a flag with a bit the vendor does not have is -2, and touches nothing */
     ok(br_put(from, "keep", 4) == 0, "wrote the source for the bad flag");
-    v5ccci_wr32(flag, 0x4u);
+    lg_ccci_wr32(flag, 0x4u);
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x100c, pk, ln, 3), reply,
                     sizeof reply);
     ok(rlen != 0 && fs_msg_parse(reply, rlen, &v) == 0 &&
@@ -2058,7 +2058,7 @@ static void test_move_flags(void)
     ok(got == 4u, "and the source survives it");
 
     /* a flag of zero is the same refusal */
-    v5ccci_wr32(flag, 0u);
+    lg_ccci_wr32(flag, 0u);
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x100c, pk, ln, 3), reply,
                     sizeof reply);
     ok(rlen != 0 && fs_msg_parse(reply, rlen, &v) == 0 &&
@@ -2090,7 +2090,7 @@ static uint32_t hn_open(struct fs_server *srv, const char *path, uint8_t *req,
         name[2 * i] = (uint8_t)path[i];
         name[2 * i + 1] = 0;
     }
-    v5ccci_wr32(flags, 0x00010000u);       /* read */
+    lg_ccci_wr32(flags, 0x00010000u);       /* read */
     pk[0] = name;
     ln[0] = (uint32_t)(2 * strlen(path));
     pk[1] = flags;
@@ -2099,7 +2099,7 @@ static uint32_t hn_open(struct fs_server *srv, const char *path, uint8_t *req,
                     8192);
     if (rlen == 0)
         return 0;
-    return v5ccci_rd32(reply + FS_MSG_HDR + 12);
+    return lg_ccci_rd32(reply + FS_MSG_HDR + 12);
 }
 
 static int hn_close(struct fs_server *srv, uint32_t handle, uint8_t *req,
@@ -2111,7 +2111,7 @@ static int hn_close(struct fs_server *srv, uint32_t handle, uint8_t *req,
     size_t rlen;
     struct fs_msg_view v;
 
-    v5ccci_wr32(word, handle);
+    lg_ccci_wr32(word, handle);
     pk[0] = word;
     ln[0] = 4;
     rlen = fs_serve(srv, req, req_frame(req, 0, 0x1005, pk, ln, 1), reply,
@@ -2234,10 +2234,10 @@ static void test_table_full_keeps_writing(void)
         memset(par, 0, sizeof par);
         /* open + seek + write data, and no close: the shape of a record the
          * modem writes by path and leaves on its handle */
-        v5ccci_wr32(par, 0x25);
-        v5ccci_wr32(par + 12, 0x700);
-        v5ccci_wr32(par + 28, (uint32_t)sizeof data);
-        v5ccci_wr32(par + 32, 0xFFFFFFFFu);
+        lg_ccci_wr32(par, 0x25);
+        lg_ccci_wr32(par + 12, 0x700);
+        lg_ccci_wr32(par + 28, (uint32_t)sizeof data);
+        lg_ccci_wr32(par + 32, 0xFFFFFFFFu);
         pk[0] = name;
         ln[0] = (uint32_t)(2 * strlen(modem));
         pk[1] = par;
@@ -2249,7 +2249,7 @@ static void test_table_full_keeps_writing(void)
                         sizeof reply);
     }
     ok(rlen != 0, "a write past the last free slot is still answered");
-    ok(v5ccci_rd32(reply + FS_MSG_HDR + 16) == 0,
+    ok(lg_ccci_rd32(reply + FS_MSG_HDR + 16) == 0,
        "and it is not refused: the table makes room instead");
 
     snprintf(shown, sizeof shown,
@@ -2300,7 +2300,7 @@ static int32_t ask(struct fs_server *srv, uint32_t op, const uint8_t *const *pk,
 
     if (rlen == 0)
         return 1;                         /* silence is no code the vendor sends */
-    return (int32_t)v5ccci_rd32(reply + FS_MSG_HDR + 12);
+    return (int32_t)lg_ccci_rd32(reply + FS_MSG_HDR + 12);
 }
 
 /* 0x1010, 0x1012 and 0x1025 on paths that are not there. Until 2026-11-30 the
@@ -2331,44 +2331,44 @@ static void test_path_queries(void)
 
     /* no name at all: no row of the root table holds "" */
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 16, 0x1010u);
-    v5ccci_wr32(req + 20, 1u);
-    v5ccci_wr32(req + 24, 4u);
+    lg_ccci_wr32(req + 16, 0x1010u);
+    lg_ccci_wr32(req + 20, 1u);
+    lg_ccci_wr32(req + 24, 4u);
     len = fs_serve_emit(&s, req, 32u, reply, sizeof reply, NULL, NULL);
     ok(len == 32u, "0x1010 answers the vendor's 32 bytes");
-    ok(v5ccci_rd32(reply + 16) == 0xFFFF1010u, "0x1010 op word");
-    ok(v5ccci_rd32(reply + 20) == 1u, "0x1010 one packet");
-    ok(v5ccci_rd32(reply + 24) == 4u && v5ccci_rd32(reply + 28) == 0xFFFFFFEDu,
+    ok(lg_ccci_rd32(reply + 16) == 0xFFFF1010u, "0x1010 op word");
+    ok(lg_ccci_rd32(reply + 20) == 1u, "0x1010 one packet");
+    ok(lg_ccci_rd32(reply + 24) == 4u && lg_ccci_rd32(reply + 28) == 0xFFFFFFEDu,
        "0x1010 with no name answers -19: no root holds it");
 
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 16, 0x1012u);
-    v5ccci_wr32(req + 20, 1u);
-    v5ccci_wr32(req + 24, 4u);
+    lg_ccci_wr32(req + 16, 0x1012u);
+    lg_ccci_wr32(req + 20, 1u);
+    lg_ccci_wr32(req + 24, 4u);
     len = fs_serve_emit(&s, req, 32u, reply, sizeof reply, NULL, NULL);
     ok(len == 92u, "0x1012 answers the vendor's 92 bytes");
-    ok(v5ccci_rd32(reply + 16) == 0xFFFF1012u, "0x1012 op word");
-    ok(v5ccci_rd32(reply + 20) == 3u, "0x1012 three packets");
-    ok(v5ccci_rd32(reply + 24) == 4u && v5ccci_rd32(reply + 28) == 0xFFFFFFEDu,
+    ok(lg_ccci_rd32(reply + 16) == 0xFFFF1012u, "0x1012 op word");
+    ok(lg_ccci_rd32(reply + 20) == 3u, "0x1012 three packets");
+    ok(lg_ccci_rd32(reply + 24) == 4u && lg_ccci_rd32(reply + 28) == 0xFFFFFFEDu,
        "0x1012 with no name answers -19");
-    ok(v5ccci_rd32(reply + 32) == 52u, "0x1012 then a 52-byte entry");
+    ok(lg_ccci_rd32(reply + 32) == 52u, "0x1012 then a 52-byte entry");
     zero = 1;
     for (i = 36u; i < 88u; i++)
         if (reply[i] != 0)
             zero = 0;
     ok(zero, "the 52-byte entry is zero on a refusal");
-    ok(v5ccci_rd32(reply + 88) == 0u, "and the empty packet closes the list");
+    ok(lg_ccci_rd32(reply + 88) == 0u, "and the empty packet closes the list");
 
     memset(req, 0, sizeof req);
-    v5ccci_wr32(req + 16, 0x1025u);
-    v5ccci_wr32(req + 20, 1u);
-    v5ccci_wr32(req + 24, 4u);
+    lg_ccci_wr32(req + 16, 0x1025u);
+    lg_ccci_wr32(req + 20, 1u);
+    lg_ccci_wr32(req + 24, 4u);
     len = fs_serve_emit(&s, req, 32u, reply, sizeof reply, NULL, NULL);
     ok(len == 60u, "0x1025 answers the vendor's 60 bytes");
-    ok(v5ccci_rd32(reply + 20) == 2u, "0x1025 two packets");
-    ok(v5ccci_rd32(reply + 24) == 4u && v5ccci_rd32(reply + 28) == 0xFFFFFFEDu,
+    ok(lg_ccci_rd32(reply + 20) == 2u, "0x1025 two packets");
+    ok(lg_ccci_rd32(reply + 24) == 4u && lg_ccci_rd32(reply + 28) == 0xFFFFFFEDu,
        "0x1025 with no name answers -19");
-    ok(v5ccci_rd32(reply + 32) == 24u, "0x1025 then 24 bytes");
+    ok(lg_ccci_rd32(reply + 32) == 24u, "0x1025 then 24 bytes");
     zero = 1;
     for (i = 36u; i < 60u; i++)
         if (reply[i] != 0)
@@ -2385,7 +2385,7 @@ static void test_path_queries(void)
     ln[1] = 4;
     pk[2] = mask;
     ln[2] = 4;
-    v5ccci_wr32(max, 0x80u);
+    lg_ccci_wr32(max, 0x80u);
     pk[3] = max;
     ln[3] = 4;
     ln[0] = u16_of("T:\\nope\\*.*", name, sizeof name);
@@ -2418,7 +2418,7 @@ static size_t find_first(struct fs_server *srv, const char *pattern, uint8_t nee
 
     need[0] = need_v;
     mask[0] = mask_v;
-    v5ccci_wr32(max, room);
+    lg_ccci_wr32(max, room);
     pk[0] = name;
     ln[0] = u16_of(pattern, name, sizeof name);
     pk[1] = need;
@@ -2438,8 +2438,8 @@ static size_t find_next(struct fs_server *srv, uint32_t handle, uint32_t room,
     const uint8_t *pk[2];
     uint32_t ln[2];
 
-    v5ccci_wr32(word, handle);
-    v5ccci_wr32(max, room);
+    lg_ccci_wr32(word, handle);
+    lg_ccci_wr32(max, room);
     pk[0] = word;
     ln[0] = 4;
     pk[1] = max;
@@ -2454,7 +2454,7 @@ static size_t find_close(struct fs_server *srv, uint32_t handle, uint8_t *req,
     const uint8_t *pk[1];
     uint32_t ln[1];
 
-    v5ccci_wr32(word, handle);
+    lg_ccci_wr32(word, handle);
     pk[0] = word;
     ln[0] = 4;
     return fs_serve(srv, req, req_frame(req, 0, 0x1014, pk, ln, 1), reply, 8192);
@@ -2462,9 +2462,9 @@ static size_t find_close(struct fs_server *srv, uint32_t handle, uint8_t *req,
 
 /* A listing reply is [code][52-byte entry][name]: the entry starts 20 bytes
  * after the frame header, the name's length word 72, the name 76. */
-#define Q_CODE(r) ((int32_t)v5ccci_rd32((r) + FS_MSG_HDR + 12))
+#define Q_CODE(r) ((int32_t)lg_ccci_rd32((r) + FS_MSG_HDR + 12))
 #define Q_ENTRY(r) ((r) + FS_MSG_HDR + 20)
-#define Q_NAMELEN(r) v5ccci_rd32((r) + FS_MSG_HDR + 72)
+#define Q_NAMELEN(r) lg_ccci_rd32((r) + FS_MSG_HDR + 72)
 #define Q_NAME(r) ((r) + FS_MSG_HDR + 76)
 
 /* The entry's name, as the narrow string it was. */
@@ -2521,20 +2521,20 @@ static int32_t walk(struct fs_server *srv, const char *pattern, uint8_t need,
            "+0x0c says whether the whole name fitted the room");
         if (strcmp(got, "A.crt") == 0) {
             *seen |= SEEN_A;
-            ok(e[11] == 0u && v5ccci_rd32(e + 0x1c) == 1078u,
+            ok(e[11] == 0u && lg_ccci_rd32(e + 0x1c) == 1078u,
                "A.crt: attribute 0 and its 1078 bytes");
             /* FUN_00408300's own packing of 2023-11-14T22:13:20Z: the month
              * field holds the day again and the seconds are not halved */
-            ok(v5ccci_rd32(e + 0x0e) == 1473163700u &&
-               v5ccci_rd32(e + 0x16) == 1473163700u,
+            ok(lg_ccci_rd32(e + 0x0e) == 1473163700u &&
+               lg_ccci_rd32(e + 0x16) == 1473163700u,
                "A.crt: the access and modification stamps, as the vendor packs them");
         } else if (strcmp(got, "B.crt") == 0) {
             *seen |= SEEN_B;
-            ok(e[11] == 0u && v5ccci_rd32(e + 0x1c) == 4u,
+            ok(e[11] == 0u && lg_ccci_rd32(e + 0x1c) == 4u,
                "B.crt: attribute 0 and its 4 bytes");
         } else if (strcmp(got, "ro.crt") == 0) {
             *seen |= SEEN_RO;
-            ok(e[11] == 1u && v5ccci_rd32(e + 0x1c) == 2u,
+            ok(e[11] == 1u && lg_ccci_rd32(e + 0x1c) == 2u,
                "ro.crt: attribute 1, the read-only bit, and its 2 bytes");
         } else if (strcmp(got, "sub") == 0) {
             *seen |= SEEN_SUB;
@@ -2547,7 +2547,7 @@ static int32_t walk(struct fs_server *srv, const char *pattern, uint8_t need,
         }
         (*entries)++;
         (void)find_next(srv, handle, room, req, reply);
-        ok(v5ccci_rd32(reply + FS_MSG_HDR + 4) == 3u,
+        ok(lg_ccci_rd32(reply + FS_MSG_HDR + 4) == 3u,
            "FindNext answers the same three packets");
         code = Q_CODE(reply);
     }
@@ -2633,25 +2633,25 @@ static void test_find_listing(void)
     /* the detail: [0][mtime][atime][ctime] as 64-bit seconds */
     ln[0] = u16_of(w("A.crt"), name, sizeof name);
     rlen = fs_serve(&s, req, req_frame(req, 0, 0x1025, pk, ln, 1), reply, sizeof reply);
-    ok(rlen == 60u && v5ccci_rd32(reply + 20) == 2u && v5ccci_rd32(reply + 28) == 0u,
+    ok(rlen == 60u && lg_ccci_rd32(reply + 20) == 2u && lg_ccci_rd32(reply + 28) == 0u,
        "0x1025 answers 0 and two packets");
-    ok(v5ccci_rd32(reply + 36) == 1700000000u && v5ccci_rd32(reply + 40) == 0u &&
-       v5ccci_rd32(reply + 44) == 1700000000u && v5ccci_rd32(reply + 48) == 0u,
+    ok(lg_ccci_rd32(reply + 36) == 1700000000u && lg_ccci_rd32(reply + 40) == 0u &&
+       lg_ccci_rd32(reply + 44) == 1700000000u && lg_ccci_rd32(reply + 48) == 0u,
        "the first 16 bytes are the modification and the access time");
-    ok(v5ccci_rd32(reply + 52) > 1700000000u && v5ccci_rd32(reply + 56) == 0u,
+    ok(lg_ccci_rd32(reply + 52) > 1700000000u && lg_ccci_rd32(reply + 56) == 0u,
        "and the change time is later: the stamp the venue set, not a copy");
 
     /* the modem's own request, need 1 mask 0: only the read-only entry is
      * listed, and then the vendor's "no more files" - not the -9 this daemon
      * sent to every listing, which names a directory that is not there */
     rlen = find_first(&s, w("*.*"), 1, 0, 0x80u, req, reply);
-    ok(rlen != 0 && Q_CODE(reply) == 1u && v5ccci_rd32(reply + FS_MSG_HDR + 4) == 3u &&
-       v5ccci_rd32(reply + FS_MSG_HDR + 16) == 52u,
+    ok(rlen != 0 && Q_CODE(reply) == 1u && lg_ccci_rd32(reply + FS_MSG_HDR + 4) == 3u &&
+       lg_ccci_rd32(reply + FS_MSG_HDR + 16) == 52u,
        "FindFirst answers [handle][52-byte entry][name] under handle 1");
     ok(Q_NAMELEN(reply) == 14u, "the name packet is the name and a terminator, in units of two");
     q_name(reply, got, sizeof got);
     ok(strcmp(got, "ro.crt") == 0 && Q_ENTRY(reply)[11] == 1u &&
-       v5ccci_rd32(Q_ENTRY(reply) + 0x1c) == 2u,
+       lg_ccci_rd32(Q_ENTRY(reply) + 0x1c) == 2u,
        "the read-only entry is the one listed, with attribute 1 and its 2 bytes");
     (void)find_next(&s, 1u, 0x80u, req, reply);
     ok(Q_CODE(reply) == -6, "and then -6: the rest are writable");
@@ -2781,29 +2781,29 @@ static void test_shutdown_op(void)
        "the shutdown reply is a packet list with no elements");
     ok(fs_msg_parse(reply, rlen, &v) == 0 && v.op_id == 0xFFFF1017u,
        "and it carries 0x1017's own id");
-    ok(v5ccci_rd32(reply + FS_MSG_HDR + 4) == 0u,
+    ok(lg_ccci_rd32(reply + FS_MSG_HDR + 4) == 0u,
        "the element count is zero, as the vendor's own reply is");
 
     /* every handle is gone: a seek on one answers the no-handle arm */
-    v5ccci_wr32(word, 1u);
+    lg_ccci_wr32(word, 1u);
     pk[0] = word; ln[0] = 4;
     pk[1] = word; ln[1] = 4;
     pk[2] = word; ln[2] = 4;
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x1002, pk, ln, 3), reply,
                     sizeof reply);
-    ok(rlen != 0 && v5ccci_rd32(reply + FS_MSG_HDR + 12) == 0xFFFFFFF6u,
+    ok(rlen != 0 && lg_ccci_rd32(reply + FS_MSG_HDR + 12) == 0xFFFFFFF6u,
        "a handle the shutdown closed is not a handle any more");
 
     /* and the daemon keeps serving: shutdown closes files, it does not exit */
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x1016, NULL, NULL, 0), reply,
                     sizeof reply);
-    ok(rlen != 0 && v5ccci_rd32(reply + FS_MSG_HDR + 12) == 1u,
+    ok(rlen != 0 && lg_ccci_rd32(reply + FS_MSG_HDR + 12) == 1u,
        "the next request is answered: the process is still reading");
 
     /* a second shutdown is the same empty list - nothing left to close */
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x1017, NULL, NULL, 0), reply,
                     sizeof reply);
-    ok(rlen == FS_MSG_HDR + 8u && v5ccci_rd32(reply + FS_MSG_HDR + 4) == 0u,
+    ok(rlen == FS_MSG_HDR + 8u && lg_ccci_rd32(reply + FS_MSG_HDR + 4) == 0u,
        "a second shutdown answers the same empty list");
 
     fs_path_set_prefix(NULL);
@@ -2852,44 +2852,44 @@ static void test_seek_arms(void)
     pk[2] = whence; ln[2] = 4;
 
     /* a handle that is not open: -10, the vendor's own arm */
-    v5ccci_wr32(handle, 0x55u);
-    v5ccci_wr32(off, 0u);
-    v5ccci_wr32(whence, 0u);
+    lg_ccci_wr32(handle, 0x55u);
+    lg_ccci_wr32(off, 0u);
+    lg_ccci_wr32(whence, 0u);
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x1002, pk, ln, 3), reply,
                     sizeof reply);
-    ok(rlen != 0 && v5ccci_rd32(reply + FS_MSG_HDR + 12) == 0xFFFFFFF6u,
+    ok(rlen != 0 && lg_ccci_rd32(reply + FS_MSG_HDR + 12) == 0xFFFFFFF6u,
        "a handle that is not open answers the vendor's -10");
 
     /* whence above 2 is the op's own refusal, -2 */
-    v5ccci_wr32(handle, 7u);
-    v5ccci_wr32(whence, 3u);
+    lg_ccci_wr32(handle, 7u);
+    lg_ccci_wr32(whence, 3u);
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x1002, pk, ln, 3), reply,
                     sizeof reply);
-    ok(rlen != 0 && v5ccci_rd32(reply + FS_MSG_HDR + 12) == 0xFFFFFFFEu,
+    ok(rlen != 0 && lg_ccci_rd32(reply + FS_MSG_HDR + 12) == 0xFFFFFFFEu,
        "whence above 2 answers -2, as FUN_00407460 does");
 
     /* a signed offset a third of a KiB from the end: 2,000 - 1,001 = 999 */
-    v5ccci_wr32(off, (uint32_t)-1001);
-    v5ccci_wr32(whence, 2u);
+    lg_ccci_wr32(off, (uint32_t)-1001);
+    lg_ccci_wr32(whence, 2u);
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x1002, pk, ln, 3), reply,
                     sizeof reply);
-    ok(rlen != 0 && v5ccci_rd32(reply + FS_MSG_HDR + 12) == 999u,
+    ok(rlen != 0 && lg_ccci_rd32(reply + FS_MSG_HDR + 12) == 999u,
        "a negative offset from the end is signed, not 4 GiB - 1,001");
 
     /* a seek that works answers where it went */
-    v5ccci_wr32(off, 100u);
-    v5ccci_wr32(whence, 0u);
+    lg_ccci_wr32(off, 100u);
+    lg_ccci_wr32(whence, 0u);
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x1002, pk, ln, 3), reply,
                     sizeof reply);
-    ok(rlen != 0 && v5ccci_rd32(reply + FS_MSG_HDR + 12) == 100u,
+    ok(rlen != 0 && lg_ccci_rd32(reply + FS_MSG_HDR + 12) == 100u,
        "a seek that works answers the position it reached");
 
     /* a seek the kernel refuses answers an error, never a position of zero */
-    v5ccci_wr32(off, (uint32_t)-4096);
+    lg_ccci_wr32(off, (uint32_t)-4096);
     rlen = fs_serve(&srv, req, req_frame(req, 0, 0x1002, pk, ln, 3), reply,
                     sizeof reply);
     ok(rlen != 0, "a seek the kernel refuses is still answered");
-    word = v5ccci_rd32(reply + FS_MSG_HDR + 12);
+    word = lg_ccci_rd32(reply + FS_MSG_HDR + 12);
     ok((int32_t)word < 0, "and it answers the errno code, not zero");
 
     close(fd);
@@ -2934,7 +2934,7 @@ static void test_write_answers_its_own_count(void)
     plant_slot(&srv, fd, 7u, fa);
     memcpy(payload, "hello!", sizeof payload);
     memset(pad, 0, sizeof pad);
-    v5ccci_wr32(handle, 7u);
+    lg_ccci_wr32(handle, 7u);
     pk[0] = handle; ln[0] = 4;
     pk[1] = payload; ln[1] = sizeof payload;
     pk[2] = pad; ln[2] = sizeof pad;
@@ -2944,9 +2944,9 @@ static void test_write_answers_its_own_count(void)
     ok(rlen != 0 && fs_msg_parse(reply, rlen, &v) == 0 &&
            v.op_id == 0xFFFF1004u,
        "a single-frame write is answered");
-    ok(v5ccci_rd32(reply + FS_MSG_HDR + 4) == 2u,
+    ok(lg_ccci_rd32(reply + FS_MSG_HDR + 4) == 2u,
        "with a status and a count, as the vendor does");
-    ok(v5ccci_rd32(reply + FS_MSG_HDR + 20) == (uint32_t)sizeof payload,
+    ok(lg_ccci_rd32(reply + FS_MSG_HDR + 20) == (uint32_t)sizeof payload,
        "and the count is the bytes this frame carried");
     ok(lseek(fd, 0, SEEK_SET) == 0 && (n = read(fd, got, sizeof got)) == 6 &&
            memcmp(got, "hello!", 6) == 0,
@@ -2986,11 +2986,11 @@ static void test_every_served_op_is_named(void)
         char what[96];
 
         memset(req, 0, sizeof req);
-        v5ccci_wr32(req + 16, op);
+        lg_ccci_wr32(req + 16, op);
         rlen = fs_serve_emit(&s, req, 24u, reply, sizeof reply, NULL, NULL);
         on_the_wire = rlen == FS_MSG_HDR + 16u &&
-                      v5ccci_rd32(reply + FS_MSG_HDR + 4) == 1u &&
-                      v5ccci_rd32(reply + FS_MSG_HDR + 12) == 0xFFFFFFFEu;
+                      lg_ccci_rd32(reply + FS_MSG_HDR + 4) == 1u &&
+                      lg_ccci_rd32(reply + FS_MSG_HDR + 12) == 0xFFFFFFFEu;
         in_the_log = strcmp(fs_op_name(op), "unknown") == 0;
         if (!on_the_wire)
             served++;

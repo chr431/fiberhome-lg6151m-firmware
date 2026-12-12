@@ -6,7 +6,7 @@
 # The tree must already be configured and built (CONFIG_SPMI=m and
 # CONFIG_SPMI_MTK_PMIF=m from configs/kernel/fragments/40-modem.conf); the
 # script does not configure or build the kernel itself, it only builds the
-# modules in src/v5pmic against it.  Run inside WSL/Linux.
+# modules in src/lg6151m-pmic against it.  Run inside WSL/Linux.
 #
 # --obj is for a kernel built with O=<dir> (the source tree stays clean and
 # .config and Module.symvers live in <dir>); without it the tree is in-tree.
@@ -59,7 +59,7 @@ STAGE="$OUT/.stage"
 rm -rf "$STAGE"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE"
-cp "$ROOT/src/v5pmic/Makefile" "$ROOT/src/v5pmic"/*.c "$STAGE/"
+cp "$ROOT/src/lg6151m-pmic/Makefile" "$ROOT/src/lg6151m-pmic"/*.c "$STAGE/"
 
 # shellcheck disable=SC2086
 make -C "$SRC" M="$STAGE" ${OARG+"${OARG[0]}"} ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \

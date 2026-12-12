@@ -123,8 +123,8 @@ class RegistryTest(unittest.TestCase):
         with self.subTest(case="a roster that cannot fit the registry"):
             # The cap is read from the C header, its one owner, and exceeded by one:
             # a row past it reads "no identity" and never judges anything.
-            cap_text = (ROOT / "src" / "common" / "v5proc.h").read_text(encoding="utf-8")
-            cap = int(re.search(r"#define\s+V5_PROC_ROSTER_MAX\s+(\d+)", cap_text).group(1))
+            cap_text = (ROOT / "src" / "common" / "lg_proc.h").read_text(encoding="utf-8")
+            cap = int(re.search(r"#define\s+LG_PROC_ROSTER_MAX\s+(\d+)", cap_text).group(1))
             need = sum(1 for r in rows if r["observe"].startswith(("proc:", "argv0:")))
             padded = rows + [dict(rows[0], id="service.padding")] * (cap - need + 1)
             errors = healthcheck.roster_capacity(padded)

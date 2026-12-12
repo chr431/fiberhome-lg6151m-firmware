@@ -20,9 +20,9 @@
  */
 #define _GNU_SOURCE
 #include "qos_core.h"
-#include "v5ipc.h"
-#include "v5json.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_json.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -105,7 +105,7 @@ static void usage(const char *argv0)
 
 /* tc's one-line form separates records with \r, and this daemon needs all of
  * them (the root qdisc and the AQM leaf are two records of one read). The
- * shared v5_spawn_capture_rc stops at the first line break by design - its
+ * shared lg_spawn_capture_rc stops at the first line break by design - its
  * callers judge one-line JSON - so this is the same fork/exec/read without that
  * truncation, bounded by |outsz|. */
 static int run_capture(const char *const *argv, char *out, size_t outsz, int *rc)
@@ -261,7 +261,7 @@ static int resolve_uplink(const struct qos_model *m, const char *route_file, cha
         snprintf(out, outsz, "%s", m->uplink);
         return 1;
     }
-    if (v5_read_file(route_file, routes, sizeof(routes), &len) != 0) {
+    if (lg_read_file(route_file, routes, sizeof(routes), &len) != 0) {
         return 0;
     }
     rc = qos_default_dev(routes, out, outsz);
@@ -283,7 +283,7 @@ static int stage_up_state(const char *stage, int *present)
         return 0;
     }
     snprintf(path, sizeof(path), "/sys/class/net/%s/flags", stage);
-    if (v5_read_file(path, text, sizeof(text), &len) != 0) {
+    if (lg_read_file(path, text, sizeof(text), &len) != 0) {
         return 0;
     }
     return (strtoul(text, NULL, 16) & 0x1UL) != 0;
@@ -424,7 +424,7 @@ static int one_pass(struct qos_model *m, const char *tc, const char *route_file,
         }
         res->judged = 1;
         if (do_apply && qos_repairable(d->verdict)) {
-            long long now = (long long)v5_now_ms();
+            long long now = (long long)lg_now_ms();
 
             if (hour_start != NULL && (*hour_start == 0 || now - *hour_start > 3600000)) {
                 *hour_start = now;
@@ -526,59 +526,59 @@ static const char *role_word(enum qos_role role)
 static int status_json(const struct qos_model *m, const char *config,
                        const struct pass_result *res, char *out, size_t outsz)
 {
-    struct v5_buf b;
+    struct lg_buf b;
 
-    v5_buf_init(&b);
-    v5_buf_puts(&b, "{\"schema\":\"v5.qos.status.v1\",\"version\":1,\"config\":");
-    v5_buf_put_json_string(&b, config);
-    v5_buf_puts(&b, ",\"enabled\":");
-    v5_buf_puts(&b, m->enabled ? "true" : "false");
-    v5_buf_puts(&b, ",\"mode\":");
-    v5_buf_put_json_string(&b, m->mode == QOS_MODE_AGGREGATE ? "aggregate" : "per-device");
-    v5_buf_puts(&b, ",\"uplink\":");
-    v5_buf_put_json_string(&b, res->uplink);
-    v5_buf_puts(&b, ",\"stage\":");
-    v5_buf_put_json_string(&b, m->stage);
-    v5_buf_puts(&b, ",\"upload_kbit\":");
-    v5_buf_putf(&b, "%llu", m->upload_kbit);
-    v5_buf_puts(&b, ",\"download_kbit\":");
-    v5_buf_putf(&b, "%llu", m->download_kbit);
-    v5_buf_puts(&b, ",\"devices\":[");
+    lg_buf_init(&b);
+    lg_buf_puts(&b, "{\"schema\":\"v5.qos.status.v1\",\"version\":1,\"config\":");
+    lg_buf_put_json_string(&b, config);
+    lg_buf_puts(&b, ",\"enabled\":");
+    lg_buf_puts(&b, m->enabled ? "true" : "false");
+    lg_buf_puts(&b, ",\"mode\":");
+    lg_buf_put_json_string(&b, m->mode == QOS_MODE_AGGREGATE ? "aggregate" : "per-device");
+    lg_buf_puts(&b, ",\"uplink\":");
+    lg_buf_put_json_string(&b, res->uplink);
+    lg_buf_puts(&b, ",\"stage\":");
+    lg_buf_put_json_string(&b, m->stage);
+    lg_buf_puts(&b, ",\"upload_kbit\":");
+    lg_buf_putf(&b, "%llu", m->upload_kbit);
+    lg_buf_puts(&b, ",\"download_kbit\":");
+    lg_buf_putf(&b, "%llu", m->download_kbit);
+    lg_buf_puts(&b, ",\"devices\":[");
     for (size_t i = 0; i < res->ndevs; i++) {
         const struct dev_status *d = &res->devs[i];
 
         if (i > 0) {
-            v5_buf_putc(&b, ',');
+            lg_buf_putc(&b, ',');
         }
-        v5_buf_puts(&b, "{\"dev\":");
-        v5_buf_put_json_string(&b, d->dev.name);
-        v5_buf_puts(&b, ",\"role\":");
-        v5_buf_put_json_string(&b, role_word(d->dev.role));
-        v5_buf_puts(&b, ",\"mirror\":");
-        v5_buf_puts(&b, d->dev.mirror ? "true" : "false");
-        v5_buf_puts(&b, ",\"want_kbit\":");
-        v5_buf_putf(&b, "%llu", d->dev.rate_kbit);
-        v5_buf_puts(&b, ",\"state\":");
-        v5_buf_put_json_string(&b, qos_state_word(d->verdict.state));
-        v5_buf_puts(&b, ",\"code\":");
-        v5_buf_put_json_string(&b, d->verdict.code);
-        v5_buf_puts(&b, ",\"have_kbit\":");
-        v5_buf_putf(&b, "%lld", d->verdict.have_kbit);
-        v5_buf_puts(&b, ",\"ok\":");
-        v5_buf_puts(&b, qos_ok(d->verdict) ? "true" : "false");
-        v5_buf_puts(&b, ",\"applied\":");
-        v5_buf_puts(&b, d->applied ? "true" : "false");
-        v5_buf_puts(&b, "}");
+        lg_buf_puts(&b, "{\"dev\":");
+        lg_buf_put_json_string(&b, d->dev.name);
+        lg_buf_puts(&b, ",\"role\":");
+        lg_buf_put_json_string(&b, role_word(d->dev.role));
+        lg_buf_puts(&b, ",\"mirror\":");
+        lg_buf_puts(&b, d->dev.mirror ? "true" : "false");
+        lg_buf_puts(&b, ",\"want_kbit\":");
+        lg_buf_putf(&b, "%llu", d->dev.rate_kbit);
+        lg_buf_puts(&b, ",\"state\":");
+        lg_buf_put_json_string(&b, qos_state_word(d->verdict.state));
+        lg_buf_puts(&b, ",\"code\":");
+        lg_buf_put_json_string(&b, d->verdict.code);
+        lg_buf_puts(&b, ",\"have_kbit\":");
+        lg_buf_putf(&b, "%lld", d->verdict.have_kbit);
+        lg_buf_puts(&b, ",\"ok\":");
+        lg_buf_puts(&b, qos_ok(d->verdict) ? "true" : "false");
+        lg_buf_puts(&b, ",\"applied\":");
+        lg_buf_puts(&b, d->applied ? "true" : "false");
+        lg_buf_puts(&b, "}");
     }
-    v5_buf_puts(&b, "],\"ok\":");
-    v5_buf_puts(&b, res->ok ? "true" : "false");
-    v5_buf_puts(&b, ",\"judged\":");
-    v5_buf_puts(&b, res->judged ? "true" : "false");
-    v5_buf_puts(&b, ",\"applied\":");
-    v5_buf_putf(&b, "%zu", res->applied);
-    v5_buf_puts(&b, "}");
+    lg_buf_puts(&b, "],\"ok\":");
+    lg_buf_puts(&b, res->ok ? "true" : "false");
+    lg_buf_puts(&b, ",\"judged\":");
+    lg_buf_puts(&b, res->judged ? "true" : "false");
+    lg_buf_puts(&b, ",\"applied\":");
+    lg_buf_putf(&b, "%zu", res->applied);
+    lg_buf_puts(&b, "}");
     if (b.failed || b.len + 1 > outsz) {
-        v5_buf_free(&b);
+        lg_buf_free(&b);
         if (outsz > 0) {
             out[0] = '\0';
         }
@@ -586,14 +586,14 @@ static int status_json(const struct qos_model *m, const char *config,
     }
     memcpy(out, b.data, b.len);
     out[b.len] = '\0';
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return 0;
 }
 
 static int check_json(const struct qos_model *m, const char *route_file, char *out,
                       size_t outsz)
 {
-    struct v5_buf b;
+    struct lg_buf b;
     struct qos_dev plan[QOS_PLAN_MAX];
     char uplink[IF_NAMESIZE] = "";
     size_t n;
@@ -601,20 +601,20 @@ static int check_json(const struct qos_model *m, const char *route_file, char *o
     (void)resolve_uplink(m, route_file, uplink, sizeof(uplink));
     n = m->mode == QOS_MODE_AGGREGATE ? qos_plan_agg(m, uplink, plan, QOS_PLAN_MAX)
                                       : qos_plan(m, plan, QOS_PLAN_MAX);
-    v5_buf_init(&b);
-    v5_buf_puts(&b, "{\"schema\":\"v5.qos.check.v1\",\"version\":1,\"ok\":true,\"path\":");
-    v5_buf_put_json_string(&b, uplink);
-    v5_buf_puts(&b, ",\"model\":");
+    lg_buf_init(&b);
+    lg_buf_puts(&b, "{\"schema\":\"v5.qos.check.v1\",\"version\":1,\"ok\":true,\"path\":");
+    lg_buf_put_json_string(&b, uplink);
+    lg_buf_puts(&b, ",\"model\":");
     {
         char model_json[QOS_JSON_MAX];
 
         if (qos_model_json(m, model_json, sizeof(model_json)) != 0) {
-            v5_buf_free(&b);
+            lg_buf_free(&b);
             return -1;
         }
-        v5_buf_puts(&b, model_json);
+        lg_buf_puts(&b, model_json);
     }
-    v5_buf_puts(&b, ",\"plan\":[");
+    lg_buf_puts(&b, ",\"plan\":[");
     for (size_t i = 0; i < n; i++) {
         char rendered[QOS_RENDER_MAX];
         int lines = render_entry(m, &plan[i], rendered, sizeof(rendered));
@@ -622,17 +622,17 @@ static int check_json(const struct qos_model *m, const char *route_file, char *o
         int first = 1;
 
         if (i > 0) {
-            v5_buf_putc(&b, ',');
+            lg_buf_putc(&b, ',');
         }
-        v5_buf_puts(&b, "{\"dev\":");
-        v5_buf_put_json_string(&b, plan[i].name);
-        v5_buf_puts(&b, ",\"role\":");
-        v5_buf_put_json_string(&b, role_word(plan[i].role));
-        v5_buf_puts(&b, ",\"mirror\":");
-        v5_buf_puts(&b, plan[i].mirror ? "true" : "false");
-        v5_buf_puts(&b, ",\"want_kbit\":");
-        v5_buf_putf(&b, "%llu", plan[i].rate_kbit);
-        v5_buf_puts(&b, ",\"commands\":[");
+        lg_buf_puts(&b, "{\"dev\":");
+        lg_buf_put_json_string(&b, plan[i].name);
+        lg_buf_puts(&b, ",\"role\":");
+        lg_buf_put_json_string(&b, role_word(plan[i].role));
+        lg_buf_puts(&b, ",\"mirror\":");
+        lg_buf_puts(&b, plan[i].mirror ? "true" : "false");
+        lg_buf_puts(&b, ",\"want_kbit\":");
+        lg_buf_putf(&b, "%llu", plan[i].rate_kbit);
+        lg_buf_puts(&b, ",\"commands\":[");
         for (int k = 0; k < lines; k++) {
             char *nl = strchr(line, '\n');
 
@@ -640,20 +640,20 @@ static int check_json(const struct qos_model *m, const char *route_file, char *o
                 *nl = '\0';
             }
             if (!first) {
-                v5_buf_putc(&b, ',');
+                lg_buf_putc(&b, ',');
             }
             first = 0;
-            v5_buf_put_json_string(&b, line);
+            lg_buf_put_json_string(&b, line);
             if (nl == NULL) {
                 break;
             }
             line = nl + 1;
         }
-        v5_buf_puts(&b, "]}");
+        lg_buf_puts(&b, "]}");
     }
-    v5_buf_puts(&b, "]}");
+    lg_buf_puts(&b, "]}");
     if (b.failed || b.len + 1 > outsz) {
-        v5_buf_free(&b);
+        lg_buf_free(&b);
         if (outsz > 0) {
             out[0] = '\0';
         }
@@ -661,7 +661,7 @@ static int check_json(const struct qos_model *m, const char *route_file, char *o
     }
     memcpy(out, b.data, b.len);
     out[b.len] = '\0';
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return 0;
 }
 
@@ -697,7 +697,7 @@ static void write_state_file(const char *path, const char *json)
             (void)mkdir(dir, 0755);
         }
     }
-    if (v5_atomic_write_path(path, json, strlen(json)) != 0 && !warned) {
+    if (lg_atomic_write_path(path, json, strlen(json)) != 0 && !warned) {
         warned = 1;
         fprintf(stderr, "v5qos: cannot write %s: %s\n", path, strerror(errno));
     }
@@ -715,7 +715,7 @@ static void publish(const char *state_socket, const char *state_file,
     }
     write_state_file(state_file, json);
     snprintf(ok, sizeof(ok), "%d", res->ok ? 1 : 0);
-    (void)v5_state_push(state_socket, "net.qos_ok", ok, 400);
+    (void)lg_state_push(state_socket, "net.qos_ok", ok, 400);
 }
 
 /* The document this pass judges: the operator's copy when it exists, else the
@@ -780,18 +780,18 @@ int main(int argc, char **argv)
         } else if (strcmp(a, "--state-file") == 0 && i + 1 < argc) {
             state_file = argv[++i];
         } else if (strcmp(a, "--interval-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &interval_ms) != 0 || interval_ms < 2000 ||
+            if (lg_parse_u64(argv[++i], &interval_ms) != 0 || interval_ms < 2000 ||
                 interval_ms > 3600000) {
                 fprintf(stderr, "v5qos: invalid --interval-ms (2000..3600000)\n");
                 return 2;
             }
         } else if (strcmp(a, "--min-reapply-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &min_reapply_ms) != 0 || min_reapply_ms < 1000) {
+            if (lg_parse_u64(argv[++i], &min_reapply_ms) != 0 || min_reapply_ms < 1000) {
                 fprintf(stderr, "v5qos: invalid --min-reapply-ms (>= 1000)\n");
                 return 2;
             }
         } else if (strcmp(a, "--max-reapplies-per-hour") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &max_per_hour) != 0) {
+            if (lg_parse_u64(argv[++i], &max_per_hour) != 0) {
                 fprintf(stderr, "v5qos: invalid --max-reapplies-per-hour\n");
                 return 2;
             }
@@ -825,14 +825,14 @@ int main(int argc, char **argv)
         return 0;
     }
     if (load_document(&model, config, user_config, &used_config) != 0) {
-        struct v5_buf b;
+        struct lg_buf b;
 
-        v5_buf_init(&b);
-        v5_buf_puts(&b, "{\"schema\":\"v5.qos.check.v1\",\"version\":1,\"ok\":false,\"error\":");
-        v5_buf_put_json_string(&b, model.err);
-        v5_buf_puts(&b, "}");
-        printf("%s\n", v5_buf_cstr(&b));
-        v5_buf_free(&b);
+        lg_buf_init(&b);
+        lg_buf_puts(&b, "{\"schema\":\"v5.qos.check.v1\",\"version\":1,\"ok\":false,\"error\":");
+        lg_buf_put_json_string(&b, model.err);
+        lg_buf_puts(&b, "}");
+        printf("%s\n", lg_buf_cstr(&b));
+        lg_buf_free(&b);
         fflush(stdout);
         return 2;
     }
@@ -889,7 +889,7 @@ int main(int argc, char **argv)
     fflush(stdout);
     for (;;) {
         struct pass_result res;
-        unsigned long long now_mono = v5_mono_ms();
+        unsigned long long now_mono = lg_mono_ms();
         const char *code = "n/a";
 
         if (last_pass != 0 && now_mono - last_pass < interval_ms) {

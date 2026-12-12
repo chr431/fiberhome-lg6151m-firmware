@@ -2,7 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "web_core.h"
 
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -53,12 +53,12 @@ const char *v5web_status_text(int status)
     }
 }
 
-static int append(struct v5_buf *b, const char *data, size_t len)
+static int append(struct lg_buf *b, const char *data, size_t len)
 {
     if (len == 0) {
         return 0;
     }
-    if (v5_buf_reserve(b, len) != 0) {
+    if (lg_buf_reserve(b, len) != 0) {
         return -1;
     }
     memcpy(b->data + b->len, data, len);
@@ -495,7 +495,7 @@ int v5web_cred_load(const char *path, struct v5web_auth *a, char *err, size_t er
         snprintf(err, errsz, "the credential is not owned by root");
         return -1;
     }
-    if (v5_read_file(path, buf, sizeof(buf), &len) != 0) {
+    if (lg_read_file(path, buf, sizeof(buf), &len) != 0) {
         snprintf(err, errsz, "the credential is unreadable");
         return -1;
     }
@@ -789,49 +789,49 @@ static int header_value_ok(const char *v)
     return 1;
 }
 
-void v5web_head_extra(struct v5_buf *b, int status, const char *ctype, size_t len,
+void v5web_head_extra(struct lg_buf *b, int status, const char *ctype, size_t len,
                       int no_store, const char *etag, int keep_alive, int tls,
                       const char *h1, const char *v1, const char *h2, const char *v2)
 {
-    v5_buf_putf(b, "HTTP/1.1 %d %s\r\n", status, v5web_status_text(status));
-    v5_buf_putf(b, "Server: v5webd/%s\r\n", V5WEB_VERSION);
-    v5_buf_putf(b, "Content-Type: %s\r\n", ctype != NULL ? ctype : "text/plain");
-    v5_buf_putf(b, "Content-Length: %zu\r\n", len);
+    lg_buf_putf(b, "HTTP/1.1 %d %s\r\n", status, v5web_status_text(status));
+    lg_buf_putf(b, "Server: v5webd/%s\r\n", V5WEB_VERSION);
+    lg_buf_putf(b, "Content-Type: %s\r\n", ctype != NULL ? ctype : "text/plain");
+    lg_buf_putf(b, "Content-Length: %zu\r\n", len);
     if (h1 != NULL && header_value_ok(v1)) {
-        v5_buf_putf(b, "%s: %s\r\n", h1, v1);
+        lg_buf_putf(b, "%s: %s\r\n", h1, v1);
     }
     if (h2 != NULL && header_value_ok(v2)) {
-        v5_buf_putf(b, "%s: %s\r\n", h2, v2);
+        lg_buf_putf(b, "%s: %s\r\n", h2, v2);
     }
-    v5_buf_puts(b, no_store ? "Cache-Control: no-store\r\n"
+    lg_buf_puts(b, no_store ? "Cache-Control: no-store\r\n"
                             : "Cache-Control: max-age=0, must-revalidate\r\n");
-    v5_buf_puts(b, "X-Content-Type-Options: nosniff\r\n");
-    v5_buf_puts(b, "Referrer-Policy: no-referrer\r\n");
-    v5_buf_puts(b, CSP_HEADER);
+    lg_buf_puts(b, "X-Content-Type-Options: nosniff\r\n");
+    lg_buf_puts(b, "Referrer-Policy: no-referrer\r\n");
+    lg_buf_puts(b, CSP_HEADER);
     if (tls) {
-        v5_buf_puts(b, "Strict-Transport-Security: max-age=31536000\r\n");
+        lg_buf_puts(b, "Strict-Transport-Security: max-age=31536000\r\n");
     }
     if (etag != NULL && etag[0] != '\0') {
-        v5_buf_putf(b, "ETag: %s\r\n", etag);
+        lg_buf_putf(b, "ETag: %s\r\n", etag);
     }
-    v5_buf_puts(b, keep_alive ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n");
+    lg_buf_puts(b, keep_alive ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n");
 }
 
-void v5web_head(struct v5_buf *b, int status, const char *ctype, size_t len,
+void v5web_head(struct lg_buf *b, int status, const char *ctype, size_t len,
                 int no_store, const char *etag, int keep_alive, int tls)
 {
     v5web_head_extra(b, status, ctype, len, no_store, etag, keep_alive, tls,
                      NULL, NULL, NULL, NULL);
 }
 
-void v5web_error(struct v5_buf *body, const char *code, const char *msg, int retry_s)
+void v5web_error(struct lg_buf *body, const char *code, const char *msg, int retry_s)
 {
-    v5_buf_putf(body, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"%s\",\"message\":", code);
-    v5_buf_put_json_string(body, msg != NULL ? msg : "");
+    lg_buf_putf(body, "{\"schema\":\"v5.web.error.v1\",\"error\":{\"code\":\"%s\",\"message\":", code);
+    lg_buf_put_json_string(body, msg != NULL ? msg : "");
     if (retry_s > 0) {
-        v5_buf_putf(body, ",\"retry_after_s\":%d", retry_s);
+        lg_buf_putf(body, ",\"retry_after_s\":%d", retry_s);
     }
-    v5_buf_puts(body, "}}");
+    lg_buf_puts(body, "}}");
 }
 
 int v5web_etag_for(const char *path, long long size, long long mtime_s, char *out,
@@ -1015,12 +1015,12 @@ static int redirect_target(const struct v5web_app *app, const struct v5web_req *
 size_t v5web_redirect_answer(struct v5web_app *app, const struct v5web_req *r,
                              char *out, size_t outsz, int *status)
 {
-    struct v5_buf b;
+    struct lg_buf b;
     char loc[V5WEB_REDIRECT_MAX];
     int st = redirect_target(app, r, loc, sizeof(loc));
     size_t n;
 
-    v5_buf_init(&b);
+    lg_buf_init(&b);
     if (st == 308) {
         v5web_head_extra(&b, 308, "text/plain", 0, 1, NULL, 0, 0,
                          "Location", loc, NULL, NULL);
@@ -1033,34 +1033,34 @@ size_t v5web_redirect_answer(struct v5web_app *app, const struct v5web_req *r,
     if (n > 0) {
         memcpy(out, b.data, n);
     }
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     *status = st;
     return n;
 }
 
-static void respond(struct v5web_app *app, struct v5_buf *out, int status, const char *ctype,
-                    struct v5_buf *body, int no_store, const char *etag, const char *extra)
+static void respond(struct v5web_app *app, struct lg_buf *out, int status, const char *ctype,
+                    struct lg_buf *body, int no_store, const char *etag, const char *extra)
 {
     size_t len = body != NULL ? body->len : 0;
     if (extra != NULL && extra[0] != '\0') {
         /* Header block with the cookie, then the standard tail. */
-        v5_buf_putf(out, "HTTP/1.1 %d %s\r\n", status, v5web_status_text(status));
-        v5_buf_putf(out, "Server: v5webd/%s\r\n", V5WEB_VERSION);
-        v5_buf_putf(out, "Content-Type: %s\r\n", ctype != NULL ? ctype : "text/plain");
-        v5_buf_putf(out, "Content-Length: %zu\r\n", len);
-        v5_buf_puts(out, no_store ? "Cache-Control: no-store\r\n"
+        lg_buf_putf(out, "HTTP/1.1 %d %s\r\n", status, v5web_status_text(status));
+        lg_buf_putf(out, "Server: v5webd/%s\r\n", V5WEB_VERSION);
+        lg_buf_putf(out, "Content-Type: %s\r\n", ctype != NULL ? ctype : "text/plain");
+        lg_buf_putf(out, "Content-Length: %zu\r\n", len);
+        lg_buf_puts(out, no_store ? "Cache-Control: no-store\r\n"
                                   : "Cache-Control: max-age=0, must-revalidate\r\n");
-        v5_buf_puts(out, "X-Content-Type-Options: nosniff\r\n");
-        v5_buf_puts(out, "Referrer-Policy: no-referrer\r\n");
-        v5_buf_puts(out, CSP_HEADER);
+        lg_buf_puts(out, "X-Content-Type-Options: nosniff\r\n");
+        lg_buf_puts(out, "Referrer-Policy: no-referrer\r\n");
+        lg_buf_puts(out, CSP_HEADER);
         if (app->tls) {
-            v5_buf_puts(out, "Strict-Transport-Security: max-age=31536000\r\n");
+            lg_buf_puts(out, "Strict-Transport-Security: max-age=31536000\r\n");
         }
-        v5_buf_puts(out, extra);
+        lg_buf_puts(out, extra);
         if (etag != NULL && etag[0] != '\0') {
-            v5_buf_putf(out, "ETag: %s\r\n", etag);
+            lg_buf_putf(out, "ETag: %s\r\n", etag);
         }
-        v5_buf_puts(out, app->keep_alive ? "Connection: keep-alive\r\n\r\n"
+        lg_buf_puts(out, app->keep_alive ? "Connection: keep-alive\r\n\r\n"
                                          : "Connection: close\r\n\r\n");
     } else {
         v5web_head(out, status, ctype, len, no_store, etag, app->keep_alive, app->tls);
@@ -1070,46 +1070,46 @@ static void respond(struct v5web_app *app, struct v5_buf *out, int status, const
     }
 }
 
-static void api_error(struct v5web_app *app, struct v5_buf *out, int status, const char *code,
+static void api_error(struct v5web_app *app, struct lg_buf *out, int status, const char *code,
                       const char *msg, int retry_s)
 {
-    struct v5_buf body;
-    v5_buf_init(&body);
+    struct lg_buf body;
+    lg_buf_init(&body);
     v5web_error(&body, code, msg, retry_s);
     respond(app, out, status, k_ctype_json, &body, 1, NULL, NULL);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
 }
 
-static int api_login(struct v5web_app *app, const struct v5web_req *r, struct v5_buf *out)
+static int api_login(struct v5web_app *app, const struct v5web_req *r, struct lg_buf *out)
 {
-    struct v5_json *root = NULL;
+    struct lg_json *root = NULL;
     char err[96];
     const char *pw = NULL;
     char pwb[V5CRED_PW_MAX + 1];
     char sid[V5WEB_SID_HEX + 1], csrf[V5WEB_CSRF_HEX + 1];
     char detail[128];
     int rc;
-    struct v5_buf body;
+    struct lg_buf body;
     char cookie[192];
 
     if (strcmp(r->method, "POST") != 0) {
         api_error(app, out, 405, "method", "use POST", 0);
         return 0;
     }
-    root = v5_json_parse(r->body, err, sizeof(err));
-    if (root == NULL || root->type != V5_JSON_OBJ) {
-        v5_json_free(root);
+    root = lg_json_parse(r->body, err, sizeof(err));
+    if (root == NULL || root->type != LG_JSON_OBJ) {
+        lg_json_free(root);
         api_error(app, out, 400, "bad_request", "body must be a JSON object", 0);
         return 0;
     }
-    pw = v5_json_get_str(root, "password", NULL);
+    pw = lg_json_get_str(root, "password", NULL);
     if (pw == NULL || strlen(pw) >= sizeof(pwb)) {
-        v5_json_free(root);
+        lg_json_free(root);
         api_error(app, out, 400, "bad_request", "body needs a bounded password", 0);
         return 0;
     }
     snprintf(pwb, sizeof(pwb), "%s", pw); /* the document dies before the KDF */
-    v5_json_free(root);
+    lg_json_free(root);
     rc = v5web_login(app->auth, pwb, strlen(pwb), app->peer != NULL ? app->peer : "-",
                      app->now_ms, sid, sizeof(sid), csrf, sizeof(csrf), detail,
                      sizeof(detail));
@@ -1119,58 +1119,58 @@ static int api_login(struct v5web_app *app, const struct v5web_req *r, struct v5
         api_error(app, out, rc, code, detail, rc == 429 ? 60 : 0);
         return 0;
     }
-    v5_buf_init(&body);
-    v5_buf_puts(&body, "{\"schema\":\"v5.web.session.v1\",\"user\":\"" V5CRED_USER
+    lg_buf_init(&body);
+    lg_buf_puts(&body, "{\"schema\":\"v5.web.session.v1\",\"user\":\"" V5CRED_USER
                        "\",\"csrf\":\"");
-    v5_buf_puts(&body, csrf);
-    v5_buf_puts(&body, app->auth->cred.must_change ? "\",\"must_change\":true"
+    lg_buf_puts(&body, csrf);
+    lg_buf_puts(&body, app->auth->cred.must_change ? "\",\"must_change\":true"
                                                    : "\",\"must_change\":false");
-    v5_buf_putf(&body, ",\"idle_s\":%d,\"absolute_s\":%d}", V5WEB_IDLE_MS / 1000,
+    lg_buf_putf(&body, ",\"idle_s\":%d,\"absolute_s\":%d}", V5WEB_IDLE_MS / 1000,
                 V5WEB_ABS_MS / 1000);
     snprintf(cookie, sizeof(cookie),
              "Set-Cookie: v5s=%s; Path=/; HttpOnly;%s SameSite=Strict; Max-Age=%d\r\n", sid,
              app->tls ? " Secure;" : "", V5WEB_ABS_MS / 1000);
     respond(app, out, 200, k_ctype_json, &body, 1, NULL, cookie);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
 /* POST /api/v1/password {"current":"…","new":"…"}: the one write the pending
  * state allows. The record is built here, persisted by the adapter, and only
  * adopted once the file is on disk - a failed write must not change the login. */
-static int api_password(struct v5web_app *app, const struct v5web_req *r, struct v5_buf *out)
+static int api_password(struct v5web_app *app, const struct v5web_req *r, struct lg_buf *out)
 {
-    struct v5_json *root = NULL;
+    struct lg_json *root = NULL;
     char err[128];
     const char *cur = NULL;
     const char *next = NULL;
     char curc[V5CRED_PW_MAX + 1], nextc[V5CRED_PW_MAX + 1];
     unsigned char salt[V5CRED_SALT_BYTES];
     struct v5cred rec;
-    struct v5_buf body;
+    struct lg_buf body;
     int rc, status = 200;
 
     if (strcmp(r->method, "POST") != 0) {
         api_error(app, out, 405, "method", "use POST", 0);
         return 0;
     }
-    root = v5_json_parse(r->body, err, sizeof(err));
-    if (root == NULL || root->type != V5_JSON_OBJ) {
-        v5_json_free(root);
+    root = lg_json_parse(r->body, err, sizeof(err));
+    if (root == NULL || root->type != LG_JSON_OBJ) {
+        lg_json_free(root);
         api_error(app, out, 400, "bad_request", "body must be a JSON object", 0);
         return 0;
     }
-    cur = v5_json_get_str(root, "current", NULL);
-    next = v5_json_get_str(root, "new", NULL);
+    cur = lg_json_get_str(root, "current", NULL);
+    next = lg_json_get_str(root, "new", NULL);
     if (cur == NULL || next == NULL || strlen(cur) >= sizeof(curc) ||
         strlen(next) >= sizeof(nextc)) {
-        v5_json_free(root);
+        lg_json_free(root);
         api_error(app, out, 400, "bad_request", "body needs bounded current and new", 0);
         return 0;
     }
     snprintf(curc, sizeof(curc), "%s", cur);
     snprintf(nextc, sizeof(nextc), "%s", next);
-    v5_json_free(root);
+    lg_json_free(root);
     if (v5web_random_bytes(salt, sizeof(salt)) != 0) {
         memset(curc, 0, sizeof(curc));
         memset(nextc, 0, sizeof(nextc));
@@ -1189,16 +1189,16 @@ static int api_password(struct v5web_app *app, const struct v5web_req *r, struct
         api_error(app, out, rc, code, err, rc == 429 ? 60 : 0);
         return 0;
     }
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     if (v5cred_format(&rec, &body) != 0) {
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         api_error(app, out, 500, "change_failed", "could not serialize the record", 0);
         return 0;
     }
     rc = app->src.cred_store != NULL
-             ? app->src.cred_store(app, v5_buf_cstr(&body), body.len, &status)
+             ? app->src.cred_store(app, lg_buf_cstr(&body), body.len, &status)
              : -1;
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     if (rc != 0) {
         api_error(app, out, status != 200 ? status : 500, "store_failed",
                   "could not write the credential", 0);
@@ -1213,11 +1213,11 @@ static int api_password(struct v5web_app *app, const struct v5web_req *r, struct
 /* GET /api/v1/session: the caller's own identity, and - while the image default
  * is still in place - the csrf value the change form needs. It carries no device
  * fact, which is why the pending gate lets it through. */
-static int api_session(struct v5web_app *app, const struct v5web_req *r, struct v5_buf *out)
+static int api_session(struct v5web_app *app, const struct v5web_req *r, struct lg_buf *out)
 {
     char detail[128];
     struct v5web_session *s;
-    struct v5_buf body;
+    struct lg_buf body;
     int auth;
 
     if (strcmp(r->method, "GET") != 0) {
@@ -1234,20 +1234,20 @@ static int api_session(struct v5web_app *app, const struct v5web_req *r, struct 
         api_error(app, out, 401, "auth_required", "unauthenticated", 0);
         return 0;
     }
-    v5_buf_init(&body);
-    v5_buf_puts(&body, "{\"schema\":\"v5.web.session.v1\",\"user\":\"" V5CRED_USER
+    lg_buf_init(&body);
+    lg_buf_puts(&body, "{\"schema\":\"v5.web.session.v1\",\"user\":\"" V5CRED_USER
                        "\",\"must_change\":");
-    v5_buf_puts(&body, s->must_change ? "true" : "false");
-    v5_buf_puts(&body, ",\"csrf\":");
-    v5_buf_put_json_string(&body, s->csrf);
-    v5_buf_putf(&body, ",\"idle_s\":%d,\"absolute_s\":%d}", V5WEB_IDLE_MS / 1000,
+    lg_buf_puts(&body, s->must_change ? "true" : "false");
+    lg_buf_puts(&body, ",\"csrf\":");
+    lg_buf_put_json_string(&body, s->csrf);
+    lg_buf_putf(&body, ",\"idle_s\":%d,\"absolute_s\":%d}", V5WEB_IDLE_MS / 1000,
                 V5WEB_ABS_MS / 1000);
     respond(app, out, 200, k_ctype_json, &body, 1, NULL, NULL);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
-static int api_logout(struct v5web_app *app, const struct v5web_req *r, struct v5_buf *out)
+static int api_logout(struct v5web_app *app, const struct v5web_req *r, struct lg_buf *out)
 {
     char detail[128];
     int auth;
@@ -1271,9 +1271,9 @@ static int api_logout(struct v5web_app *app, const struct v5web_req *r, struct v
  * does. This route is the one place the GUI writes state that a second daemon
  * owns, so it stays a pipe: body in, validator in the middle, verdict out. */
 static int api_ssh_write(struct v5web_app *app, const struct v5web_req *r,
-                              struct v5_buf *out)
+                              struct lg_buf *out)
 {
-    struct v5_buf body;
+    struct lg_buf body;
     int status = 200;
 
     if (app->src.ssh_keys_write == NULL) {
@@ -1284,26 +1284,26 @@ static int api_ssh_write(struct v5web_app *app, const struct v5web_req *r,
         api_error(app, out, 400, "bad_request", "body must be {\"schema\":\"v5.ssh.v1\",\"keys\":[...]}", 0);
         return 0;
     }
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     if (app->src.ssh_keys_write(app, r->body, r->body_len, &body, &status) != 0) {
         api_error(app, out, 500, "upstream", "the SSH key writer failed", 0);
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     if (status == 0 && body.len == 0) {
         /* The adapter could defer; this one answers in the request path. */
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     respond(app, out, status, k_ctype_json, &body, 1, NULL, NULL);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
 static int api_forwards_write(struct v5web_app *app, const struct v5web_req *r,
-                              struct v5_buf *out)
+                              struct lg_buf *out)
 {
-    struct v5_buf body;
+    struct lg_buf body;
     int status = 200;
 
     if (app->src.forwards_write == NULL) {
@@ -1314,37 +1314,37 @@ static int api_forwards_write(struct v5web_app *app, const struct v5web_req *r,
         api_error(app, out, 400, "bad_request", "body must be the overlay document", 0);
         return 0;
     }
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     if (app->src.forwards_write(app, r->body, r->body_len, &body, &status) != 0) {
         api_error(app, out, 500, "upstream", "the forwards writer failed", 0);
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     if (status == 0 && body.len == 0) {
         /* Deferred (ADR-0034): the adapter forked the engine and parked the
          * connection; v5webd.c owns the answer when the job lands. */
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     respond(app, out, status, k_ctype_json, &body, 1, NULL, NULL);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
-static int api_provider(struct v5web_app *app, struct v5_buf *out,
-                        int (*fn)(struct v5web_app *, struct v5_buf *))
+static int api_provider(struct v5web_app *app, struct lg_buf *out,
+                        int (*fn)(struct v5web_app *, struct lg_buf *))
 {
-    struct v5_buf body;
+    struct lg_buf body;
     int rc;
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     rc = fn != NULL ? fn(app, &body) : -1;
     if (rc != 0) {
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         api_error(app, out, 502, "upstream", "collector failed", 0);
         return 0;
     }
     respond(app, out, 200, k_ctype_json, &body, 1, NULL, NULL);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
@@ -1375,13 +1375,13 @@ int v5web_domain_ok(const char *name)
  * ends in "/confirm" is the confirm route below: the name before it is the
  * domain, and it is judged here, before the domain rule can refuse the slash. */
 static int api_control_confirm(struct v5web_app *app, const char *domain,
-                               const struct v5web_req *r, struct v5_buf *out);
+                               const struct v5web_req *r, struct lg_buf *out);
 
 static int api_control_domain(struct v5web_app *app, const struct v5web_req *r,
-                              struct v5_buf *out)
+                              struct lg_buf *out)
 {
     const char *name = r->path + strlen("/api/v1/control/");
-    struct v5_buf body;
+    struct lg_buf body;
     int status = 200;
     int rc;
     size_t nlen = strlen(name), tail = strlen("/confirm");
@@ -1405,12 +1405,12 @@ static int api_control_domain(struct v5web_app *app, const struct v5web_req *r,
         api_error(app, out, 404, "not_found", "no such control domain", 0);
         return 0;
     }
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     if (strcmp(r->method, "GET") == 0) {
         rc = app->src.control_get != NULL ? app->src.control_get(app, name, &body, &status) : -1;
     } else if (strcmp(r->method, "POST") == 0) {
         if (r->body_len == 0) {
-            v5_buf_free(&body);
+            lg_buf_free(&body);
             api_error(app, out, 400, "bad_request",
                       "the body must be {\"schema\":\"v5.control.v1\",\"version\":1,"
                       "\"data\":{...}}", 0);
@@ -1423,7 +1423,7 @@ static int api_control_domain(struct v5web_app *app, const struct v5web_req *r,
         rc = app->src.control_reset != NULL ? app->src.control_reset(app, name, &body, &status)
                                             : -1;
     } else {
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         api_error(app, out, 405, "method", "use GET, POST or DELETE", 0);
         return 0;
     }
@@ -1435,17 +1435,17 @@ static int api_control_domain(struct v5web_app *app, const struct v5web_req *r,
             api_error(app, out, status != 200 ? status : 502, "control",
                       "the control engine failed", 0);
         }
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     if (status == 0 && body.len == 0) {
         /* Deferred (ADR-0034): the adapter forked the engine and parked the
          * connection; v5webd.c owns the answer when the job lands. */
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     respond(app, out, status, k_ctype_json, &body, 1, NULL, NULL);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
@@ -1454,9 +1454,9 @@ static int api_control_domain(struct v5web_app *app, const struct v5web_req *r,
  * with the contract's own status (200 kept, 202 undoing, 409 no trial) and
  * body; only POST is the route, and no body is a bad request. */
 static int api_control_confirm(struct v5web_app *app, const char *domain,
-                               const struct v5web_req *r, struct v5_buf *out)
+                               const struct v5web_req *r, struct lg_buf *out)
 {
-    struct v5_buf body;
+    struct lg_buf body;
     int status = 200;
     int rc;
 
@@ -1469,7 +1469,7 @@ static int api_control_confirm(struct v5web_app *app, const char *domain,
                   0);
         return 0;
     }
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     rc = app->src.control_confirm != NULL
              ? app->src.control_confirm(app, domain, r->body, r->body_len, &body, &status)
              : -1;
@@ -1481,40 +1481,40 @@ static int api_control_confirm(struct v5web_app *app, const char *domain,
             api_error(app, out, status != 200 ? status : 502, "control",
                       "the control engine failed", 0);
         }
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     if (status == 0 && body.len == 0) {
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     respond(app, out, status, k_ctype_json, &body, 1, NULL, NULL);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
-static int api_reboot(struct v5web_app *app, const struct v5web_req *r, struct v5_buf *out)
+static int api_reboot(struct v5web_app *app, const struct v5web_req *r, struct lg_buf *out)
 {
-    struct v5_buf body;
+    struct lg_buf body;
     int status = 202;
 
     if (strcmp(r->method, "POST") != 0) {
         api_error(app, out, 405, "method", "use POST", 0);
         return 0;
     }
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     if (app->src.system_reboot == NULL || app->src.system_reboot(app, &body, &status) != 0) {
         api_error(app, out, status != 202 ? status : 501, "reboot", "no reboot path", 0);
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     respond(app, out, status, k_ctype_json, &body, 1, NULL, NULL);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
-static int api_sms_reply(struct v5web_app *app, struct v5_buf *out, int rc, int status,
-                         struct v5_buf *body, const char *fallback_msg)
+static int api_sms_reply(struct v5web_app *app, struct lg_buf *out, int rc, int status,
+                         struct lg_buf *body, const char *fallback_msg)
 {
     if (rc != 0) {
         if (status != 200 && body->len > 0) {
@@ -1522,22 +1522,22 @@ static int api_sms_reply(struct v5web_app *app, struct v5_buf *out, int rc, int 
         } else {
             api_error(app, out, status != 200 ? status : 502, "sms", fallback_msg, 0);
         }
-        v5_buf_free(body);
+        lg_buf_free(body);
         return 0;
     }
     if (status == 0 && body->len == 0) {
         /* Deferred (ADR-0034): parked until the forked SMS job answers. */
-        v5_buf_free(body);
+        lg_buf_free(body);
         return 0;
     }
     respond(app, out, status, k_ctype_json, body, 1, NULL, NULL);
-    v5_buf_free(body);
+    lg_buf_free(body);
     return 0;
 }
 
-static int api_sms_list(struct v5web_app *app, const struct v5web_req *r, struct v5_buf *out)
+static int api_sms_list(struct v5web_app *app, const struct v5web_req *r, struct lg_buf *out)
 {
-    struct v5_buf body;
+    struct lg_buf body;
     int status = 200;
     int rc;
 
@@ -1545,15 +1545,15 @@ static int api_sms_list(struct v5web_app *app, const struct v5web_req *r, struct
         api_error(app, out, 405, "method", "use GET", 0);
         return 0;
     }
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     rc = app->src.sms_list != NULL ? app->src.sms_list(app, &body, &status) : -1;
     return api_sms_reply(app, out, rc, status, &body, "SMS inbox unavailable");
 }
 
-static int api_sms_write(struct v5web_app *app, const struct v5web_req *r, struct v5_buf *out,
+static int api_sms_write(struct v5web_app *app, const struct v5web_req *r, struct lg_buf *out,
                          int is_delete)
 {
-    struct v5_buf body;
+    struct lg_buf body;
     int status = 200;
     int rc;
 
@@ -1568,7 +1568,7 @@ static int api_sms_write(struct v5web_app *app, const struct v5web_req *r, struc
                   0);
         return 0;
     }
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     if (is_delete) {
         rc = app->src.sms_delete != NULL
                  ? app->src.sms_delete(app, r->body, r->body_len, &body, &status)
@@ -1584,34 +1584,34 @@ static int api_sms_write(struct v5web_app *app, const struct v5web_req *r, struc
 /* A download is the same body with one header: the browser keeps the file
  * instead of rendering it. The name is a fixed literal or a whitelisted file
  * name, never anything a caller composed. */
-static int api_provider_dl(struct v5web_app *app, struct v5_buf *out,
-                           int (*fn)(struct v5web_app *, struct v5_buf *), const char *name)
+static int api_provider_dl(struct v5web_app *app, struct lg_buf *out,
+                           int (*fn)(struct v5web_app *, struct lg_buf *), const char *name)
 {
-    struct v5_buf body;
+    struct lg_buf body;
     char extra[192];
     int rc;
 
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     rc = fn != NULL ? fn(app, &body) : -1;
     if (rc != 0) {
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         api_error(app, out, 502, "upstream", "collector failed", 0);
         return 0;
     }
     snprintf(extra, sizeof(extra), "Content-Disposition: attachment; filename=\"%s\"\r\n",
              name);
     respond(app, out, 200, k_ctype_json, &body, 1, NULL, extra);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
 static int api_services_action(struct v5web_app *app, const struct v5web_req *r,
-                               struct v5_buf *out)
+                               struct lg_buf *out)
 {
     const char *rest = r->path + strlen("/api/v1/services/");
     const char *slash = strrchr(rest, '/');
     char unit[64], action[16];
-    struct v5_buf body;
+    struct lg_buf body;
     int status = 200;
     int rc;
 
@@ -1632,7 +1632,7 @@ static int api_services_action(struct v5web_app *app, const struct v5web_req *r,
         api_error(app, out, 400, "bad_request", "action must be start, stop or restart", 0);
         return 0;
     }
-    v5_buf_init(&body);
+    lg_buf_init(&body);
     rc = app->src.service_action != NULL
              ? app->src.service_action(app, unit, action, &body, &status)
              : -1;
@@ -1642,15 +1642,15 @@ static int api_services_action(struct v5web_app *app, const struct v5web_req *r,
         } else {
             api_error(app, out, status != 200 ? status : 502, "upstream", "supervisor failed", 0);
         }
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     respond(app, out, status, k_ctype_json, &body, 1, NULL, NULL);
-    v5_buf_free(&body);
+    lg_buf_free(&body);
     return 0;
 }
 
-int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf *out,
+int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct lg_buf *out,
                  struct v5web_result *res)
 {
     int pending = 0;
@@ -1669,11 +1669,11 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
 
     /* Static bundle and liveness are the only unauthenticated reads. */
     if (strcmp(r->path, "/healthz") == 0) {
-        struct v5_buf body;
-        v5_buf_init(&body);
-        v5_buf_puts(&body, "{\"schema\":\"v5.web.healthz.v1\",\"alive\":true}");
+        struct lg_buf body;
+        lg_buf_init(&body);
+        lg_buf_puts(&body, "{\"schema\":\"v5.web.healthz.v1\",\"alive\":true}");
         respond(app, out, 200, k_ctype_json, &body, 1, NULL, NULL);
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     if (strncmp(r->path, "/api/", 5) != 0) {
@@ -1747,7 +1747,7 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
     }
     if (strcmp(r->path, "/api/v1/doc") == 0) {
         char src[16], verb[16];
-        struct v5_buf body;
+        struct lg_buf body;
         int rc;
         if (strcmp(r->method, "GET") != 0) { api_error(app, out, 405, "method", "use GET", 0); return 0; }
         if (v5web_query_get(r, "src", src, sizeof(src)) != 0) {
@@ -1757,15 +1757,15 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
         if (v5web_query_get(r, "verb", verb, sizeof(verb)) != 0) {
             snprintf(verb, sizeof(verb), "%s", "STATUS");
         }
-        v5_buf_init(&body);
+        lg_buf_init(&body);
         rc = app->src.doc != NULL ? app->src.doc(app, src, verb, &body) : -1;
         if (rc != 0) {
-            v5_buf_free(&body);
+            lg_buf_free(&body);
             api_error(app, out, 502, "upstream", "document collector failed", 0);
             return 0;
         }
         respond(app, out, 200, k_ctype_json, &body, 1, NULL, NULL);
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     if (strcmp(r->path, "/api/v1/net") == 0) {
@@ -1778,7 +1778,7 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
     }
     if (strcmp(r->path, "/api/v1/traffic") == 0) {
         char range[8], by[8];
-        struct v5_buf body;
+        struct lg_buf body;
         if (strcmp(r->method, "GET") != 0) { api_error(app, out, 405, "method", "use GET", 0); return 0; }
         if (v5web_query_get(r, "range", range, sizeof(range)) != 0) {
             snprintf(range, sizeof(range), "%s", "week");
@@ -1796,14 +1796,14 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
             api_error(app, out, 400, "bad_request", "by must be egress or device", 0);
             return 0;
         }
-        v5_buf_init(&body);
+        lg_buf_init(&body);
         if (app->src.traffic == NULL || app->src.traffic(app, range, by, &body) != 0) {
-            v5_buf_free(&body);
+            lg_buf_free(&body);
             api_error(app, out, 502, "upstream", "the statistics reader did not answer", 0);
             return 0;
         }
         respond(app, out, 200, k_ctype_json, &body, 1, NULL, NULL);
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     if (strcmp(r->path, "/api/v1/forwards") == 0) {
@@ -1856,10 +1856,10 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
             return api_provider(app, out, app->src.config);
         }
         if (strcmp(r->method, "POST") == 0) {
-            struct v5_buf body;
+            struct lg_buf body;
             int status = 200;
             int rc;
-            v5_buf_init(&body);
+            lg_buf_init(&body);
             rc = app->src.config_write != NULL
                      ? app->src.config_write(app, r->body, 0, &body, &status)
                      : -1;
@@ -1869,22 +1869,22 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
                 } else {
                     api_error(app, out, status != 200 ? status : 502, "config", "write refused", 0);
                 }
-                v5_buf_free(&body);
+                lg_buf_free(&body);
                 return 0;
             }
             respond(app, out, status, k_ctype_json, &body, 1, NULL, NULL);
-            v5_buf_free(&body);
+            lg_buf_free(&body);
             return 0;
         }
         api_error(app, out, 405, "method", "use GET or POST", 0);
         return 0;
     }
     if (strcmp(r->path, "/api/v1/config/reset") == 0) {
-        struct v5_buf body;
+        struct lg_buf body;
         int status = 200;
         int rc;
         if (strcmp(r->method, "POST") != 0) { api_error(app, out, 405, "method", "use POST", 0); return 0; }
-        v5_buf_init(&body);
+        lg_buf_init(&body);
         rc = app->src.config_write != NULL ? app->src.config_write(app, r->body, 1, &body, &status) : -1;
         if (rc != 0) {
             if (status != 200 && body.len > 0) {
@@ -1892,11 +1892,11 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
             } else {
                 api_error(app, out, status != 200 ? status : 502, "config", "reset refused", 0);
             }
-            v5_buf_free(&body);
+            lg_buf_free(&body);
             return 0;
         }
         respond(app, out, status, k_ctype_json, &body, 1, NULL, NULL);
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     if (strcmp(r->path, "/api/v1/logs") == 0) {
@@ -1905,7 +1905,7 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
         char dl[4];
         int n = 40;
         int download = 0;
-        struct v5_buf body;
+        struct lg_buf body;
         int status = 200;
         int rc;
         if (strcmp(r->method, "GET") != 0) { api_error(app, out, 405, "method", "use GET", 0); return 0; }
@@ -1924,7 +1924,7 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
                 n = v;
             }
         }
-        v5_buf_init(&body);
+        lg_buf_init(&body);
         rc = app->src.logs != NULL ? app->src.logs(app, file, n, &body, &status) : -1;
         if (rc == 0 && download) {
             char extra[192];
@@ -1932,7 +1932,7 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
                      "Content-Disposition: attachment; filename=\"%s\"\r\n",
                      file[0] != '\0' ? file : "v5-log.txt");
             respond(app, out, status, k_ctype_json, &body, 1, NULL, extra);
-            v5_buf_free(&body);
+            lg_buf_free(&body);
             return 0;
         }
         if (rc != 0) {
@@ -1941,17 +1941,17 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
             } else {
                 api_error(app, out, status != 200 ? status : 502, "log", "log read failed", 0);
             }
-            v5_buf_free(&body);
+            lg_buf_free(&body);
             return 0;
         }
         respond(app, out, status, k_ctype_json, &body, 1, NULL, NULL);
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     if (strcmp(r->path, "/api/v1/incidents") == 0) {
         char ns[8];
         int n = 40;
-        struct v5_buf body;
+        struct lg_buf body;
         int rc;
         if (strcmp(r->method, "GET") != 0) { api_error(app, out, 405, "method", "use GET", 0); return 0; }
         if (v5web_query_get(r, "n", ns, sizeof(ns)) == 0) {
@@ -1960,28 +1960,28 @@ int v5web_handle(struct v5web_app *app, const struct v5web_req *r, struct v5_buf
                 n = v;
             }
         }
-        v5_buf_init(&body);
+        lg_buf_init(&body);
         rc = app->src.incidents != NULL ? app->src.incidents(app, n, &body) : -1;
         if (rc != 0) {
-            v5_buf_free(&body);
+            lg_buf_free(&body);
             api_error(app, out, 502, "incidents", "ledger read failed", 0);
             return 0;
         }
         respond(app, out, 200, k_ctype_json, &body, 1, NULL, NULL);
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         return 0;
     }
     if (strncmp(r->path, "/api/v1/services/", 17) == 0) {
         return api_services_action(app, r, out);
     }
     if (strcmp(r->path, "/api/v1/render") == 0) {
-        struct v5_buf body;
+        struct lg_buf body;
         int status = 204;
         int rc;
         if (strcmp(r->method, "POST") != 0) { api_error(app, out, 405, "method", "use POST", 0); return 0; }
-        v5_buf_init(&body);
+        lg_buf_init(&body);
         rc = app->src.render != NULL ? app->src.render(app, r->body, app->peer, &body, &status) : -1;
-        v5_buf_free(&body);
+        lg_buf_free(&body);
         if (rc != 0) {
             api_error(app, out, status != 204 ? status : 400, "render", "beacon refused", 0);
             return 0;

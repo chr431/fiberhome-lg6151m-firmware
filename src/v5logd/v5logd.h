@@ -9,7 +9,7 @@
 
 #include <stddef.h>
 
-#include "v5json.h"
+#include "lg_json.h"
 
 #define V5_LOG_MAX_PAYLOAD 1536
 
@@ -124,9 +124,9 @@ int v5_logd_cursor_format(char *out, size_t outsz, const char *boot_id,
                           unsigned long long seq);
 
 /* Normalize one payload line into a single JSON line (no trailing newline). */
-int v5_log_normalize(const char *line, struct v5_buf *out);
+int v5_log_normalize(const char *line, struct lg_buf *out);
 /* Alert record used for the bounded alert path. */
-int v5_log_alert_json(struct v5_buf *out, const char *event, unsigned long long free_bytes,
+int v5_log_alert_json(struct lg_buf *out, const char *event, unsigned long long free_bytes,
                       unsigned long long min_free, unsigned long long latency_ms);
 /* Rotation and watermark decisions are pure so they can be unit tested. */
 int v5_logd_should_rotate(unsigned long long current_bytes, size_t add_bytes,

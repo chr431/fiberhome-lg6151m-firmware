@@ -6,8 +6,8 @@
  */
 #define _GNU_SOURCE
 #include "stats_core.h"
-#include "v5json.h"
-#include "v5util.h"
+#include "lg_json.h"
+#include "lg_util.h"
 
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -194,17 +194,17 @@ int stats_store_path(char *out, size_t outsz, const char *dir, long long hour)
 
 /* One store row. The dimension is written as its word, not as 0/1: this file
  * is read by people and by awk as much as by this daemon. */
-static int row_format(struct v5_buf *b, long long hour, enum stats_dim dim,
+static int row_format(struct lg_buf *b, long long hour, enum stats_dim dim,
                       const char *key, unsigned long long up, unsigned long long down)
 {
-    return v5_buf_putf(b, "%lld\t%s\t%s\t%llu\t%llu\n", hour, stats_dim_name(dim), key,
+    return lg_buf_putf(b, "%lld\t%s\t%s\t%llu\t%llu\n", hour, stats_dim_name(dim), key,
                        up, down);
 }
 
 int stats_tsv_flush(const char *dir, struct stats_accum *a, size_t *rows,
                     char *err, size_t errsz)
 {
-    struct v5_buf b;
+    struct lg_buf b;
     struct stat st;
     char path[512];
     int fd;
@@ -225,7 +225,7 @@ int stats_tsv_flush(const char *dir, struct stats_accum *a, size_t *rows,
         set_err(err, errsz, "no store directory");
         return -1;
     }
-    if (v5_mkdir_p(dir, 0755) != 0) {
+    if (lg_mkdir_p(dir, 0755) != 0) {
         set_err(err, errsz, "mkdir %s: %s", dir, strerror(errno));
         return -1;
     }
@@ -238,9 +238,9 @@ int stats_tsv_flush(const char *dir, struct stats_accum *a, size_t *rows,
         set_err(err, errsz, "open %s: %s", path, strerror(errno));
         return -1;
     }
-    v5_buf_init(&b);
+    lg_buf_init(&b);
     if (fstat(fd, &st) != 0 || st.st_size == 0) {
-        (void)v5_buf_putf(&b, "# %s hour_epoch\tdim\tkey\tup\tdown\n", STATS_TSV_VERSION);
+        (void)lg_buf_putf(&b, "# %s hour_epoch\tdim\tkey\tup\tdown\n", STATS_TSV_VERSION);
     }
     for (size_t i = 0; i < a->sums.n_egress; i++) {
         const struct stats_counter *c = &a->sums.egress[i];
@@ -258,9 +258,9 @@ int stats_tsv_flush(const char *dir, struct stats_accum *a, size_t *rows,
         }
         written++;
     }
-    if (b.failed || v5_write_all(fd, b.data, b.len) != 0 || fsync(fd) != 0) {
+    if (b.failed || lg_write_all(fd, b.data, b.len) != 0 || fsync(fd) != 0) {
         set_err(err, errsz, "write %s: %s", path, strerror(errno));
-        v5_buf_free(&b);
+        lg_buf_free(&b);
         (void)close(fd);
         /* The pending rows are dropped, not retried: a short write leaves an
          * unknown prefix on disk, and a retry would count that prefix twice.
@@ -268,7 +268,7 @@ int stats_tsv_flush(const char *dir, struct stats_accum *a, size_t *rows,
         memset(&a->sums, 0, sizeof(a->sums));
         return -1;
     }
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     if (close(fd) != 0) {
         set_err(err, errsz, "close %s: %s", path, strerror(errno));
         memset(&a->sums, 0, sizeof(a->sums));
@@ -973,24 +973,24 @@ const char *stats_label(const struct stats_labels *l, const char *ip)
 
 /* ------------------------------------------------------------ nft counters */
 
-static const struct v5_json *unwrap_elem(const struct v5_json *item)
+static const struct lg_json *unwrap_elem(const struct lg_json *item)
 {
-    const struct v5_json *inner = v5_json_obj_get(item, "elem");
+    const struct lg_json *inner = lg_json_obj_get(item, "elem");
 
     /* nft prints a counted element as {"elem":{"val":..,"counter":..}}; a
      * hand-built fixture and older listings put the fields directly on the
      * item. Both are read, so a shape change reports counters instead of
      * zero. */
-    if (inner != NULL && inner->type == V5_JSON_OBJ) {
+    if (inner != NULL && inner->type == LG_JSON_OBJ) {
         return inner;
     }
     return item;
 }
 
-static int set_name(const struct v5_json *set, enum stats_dim *dim)
+static int set_name(const struct lg_json *set, enum stats_dim *dim)
 {
-    const char *name = v5_json_get_str(set, "name", NULL);
-    const char *table = v5_json_get_str(set, "table", NULL);
+    const char *name = lg_json_get_str(set, "name", NULL);
+    const char *table = lg_json_get_str(set, "table", NULL);
 
     if (name != NULL && strcmp(name, "clients4_up") == 0) {
         *dim = STATS_DIM_DEVICE;
@@ -1014,8 +1014,8 @@ static int set_name(const struct v5_json *set, enum stats_dim *dim)
 int stats_parse_nft_counters(const char *json, struct stats_sample *out,
                              char *err, size_t errsz)
 {
-    struct v5_json *root;
-    const struct v5_json *list;
+    struct lg_json *root;
+    const struct lg_json *list;
     char perr[128];
 
     if (json == NULL || out == NULL) {
@@ -1026,46 +1026,46 @@ int stats_parse_nft_counters(const char *json, struct stats_sample *out,
      * succeeded. */
     out->n_device = 0;
     memset(out->device, 0, sizeof(out->device));
-    root = v5_json_parse(json, perr, sizeof(perr));
+    root = lg_json_parse(json, perr, sizeof(perr));
     if (root == NULL) {
         set_err(err, errsz, "nft json: %s", perr);
         return -1;
     }
-    list = v5_json_obj_get(root, "nftables");
-    if (list == NULL || list->type != V5_JSON_ARR) {
+    list = lg_json_obj_get(root, "nftables");
+    if (list == NULL || list->type != LG_JSON_ARR) {
         set_err(err, errsz, "nft json: no nftables array");
-        v5_json_free(root);
+        lg_json_free(root);
         return -1;
     }
-    for (size_t i = 0; i < v5_json_len(list); i++) {
-        const struct v5_json *item = v5_json_at(list, i);
-        const struct v5_json *set = v5_json_obj_get(item, "set");
-        const struct v5_json *elem;
+    for (size_t i = 0; i < lg_json_len(list); i++) {
+        const struct lg_json *item = lg_json_at(list, i);
+        const struct lg_json *set = lg_json_obj_get(item, "set");
+        const struct lg_json *elem;
         enum stats_dim dim = STATS_DIM_DEVICE;
         int which;
 
-        if (set == NULL || set->type != V5_JSON_OBJ) {
+        if (set == NULL || set->type != LG_JSON_OBJ) {
             continue;
         }
         which = set_name(set, &dim);
         if (which == 0) {
             continue; /* not one of the two sets this plane counts */
         }
-        elem = v5_json_obj_get(set, "elem");
-        if (elem == NULL || elem->type != V5_JSON_ARR) {
+        elem = lg_json_obj_get(set, "elem");
+        if (elem == NULL || elem->type != LG_JSON_ARR) {
             continue;
         }
-        for (size_t k = 0; k < v5_json_len(elem); k++) {
-            const struct v5_json *body = unwrap_elem(v5_json_at(elem, k));
-            const struct v5_json *counter = v5_json_obj_get(body, "counter");
-            const char *addr = v5_json_str(v5_json_obj_get(body, "val"));
+        for (size_t k = 0; k < lg_json_len(elem); k++) {
+            const struct lg_json *body = unwrap_elem(lg_json_at(elem, k));
+            const struct lg_json *counter = lg_json_obj_get(body, "counter");
+            const char *addr = lg_json_str(lg_json_obj_get(body, "val"));
             long long bytes;
             int idx;
 
             if (addr == NULL || addr[0] == '\0' || strlen(addr) >= STATS_KEY_MAX) {
                 continue;
             }
-            bytes = v5_json_get_int(counter, "bytes", -1);
+            bytes = lg_json_get_int(counter, "bytes", -1);
             if (bytes < 0) {
                 continue;
             }
@@ -1085,7 +1085,7 @@ int stats_parse_nft_counters(const char *json, struct stats_sample *out,
             }
         }
     }
-    v5_json_free(root);
+    lg_json_free(root);
     return 0;
 }
 
@@ -1456,7 +1456,7 @@ int stats_query_json(const struct stats_query *q, char *out, size_t outsz,
     unsigned long long *other_up = NULL;
     unsigned long long *other_down = NULL;
     struct stats_scan scan;
-    struct v5_buf b;
+    struct lg_buf b;
     char note[220] = "";
     char from_text[32] = "";
     char to_text[32] = "";
@@ -1604,23 +1604,23 @@ int stats_query_json(const struct stats_query *q, char *out, size_t outsz,
         goto out;
     }
 
-    v5_buf_init(&b);
-    v5_buf_puts(&b, "{\"schema\":\"v5.stats.query.v1\",\"range\":");
-    v5_buf_put_json_string(&b, q->range == STATS_RANGE_MONTH ? "month" : "week");
-    v5_buf_puts(&b, ",\"by\":");
-    v5_buf_put_json_string(&b, q->by == STATS_BY_DEVICE ? "device" : "egress");
-    v5_buf_putf(&b, ",\"as_of_ms\":%lld", q->as_of_ms);
-    v5_buf_putf(&b, ",\"bucket_s\":%llu,\"buckets\":[",
+    lg_buf_init(&b);
+    lg_buf_puts(&b, "{\"schema\":\"v5.stats.query.v1\",\"range\":");
+    lg_buf_put_json_string(&b, q->range == STATS_RANGE_MONTH ? "month" : "week");
+    lg_buf_puts(&b, ",\"by\":");
+    lg_buf_put_json_string(&b, q->by == STATS_BY_DEVICE ? "device" : "egress");
+    lg_buf_putf(&b, ",\"as_of_ms\":%lld", q->as_of_ms);
+    lg_buf_putf(&b, ",\"bucket_s\":%llu,\"buckets\":[",
                 (unsigned long long)hours_per_bucket * STATS_HOUR_S);
     for (size_t i = 0; i < nbuckets; i++) {
         if (i > 0) {
-            v5_buf_putc(&b, ',');
+            lg_buf_putc(&b, ',');
         }
-        v5_buf_putf(&b, "%llu",
+        lg_buf_putf(&b, "%llu",
                     (unsigned long long)(from_hour + (long long)i *
                                          (long long)hours_per_bucket * STATS_HOUR_S));
     }
-    v5_buf_puts(&b, "],\"series\":[");
+    lg_buf_puts(&b, "],\"series\":[");
     for (size_t s = 0; s < n_series; s++) {
         int is_other = (n_entries > limit && s == limit);
         const unsigned long long *sup = is_other ? other_up : up[s];
@@ -1628,49 +1628,49 @@ int stats_query_json(const struct stats_query *q, char *out, size_t outsz,
         const struct stats_entry *e = is_other ? NULL : &entries[sel[s]];
 
         if (s > 0) {
-            v5_buf_putc(&b, ',');
+            lg_buf_putc(&b, ',');
         }
-        v5_buf_puts(&b, "{\"id\":");
-        v5_buf_put_json_string(&b, is_other ? "other" : e->key);
-        v5_buf_puts(&b, ",\"label\":");
-        v5_buf_put_json_string(&b, is_other ? "other" : e->label);
-        v5_buf_puts(&b, ",\"up\":[");
+        lg_buf_puts(&b, "{\"id\":");
+        lg_buf_put_json_string(&b, is_other ? "other" : e->key);
+        lg_buf_puts(&b, ",\"label\":");
+        lg_buf_put_json_string(&b, is_other ? "other" : e->label);
+        lg_buf_puts(&b, ",\"up\":[");
         for (size_t i = 0; i < nbuckets; i++) {
             if (i > 0) {
-                v5_buf_putc(&b, ',');
+                lg_buf_putc(&b, ',');
             }
-            v5_buf_putf(&b, "%llu", sup[i]);
+            lg_buf_putf(&b, "%llu", sup[i]);
         }
-        v5_buf_puts(&b, "],\"down\":[");
+        lg_buf_puts(&b, "],\"down\":[");
         for (size_t i = 0; i < nbuckets; i++) {
             if (i > 0) {
-                v5_buf_putc(&b, ',');
+                lg_buf_putc(&b, ',');
             }
-            v5_buf_putf(&b, "%llu", sdown[i]);
+            lg_buf_putf(&b, "%llu", sdown[i]);
         }
-        v5_buf_puts(&b, "]}");
+        lg_buf_puts(&b, "]}");
     }
-    v5_buf_puts(&b, "],\"totals\":{\"up\":");
-    v5_buf_putf(&b, "%llu", total_up);
-    v5_buf_puts(&b, ",\"down\":");
-    v5_buf_putf(&b, "%llu", total_down);
-    v5_buf_puts(&b, "},\"from\":");
-    v5_buf_put_json_string(&b, from_text);
-    v5_buf_puts(&b, ",\"to\":");
-    v5_buf_put_json_string(&b, to_text);
+    lg_buf_puts(&b, "],\"totals\":{\"up\":");
+    lg_buf_putf(&b, "%llu", total_up);
+    lg_buf_puts(&b, ",\"down\":");
+    lg_buf_putf(&b, "%llu", total_down);
+    lg_buf_puts(&b, "},\"from\":");
+    lg_buf_put_json_string(&b, from_text);
+    lg_buf_puts(&b, ",\"to\":");
+    lg_buf_put_json_string(&b, to_text);
     if (note[0] != '\0') {
-        v5_buf_puts(&b, ",\"note\":");
-        v5_buf_put_json_string(&b, note);
+        lg_buf_puts(&b, ",\"note\":");
+        lg_buf_put_json_string(&b, note);
     }
-    v5_buf_putc(&b, '}');
+    lg_buf_putc(&b, '}');
     if (b.failed || b.len + 1 > outsz) {
         set_err(err, errsz, "answer exceeds %zu bytes", outsz);
-        v5_buf_free(&b);
+        lg_buf_free(&b);
         goto out;
     }
     memcpy(out, b.data, b.len);
     out[b.len] = '\0';
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     rc = 0;
 
 out:

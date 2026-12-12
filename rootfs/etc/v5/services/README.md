@@ -28,7 +28,7 @@ arguments merely mention a service path is not that service. A process an
 instance forked **is** that service - a fork keeps the argv - but it is the
 instance's worker, not a second instance, and the health plane counts
 instances: a match whose parent is also a match is a worker
-([v5proc.h](../../../src/common/v5proc.h), `v5_proc_classify`).
+([lg_proc.h](../../../src/common/lg_proc.h), `lg_proc_classify`).
 
 Readiness is bounded: a probe unanswered after 10 s releases the
 dependents anyway with a WARN log and `probe_released`, because one
@@ -37,7 +37,7 @@ JSON and the `services.<name>.ready` fact carry the state.
 
 ## Parser limits (hard)
 
-A manifest value must be shorter than `V5_PATH_MAX` (128 bytes): the parser
+A manifest value must be shorter than `LG_PATH_MAX` (128 bytes): the parser
 rejects the whole file with "key or value too long" and the service is skipped
 while the supervisor keeps running the rest. The limit applies to the complete
 `args` value, to every single argument token, and to `exec`, `probe` and
@@ -49,8 +49,8 @@ image failed exactly here: `v5health.svc` had a 302-character `args` line and
 the service never started. `tests/unit` parses every shipped `.svc` with the
 real parser and fails the build on any value that would be refused.
 
-The number of manifests is a fixed bound too (`V5_MANIFEST_MAX_SERVICES` in
-`src/common/v5manifest.h`, 20 since 2026-11-18): the supervisor's arrays are
+The number of manifests is a fixed bound too (`LG_MANIFEST_MAX_SERVICES` in
+`src/common/lg_manifest.h`, 20 since 2026-11-18): the supervisor's arrays are
 sized once, and a directory over the bound makes `v5_manifest_load` refuse the
 whole directory with "too many services". The C suite compares the real
 directory's file count with what the parser loaded, so adding a twenty-first

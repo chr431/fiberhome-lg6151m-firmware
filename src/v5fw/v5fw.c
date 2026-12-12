@@ -18,8 +18,8 @@
  */
 #define _GNU_SOURCE
 #include "fw_core.h"
-#include "v5ipc.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_util.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -63,7 +63,7 @@ static int run_v5nft(const char *bin, const char *verb, const char *config,
     argv[4] = "--nft";
     argv[5] = nft;
     argv[6] = NULL;
-    return v5_spawn_capture_rc(argv, out, cap, exit_code);
+    return lg_spawn_capture_rc(argv, out, cap, exit_code);
 }
 
 int main(int argc, char **argv)
@@ -94,18 +94,18 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--state-socket") == 0 && i + 1 < argc) {
             state_socket = argv[++i];
         } else if (strcmp(argv[i], "--interval-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &interval_ms) != 0 || interval_ms < 2000 ||
+            if (lg_parse_u64(argv[++i], &interval_ms) != 0 || interval_ms < 2000 ||
                 interval_ms > 600000) {
                 fprintf(stderr, "v5fw: invalid --interval-ms\n");
                 return 2;
             }
         } else if (strcmp(argv[i], "--min-reapply-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &min_reapply_ms) != 0 || min_reapply_ms < 1000) {
+            if (lg_parse_u64(argv[++i], &min_reapply_ms) != 0 || min_reapply_ms < 1000) {
                 fprintf(stderr, "v5fw: invalid --min-reapply-ms\n");
                 return 2;
             }
         } else if (strcmp(argv[i], "--max-reapplies-per-hour") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &max_per_hour) != 0) {
+            if (lg_parse_u64(argv[++i], &max_per_hour) != 0) {
                 fprintf(stderr, "v5fw: invalid --max-reapplies-per-hour\n");
                 return 2;
             }
@@ -135,7 +135,7 @@ int main(int argc, char **argv)
     fflush(stdout);
 
     while (!stop_requested) {
-        unsigned long long now_mono = v5_mono_ms();
+        unsigned long long now_mono = lg_mono_ms();
         struct fw_verdict verdict;
         char text[8];
 
@@ -169,7 +169,7 @@ int main(int argc, char **argv)
         }
         verdict = fw_judge(out);
 
-        long long now_wall = (long long)v5_now_ms();
+        long long now_wall = (long long)lg_now_ms();
         if (hour_start == 0 || now_wall - hour_start > 3600000) {
             hour_start = now_wall;
             applied_in_hour = 0;
@@ -209,7 +209,7 @@ int main(int argc, char **argv)
             continue;
         }
         snprintf(text, sizeof(text), "%d", fw_ok(verdict));
-        (void)v5_state_push(state_socket, "fw.ruleset_ok", text, 400);
+        (void)lg_state_push(state_socket, "fw.ruleset_ok", text, 400);
         if (last_code == NULL || strcmp(last_code, verdict.code) != 0) {
             printf("v5fw: ruleset %s (%s)\n", fw_ok(verdict) ? "ok" : "not ok",
                    verdict.code);

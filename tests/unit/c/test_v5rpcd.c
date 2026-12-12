@@ -28,15 +28,15 @@ static size_t request(uint8_t *buf, uint32_t op, uint32_t count,
     buf[8] = 0x20;
     buf[10] = 0x01;
     buf[11] = 0x80;
-    v5ccci_wr32(buf + off, op);
-    v5ccci_wr32(buf + off + 4, count);
+    lg_ccci_wr32(buf + off, op);
+    lg_ccci_wr32(buf + off + 4, count);
     off += 8;
     if (pkt != NULL) {
-        v5ccci_wr32(buf + off, plen);
+        lg_ccci_wr32(buf + off, plen);
         memcpy(buf + off + 4, pkt, plen);
         off += 4 + ((plen + 3u) & ~3u);
     }
-    v5ccci_wr32(buf + 4, (uint32_t)off);
+    lg_ccci_wr32(buf + 4, (uint32_t)off);
     return off;
 }
 
@@ -83,11 +83,11 @@ static void test_reply(void)
     ok(len == 16 + 8 + 4 + 4 + 4 + 8 + 4, "reply length");
     /* Word 4 is the frame's own length, as in the file service: the vendor's
      * responder writes it on all 135 frames of its captured boot. */
-    ok(buf[0] == 0 && v5ccci_rd32(buf + 4) == (uint32_t)len && buf[8] == 0,
+    ok(buf[0] == 0 && lg_ccci_rd32(buf + 4) == (uint32_t)len && buf[8] == 0,
        "word 4 is the frame's own length, channel left to the driver");
-    ok(v5ccci_rd32(buf + 16) == (RPC_OP_AMMS_DRDI_CONTROL | RPC_REPLY_MARK),
+    ok(lg_ccci_rd32(buf + 16) == (RPC_OP_AMMS_DRDI_CONTROL | RPC_REPLY_MARK),
        "op id carries the reply mark");
-    ok(v5ccci_rd32(buf + 20) == 3, "reply packet count");
+    ok(lg_ccci_rd32(buf + 20) == 3, "reply packet count");
     ok(rpc_msg_parse(buf, len, &v) == 0, "reply round trips through the parser");
     ok(v.op_id == (RPC_OP_AMMS_DRDI_CONTROL | RPC_REPLY_MARK), "round trip op");
     ok(buf[16 + 8 + 4] == 0x00 && buf[16 + 8 + 8 + 4] == 0x00
@@ -153,9 +153,9 @@ static void test_ccci_frame(void)
     struct ccci_port_frame f;
 
     memset(buf, 0, sizeof buf);
-    v5ccci_wr32(buf, 7);
-    v5ccci_wr32(buf + 4, 20);
-    v5ccci_wr32(buf + 8, 0x8000000eu);
+    lg_ccci_wr32(buf, 7);
+    lg_ccci_wr32(buf + 4, 20);
+    lg_ccci_wr32(buf + 8, 0x8000000eu);
     ok(ccci_frame_split(buf, 20, CCCI_HDR_LEN, &f) == 0, "frame splits");
     ok(f.data0 == 7 && f.data1 == 20 && f.channel == 0x8000000eu,
        "frame header fields");
@@ -184,10 +184,10 @@ static void test_drdi(void)
     body[5] = 0x2d;
     body[8] = 3;
     body[9] = 2;
-    v5ccci_wr32(body + 12, 0x14eb80u);
-    v5ccci_wr32(body + 16, 0x1e200u);
-    v5ccci_wr32(body + 20, 0x62b900u);
-    v5ccci_wr32(body + 24, 0x83060u);
+    lg_ccci_wr32(body + 12, 0x14eb80u);
+    lg_ccci_wr32(body + 16, 0x1e200u);
+    lg_ccci_wr32(body + 20, 0x62b900u);
+    lg_ccci_wr32(body + 24, 0x83060u);
 
     ok(drdi_parse(body, sizeof body, img, 0, &plan) == 0, "drdi init parses");
     ok(plan.cmd == 1 && plan.version == 3 && plan.seq == 0x2d, "drdi header");
@@ -200,12 +200,12 @@ static void test_drdi(void)
 
     /* the copy command carries one 12-byte slot per init region */
     body[4] = 2;
-    v5ccci_wr32(body + 12, 0x14eb80u);
-    v5ccci_wr32(body + 16, 0x0u);
-    v5ccci_wr32(body + 20, 0x10000u);
-    v5ccci_wr32(body + 24, 0x15eb80u);
-    v5ccci_wr32(body + 28, 0x0u);
-    v5ccci_wr32(body + 32, 0xe200u);
+    lg_ccci_wr32(body + 12, 0x14eb80u);
+    lg_ccci_wr32(body + 16, 0x0u);
+    lg_ccci_wr32(body + 20, 0x10000u);
+    lg_ccci_wr32(body + 24, 0x15eb80u);
+    lg_ccci_wr32(body + 28, 0x0u);
+    lg_ccci_wr32(body + 32, 0xe200u);
     ok(drdi_parse(body, sizeof body, img, 2, &plan) == 0 && plan.cmd == 2,
        "drdi copy parses");
     ok(plan.ncopy == 2, "drdi copy carries every slot");
@@ -218,25 +218,25 @@ static void test_drdi(void)
        "a copy before any init executes nothing");
 
     /* a slot that does not fit the window is refused */
-    v5ccci_wr32(body + 16, 0x10000u);
+    lg_ccci_wr32(body + 16, 0x10000u);
     ok(drdi_parse(body, sizeof body, img, 2, &plan) == -2,
        "a slot past the window end is refused");
-    v5ccci_wr32(body + 16, 0xffe0u);
-    v5ccci_wr32(body + 20, 0x20u);
+    lg_ccci_wr32(body + 16, 0xffe0u);
+    lg_ccci_wr32(body + 20, 0x20u);
     ok(drdi_parse(body, sizeof body, img, 2, &plan) == 0,
        "a slot that ends exactly at the window end is accepted");
-    v5ccci_wr32(body + 16, 0x0u);
-    v5ccci_wr32(body + 20, 0x10001u);
+    lg_ccci_wr32(body + 16, 0x0u);
+    lg_ccci_wr32(body + 20, 0x10001u);
     ok(drdi_parse(body, sizeof body, img, 2, &plan) == -2,
        "a slot longer than one window is refused");
-    v5ccci_wr32(body + 12, 0x18ece20u);
-    v5ccci_wr32(body + 20, 0x100u);
+    lg_ccci_wr32(body + 12, 0x18ece20u);
+    lg_ccci_wr32(body + 20, 0x100u);
     ok(drdi_parse(body, sizeof body, img, 2, &plan) == -2,
        "a slot past the image is refused");
-    v5ccci_wr32(body + 12, 0x18ecd20u);
+    lg_ccci_wr32(body + 12, 0x18ecd20u);
     ok(drdi_parse(body, sizeof body, img, 2, &plan) == 0,
        "a slot that ends exactly at the image end is accepted");
-    v5ccci_wr32(body + 12, 0u);
+    lg_ccci_wr32(body + 12, 0u);
     ok(drdi_parse(body, sizeof body, 0, 2, &plan) == 0,
        "zero image size disables the range check");
 

@@ -49,7 +49,7 @@ read from a document):
 1. **Each capability is one document its owner already reads**, and the owner
    judges it - the [ADR-0030](0030-control-plane.md) pattern, extended:
    - `/data/v5/etc/modem.json` (`v5.modem.v1`), owned by
-     [v5modemd](../../../src/v5modemd/v5modemd.c) - the only process that speaks
+     [v5modemd](../../../src/lg6151m-modemd/lg6151m-modemd.c) - the only process that speaks
      AT/MIPC. `doc check|apply|show` is its whole interface; `apply` reads
      every value back and forks the `CFUN 0/1` re-attach a RAT or SA/NSA change
      needs, because rewriting `AT+ERAT` alone does not move a camped modem

@@ -105,7 +105,7 @@ class P2ServiceTests(unittest.TestCase):
                 self.assertLess(
                     len(spec[key]), 128,
                     path.name + ": " + key + " value is %d chars; the manifest parser "
-                    "caps values at 128 (V5_PATH_MAX) and would reject the service" % len(spec[key]),
+                    "caps values at 128 (LG_PATH_MAX) and would reject the service" % len(spec[key]),
                 )
             for token in (spec.get("args") or "").split():
                 self.assertLess(len(token), 128, path.name + ": args token too long")
@@ -152,7 +152,7 @@ class P2ServiceTests(unittest.TestCase):
                 for needle in needles:
                     if needle in text:
                         offenders.append(str(path.relative_to(ROOT)) + ": " + needle)
-        # The exact-argv lookup itself is p2_unit's (v5_proc_is_ancestor); what
+        # The exact-argv lookup itself is p2_unit's (lg_proc_is_ancestor); what
         # a host cannot run is the absence of its alternative, and that is
         # forever: AGENTS.md section 7 - a substring is not an identity.
         self.assertEqual(offenders, [],  # v5t: invariant process identity comes from exact argv; a pattern scan is forbidden for good

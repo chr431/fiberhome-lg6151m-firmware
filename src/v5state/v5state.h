@@ -9,7 +9,7 @@
 
 #include <stddef.h>
 
-#include "v5json.h"
+#include "lg_json.h"
 
 #define V5_STATE_SCHEMA "v5.state.v1"
 /* The fact table is the one bounded resource every L3 producer writes into,
@@ -67,7 +67,7 @@ int v5_state_set(struct v5_state *st, const char *key, const char *value);
 int v5_state_del(struct v5_state *st, const char *key);
 const char *v5_state_get(const struct v5_state *st, const char *key);
 int v5_state_key_valid(const char *key);
-int v5_state_serialize(const struct v5_state *st, struct v5_buf *out);
+int v5_state_serialize(const struct v5_state *st, struct lg_buf *out);
 int v5_state_publish(struct v5_state *st, const char *dir, const char *name);
 /* One protocol line in, one reply line out. Returns 0 when the client asked
  * to quit, 1 otherwise. */

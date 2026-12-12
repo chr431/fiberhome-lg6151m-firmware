@@ -67,7 +67,7 @@ class RepositoryCoverageTest(unittest.TestCase):
         for expected in ("configs/update/update-init.sh",
                          "rootfs/usr/sbin/v5wan-apply.sh",
                          "rootfs/usr/sbin/v5wifi-apply.sh",
-                         "src/v5modem/v5modem-up.sh"):
+                         "src/lg6151m-modem/lg6151m-modem-up.sh"):
             with self.subTest(case="%s is covered" % expected):
                 self.assertIn(expected, names)
 

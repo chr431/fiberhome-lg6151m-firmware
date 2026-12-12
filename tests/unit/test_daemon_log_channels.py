@@ -3,7 +3,7 @@
 # v5led's panel verdicts, v5timed's clock steps and v5webd's own errors were
 # silently lost until 2026-11-21 (every caller had `(void)` in front of it, so
 # nothing surfaced). What is left here is the drift guard: no daemon may hand a
-# state socket to v5_log_line, and the socket every logging daemon defaults to
+# state socket to lg_log_line, and the socket every logging daemon defaults to
 # is the one v5logd actually listens on - a join between the five sources, not
 # a substring of any one of them. It reads source and manifests; it builds no
 # venue and touches no device.
@@ -19,12 +19,17 @@ SERVICES = ROOT / "rootfs/etc/v5/services"
 # check cannot judge it - its call sites pass the log socket it owns
 # (v5super.c: "const char *log_socket = \"/run/v5/log.sock\""), pinned by the
 # same scan below in spirit: the pattern only fires on *.state_socket names.
-CALL = re.compile(r"v5_log_line\(\s*([A-Za-z0-9_>\.\-]+)")
+CALL = re.compile(r"lg_log_line\(\s*([A-Za-z0-9_>\.\-]+)")
 
 # The daemons that log through v5logd's socket. Each carries its own default
 # and a --log-socket override; the default is what a boot without arguments
 # uses, which is every boot.
-LOGGING_DAEMONS = ("v5led", "v5timed", "v5webd", "v5keyd")
+LOGGING_DAEMONS = (
+    ("v5led", "lg6151m-led/lg6151m-led.c"),
+    ("v5timed", "v5timed/v5timed.c"),
+    ("v5webd", "v5webd/v5webd.c"),
+    ("v5keyd", "lg6151m-keyd/lg6151m-keyd.c"),
+)
 
 
 def manifest_entries(name):
@@ -64,7 +69,7 @@ class DaemonLogChannelTests(unittest.TestCase):
         for path in sorted(SRC.rglob("*.c")):
             for lineno, line in enumerate(
                     path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if "v5_log_line(" not in line:
+                if "lg_log_line(" not in line:
                     continue
                 m = CALL.search(line)
                 if m and "state_socket" in m.group(1):
@@ -86,9 +91,9 @@ class DaemonLogChannelTests(unittest.TestCase):
             (SRC / "v5logd" / "v5logd.c").read_text(encoding="utf-8"), "socket_path")
         self.assertEqual(len(listener), 1,
                          "v5logd must bind one socket path: %r" % listener)
-        for name in LOGGING_DAEMONS:
+        for name, rel_src in LOGGING_DAEMONS:
             with self.subTest(daemon=name):
-                text = (SRC / name / ("%s.c" % name)).read_text(encoding="utf-8")
+                text = (SRC / rel_src).read_text(encoding="utf-8")
                 default = absolute_literals_for(text, "log_socket")
                 self.assertEqual(default, listener,
                                  "%s must default to the socket v5logd binds" % name)

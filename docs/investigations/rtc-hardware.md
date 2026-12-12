@@ -58,7 +58,7 @@ battery.
 
 ## 3. What the running V5 kernel measures
 
-`src/v5pmic/mt6685-peek.c` binds the live DT's `mediatek,mt6685` device,
+`src/lg6151m-pmic/mt6685-peek.c` binds the live DT's `mediatek,mt6685` device,
 reads 64 bytes at `0x580` one SPMI byte at a time (no write, no RTC
 registration) and prints them. Five snapshots on 2026-11-24
 06:29-06:31 UTC, 41-43 minutes after the 05:48 power-on:

@@ -197,7 +197,7 @@ broadcast - and only `10.67.227.249/30` did not. **With the wire up, two dials
 in three left the cellular fallback with nothing to promote.**
 
 Fixed in the bring-up's own gateway pick
-([`v5modem-up.sh`](../../src/v5modem/v5modem-up.sh), section 6): a candidate
+([`v5modem-up.sh`](../../src/lg6151m-modem/lg6151m-modem-up.sh), section 6): a candidate
 counts only if the kernel took its route *and* `wwan0` itself carries the
 probe (`ping -I "$IF"`); a refusal is said, and the next candidate is
 installed at once. The unit test runs the block with a stub under which every
@@ -209,7 +209,7 @@ reported.
 says. `modem_default_route_is()` now asks whether the kernel would *use* the
 bearer's default - a default on another interface with a lower metric means
 no; an equal metric is a real share
-([`modemd_query.c`](../../src/v5modemd/modemd_query.c)). An idle standby
+([`modemd_query.c`](../../src/lg6151m-modemd/modemd_query.c)). An idle standby
 publishes nothing and the row reads `unknown`. The row was still flapping the
 day after (13:25:27Z `down`, 13:27:27Z back), so `alpha.38` had not fixed it.
 

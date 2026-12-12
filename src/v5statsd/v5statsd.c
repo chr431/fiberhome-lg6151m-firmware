@@ -25,9 +25,9 @@
  */
 #define _GNU_SOURCE
 #include "stats_core.h"
-#include "v5ipc.h"
-#include "v5json.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_json.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -173,7 +173,7 @@ static void log_msg(struct daemon *d, const char *level, const char *fmt, ...)
     (void)vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
     if (d->log_socket != NULL && d->log_socket[0] != '\0' &&
-        v5_log_line(d->log_socket, "v5statsd", level, msg, 300) == 0) {
+        lg_log_line(d->log_socket, "v5statsd", level, msg, 300) == 0) {
         return;
     }
     /* No bus (or nobody listening): the line goes to stderr, never stdout -
@@ -230,7 +230,7 @@ static int read_u64(const char *path, unsigned long long *out)
     char *end = NULL;
     unsigned long long v;
 
-    if (v5_read_file(path, buf, sizeof(buf), NULL) != 0) {
+    if (lg_read_file(path, buf, sizeof(buf), NULL) != 0) {
         return -1;
     }
     errno = 0;
@@ -242,7 +242,7 @@ static int read_u64(const char *path, unsigned long long *out)
     return 0;
 }
 
-/* Bounded fork/exec/read of a tool's whole stdout. v5_spawn_capture_rc stops at
+/* Bounded fork/exec/read of a tool's whole stdout. lg_spawn_capture_rc stops at
  * the first line break by design (its callers judge one-line JSON); nft -j is
  * one line today, and a counters read that silently lost everything after the
  * first break would report zero traffic on a box that is moving megabytes. */
@@ -399,7 +399,7 @@ static int ct_acct_enabled(void)
 {
     char buf[32];
 
-    if (v5_read_file(STATS_CT_ACCT_SYSCTL, buf, sizeof(buf), NULL) != 0) {
+    if (lg_read_file(STATS_CT_ACCT_SYSCTL, buf, sizeof(buf), NULL) != 0) {
         return 0;
     }
     return buf[0] == '1';
@@ -625,7 +625,7 @@ static void touch_beat(struct daemon *d)
         return;
     }
     (void)close(fd);
-    d->last_beat_mono = v5_mono_ms();
+    d->last_beat_mono = lg_mono_ms();
     if (utimensat(AT_FDCWD, d->beat, NULL, 0) != 0) {
         warn_once(d, &d->warned_beat, "cannot stamp %s: %s", d->beat, strerror(errno));
         return;
@@ -643,7 +643,7 @@ static void flush_store(struct daemon *d)
         return;
     }
     warn_clear(d, &d->warned_store, "store");
-    d->last_flush_mono = v5_mono_ms();
+    d->last_flush_mono = lg_mono_ms();
     /* Once, not every five minutes: a line per flush is 288 lines a day in a
      * log whose job is to show transitions, and a store that quietly stopped
      * writing would still look busy in it. Failures keep their own line. */
@@ -717,7 +717,7 @@ static void tick(struct daemon *d)
         warn_once(d, &d->warned_clock,
                   "clock unreal: samples are not stored until it is set");
         d->samples++;
-        d->last_sample_mono = v5_mono_ms();
+        d->last_sample_mono = lg_mono_ms();
         touch_beat(d);
         return;
     }
@@ -731,7 +731,7 @@ static void tick(struct daemon *d)
     }
     stats_accum_add(&d->accum, &delta);
     d->samples++;
-    d->last_sample_mono = v5_mono_ms();
+    d->last_sample_mono = lg_mono_ms();
     touch_beat(d);
     if (d->last_flush_mono == 0 || d->last_sample_mono - d->last_flush_mono >= STATS_FLUSH_S * 1000) {
         flush_store(d);
@@ -752,7 +752,7 @@ static void read_label_file(struct daemon *d, const char *path, int *warned,
     if (path == NULL || path[0] == '\0') {
         return;
     }
-    if (v5_read_file(path, d->label_text, STATS_LABEL_TEXT_MAX, &len) != 0) {
+    if (lg_read_file(path, d->label_text, STATS_LABEL_TEXT_MAX, &len) != 0) {
         if (!quiet) {
             warn_once(d, warned, "cannot read %s: %s (that label source is missing)",
                       path, strerror(errno));
@@ -820,7 +820,7 @@ static int query_answer(struct daemon *d, const char *params, char *out, size_t 
     /* The hour the window ends at comes from the second-granularity clock the
      * store is bucketed in; freshness needs the millisecond the answer was
      * assembled, which is what a page stamps "as of". */
-    q.as_of_ms = (long long)v5_now_ms();
+    q.as_of_ms = (long long)lg_now_ms();
     if (strlen(params_text) >= sizeof(buf)) {
         (void)snprintf(err, errsz, "request too long");
         return -1;
@@ -864,45 +864,45 @@ static int query_answer(struct daemon *d, const char *params, char *out, size_t 
 
 static int status_answer(struct daemon *d, char *out, size_t outsz)
 {
-    struct v5_buf b;
+    struct lg_buf b;
     char names[STATS_MAX_FILES][32];
     size_t n = 0;
     long long age = 0;
     int rc = -1;
 
     if (d->last_sample_mono != 0) {
-        age = ((long long)v5_mono_ms() - d->last_sample_mono) / 1000;
+        age = ((long long)lg_mono_ms() - d->last_sample_mono) / 1000;
     }
     if (age < 0) {
         age = 0;
     }
     (void)stats_store_files(d->stats_dir, names, STATS_MAX_FILES, &n);
-    v5_buf_init(&b);
-    v5_buf_puts(&b, "{\"schema\":\"v5.stats.status.v1\",\"ok\":");
-    v5_buf_puts(&b, d->ok ? "true" : "false");
+    lg_buf_init(&b);
+    lg_buf_puts(&b, "{\"schema\":\"v5.stats.status.v1\",\"ok\":");
+    lg_buf_puts(&b, d->ok ? "true" : "false");
     if (!d->ok) {
-        v5_buf_puts(&b, ",\"error\":");
-        v5_buf_put_json_string(&b, d->error);
+        lg_buf_puts(&b, ",\"error\":");
+        lg_buf_put_json_string(&b, d->error);
     }
-    v5_buf_putf(&b, ",\"interval_s\":%u,\"samples\":%llu,\"last_sample_age_s\":%lld,\"resets\":%llu",
+    lg_buf_putf(&b, ",\"interval_s\":%u,\"samples\":%llu,\"last_sample_age_s\":%lld,\"resets\":%llu",
                 d->interval_s, d->samples, age, d->resets);
-    v5_buf_putf(&b, ",\"keys\":{\"egress\":%zu,\"device\":%zu},\"device_source\":\"%s\"",
+    lg_buf_putf(&b, ",\"keys\":{\"egress\":%zu,\"device\":%zu},\"device_source\":\"%s\"",
                 d->sample.n_egress, d->sample.n_device,
                 d->ct_active ? "conntrack" : "nft");
-    v5_buf_puts(&b, ",\"files\":[");
+    lg_buf_puts(&b, ",\"files\":[");
     for (size_t i = 0; i < n; i++) {
         if (i > 0) {
-            v5_buf_putc(&b, ',');
+            lg_buf_putc(&b, ',');
         }
-        v5_buf_put_json_string(&b, names[i]);
+        lg_buf_put_json_string(&b, names[i]);
     }
-    v5_buf_puts(&b, "]}");
+    lg_buf_puts(&b, "]}");
     if (!b.failed && b.len + 1 <= outsz) {
         memcpy(out, b.data, b.len);
         out[b.len] = '\0';
         rc = 0;
     }
-    v5_buf_free(&b);
+    lg_buf_free(&b);
     return rc;
 }
 
@@ -911,7 +911,7 @@ static void reply_err(int fd, const char *reason)
     char line[224];
 
     (void)snprintf(line, sizeof(line), "ERR %s\n", reason);
-    (void)v5_write_all(fd, line, strlen(line));
+    (void)lg_write_all(fd, line, strlen(line));
 }
 
 /* "OK <len>\n" then exactly <len> bytes: the shape v5webd's up_unix_json and
@@ -922,10 +922,10 @@ static void reply_json(int fd, const char *json)
     size_t len = strlen(json);
 
     (void)snprintf(head, sizeof(head), "OK %zu\n", len);
-    if (v5_write_all(fd, head, strlen(head)) != 0) {
+    if (lg_write_all(fd, head, strlen(head)) != 0) {
         return;
     }
-    (void)v5_write_all(fd, json, len);
+    (void)lg_write_all(fd, json, len);
 }
 
 static void serve_one(struct daemon *d)
@@ -938,13 +938,13 @@ static void serve_one(struct daemon *d)
     if (fd < 0) {
         return;
     }
-    if (v5_recv_line(fd, req, sizeof(req), STATS_REQUEST_WAIT_MS) != 0) {
+    if (lg_recv_line(fd, req, sizeof(req), STATS_REQUEST_WAIT_MS) != 0) {
         reply_err(fd, "no request");
         (void)close(fd);
         return;
     }
     if (strcmp(req, "PING") == 0) {
-        (void)v5_write_all(fd, "OK\n", 3);
+        (void)lg_write_all(fd, "OK\n", 3);
     } else if (strcmp(req, "STATUS") == 0) {
         if (status_answer(d, d->answer, STATS_ANSWER_MAX) == 0) {
             reply_json(fd, d->answer);
@@ -973,7 +973,7 @@ static void clear_stale_socket(struct daemon *d)
     if (d->socket_path == NULL || d->socket_path[0] == '\0') {
         return;
     }
-    if (v5_unix_connect(d->socket_path, 100, err, sizeof(err)) >= 0) {
+    if (lg_unix_connect(d->socket_path, 100, err, sizeof(err)) >= 0) {
         warn_once(d, &d->warned_socket, "another instance answers on %s; leaving it", d->socket_path);
         return;
     }
@@ -987,7 +987,7 @@ static void ensure_listener(struct daemon *d)
     char err[128];
     int fd;
 
-    fd = v5_unix_listen(d->socket_path, STATS_BACKLOG, err, sizeof(err));
+    fd = lg_unix_listen(d->socket_path, STATS_BACKLOG, err, sizeof(err));
     if (fd < 0) {
         warn_once(d, &d->warned_socket, "listen %s: %s", d->socket_path, err);
         return;
@@ -1063,7 +1063,7 @@ int main(int argc, char **argv)
         } else if (strcmp(a, "--interval-s") == 0 && i + 1 < argc) {
             unsigned long long v = 0;
 
-            if (v5_parse_u64(argv[++i], &v) != 0 || v < STATS_SAMPLE_MIN_S ||
+            if (lg_parse_u64(argv[++i], &v) != 0 || v < STATS_SAMPLE_MIN_S ||
                 v > STATS_SAMPLE_MAX_S) {
                 fprintf(stderr, "v5statsd: invalid --interval-s (%d..%d)\n",
                         STATS_SAMPLE_MIN_S, STATS_SAMPLE_MAX_S);
@@ -1073,7 +1073,7 @@ int main(int argc, char **argv)
         } else if (strcmp(a, "--top-devices") == 0 && i + 1 < argc) {
             unsigned long long v = 0;
 
-            if (v5_parse_u64(argv[++i], &v) != 0 || v < 1 || v > STATS_MAX_SERIES) {
+            if (lg_parse_u64(argv[++i], &v) != 0 || v < 1 || v > STATS_MAX_SERIES) {
                 fprintf(stderr, "v5statsd: invalid --top-devices (1..%d)\n", STATS_MAX_SERIES);
                 return 2;
             }
@@ -1143,7 +1143,7 @@ int main(int argc, char **argv)
         nfds_t npfds = 0;
         int listen_idx = -1;
         int ct_idx = -1;
-        long long now = (long long)v5_mono_ms();
+        long long now = (long long)lg_mono_ms();
         long long due = d.last_sample_mono + (long long)d.interval_s * 1000;
         /* The beat is stamped on its own 10 s cadence, not only per sample: a
          * measured sample at 60 s meant the file's mtime could be 1970 until
@@ -1187,7 +1187,7 @@ int main(int argc, char **argv)
             serve_one(&d);
             continue; /* the next pass re-checks the sample deadline at once */
         }
-        now = (long long)v5_mono_ms();
+        now = (long long)lg_mono_ms();
         if (now >= d.last_beat_mono + 10000) {
             touch_beat(&d);
         }

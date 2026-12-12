@@ -24,16 +24,16 @@ else
     LDFLAGS="${LDFLAGS:-}"
 fi
 INC="-I$ROOT/src/common -I$ROOT/src/v5state -I$ROOT/src/v5logd -I$ROOT/src/v5super -I$ROOT/src/v5health -I$ROOT/src/v5cfg -I$ROOT/src/v5ctl \
-    -I$ROOT/src/v5disk -I$ROOT/src/v5led -I$ROOT/src/v5hwmon -I$ROOT/src/v5timed -I$ROOT/src/v5fw \
-    -I$ROOT/src/v5webd -I$ROOT/src/v5probe -I$ROOT/src/v5keyd -I$ROOT/src/v5wdog -I$ROOT/src/v5fan"
+    -I$ROOT/src/v5disk -I$ROOT/src/lg6151m-led -I$ROOT/src/lg6151m-hwmon -I$ROOT/src/v5timed -I$ROOT/src/v5fw \
+    -I$ROOT/src/v5webd -I$ROOT/src/v5probe -I$ROOT/src/lg6151m-keyd -I$ROOT/src/v5wdog -I$ROOT/src/lg6151m-fan"
 
 COMMON="\
-    $ROOT/src/common/v5util.c \
-    $ROOT/src/common/v5json.c \
-    $ROOT/src/common/v5ipc.c \
-    $ROOT/src/common/v5proc.c \
-    $ROOT/src/common/v5manifest.c \
-    $ROOT/src/common/v5backoff.c"
+    $ROOT/src/common/lg_util.c \
+    $ROOT/src/common/lg_json.c \
+    $ROOT/src/common/lg_ipc.c \
+    $ROOT/src/common/lg_proc.c \
+    $ROOT/src/common/lg_manifest.c \
+    $ROOT/src/common/lg_backoff.c"
 
 PIDS=""
 build() {
@@ -67,8 +67,8 @@ build v5disk "$ROOT/src/v5disk/v5disk.c" "$ROOT/src/v5disk/storage_core.c" \
     "$ROOT/src/v5disk/pin_file.c"
 # The hardware surface (2026-11-17): the panel policy, the telemetry reader
 # and the time service - display and measurement daemons with pure cores.
-build v5led "$ROOT/src/v5led/v5led_core.c" "$ROOT/src/v5led/v5led.c"
-build v5hwmon "$ROOT/src/v5hwmon/hwmon_core.c" "$ROOT/src/v5hwmon/v5hwmon.c"
+build v5led "$ROOT/src/lg6151m-led/lg6151m-led_core.c" "$ROOT/src/lg6151m-led/lg6151m-led.c"
+build v5hwmon "$ROOT/src/lg6151m-hwmon/hwmon_core.c" "$ROOT/src/lg6151m-hwmon/lg6151m-hwmon.c"
 # v5fw is the firewall control's schedule (port-surface.md F4): it runs
 # `v5nft status` on a cadence, publishes fw.ruleset_ok and re-applies a drifted
 # set behind a budget. Its judgement is a pure core so the host test can judge
@@ -122,12 +122,12 @@ build v5qos "$ROOT/src/v5qos/qos_core.c" "$ROOT/src/v5qos/v5qos.c"
 build v5statsd "$ROOT/src/v5statsd/stats_core.c" "$ROOT/src/v5statsd/v5statsd.c"
 # v5keyd reads the Reset key and asks v5reset for the defaults (ADR-0043);
 # its gesture is a pure core so the host test judges every shape of a press.
-build v5keyd "$ROOT/src/v5keyd/key_core.c" "$ROOT/src/v5keyd/v5keyd.c"
+build v5keyd "$ROOT/src/lg6151m-keyd/key_core.c" "$ROOT/src/lg6151m-keyd/lg6151m-keyd.c"
 # v5wdog feeds /dev/watchdog (mtk-wdt) while v5super, v5netd and SSH are live.
 build v5wdog "$ROOT/src/v5wdog/wdog_core.c" "$ROOT/src/v5wdog/v5wdog.c"
 # v5fan is the fan's only writer: the ladder (fan_core) against soc_max, a
 # duty read back every pass, the boot speed back on a clean stop.
-build v5fan "$ROOT/src/v5fan/fan_core.c" "$ROOT/src/v5fan/v5fan.c"
+build v5fan "$ROOT/src/lg6151m-fan/fan_core.c" "$ROOT/src/lg6151m-fan/lg6151m-fan.c"
 wait_all
 
 for bin in v5state v5logd v5super v5health v5cfg v5ctl v5disk v5led v5hwmon v5timed v5fw v5sha256 v5webd v5qos v5statsd v5keyd v5wdog v5fan; do

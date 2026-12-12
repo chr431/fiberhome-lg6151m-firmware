@@ -161,7 +161,7 @@ and cost a wrong conclusion about which RPC daemon was being tested.
   vendor binary is still the control a promoted `v5mdfs` has to beat, and it is
   what the substitution cell selects (`V5_MDFS_IMPL=vendor`); it is **not** what
   the image runs. `SHIPPED_MDFS=v5` in
-  [v5modem-up.sh](../../src/v5modem/v5modem-up.sh), and the 2026-11-16 probe of
+  [v5modem-up.sh](../../src/lg6151m-modem/lg6151m-modem-up.sh), and the 2026-11-16 probe of
   the slot-A boot found `v5mdfs --serve` running (pid 1257) with no vendor
   binary anywhere in the image - `ccci_fsd` exists only on `/data/v5/modem`,
   which is the cell's lane. The same chain was read again on

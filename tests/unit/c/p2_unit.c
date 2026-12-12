@@ -5,17 +5,17 @@
  * judgment and restart budget, and versioned configuration.
  */
 #define _GNU_SOURCE
-#include "v5backoff.h"
+#include "lg_backoff.h"
 #include "v5cfg.h"
 #include "v5health.h"
-#include "v5ipc.h"
-#include "v5json.h"
+#include "lg_ipc.h"
+#include "lg_json.h"
 #include "v5logd.h"
-#include "v5manifest.h"
-#include "v5proc.h"
+#include "lg_manifest.h"
+#include "lg_proc.h"
 #include "v5state.h"
 #include "v5super.h"
-#include "v5util.h"
+#include "lg_util.h"
 #include "snapshot.h"
 
 #include <dirent.h>
@@ -69,49 +69,49 @@ static void test_json(void)
 {
     const char *doc = "{\"a\":1,\"b\":[true,null,\"x\\u00e9\"],\"c\":{\"d\":-2.5}}";
     char err[128];
-    struct v5_json *root = v5_json_parse(doc, err, sizeof(err));
-    struct v5_buf b;
+    struct lg_json *root = lg_json_parse(doc, err, sizeof(err));
+    struct lg_buf b;
 
     CHECK(root != NULL);
-    CHECK(v5_json_get_int(root, "a", -1) == 1);
-    CHECK(v5_json_len(v5_json_obj_get(root, "b")) == 3);
-    CHECK(strcmp(v5_json_str(v5_json_at(v5_json_obj_get(root, "b"), 2)), "x\xc3\xa9") == 0);
-    CHECK(v5_json_int(v5_json_obj_get_path(root, "c.d"), 0) == -2); /* -2.5 truncates */
+    CHECK(lg_json_get_int(root, "a", -1) == 1);
+    CHECK(lg_json_len(lg_json_obj_get(root, "b")) == 3);
+    CHECK(strcmp(lg_json_str(lg_json_at(lg_json_obj_get(root, "b"), 2)), "x\xc3\xa9") == 0);
+    CHECK(lg_json_int(lg_json_obj_get_path(root, "c.d"), 0) == -2); /* -2.5 truncates */
 
-    v5_buf_init(&b);
-    CHECK(v5_json_serialize(root, &b) == 0);
+    lg_buf_init(&b);
+    CHECK(lg_json_serialize(root, &b) == 0);
     {
-        struct v5_json *again = v5_json_parse(v5_buf_cstr(&b), err, sizeof(err));
+        struct lg_json *again = lg_json_parse(lg_buf_cstr(&b), err, sizeof(err));
         CHECK(again != NULL);
-        CHECK(v5_json_get_int(again, "a", -1) == 1);
-        v5_json_free(again);
+        CHECK(lg_json_get_int(again, "a", -1) == 1);
+        lg_json_free(again);
     }
-    v5_buf_free(&b);
-    v5_json_free(root);
+    lg_buf_free(&b);
+    lg_json_free(root);
 
-    CHECK(v5_json_parse("{\"a\":1,}", err, sizeof(err)) == NULL);
-    CHECK(v5_json_parse("{}x", err, sizeof(err)) == NULL);
-    CHECK(v5_json_parse("", err, sizeof(err)) == NULL);
+    CHECK(lg_json_parse("{\"a\":1,}", err, sizeof(err)) == NULL);
+    CHECK(lg_json_parse("{}x", err, sizeof(err)) == NULL);
+    CHECK(lg_json_parse("", err, sizeof(err)) == NULL);
 
     /* Audit A23: strtod accepts hex floats, inf and a trailing '.' - none
      * of them are JSON, and a control POST can put them in a document. */
-    CHECK(v5_json_parse("{\"a\":0x10}", err, sizeof(err)) == NULL);
-    CHECK(v5_json_parse("{\"a\":1.}", err, sizeof(err)) == NULL);
-    CHECK(v5_json_parse("{\"a\":-0x10}", err, sizeof(err)) == NULL);
-    CHECK(v5_json_parse("{\"a\":1.5e}", err, sizeof(err)) == NULL);
+    CHECK(lg_json_parse("{\"a\":0x10}", err, sizeof(err)) == NULL);
+    CHECK(lg_json_parse("{\"a\":1.}", err, sizeof(err)) == NULL);
+    CHECK(lg_json_parse("{\"a\":-0x10}", err, sizeof(err)) == NULL);
+    CHECK(lg_json_parse("{\"a\":1.5e}", err, sizeof(err)) == NULL);
     {
-        struct v5_json *exp = v5_json_parse("{\"a\":1.5e+2}", err, sizeof(err));
+        struct lg_json *exp = lg_json_parse("{\"a\":1.5e+2}", err, sizeof(err));
         CHECK(exp != NULL);
         if (exp != NULL) {
-            CHECK(v5_json_obj_get(exp, "a")->num == 150.0);
-            v5_json_free(exp);
+            CHECK(lg_json_obj_get(exp, "a")->num == 150.0);
+            lg_json_free(exp);
         }
     }
 
-    v5_buf_init(&b);
-    CHECK(v5_buf_put_json_string(&b, "a\"b\n") == 0);
-    CHECK(strcmp(v5_buf_cstr(&b), "\"a\\\"b\\n\"") == 0);
-    v5_buf_free(&b);
+    lg_buf_init(&b);
+    CHECK(lg_buf_put_json_string(&b, "a\"b\n") == 0);
+    CHECK(strcmp(lg_buf_cstr(&b), "\"a\\\"b\\n\"") == 0);
+    lg_buf_free(&b);
 }
 
 static void test_manifest(void)
@@ -130,44 +130,44 @@ static void test_manifest(void)
         "depends = v5logd,v5state\n"
         "required = 0\n"
         "kill_group = 1\n";
-    struct v5_service_spec spec;
+    struct lg_service_spec spec;
     char err[220];
-    struct v5_cmdline want;
+    struct lg_cmdline want;
     char dir[] = "/tmp/p2unit-manXXXXXX";
     char path[256];
 
-    CHECK(v5_manifest_parse(text, "demo.svc", &spec, err, sizeof(err)) == 0);
+    CHECK(lg_manifest_parse(text, "demo.svc", &spec, err, sizeof(err)) == 0);
     CHECK(strcmp(spec.name, "demo") == 0);
     CHECK(strcmp(spec.exec, "/usr/sbin/v5demo") == 0);
     CHECK(spec.argc == 3);
     CHECK(strcmp(spec.args[1], "/run/v5") == 0);
-    CHECK(spec.respawn == V5_RESPAWN_ON_FAILURE);
+    CHECK(spec.respawn == LG_RESPAWN_ON_FAILURE);
     CHECK(spec.backoff_base_ms == 150 && spec.backoff_max_ms == 4000);
     CHECK(spec.stable_ms == 1234 && spec.stop_timeout_ms == 2500);
     CHECK(spec.ndepends == 2 && strcmp(spec.depends[1], "v5state") == 0);
     CHECK(spec.required == 0);
     CHECK(spec.kill_group == 1);
-    CHECK(v5_service_is_socket_probe(&spec, path, sizeof(path)) == 1);
+    CHECK(lg_service_is_socket_probe(&spec, path, sizeof(path)) == 1);
     CHECK(strcmp(path, "/run/v5/demo.sock") == 0);
 
     /* kill_group is a flag like required: absent is 0, and a value that is
      * neither 0 nor 1 fails the file instead of guessing. */
     {
-        struct v5_service_spec plain;
-        struct v5_service_spec twin;
+        struct lg_service_spec plain;
+        struct lg_service_spec twin;
 
-        CHECK(v5_manifest_parse("name = x\nexec = /bin/true\n", "plain.svc", &plain, err,
+        CHECK(lg_manifest_parse("name = x\nexec = /bin/true\n", "plain.svc", &plain, err,
                                 sizeof(err)) == 0);
         CHECK(plain.kill_group == 0);
-        CHECK(v5_manifest_parse("name = x\nexec = /bin/true\nkill_group = 2\n", "bad.svc", &plain,
+        CHECK(lg_manifest_parse("name = x\nexec = /bin/true\nkill_group = 2\n", "bad.svc", &plain,
                                 err, sizeof(err)) == -1);
         CHECK(strstr(err, "kill_group must be 0 or 1") != NULL);
         /* a reload that changes the flag is a changed unit */
         twin = spec;
         twin.kill_group = 0;
-        CHECK(v5_manifest_equal(&spec, &twin) == 0);
+        CHECK(lg_manifest_equal(&spec, &twin) == 0);
         twin.kill_group = 1;
-        CHECK(v5_manifest_equal(&spec, &twin) == 1);
+        CHECK(lg_manifest_equal(&spec, &twin) == 1);
     }
 
     /* A8: the retired knob is not a key any more; naming it fails the file
@@ -175,32 +175,32 @@ static void test_manifest(void)
     {
         const char *dead =
             "name = demo\nexec = /usr/sbin/v5demo\nrestart_budget = 3\n";
-        struct v5_service_spec bad;
+        struct lg_service_spec bad;
 
-        CHECK(v5_manifest_parse(dead, "dead.svc", &bad, err, sizeof(err)) == -1);
+        CHECK(lg_manifest_parse(dead, "dead.svc", &bad, err, sizeof(err)) == -1);
         CHECK(strstr(err, "unknown key 'restart_budget'") != NULL);
     }
 
-    v5_service_cmdline(&spec, &want);
+    lg_service_cmdline(&spec, &want);
     CHECK(want.argc == 4);
     CHECK(strcmp(want.argv[0], "/usr/sbin/v5demo") == 0);
     CHECK(strcmp(want.argv[3], "--three") == 0);
 
-    CHECK(v5_manifest_parse("name = x\nbogus = 1\n", "bad.svc", &spec, err, sizeof(err)) == -1);
-    CHECK(v5_manifest_parse("exec = /bin/true\n", "bad.svc", &spec, err, sizeof(err)) == -1);
-    CHECK(v5_manifest_parse("name = x\nexec = /bin/true\nrespawn = sometimes\n", "bad.svc",
+    CHECK(lg_manifest_parse("name = x\nbogus = 1\n", "bad.svc", &spec, err, sizeof(err)) == -1);
+    CHECK(lg_manifest_parse("exec = /bin/true\n", "bad.svc", &spec, err, sizeof(err)) == -1);
+    CHECK(lg_manifest_parse("name = x\nexec = /bin/true\nrespawn = sometimes\n", "bad.svc",
                             &spec, err, sizeof(err)) == -1);
-    CHECK(v5_manifest_parse("name = x\nexec = /bin/true\nbackoff_base_ms = 900\n"
+    CHECK(lg_manifest_parse("name = x\nexec = /bin/true\nbackoff_base_ms = 900\n"
                             "backoff_max_ms = 100\n", "bad.svc", &spec, err, sizeof(err)) == -1);
 
     CHECK(mkdtemp(dir) != NULL);
-    CHECK(v5_path_join(path, sizeof(path), dir, "a.svc") == 0);
+    CHECK(lg_path_join(path, sizeof(path), dir, "a.svc") == 0);
     CHECK(write_text(path, "name = a\nexec = /bin/sleep\nargs = 30\n") == 0);
-    CHECK(v5_path_join(path, sizeof(path), dir, "b.svc") == 0);
+    CHECK(lg_path_join(path, sizeof(path), dir, "b.svc") == 0);
     CHECK(write_text(path, "name = b\nexec = /bin/sleep\nunknown_key = 1\n") == 0);
     {
-        struct v5_manifest m;
-        int rc = v5_manifest_load_dir(dir, &m, err, sizeof(err));
+        struct lg_manifest m;
+        int rc = lg_manifest_load_dir(dir, &m, err, sizeof(err));
         CHECK(rc == -1);          /* one file was bad */
         CHECK(m.count == 1);      /* the good one still loaded */
         CHECK(strcmp(m.svc[0].name, "a") == 0);
@@ -210,96 +210,96 @@ static void test_manifest(void)
 
 static void test_identity(void)
 {
-    struct v5_cmdline want;
-    struct v5_cmdline have;
+    struct lg_cmdline want;
+    struct lg_cmdline have;
     const char *args[] = { "--state-dir", "/run/v5" };
 
-    CHECK(v5_cmdline_build(&want, "/usr/sbin/v5state", args, 2) == 0);
+    CHECK(lg_cmdline_build(&want, "/usr/sbin/v5state", args, 2) == 0);
     have = want;
-    CHECK(v5_cmdline_matches(&have, &want) == 1);
+    CHECK(lg_cmdline_matches(&have, &want) == 1);
 
     have = want;
     have.argc = 4;
-    snprintf(have.argv[3], V5_ARG_MAX, "%s", "--extra");
-    CHECK(v5_cmdline_matches(&have, &want) == 0); /* extra token */
+    snprintf(have.argv[3], LG_ARG_MAX, "%s", "--extra");
+    CHECK(lg_cmdline_matches(&have, &want) == 0); /* extra token */
 
-    snprintf(have.argv[2], V5_ARG_MAX, "%s", "/run/v6");
-    CHECK(v5_cmdline_matches(&have, &want) == 0); /* different value */
+    snprintf(have.argv[2], LG_ARG_MAX, "%s", "/run/v6");
+    CHECK(lg_cmdline_matches(&have, &want) == 0); /* different value */
 
     /* A shell wrapper mentioning the path is not the process: the pgrep -f
      * false positive this design exists to avoid. */
-    CHECK(v5_cmdline_build(&have, "/bin/sh", (const char *[]){ "-c", "/usr/sbin/v5state" }, 2) == 0);
-    CHECK(v5_cmdline_matches(&have, &want) == 0);
+    CHECK(lg_cmdline_build(&have, "/bin/sh", (const char *[]){ "-c", "/usr/sbin/v5state" }, 2) == 0);
+    CHECK(lg_cmdline_matches(&have, &want) == 0);
 
     /* argv[0] differs only by a suffix: still not equal. */
-    CHECK(v5_cmdline_build(&have, "/usr/sbin/v5state2", args, 2) == 0);
-    CHECK(v5_cmdline_matches(&have, &want) == 0);
+    CHECK(lg_cmdline_build(&have, "/usr/sbin/v5state2", args, 2) == 0);
+    CHECK(lg_cmdline_matches(&have, &want) == 0);
 
     {
-        struct v5_cmdline self;
-        CHECK(v5_read_cmdline(getpid(), &self) == 0);
+        struct lg_cmdline self;
+        CHECK(lg_read_cmdline(getpid(), &self) == 0);
         CHECK(self.argc > 0 && self.argv[0][0] != '\0');
-        CHECK(v5_proc_is_ancestor(getpid()) == 1);
+        CHECK(lg_proc_is_ancestor(getpid()) == 1);
     }
 }
 
 static void test_backoff(void)
 {
-    struct v5_backoff b;
+    struct lg_backoff b;
 
-    v5_backoff_init(&b, 200, 5000, 1000);
-    CHECK(v5_backoff_on_exit(&b, 0) == 200);
-    CHECK(v5_backoff_on_exit(&b, 0) == 400);
-    CHECK(v5_backoff_on_exit(&b, 0) == 800);
-    CHECK(v5_backoff_on_exit(&b, 0) == 1600);
-    CHECK(v5_backoff_on_exit(&b, 0) == 3200);
-    CHECK(v5_backoff_on_exit(&b, 0) == 5000);
-    CHECK(v5_backoff_on_exit(&b, 0) == 5000);
+    lg_backoff_init(&b, 200, 5000, 1000);
+    CHECK(lg_backoff_on_exit(&b, 0) == 200);
+    CHECK(lg_backoff_on_exit(&b, 0) == 400);
+    CHECK(lg_backoff_on_exit(&b, 0) == 800);
+    CHECK(lg_backoff_on_exit(&b, 0) == 1600);
+    CHECK(lg_backoff_on_exit(&b, 0) == 3200);
+    CHECK(lg_backoff_on_exit(&b, 0) == 5000);
+    CHECK(lg_backoff_on_exit(&b, 0) == 5000);
     /* A run that lasted longer than stable_ms resets the sequence. */
-    CHECK(v5_backoff_on_exit(&b, 5000) == 200);
-    v5_backoff_init(&b, 5000, 5000, 1000);
-    CHECK(v5_backoff_on_exit(&b, 0) == 5000);
+    CHECK(lg_backoff_on_exit(&b, 5000) == 200);
+    lg_backoff_init(&b, 5000, 5000, 1000);
+    CHECK(lg_backoff_on_exit(&b, 0) == 5000);
 }
 
 static void test_logd(void)
 {
-    struct v5_buf b;
-    struct v5_json *j;
+    struct lg_buf b;
+    struct lg_json *j;
     char err[96];
 
-    v5_buf_init(&b);
+    lg_buf_init(&b);
     CHECK(v5_log_normalize("plain text", &b) == 0);
-    j = v5_json_parse(v5_buf_cstr(&b), err, sizeof(err));
+    j = lg_json_parse(lg_buf_cstr(&b), err, sizeof(err));
     CHECK(j != NULL);
-    CHECK(strcmp(v5_json_get_str(j, "msg", ""), "plain text") == 0);
-    CHECK(strcmp(v5_json_get_str(j, "level", ""), "info") == 0);
-    CHECK(v5_json_get_int(j, "ts_ms", 0) > 0);
-    v5_json_free(j);
-    v5_buf_free(&b);
+    CHECK(strcmp(lg_json_get_str(j, "msg", ""), "plain text") == 0);
+    CHECK(strcmp(lg_json_get_str(j, "level", ""), "info") == 0);
+    CHECK(lg_json_get_int(j, "ts_ms", 0) > 0);
+    lg_json_free(j);
+    lg_buf_free(&b);
 
-    v5_buf_init(&b);
+    lg_buf_init(&b);
     CHECK(v5_log_normalize("{\"level\":\"warn\",\"msg\":\"x\"}", &b) == 0);
-    CHECK(strcmp(v5_buf_cstr(&b), "{\"level\":\"warn\",\"msg\":\"x\"}") == 0);
-    v5_buf_free(&b);
+    CHECK(strcmp(lg_buf_cstr(&b), "{\"level\":\"warn\",\"msg\":\"x\"}") == 0);
+    lg_buf_free(&b);
 
-    v5_buf_init(&b);
+    lg_buf_init(&b);
     CHECK(v5_log_normalize("{broken", &b) == 0);
-    j = v5_json_parse(v5_buf_cstr(&b), err, sizeof(err));
+    j = lg_json_parse(lg_buf_cstr(&b), err, sizeof(err));
     CHECK(j != NULL);
-    CHECK(strcmp(v5_json_get_str(j, "msg", ""), "{broken") == 0);
-    v5_json_free(j);
-    v5_buf_free(&b);
+    CHECK(strcmp(lg_json_get_str(j, "msg", ""), "{broken") == 0);
+    lg_json_free(j);
+    lg_buf_free(&b);
 
-    v5_buf_init(&b);
+    lg_buf_init(&b);
     CHECK(v5_log_alert_json(&b, "disk_low", 10, 20, 3) == 0);
-    j = v5_json_parse(v5_buf_cstr(&b), err, sizeof(err));
+    j = lg_json_parse(lg_buf_cstr(&b), err, sizeof(err));
     CHECK(j != NULL);
-    CHECK(strcmp(v5_json_get_str(j, "event", ""), "disk_low") == 0);
-    CHECK(v5_json_get_int(j, "free_bytes", 0) == 10);
-    CHECK(strcmp(v5_json_get_str(j, "schema", ""), "v5.log.v1") == 0);
-    CHECK(v5_json_get_int(j, "pid", 0) > 0);
-    v5_json_free(j);
-    v5_buf_free(&b);
+    CHECK(strcmp(lg_json_get_str(j, "event", ""), "disk_low") == 0);
+    CHECK(lg_json_get_int(j, "free_bytes", 0) == 10);
+    CHECK(strcmp(lg_json_get_str(j, "schema", ""), "v5.log.v1") == 0);
+    CHECK(lg_json_get_int(j, "pid", 0) > 0);
+    lg_json_free(j);
+    lg_buf_free(&b);
 
     /* Level routing and the UTF-8 cap are pure, so they are judged here. */
     CHECK(strcmp(v5_log_level("{\"level\":\"warning\",\"msg\":\"x\"}"), "warn") == 0);
@@ -313,10 +313,10 @@ static void test_logd(void)
     CHECK(v5_log_is_important("{\"level\":\"debug\"}") == 0);
 
     /* "a" + U+00E9: cutting at 2 bytes would split the two-byte sequence. */
-    CHECK(v5_utf8_prefix("a\xc3\xa9z", 2) == 1);
-    CHECK(v5_utf8_prefix("a\xc3\xa9z", 3) == 3);
-    CHECK(v5_utf8_prefix("\x80" "bad", 10) == 0);
-    CHECK(v5_utf8_prefix("plain", 3) == 3);
+    CHECK(lg_utf8_prefix("a\xc3\xa9z", 2) == 1);
+    CHECK(lg_utf8_prefix("a\xc3\xa9z", 3) == 3);
+    CHECK(lg_utf8_prefix("\x80" "bad", 10) == 0);
+    CHECK(lg_utf8_prefix("plain", 3) == 3);
 
     {
         struct v5_logd_stats st;
@@ -349,33 +349,33 @@ static void test_logd(void)
  * exit 2, a probe gone down) were in the rolling window and nowhere else. */
 static void test_log_text_level(void)
 {
-    CHECK(strcmp(v5_log_text_level("v5timed: query failed via ntp1: timeout"), "warn") == 0);
-    CHECK(strcmp(v5_log_text_level("v5uplink: exit 2: v5-uplink-authd: failed: no EAP-Success"),
+    CHECK(strcmp(lg_log_text_level("v5timed: query failed via ntp1: timeout"), "warn") == 0);
+    CHECK(strcmp(lg_log_text_level("v5uplink: exit 2: v5-uplink-authd: failed: no EAP-Success"),
                  "warn") == 0);
-    CHECK(strcmp(v5_log_text_level("probe: 10.0.0.1 is down (ok 0 / fail 3), applying"), "warn") == 0);
-    CHECK(strcmp(v5_log_text_level("dnsmasq: cannot bind eth0: Address in use"), "warn") == 0);
-    CHECK(strcmp(v5_log_text_level("Operation FAILED with code 5"), "warn") == 0);
-    CHECK(strcmp(v5_log_text_level("assertion failed in foo"), "warn") == 0);
+    CHECK(strcmp(lg_log_text_level("probe: 10.0.0.1 is down (ok 0 / fail 3), applying"), "warn") == 0);
+    CHECK(strcmp(lg_log_text_level("dnsmasq: cannot bind eth0: Address in use"), "warn") == 0);
+    CHECK(strcmp(lg_log_text_level("Operation FAILED with code 5"), "warn") == 0);
+    CHECK(strcmp(lg_log_text_level("assertion failed in foo"), "warn") == 0);
 
     /* a counter at zero reports health */
-    CHECK(strcmp(v5_log_text_level("initial reconcile: attempted=4 ok=4 failed=0 converged=1"),
+    CHECK(strcmp(lg_log_text_level("initial reconcile: attempted=4 ok=4 failed=0 converged=1"),
                  "info") == 0);
-    CHECK(strcmp(v5_log_text_level("probe: 10.0.0.1 is up (ok 3 / fail 0), applying"), "info") == 0);
-    CHECK(strcmp(v5_log_text_level("errors: 0"), "info") == 0);
+    CHECK(strcmp(lg_log_text_level("probe: 10.0.0.1 is up (ok 3 / fail 0), applying"), "info") == 0);
+    CHECK(strcmp(lg_log_text_level("errors: 0"), "info") == 0);
 
     /* a session ending is not a failure of the box */
-    CHECK(strcmp(v5_log_text_level("[9900] Dec 05 05:26:05 Exit (root) from <10.0.0.1:6132>: "
+    CHECK(strcmp(lg_log_text_level("[9900] Dec 05 05:26:05 Exit (root) from <10.0.0.1:6132>: "
                                    "Error: disconnected"), "info") == 0);
-    CHECK(strcmp(v5_log_text_level("[3998] Dec 05 05:21:55 Exit before auth from <10.0.0.1:5864>: "
+    CHECK(strcmp(lg_log_text_level("[3998] Dec 05 05:21:55 Exit before auth from <10.0.0.1:5864>: "
                                    "Error: timeout"), "info") == 0);
 
     /* a helper's status in its parent's line */
-    CHECK(strcmp(v5_log_text_level("helper exit 0: fine"), "info") == 0);
-    CHECK(strcmp(v5_log_text_level("helper exit 1: not fine"), "warn") == 0);
+    CHECK(strcmp(lg_log_text_level("helper exit 0: fine"), "info") == 0);
+    CHECK(strcmp(lg_log_text_level("helper exit 1: not fine"), "warn") == 0);
 
-    CHECK(strcmp(v5_log_text_level("chatty-line-1"), "info") == 0);
-    CHECK(strcmp(v5_log_text_level(""), "info") == 0);
-    CHECK(strcmp(v5_log_text_level(NULL), "info") == 0);
+    CHECK(strcmp(lg_log_text_level("chatty-line-1"), "info") == 0);
+    CHECK(strcmp(lg_log_text_level(""), "info") == 0);
+    CHECK(strcmp(lg_log_text_level(NULL), "info") == 0);
 }
 
 /* A death is named and has a level. Until 2026-12-05 the supervisor wrote
@@ -401,7 +401,7 @@ static void test_exit_names(void)
     memset(&rt, 0, sizeof(rt));
     rt.state = V5_SVC_RUNNING;
     rt.want_running = 1;
-    rt.spec.respawn = V5_RESPAWN_ALWAYS;
+    rt.spec.respawn = LG_RESPAWN_ALWAYS;
 
     /* a unit that meant to run and died by a signal: a crash */
     v5_super_death_describe(&rt, 11 | 0x80, &d);
@@ -412,20 +412,20 @@ static void test_exit_names(void)
     /* a service that is meant to stay up has no business leaving */
     v5_super_death_describe(&rt, 0, &d);
     CHECK(d.crash == 0 && strcmp(d.level, "warn") == 0);
-    rt.spec.respawn = V5_RESPAWN_ON_FAILURE;
+    rt.spec.respawn = LG_RESPAWN_ON_FAILURE;
     v5_super_death_describe(&rt, 0, &d);
     CHECK(d.crash == 0 && strcmp(d.level, "info") == 0);
     v5_super_death_describe(&rt, 127 << 8, &d);
     CHECK(d.crash == 0 && strcmp(d.level, "error") == 0);
     /* a oneshot: success is quiet, a failure is worth seven days */
-    rt.spec.respawn = V5_RESPAWN_NEVER;
+    rt.spec.respawn = LG_RESPAWN_NEVER;
     v5_super_death_describe(&rt, 0, &d);
     CHECK(d.crash == 0 && strcmp(d.level, "info") == 0);
     v5_super_death_describe(&rt, 1 << 8, &d);
     CHECK(d.crash == 0 && strcmp(d.level, "warn") == 0);
 
     /* told to go, and went - by any signal */
-    rt.spec.respawn = V5_RESPAWN_ALWAYS;
+    rt.spec.respawn = LG_RESPAWN_ALWAYS;
     rt.state = V5_SVC_STOPPING;
     rt.want_running = 0;
     v5_super_death_describe(&rt, 9, &d);
@@ -711,36 +711,36 @@ static void test_logd_retention(void)
 
     /* the line's own date: real, or none */
     TS_LINE("warn", "2026-12-05T15:36:53Z");
-    CHECK(v5_logd_line_ts(line, strlen(line)) == v5_iso8601_epoch("2026-12-05T15:36:53Z"));
+    CHECK(v5_logd_line_ts(line, strlen(line)) == lg_iso8601_epoch("2026-12-05T15:36:53Z"));
     TS_LINE("warn", "1970-01-01T00:00:04Z");
     CHECK(v5_logd_line_ts(line, strlen(line)) == -1);
     CHECK(v5_logd_line_ts("{\"level\":\"warn\",\"msg\":\"no date\"}", 36) == -1);
     CHECK(v5_logd_line_ts("not json at all", 15) == -1);
     /* a producer's own JSON is stored as it sent it, spaces included */
     snprintf(line, sizeof(line), "{\"ts\": \"2026-12-05T15:36:53Z\", \"level\": \"warn\"}");
-    CHECK(v5_logd_line_ts(line, strlen(line)) == v5_iso8601_epoch("2026-12-05T15:36:53Z"));
+    CHECK(v5_logd_line_ts(line, strlen(line)) == lg_iso8601_epoch("2026-12-05T15:36:53Z"));
     snprintf(line, sizeof(line), "{\"level\": \"warn\", \"msg\": \"ts: not a date\"}");
     CHECK(v5_logd_line_ts(line, strlen(line)) == -1);
 
     /* the bands, by level */
     TS_LINE("warn", "2026-12-05T00:00:00Z");            /* 8 days before a date */
-    CHECK(v5_logd_line_expired(line, strlen(line), v5_iso8601_epoch("2026-12-05T00:00:00Z") + 8 * day,
+    CHECK(v5_logd_line_expired(line, strlen(line), lg_iso8601_epoch("2026-12-05T00:00:00Z") + 8 * day,
                                -1) == 1);
-    CHECK(v5_logd_line_expired(line, strlen(line), v5_iso8601_epoch("2026-12-05T00:00:00Z") + 6 * day,
+    CHECK(v5_logd_line_expired(line, strlen(line), lg_iso8601_epoch("2026-12-05T00:00:00Z") + 6 * day,
                                -1) == 0);
     TS_LINE("error", "2026-12-05T00:00:00Z");
-    CHECK(v5_logd_line_expired(line, strlen(line), v5_iso8601_epoch("2026-12-05T00:00:00Z") + 10 * day,
+    CHECK(v5_logd_line_expired(line, strlen(line), lg_iso8601_epoch("2026-12-05T00:00:00Z") + 10 * day,
                                -1) == 0);
-    CHECK(v5_logd_line_expired(line, strlen(line), v5_iso8601_epoch("2026-12-05T00:00:00Z") + 15 * day,
+    CHECK(v5_logd_line_expired(line, strlen(line), lg_iso8601_epoch("2026-12-05T00:00:00Z") + 15 * day,
                                -1) == 1);
     TS_LINE("crit", "2026-12-05T00:00:00Z");
-    CHECK(v5_logd_line_expired(line, strlen(line), v5_iso8601_epoch("2026-12-05T00:00:00Z") + 20 * day,
+    CHECK(v5_logd_line_expired(line, strlen(line), lg_iso8601_epoch("2026-12-05T00:00:00Z") + 20 * day,
                                -1) == 0);
-    CHECK(v5_logd_line_expired(line, strlen(line), v5_iso8601_epoch("2026-12-05T00:00:00Z") + 31 * day,
+    CHECK(v5_logd_line_expired(line, strlen(line), lg_iso8601_epoch("2026-12-05T00:00:00Z") + 31 * day,
                                -1) == 1);
     /* info has no band: the main sink's window is bounded by size alone */
     TS_LINE("info", "2026-12-05T00:00:00Z");
-    CHECK(v5_logd_line_expired(line, strlen(line), v5_iso8601_epoch("2026-12-05T00:00:00Z") + 400 * day,
+    CHECK(v5_logd_line_expired(line, strlen(line), lg_iso8601_epoch("2026-12-05T00:00:00Z") + 400 * day,
                                -1) == 0);
 
     /* a line written before the clock was stepped is as old as the first
@@ -758,7 +758,7 @@ static void test_logd_retention(void)
 
     /* the level decides: a line older than every band but crit's survives */
     TS_LINE("crit", "2026-12-05T00:00:00Z");
-    CHECK(v5_logd_line_expired(line, strlen(line), v5_iso8601_epoch("2026-12-05T00:00:00Z") + 8 * day,
+    CHECK(v5_logd_line_expired(line, strlen(line), lg_iso8601_epoch("2026-12-05T00:00:00Z") + 8 * day,
                                -1) == 0);
 #undef TS_LINE
 }
@@ -771,13 +771,13 @@ static void test_incident_intake(void)
     char text[1024];
 
     CHECK(mkdtemp(dir) != NULL);
-    CHECK(v5_path_join(path, sizeof(path), dir, "incidents.intake") == 0);
-    CHECK(v5_incident_intake(path, "SEV2", "process", "v5netd", 1234, "critical.log",
+    CHECK(lg_path_join(path, sizeof(path), dir, "incidents.intake") == 0);
+    CHECK(lg_incident_intake(path, "SEV2", "process", "v5netd", 1234, "critical.log",
                              "killed by SIGSEGV (11)\twith a tab\nand a newline") == 0);
     CHECK(read_text(path, text, sizeof(text)) == 0);
     CHECK(strcmp(text, "SEV2\tprocess\tv5netd\t1234\tcritical.log\t"
                        "killed by SIGSEGV (11) with a tab and a newline\n") == 0);
-    CHECK(v5_incident_intake(path, "SEV1", "system", "kernel.panic", 0,
+    CHECK(lg_incident_intake(path, "SEV1", "system", "kernel.panic", 0,
                              "/data/v5/crash/1796141391-dmesg-ramoops-0", "a dump") == 0);
     CHECK(read_text(path, text, sizeof(text)) == 0);
     CHECK(text[strlen(text) - 1] == '\n');
@@ -791,9 +791,9 @@ static void test_incident_intake(void)
         CHECK(strstr(text, "\nSEV1\tsystem\tkernel.panic\t0\t") != NULL);
     }
     /* refused: a row no ledger can place */
-    CHECK(v5_incident_intake(path, NULL, "process", "x", 0, "", "") == -1);
-    CHECK(v5_incident_intake(path, "SEV2", "process", "", 0, "", "") == -1);
-    CHECK(v5_incident_intake(NULL, "SEV2", "process", "x", 0, "", "") == -1);
+    CHECK(lg_incident_intake(path, NULL, "process", "x", 0, "", "") == -1);
+    CHECK(lg_incident_intake(path, "SEV2", "process", "", 0, "", "") == -1);
+    CHECK(lg_incident_intake(NULL, "SEV2", "process", "x", 0, "", "") == -1);
     (void)unlink(path);
     (void)rmdir(dir);
 }
@@ -846,8 +846,8 @@ static void test_health_intake_parse(void)
 static void test_state(void)
 {
     struct v5_state st;
-    struct v5_buf b;
-    struct v5_json *j;
+    struct lg_buf b;
+    struct lg_json *j;
     char err[128];
     char dir[] = "/tmp/p2unit-stateXXXXXX";
     char path[256];
@@ -878,37 +878,37 @@ static void test_state(void)
         CHECK(st.generation == gen + 3);
     }
 
-    v5_buf_init(&b);
+    lg_buf_init(&b);
     CHECK(v5_state_serialize(&st, &b) == 0);
-    j = v5_json_parse(v5_buf_cstr(&b), err, sizeof(err));
+    j = lg_json_parse(lg_buf_cstr(&b), err, sizeof(err));
     CHECK(j != NULL);
-    CHECK(strcmp(v5_json_get_str(j, "schema", ""), "v5.state.v1") == 0);
+    CHECK(strcmp(lg_json_get_str(j, "schema", ""), "v5.state.v1") == 0);
     {
-        const struct v5_json *node = v5_json_obj_get_path(j, "services.demo.state");
-        CHECK(node != NULL && node->type == V5_JSON_STR);
-        CHECK(node != NULL && strcmp(v5_json_str(node), "running") == 0);
-        node = v5_json_obj_get_path(j, "network.lan.ip");
-        CHECK(node != NULL && strcmp(v5_json_str(node), "192.168.9.1") == 0);
-        CHECK(strcmp(v5_json_get_str(v5_json_obj_get(j, "facts"), "network.lan.ip", ""),
+        const struct lg_json *node = lg_json_obj_get_path(j, "services.demo.state");
+        CHECK(node != NULL && node->type == LG_JSON_STR);
+        CHECK(node != NULL && strcmp(lg_json_str(node), "running") == 0);
+        node = lg_json_obj_get_path(j, "network.lan.ip");
+        CHECK(node != NULL && strcmp(lg_json_str(node), "192.168.9.1") == 0);
+        CHECK(strcmp(lg_json_get_str(lg_json_obj_get(j, "facts"), "network.lan.ip", ""),
                      "192.168.9.1") == 0);
     }
-    v5_json_free(j);
-    v5_buf_free(&b);
+    lg_json_free(j);
+    lg_buf_free(&b);
 
     CHECK(mkdtemp(dir) != NULL);
-    CHECK(v5_path_join(path, sizeof(path), dir, "state.json") == 0);
+    CHECK(lg_path_join(path, sizeof(path), dir, "state.json") == 0);
     st.generation = 1;
     CHECK(v5_state_publish(&st, dir, "state.json") == 0);
     CHECK(read_text(path, body, sizeof(body)) == 0);
-    j = v5_json_parse(body, err, sizeof(err));
+    j = lg_json_parse(body, err, sizeof(err));
     CHECK(j != NULL);
-    CHECK(v5_json_get_int(j, "generation", 0) == 1);
-    CHECK(v5_json_get_int(j, "publish_us", -1) >= 0);
+    CHECK(lg_json_get_int(j, "generation", 0) == 1);
+    CHECK(lg_json_get_int(j, "publish_us", -1) >= 0);
     /* The invalid key above is a refusal, and the published document carries
      * it - the alarm A3 asked for is in the file, not only in STATS. */
-    CHECK(v5_json_get_int(j, "rejected", -1) == 1);
-    CHECK(strcmp(v5_json_get_str(j, "error", "x"), "") == 0);
-    v5_json_free(j);
+    CHECK(lg_json_get_int(j, "rejected", -1) == 1);
+    CHECK(strcmp(lg_json_get_str(j, "error", "x"), "") == 0);
+    lg_json_free(j);
 
     /* A3: a refusal travels in the published document and moves the
      * generation, because the health plane re-parses only on a move. */
@@ -922,14 +922,14 @@ static void test_state(void)
         }
         CHECK(st.rejected > 1);
         CHECK(st.generation > gen);
-        v5_buf_init(&b);
+        lg_buf_init(&b);
         CHECK(v5_state_serialize(&st, &b) == 0);
-        j = v5_json_parse(v5_buf_cstr(&b), err, sizeof(err));
+        j = lg_json_parse(lg_buf_cstr(&b), err, sizeof(err));
         CHECK(j != NULL);
-        CHECK(v5_json_get_int(j, "rejected", -1) > 0);
-        CHECK(strncmp(v5_json_get_str(j, "error", ""), "full:", 5) == 0);
-        v5_json_free(j);
-        v5_buf_free(&b);
+        CHECK(lg_json_get_int(j, "rejected", -1) > 0);
+        CHECK(strncmp(lg_json_get_str(j, "error", ""), "full:", 5) == 0);
+        lg_json_free(j);
+        lg_buf_free(&b);
     }
 
     /* P1 migration: flat facts, no sections, generation continues. */
@@ -946,35 +946,35 @@ static void test_state(void)
         migrated.generation++;
         CHECK(v5_state_publish(&migrated, dir, "state.json") == 0);
         CHECK(read_text(path, body, sizeof(body)) == 0);
-        j = v5_json_parse(body, err, sizeof(err));
+        j = lg_json_parse(body, err, sizeof(err));
         CHECK(j != NULL);
-        CHECK(v5_json_get_int(j, "generation", 0) == 42);
-        v5_json_free(j);
+        CHECK(lg_json_get_int(j, "generation", 0) == 42);
+        lg_json_free(j);
     }
 }
 
 static void test_observer_scan(void)
 {
-    struct v5_cmdline self;
-    struct v5_cmdline want;
+    struct lg_cmdline self;
+    struct lg_cmdline want;
     pid_t pids[4];
     int total = -1;
 
-    CHECK(v5_read_cmdline(getpid(), &self) == 0);
+    CHECK(lg_read_cmdline(getpid(), &self) == 0);
     CHECK(self.argc > 0);
     {
-        const char *args[V5_ARGV_MAX - 1];
-        for (int i = 1; i < self.argc && i < V5_ARGV_MAX; i++) {
+        const char *args[LG_ARGV_MAX - 1];
+        for (int i = 1; i < self.argc && i < LG_ARGV_MAX; i++) {
             args[i - 1] = self.argv[i];
         }
-        CHECK(v5_cmdline_build(&want, self.argv[0], args, self.argc - 1) == 0);
+        CHECK(lg_cmdline_build(&want, self.argv[0], args, self.argc - 1) == 0);
     }
-    CHECK(v5_cmdline_matches(&self, &want));
+    CHECK(lg_cmdline_matches(&self, &want));
     /* Ordinary judgment still excludes the observer. */
-    CHECK(v5_proc_scan(&want, pids, 4, &total, NULL, 0) == 0);
+    CHECK(lg_proc_scan(&want, pids, 4, &total, NULL, 0) == 0);
     CHECK(total == 0);
     /* Attested observer scan counts exactly this process. */
-    CHECK(v5_proc_scan_with_observer(&want, pids, 4, &total, NULL, 0) == 0);
+    CHECK(lg_proc_scan_with_observer(&want, pids, 4, &total, NULL, 0) == 0);
     CHECK(total == 1);
     CHECK(pids[0] == getpid());
 }
@@ -1232,48 +1232,48 @@ static void test_health(void)
      * and ancestors, so the observer is attested back into any slot its own
      * cmdline matches: a judge is not absent from its own observation. */
     {
-        struct v5_proc_roster r;
-        struct v5_cmdline want;
-        struct v5_cmdline own;
+        struct lg_proc_roster r;
+        struct lg_cmdline want;
+        struct lg_cmdline own;
         char err[64];
 
-        v5_proc_roster_init(&r);
+        lg_proc_roster_init(&r);
         memset(&want, 0, sizeof(want));
         snprintf(want.argv[0], sizeof(want.argv[0]), "/v5-no-such-binary");
         want.argc = 1;
-        CHECK(v5_proc_roster_add(&r, &want, V5_PROC_MATCH_EXACT) == 0);
+        CHECK(lg_proc_roster_add(&r, &want, LG_PROC_MATCH_EXACT) == 0);
         snprintf(want.argv[1], sizeof(want.argv[1]), "--not-a-client");
         want.argc = 2;
-        CHECK(v5_proc_roster_add(&r, &want, V5_PROC_MATCH_EXACT) == 1);
+        CHECK(lg_proc_roster_add(&r, &want, LG_PROC_MATCH_EXACT) == 1);
         want.argc = 1;
         snprintf(want.argv[0], sizeof(want.argv[0]), "v5-no-such-argv0");
-        CHECK(v5_proc_roster_add(&r, &want, V5_PROC_MATCH_ARGV0) == 2);
-        CHECK(v5_proc_roster_scan(&r, err, sizeof(err)) == 0);
+        CHECK(lg_proc_roster_add(&r, &want, LG_PROC_MATCH_ARGV0) == 2);
+        CHECK(lg_proc_roster_scan(&r, err, sizeof(err)) == 0);
         CHECK(r.processes > 0);
-        CHECK(v5_proc_roster_count(&r, 0) == 0);
-        CHECK(v5_proc_roster_count(&r, 1) == 0);
-        CHECK(v5_proc_roster_count(&r, 2) == 0);
-        CHECK(v5_proc_roster_count(&r, -1) == 0);
-        CHECK(v5_proc_roster_count(&r, 99) == 0);
+        CHECK(lg_proc_roster_count(&r, 0) == 0);
+        CHECK(lg_proc_roster_count(&r, 1) == 0);
+        CHECK(lg_proc_roster_count(&r, 2) == 0);
+        CHECK(lg_proc_roster_count(&r, -1) == 0);
+        CHECK(lg_proc_roster_count(&r, 99) == 0);
 
-        v5_proc_roster_init(&r);
-        CHECK(v5_read_cmdline(getpid(), &own) == 0 && own.argc > 0);
-        CHECK(v5_proc_roster_add(&r, &own, V5_PROC_MATCH_EXACT) == 0);
-        CHECK(v5_proc_roster_scan(&r, err, sizeof(err)) == 0);
-        CHECK(v5_proc_roster_count(&r, 0) == 1);
+        lg_proc_roster_init(&r);
+        CHECK(lg_read_cmdline(getpid(), &own) == 0 && own.argc > 0);
+        CHECK(lg_proc_roster_add(&r, &own, LG_PROC_MATCH_EXACT) == 0);
+        CHECK(lg_proc_roster_scan(&r, err, sizeof(err)) == 0);
+        CHECK(lg_proc_roster_count(&r, 0) == 1);
 
-        v5_proc_roster_init(&r);
+        lg_proc_roster_init(&r);
         want = own;
         want.argc = 1;
-        CHECK(v5_proc_roster_add(&r, &want, V5_PROC_MATCH_ARGV0) == 0);
-        CHECK(v5_proc_roster_scan(&r, err, sizeof(err)) == 0);
-        CHECK(v5_proc_roster_count(&r, 0) == 1);
+        CHECK(lg_proc_roster_add(&r, &want, LG_PROC_MATCH_ARGV0) == 0);
+        CHECK(lg_proc_roster_scan(&r, err, sizeof(err)) == 0);
+        CHECK(lg_proc_roster_count(&r, 0) == 1);
 
-        for (int i = 1; i < V5_PROC_ROSTER_MAX; i++) {
-            CHECK(v5_proc_roster_add(&r, &own, V5_PROC_MATCH_EXACT) == i);
+        for (int i = 1; i < LG_PROC_ROSTER_MAX; i++) {
+            CHECK(lg_proc_roster_add(&r, &own, LG_PROC_MATCH_EXACT) == i);
         }
-        CHECK(v5_proc_roster_add(&r, &own, V5_PROC_MATCH_EXACT) == -1);
-        CHECK(v5_proc_roster_add(&r, NULL, V5_PROC_MATCH_EXACT) == -1);
+        CHECK(lg_proc_roster_add(&r, &own, LG_PROC_MATCH_EXACT) == -1);
+        CHECK(lg_proc_roster_add(&r, NULL, LG_PROC_MATCH_EXACT) == -1);
 
         /* A process an instance forked carries the instance's argv, because a
          * fork does not exec. It is that instance's worker, not a second
@@ -1282,7 +1282,7 @@ static void test_health(void)
          * down (docs/investigations/dnsmasq-workers.md). The parent is what
          * tells them apart. */
         {
-            struct v5_proc_seen seen[4];
+            struct lg_proc_seen seen[4];
             int inst = -1;
             int work = -1;
 
@@ -1292,25 +1292,25 @@ static void test_health(void)
             seen[1].ppid = 10;      /* its worker */
             seen[2].pid = 12;
             seen[2].ppid = 10;      /* another */
-            v5_proc_classify(seen, 3, &inst, &work);
+            lg_proc_classify(seen, 3, &inst, &work);
             CHECK(inst == 1 && work == 2);
             seen[3].pid = 20;
             seen[3].ppid = 1;       /* a second instance, beside its own */
-            v5_proc_classify(seen, 4, &inst, &work);
+            lg_proc_classify(seen, 4, &inst, &work);
             CHECK(inst == 2 && work == 2);
             /* a worker whose parent is gone is something to report, not to
              * hide: it is the orphan that held the resolver's sockets */
-            v5_proc_classify(seen + 1, 1, &inst, &work);
+            lg_proc_classify(seen + 1, 1, &inst, &work);
             CHECK(inst == 1 && work == 0);
             /* a parent that could not be read is not proof of a worker */
             seen[1].ppid = -1;
-            v5_proc_classify(seen + 1, 1, &inst, &work);
+            lg_proc_classify(seen + 1, 1, &inst, &work);
             CHECK(inst == 1 && work == 0);
         }
         /* For real: a forked child keeps this test's own argv while it lives,
          * so a walk taken beside it must still find one instance. */
         {
-            struct v5_proc_roster r;
+            struct lg_proc_roster r;
             pid_t pids[4];
             int total = 0;
             pid_t child = fork();
@@ -1321,15 +1321,15 @@ static void test_health(void)
                 _exit(0);
             }
             usleep(150000);
-            v5_proc_roster_init(&r);
-            CHECK(v5_proc_roster_add(&r, &own, V5_PROC_MATCH_EXACT) == 0);
-            CHECK(v5_proc_roster_scan(&r, err, sizeof(err)) == 0);
-            CHECK(v5_proc_roster_count(&r, 0) == 1);
-            CHECK(v5_proc_roster_workers(&r, 0) == 1);
-            CHECK(v5_proc_roster_count(&r, -1) == 0 && v5_proc_roster_workers(&r, -1) == 0);
-            CHECK(v5_proc_scan_with_observer(&own, pids, 4, &total, NULL, 0) == 0);
+            lg_proc_roster_init(&r);
+            CHECK(lg_proc_roster_add(&r, &own, LG_PROC_MATCH_EXACT) == 0);
+            CHECK(lg_proc_roster_scan(&r, err, sizeof(err)) == 0);
+            CHECK(lg_proc_roster_count(&r, 0) == 1);
+            CHECK(lg_proc_roster_workers(&r, 0) == 1);
+            CHECK(lg_proc_roster_count(&r, -1) == 0 && lg_proc_roster_workers(&r, -1) == 0);
+            CHECK(lg_proc_scan_with_observer(&own, pids, 4, &total, NULL, 0) == 0);
             CHECK(total == 1 && pids[0] == getpid());
-            CHECK(v5_proc_ppid(getpid()) == getppid());
+            CHECK(lg_proc_ppid(getpid()) == getppid());
             {
                 pid_t gone = fork();
 
@@ -1338,7 +1338,7 @@ static void test_health(void)
                     _exit(0);
                 }
                 CHECK(waitpid(gone, NULL, 0) == gone);
-                CHECK(v5_proc_ppid(gone) == -1 || v5_proc_ppid(gone) != getppid());
+                CHECK(lg_proc_ppid(gone) == -1 || lg_proc_ppid(gone) != getppid());
             }
             CHECK(waitpid(child, NULL, 0) == child);
         }
@@ -1356,20 +1356,20 @@ static void test_cfg(void)
     char err[220];
 
     CHECK(mkdtemp(dir) != NULL);
-    CHECK(v5_path_join(path, sizeof(path), dir, "v5.json") == 0);
-    CHECK(v5_path_join(legacy, sizeof(legacy), dir, "legacy.json") == 0);
+    CHECK(lg_path_join(path, sizeof(path), dir, "v5.json") == 0);
+    CHECK(lg_path_join(legacy, sizeof(legacy), dir, "legacy.json") == 0);
 
     v5_cfg_init_doc(&doc);
     CHECK(v5_cfg_set_text(&doc, "lan.ip", "192.168.9.1", err, sizeof(err)) == 0);
     CHECK(v5_cfg_set_text(&doc, "lan.dhcp.enabled", "true", err, sizeof(err)) == 0);
     CHECK(v5_cfg_set_text(&doc, "lan.mtu", "1500", err, sizeof(err)) == 0);
     {
-        const struct v5_json *node = v5_cfg_get_node(&doc, "lan.ip");
-        CHECK(node != NULL && node->type == V5_JSON_STR);
+        const struct lg_json *node = v5_cfg_get_node(&doc, "lan.ip");
+        CHECK(node != NULL && node->type == LG_JSON_STR);
         node = v5_cfg_get_node(&doc, "lan.dhcp.enabled");
-        CHECK(node != NULL && node->type == V5_JSON_BOOL && node->boolean == 1);
+        CHECK(node != NULL && node->type == LG_JSON_BOOL && node->boolean == 1);
         node = v5_cfg_get_node(&doc, "lan.mtu");
-        CHECK(node != NULL && node->type == V5_JSON_NUM && v5_json_int(node, 0) == 1500);
+        CHECK(node != NULL && node->type == LG_JSON_NUM && lg_json_int(node, 0) == 1500);
     }
     CHECK(v5_cfg_save(path, &doc, err, sizeof(err)) == 0);
     CHECK(v5_cfg_delete(&doc, "lan.mtu", err, sizeof(err)) == 0);
@@ -1380,9 +1380,9 @@ static void test_cfg(void)
     CHECK(v5_cfg_load(path, &loaded, err, sizeof(err)) == 1);
     CHECK(loaded.version == 1);
     {
-        const struct v5_json *node = v5_cfg_get_node(&loaded, "lan.ip");
-        CHECK(node != NULL && node->type == V5_JSON_STR);
-        CHECK(node != NULL && strcmp(v5_json_str(node), "192.168.9.1") == 0);
+        const struct lg_json *node = v5_cfg_get_node(&loaded, "lan.ip");
+        CHECK(node != NULL && node->type == LG_JSON_STR);
+        CHECK(node != NULL && strcmp(lg_json_str(node), "192.168.9.1") == 0);
     }
     CHECK(v5_cfg_validate(&loaded, err, sizeof(err)) == 0);
 
@@ -1397,8 +1397,8 @@ static void test_cfg(void)
     v5_cfg_init_doc(&loaded);
     CHECK(v5_cfg_load(path, &loaded, err, sizeof(err)) == 1);
     {
-        const struct v5_json *node = v5_cfg_get_node(&loaded, "lan.ip");
-        CHECK(node != NULL && strcmp(v5_json_str(node), "10.0.0.1") == 0);
+        const struct lg_json *node = v5_cfg_get_node(&loaded, "lan.ip");
+        CHECK(node != NULL && strcmp(lg_json_str(node), "10.0.0.1") == 0);
     }
     v5_cfg_free_doc(&loaded);
 
@@ -1408,8 +1408,8 @@ static void test_cfg(void)
     CHECK(v5_cfg_load(legacy, &loaded, err, sizeof(err)) == 1);
     CHECK(loaded.version == 0);
     {
-        const struct v5_json *node = v5_cfg_get_node(&loaded, "wan.mode");
-        CHECK(node != NULL && strcmp(v5_json_str(node), "dhcp") == 0);
+        const struct lg_json *node = v5_cfg_get_node(&loaded, "wan.mode");
+        CHECK(node != NULL && strcmp(lg_json_str(node), "dhcp") == 0);
     }
     CHECK(v5_cfg_save(legacy, &loaded, err, sizeof(err)) == 0);
     CHECK(read_text(legacy, body, sizeof(body)) == 0);
@@ -1427,34 +1427,34 @@ static void test_cfg(void)
 /* The manifests that ship in the image must be accepted by the same parser the
  * supervisor uses. A rejected file is a silently missing service: the v2 image
  * booted with v5health absent because its args value was longer than
- * V5_PATH_MAX (128) and v5manifest_parse refused it. */
+ * LG_PATH_MAX (128) and v5manifest_parse refused it. */
 static void test_real_manifests(const char *dir)
 {
-    struct v5_manifest m;
+    struct lg_manifest m;
     char err[240];
     int rc;
     int file_count = 0;
     DIR *d;
     struct dirent *ent;
-    const struct v5_service_spec *health;
+    const struct lg_service_spec *health;
 
-    rc = v5_manifest_load_dir(dir, &m, err, sizeof(err));
+    rc = lg_manifest_load_dir(dir, &m, err, sizeof(err));
     checks++;
     if (rc != 0) {
         fprintf(stderr, "FAIL %s: manifest load: %s\n", dir, err);
         failures++;
     }
     CHECK(m.count >= 3);
-    CHECK(v5_manifest_find(&m, "v5logd") != NULL);
-    CHECK(v5_manifest_find(&m, "v5state") != NULL);
-    health = v5_manifest_find(&m, "v5health");
+    CHECK(lg_manifest_find(&m, "v5logd") != NULL);
+    CHECK(lg_manifest_find(&m, "v5state") != NULL);
+    health = lg_manifest_find(&m, "v5health");
     CHECK(health != NULL);
 
     for (int i = 0; i < m.count; i++) {
-        const struct v5_service_spec *s = &m.svc[i];
-        CHECK(strlen(s->exec) > 1 && strlen(s->exec) < V5_PATH_MAX);
+        const struct lg_service_spec *s = &m.svc[i];
+        CHECK(strlen(s->exec) > 1 && strlen(s->exec) < LG_PATH_MAX);
         for (int a = 0; a < s->argc; a++) {
-            CHECK(strlen(s->args[a]) < V5_PATH_MAX);
+            CHECK(strlen(s->args[a]) < LG_PATH_MAX);
         }
     }
     if (health != NULL) {
@@ -1466,20 +1466,20 @@ static void test_real_manifests(const char *dir)
             }
         }
         CHECK(found);
-        CHECK(health->respawn == V5_RESPAWN_ALWAYS);
+        CHECK(health->respawn == LG_RESPAWN_ALWAYS);
         CHECK(health->required == 1);
     }
     {
-        const struct v5_service_spec *state = v5_manifest_find(&m, "v5state");
-        char probe[V5_PATH_MAX];
-        CHECK(state != NULL && v5_service_is_socket_probe(state, probe, sizeof(probe)) == 1);
+        const struct lg_service_spec *state = lg_manifest_find(&m, "v5state");
+        char probe[LG_PATH_MAX];
+        CHECK(state != NULL && lg_service_is_socket_probe(state, probe, sizeof(probe)) == 1);
         CHECK(state != NULL && strcmp(probe, "/run/v5/state.sock") == 0);
     }
     {
         /* kill_group is the exception, named per unit: dnsmasq is the one
          * shipped unit that forks workers with its own argv. Every other
          * unit keeps the default, so a stop leaves its children to it. */
-        const struct v5_service_spec *dns = v5_manifest_find(&m, "dnsmasq");
+        const struct lg_service_spec *dns = lg_manifest_find(&m, "dnsmasq");
         int opted = 0;
 
         for (int i = 0; i < m.count; i++) {
@@ -1501,11 +1501,11 @@ static void test_real_manifests(const char *dir)
             continue;
         }
         file_count++;
-        if (v5_path_join(path, sizeof(path), dir, ent->d_name) != 0) {
+        if (lg_path_join(path, sizeof(path), dir, ent->d_name) != 0) {
             CHECK(0);
             continue;
         }
-        if (v5_read_file(path, body, sizeof(body), NULL) != 0) {
+        if (lg_read_file(path, body, sizeof(body), NULL) != 0) {
             CHECK(0);
             continue;
         }
@@ -1521,14 +1521,14 @@ static void test_real_manifests(const char *dir)
                     char *key;
                     char *value;
                     *eq = '\0';
-                    key = v5_trim(copy);
-                    value = v5_trim(eq + 1);
+                    key = lg_trim(copy);
+                    value = lg_trim(eq + 1);
                     if (strcmp(key, "args") == 0 || strcmp(key, "exec") == 0 ||
                         strcmp(key, "probe") == 0 || strcmp(key, "depends") == 0) {
                         checks++;
-                        if (strlen(value) >= V5_PATH_MAX) {
+                        if (strlen(value) >= LG_PATH_MAX) {
                             fprintf(stderr, "FAIL %s: %s value is %zu chars (limit %d)\n",
-                                    ent->d_name, key, strlen(value), V5_PATH_MAX - 1);
+                                    ent->d_name, key, strlen(value), LG_PATH_MAX - 1);
                             failures++;
                         }
                     }
@@ -1549,7 +1549,7 @@ static void test_real_manifests(const char *dir)
 /* ADR-0036: a service with `probe = socket:PATH` is RUNNING but not ready
  * until the path accepts; deps gate on ready; the wait is bounded and the
  * release is visible. The core does no socket I/O, so the answer is fed. */
-static void mk_spec(struct v5_service_spec *spec, const char *name,
+static void mk_spec(struct lg_service_spec *spec, const char *name,
                     const char *probe, const char *dep)
 {
     memset(spec, 0, sizeof(*spec));
@@ -1557,7 +1557,7 @@ static void mk_spec(struct v5_service_spec *spec, const char *name,
     snprintf(spec->exec, sizeof(spec->exec), "/bin/sleep");
     snprintf(spec->args[0], sizeof(spec->args[0]), "30");
     spec->argc = 1;
-    spec->respawn = V5_RESPAWN_ALWAYS;
+    spec->respawn = LG_RESPAWN_ALWAYS;
     spec->backoff_base_ms = 100;
     spec->backoff_max_ms = 5000;
     spec->stable_ms = 20000;
@@ -1574,9 +1574,9 @@ static void mk_spec(struct v5_service_spec *spec, const char *name,
 static void test_supervisor_readiness(void)
 {
     struct v5_super s;
-    struct v5_service_spec spec;
+    struct lg_service_spec spec;
     struct v5_super_action acts[8];
-    char path[V5_PATH_MAX];
+    char path[LG_PATH_MAX];
     char json[512];
     int idx_state, idx_netd, idx_web, n;
 
@@ -1623,10 +1623,10 @@ static void test_supervisor_readiness(void)
     CHECK(strstr(json, "\"probe_released\":0") != NULL);
     CHECK(strstr(json, "\"oneshot\":false") != NULL);
     {
-        struct v5_service_spec one_spec;
+        struct lg_service_spec one_spec;
         int idx_one;
         mk_spec(&one_spec, "v5disk", NULL, NULL);
-        one_spec.respawn = V5_RESPAWN_NEVER;
+        one_spec.respawn = LG_RESPAWN_NEVER;
         idx_one = v5_super_add(&s, &one_spec);
         CHECK(idx_one >= 0);
         CHECK(v5_super_service_json(&s, idx_one, json, sizeof(json)) == 0);
@@ -1670,7 +1670,7 @@ static void test_supervisor_readiness(void)
 static void test_supervisor_restart_asks_first(void)
 {
     struct v5_super s;
-    struct v5_service_spec spec;
+    struct lg_service_spec spec;
     struct v5_super_action acts[8];
     int n;
 
@@ -1763,7 +1763,7 @@ static void test_supervisor_takeover(void)
 
     /* stale pidfile (dead pid): the pidfile is consumed; the socket names are
      * NOT. They are not the pidfile's property - the bootstrap sink never
-     * bound state.sock, and v5_unix_listen unlinks a stale log.sock itself
+     * bound state.sock, and lg_unix_listen unlinks a stale log.sock itself
      * after a connect proves nobody is home (2026-11-22). */
     f = fopen(pidfile, "w"); CHECK(f != NULL);
     fputs("999999\n", f); fclose(f);
@@ -1835,7 +1835,7 @@ static void test_takeover_pid_reuse(void)
     FILE *f;
 
     CHECK(mkdtemp(dir) != NULL);
-    CHECK(v5_path_join(pidfile, sizeof(pidfile), dir, "sink.pid") == 0);
+    CHECK(lg_path_join(pidfile, sizeof(pidfile), dir, "sink.pid") == 0);
 
     /* A real, foreign process: /bin/sh sleeping. */
     sh = fork();
@@ -1858,7 +1858,7 @@ static void test_takeover_pid_reuse(void)
 }
 
 /* A one-shot v5state stub: binds `path` after `delay_ms`, answers one SET
- * with `reply`, and exits. It pins both halves of v5_state_push_when_ready -
+ * with `reply`, and exits. It pins both halves of lg_state_push_when_ready -
  * the socket that appears late (the boot case) and the live refusal a caller
  * must not spin on. */
 static pid_t state_stub(const char *path, const char *reply, int delay_ms)
@@ -1875,11 +1875,11 @@ static pid_t state_stub(const char *path, const char *reply, int delay_ms)
     if (delay_ms > 0) {
         (void)usleep((useconds_t)delay_ms * 1000);
     }
-    fd = v5_unix_listen(path, 4, err, sizeof(err));
+    fd = lg_unix_listen(path, 4, err, sizeof(err));
     if (fd < 0) {
         _exit(1);
     }
-    /* v5_unix_listen hands back a non-blocking listener, so accept needs a
+    /* lg_unix_listen hands back a non-blocking listener, so accept needs a
      * readiness wait - the same shape every caller of it uses. */
     for (int i = 0; i < 40; i++) {
         struct pollfd p;
@@ -1894,8 +1894,8 @@ static pid_t state_stub(const char *path, const char *reply, int delay_ms)
         }
     }
     if (c >= 0) {
-        if (v5_recv_line(c, line, sizeof(line), 2000) == 0) {
-            (void)v5_send_line(c, reply);
+        if (lg_recv_line(c, line, sizeof(line), 2000) == 0) {
+            (void)lg_send_line(c, reply);
         }
         (void)close(c);
     }
@@ -1912,34 +1912,34 @@ static void test_state_push(void)
     int st;
 
     CHECK(mkdtemp(dir) != NULL);
-    CHECK(v5_path_join(sock, sizeof(sock), dir, "state.sock") == 0);
+    CHECK(lg_path_join(sock, sizeof(sock), dir, "state.sock") == 0);
 
     /* The socket appears while the caller waits: v5state is started beside the
      * publisher, and a one-shot push that arrives first used to be lost for a
      * whole renewal interval (2026-11-19: uplink.login read unknown for 420 s). */
     pid = state_stub(sock, "OK", 300);
     CHECK(pid > 0);
-    t0 = v5_mono_ms();
-    CHECK(v5_state_push_when_ready(sock, "uplink.wan.state", "ok", 500, 5000) == 0);
-    CHECK(v5_mono_ms() - t0 >= 200);
+    t0 = lg_mono_ms();
+    CHECK(lg_state_push_when_ready(sock, "uplink.wan.state", "ok", 500, 5000) == 0);
+    CHECK(lg_mono_ms() - t0 >= 200);
     CHECK(waitpid(pid, &st, 0) == pid);
     CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
 
     /* A live socket that refuses the value: waiting does not make it right. */
     pid = state_stub(sock, "ERR bad key", 0);
     CHECK(pid > 0);
-    t0 = v5_mono_ms();
-    CHECK(v5_state_push_when_ready(sock, "k", "v", 500, 5000) == -1);
-    CHECK(v5_mono_ms() - t0 < 1500);
+    t0 = lg_mono_ms();
+    CHECK(lg_state_push_when_ready(sock, "k", "v", 500, 5000) == -1);
+    CHECK(lg_mono_ms() - t0 < 1500);
     CHECK(waitpid(pid, &st, 0) == pid);
     CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
 
     /* Nobody listening at all: the budget is spent once, then the caller keeps
      * its own cadence instead of blocking for ever. */
     CHECK(unlink(sock) == 0);
-    t0 = v5_mono_ms();
-    CHECK(v5_state_push_when_ready(sock, "k", "v", 200, 600) == -1);
-    CHECK(v5_mono_ms() - t0 >= 500);
+    t0 = lg_mono_ms();
+    CHECK(lg_state_push_when_ready(sock, "k", "v", 200, 600) == -1);
+    CHECK(lg_mono_ms() - t0 >= 500);
     rmdir(dir);
 }
 
@@ -1952,23 +1952,23 @@ static void test_ipc_endpoint_guard(void)
     int fd, fd2, sv[2];
 
     CHECK(mkdtemp(dir) != NULL);
-    CHECK(v5_path_join(sock, sizeof(sock), dir, "guard.sock") == 0);
+    CHECK(lg_path_join(sock, sizeof(sock), dir, "guard.sock") == 0);
 
     /* Fresh path: listening works. */
-    fd = v5_unix_listen(sock, 4, err, sizeof(err));
+    fd = lg_unix_listen(sock, 4, err, sizeof(err));
     CHECK(fd >= 0);
 
     /* A second listener on the same path must FAIL - the old unlink-first
      * let it steal the endpoint from a live instance (the amplifier of the
      * 2026-11-13 double-supervisor storm). */
-    fd2 = v5_unix_listen(sock, 4, err, sizeof(err));
+    fd2 = lg_unix_listen(sock, 4, err, sizeof(err));
     CHECK(fd2 < 0);
     CHECK(strstr(err, "another instance") != NULL);
 
     /* A dead socket file (listener closed, file left behind) is claimable
      * again: connect answers ECONNREFUSED, unlink is safe. */
     CHECK(close(fd) == 0);
-    fd = v5_unix_listen(sock, 4, err, sizeof(err));
+    fd = lg_unix_listen(sock, 4, err, sizeof(err));
     CHECK(fd >= 0);
     CHECK(close(fd) == 0);
     CHECK(unlink(sock) == 0);
@@ -1979,18 +1979,18 @@ static void test_ipc_endpoint_guard(void)
         CHECK(f != NULL);
         fclose(f);
     }
-    fd = v5_unix_listen(sock, 4, err, sizeof(err));
+    fd = lg_unix_listen(sock, 4, err, sizeof(err));
     CHECK(fd >= 0);
     CHECK(close(fd) == 0);
     CHECK(unlink(sock) == 0);
 
-    /* One line means one line: v5_send_line appends the terminator, so an
+    /* One line means one line: lg_send_line appends the terminator, so an
      * embedded '\n' or '\r' is a smuggled second command, refused at the
      * chokepoint every client funnels through (a v5ctl argv can carry one). */
     CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
-    CHECK(v5_send_line(sv[0], "SET k=v") == 0);
-    CHECK(v5_send_line(sv[0], "SET k=v\nQUIT") == -1);
-    CHECK(v5_send_line(sv[0], "SET k=v\rBOOT") == -1);
+    CHECK(lg_send_line(sv[0], "SET k=v") == 0);
+    CHECK(lg_send_line(sv[0], "SET k=v\nQUIT") == -1);
+    CHECK(lg_send_line(sv[0], "SET k=v\rBOOT") == -1);
     CHECK(close(sv[0]) == 0 && close(sv[1]) == 0);
 
     rmdir(dir);
@@ -2087,9 +2087,9 @@ static void test_health_snapshot(void)
     size_t n;
 
     CHECK(mkdtemp(dir) != NULL);
-    CHECK(v5_path_join(proc, sizeof proc, dir, "proc") == 0);
+    CHECK(lg_path_join(proc, sizeof proc, dir, "proc") == 0);
     CHECK(mkdir(proc, 0700) == 0);
-    CHECK(v5_path_join(ring, sizeof ring, dir, "kmsg") == 0);
+    CHECK(lg_path_join(ring, sizeof ring, dir, "kmsg") == 0);
     snprintf(path, sizeof path, "%s/data", dir);
     CHECK(mkdir(path, 0700) == 0);
     snprintf(path, sizeof path, "%s/data/v5", dir);

@@ -7,11 +7,11 @@
  */
 #define _GNU_SOURCE
 #include "v5cfg.h"
-#include "v5ipc.h"
-#include "v5json.h"
-#include "v5manifest.h"
-#include "v5proc.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_json.h"
+#include "lg_manifest.h"
+#include "lg_proc.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -56,29 +56,29 @@ static void usage(const char *argv0)
             argv0);
 }
 
-static int read_state_snapshot(const struct opts *o, struct v5_json **out)
+static int read_state_snapshot(const struct opts *o, struct lg_json **out)
 {
     char path[512];
     char *body;
     char err[96];
-    struct v5_json *root;
+    struct lg_json *root;
 
     *out = NULL;
-    if (v5_path_join(path, sizeof(path), o->state_dir, "state.json") != 0) {
+    if (lg_path_join(path, sizeof(path), o->state_dir, "state.json") != 0) {
         return -1;
     }
     body = malloc(TAIL_BYTES);
     if (body == NULL) {
         return -1;
     }
-    if (v5_read_file(path, body, TAIL_BYTES, NULL) != 0) {
+    if (lg_read_file(path, body, TAIL_BYTES, NULL) != 0) {
         free(body);
         return -1;
     }
-    root = v5_json_parse(body, err, sizeof(err));
+    root = lg_json_parse(body, err, sizeof(err));
     free(body);
-    if (root == NULL || root->type != V5_JSON_OBJ) {
-        v5_json_free(root);
+    if (root == NULL || root->type != LG_JSON_OBJ) {
+        lg_json_free(root);
         return -1;
     }
     *out = root;
@@ -88,80 +88,80 @@ static int read_state_snapshot(const struct opts *o, struct v5_json **out)
 static int cmd_status(const struct opts *o)
 {
     char reply[8192];
-    struct v5_json *state = NULL;
-    struct v5_json *root = NULL;
+    struct lg_json *state = NULL;
+    struct lg_json *root = NULL;
     int have_state = read_state_snapshot(o, &state) == 0;
     int have_super = 0;
     unsigned long long age = 0;
 
     if (have_state) {
-        unsigned long long now = v5_now_ms();
-        unsigned long long ts_ms = (unsigned long long)v5_json_get_int(state, "ts_ms", 0);
+        unsigned long long now = lg_now_ms();
+        unsigned long long ts_ms = (unsigned long long)lg_json_get_int(state, "ts_ms", 0);
         age = ts_ms > 0 && now > ts_ms ? now - ts_ms : 0;
     }
-    if (v5_request(o->super_socket, "STATUS", reply, sizeof(reply), 500) == 0 &&
+    if (lg_request(o->super_socket, "STATUS", reply, sizeof(reply), 500) == 0 &&
         strncmp(reply, "OK ", 3) == 0) {
         char err[96];
-        root = v5_json_parse(reply + 3, err, sizeof(err));
-        have_super = root != NULL && root->type == V5_JSON_OBJ;
+        root = lg_json_parse(reply + 3, err, sizeof(err));
+        have_super = root != NULL && root->type == LG_JSON_OBJ;
     }
     if (o->json) {
         if (have_state) {
             printf("{\"state\":{\"generation\":%lld,\"age_ms\":%llu,\"boot_id\":\"%s\"}",
-                   v5_json_get_int(state, "generation", 0), age,
-                   v5_json_get_str(state, "boot_id", ""));
+                   lg_json_get_int(state, "generation", 0), age,
+                   lg_json_get_str(state, "boot_id", ""));
         } else {
             printf("{\"state\":null");
         }
         printf(",\"super\":%s,\"services\":{", have_super ? "true" : "false");
         if (have_super) {
-            const struct v5_json *svcs = v5_json_obj_get(root, "services");
-            for (size_t i = 0; i < v5_json_len(svcs); i++) {
-                const char *name = v5_json_key_at(svcs, i);
-                const struct v5_json *svc = v5_json_at(svcs, i);
+            const struct lg_json *svcs = lg_json_obj_get(root, "services");
+            for (size_t i = 0; i < lg_json_len(svcs); i++) {
+                const char *name = lg_json_key_at(svcs, i);
+                const struct lg_json *svc = lg_json_at(svcs, i);
                 printf("%s\"%s\":{\"state\":\"%s\",\"pid\":%lld,\"restarts\":%lld}",
                        i > 0 ? "," : "", name == NULL ? "?" : name,
-                       v5_json_get_str(svc, "state", "?"),
-                       v5_json_get_int(svc, "pid", 0),
-                       v5_json_get_int(svc, "restarts", 0));
+                       lg_json_get_str(svc, "state", "?"),
+                       lg_json_get_int(svc, "pid", 0),
+                       lg_json_get_int(svc, "restarts", 0));
             }
         }
         printf("}}\n");
-        v5_json_free(root);
-        v5_json_free(state);
+        lg_json_free(root);
+        lg_json_free(state);
         return 0;
     }
     if (have_state) {
-        const struct v5_json *facts = v5_json_obj_get(state, "facts");
-        const char *slot = facts != NULL ? v5_json_get_str(facts, "system.slot", NULL) : NULL;
+        const struct lg_json *facts = lg_json_obj_get(state, "facts");
+        const char *slot = facts != NULL ? lg_json_get_str(facts, "system.slot", NULL) : NULL;
         printf("state: generation=%lld age_ms=%llu boot_id=%s\n",
-               v5_json_get_int(state, "generation", 0), age,
-               v5_json_get_str(state, "boot_id", ""));
+               lg_json_get_int(state, "generation", 0), age,
+               lg_json_get_str(state, "boot_id", ""));
         if (slot != NULL && slot[0] != '\0') {
             printf("slot: active=%s fallback_from=%s pending=%s\n", slot,
-                   v5_json_get_str(facts, "system.fallback_from", "none"),
-                   v5_json_get_str(facts, "system.slot_pending", "none"));
+                   lg_json_get_str(facts, "system.fallback_from", "none"),
+                   lg_json_get_str(facts, "system.slot_pending", "none"));
         }
     } else {
         printf("state: unavailable (%s/state.json)\n", o->state_dir);
     }
     if (have_super) {
-        const struct v5_json *svcs = v5_json_obj_get(root, "services");
+        const struct lg_json *svcs = lg_json_obj_get(root, "services");
         printf("%-14s %-10s %-8s %-9s %s\n", "SERVICE", "STATE", "PID", "RESTARTS", "SINCE");
-        for (size_t i = 0; i < v5_json_len(svcs); i++) {
-            const char *name = v5_json_key_at(svcs, i);
-            const struct v5_json *svc = v5_json_at(svcs, i);
+        for (size_t i = 0; i < lg_json_len(svcs); i++) {
+            const char *name = lg_json_key_at(svcs, i);
+            const struct lg_json *svc = lg_json_at(svcs, i);
             printf("%-14s %-10s %-8lld %-9lld %lld\n", name == NULL ? "?" : name,
-                   v5_json_get_str(svc, "state", "?"),
-                   v5_json_get_int(svc, "pid", 0),
-                   v5_json_get_int(svc, "restarts", 0),
-                   v5_json_get_int(svc, "since_ms", 0));
+                   lg_json_get_str(svc, "state", "?"),
+                   lg_json_get_int(svc, "pid", 0),
+                   lg_json_get_int(svc, "restarts", 0),
+                   lg_json_get_int(svc, "since_ms", 0));
         }
     } else {
         printf("super: unavailable (%s)\n", o->super_socket);
     }
-    v5_json_free(root);
-    v5_json_free(state);
+    lg_json_free(root);
+    lg_json_free(state);
     return 0;
 }
 
@@ -175,7 +175,7 @@ static int cmd_super(const struct opts *o, const char *verb, const char *name)
         return 2;
     }
     snprintf(line, sizeof(line), "%s %s", verb, name);
-    if (v5_request(o->super_socket, line, reply, sizeof(reply), 800) != 0) {
+    if (lg_request(o->super_socket, line, reply, sizeof(reply), 800) != 0) {
         fprintf(stderr, "v5ctl: supervisor unreachable: %s\n", o->super_socket);
         return 1;
     }
@@ -213,16 +213,16 @@ static int read_tail_lines(const char *path, char *buf, size_t bufsz, size_t *le
     return 0;
 }
 
-static void format_log_ts(const struct v5_json *obj, char *out, size_t outsz)
+static void format_log_ts(const struct lg_json *obj, char *out, size_t outsz)
 {
-    const char *ts = v5_json_get_str(obj, "ts", NULL);
+    const char *ts = lg_json_get_str(obj, "ts", NULL);
     long long ms;
 
     if (ts != NULL && ts[0] != '\0') {
         snprintf(out, outsz, "%s", ts);
         return;
     }
-    ms = v5_json_get_int(obj, "ts_ms", 0);
+    ms = lg_json_get_int(obj, "ts_ms", 0);
     if (ms > 0) {
         time_t sec = (time_t)(ms / 1000);
         struct tm tm;
@@ -251,7 +251,7 @@ static int cmd_logs(const struct opts *o, int limit, const char *level, const ch
 
     if (stats) {
         char reply[1024];
-        if (v5_request(o->log_socket, "V5 STATS", reply, sizeof(reply), 800) != 0) {
+        if (lg_request(o->log_socket, "V5 STATS", reply, sizeof(reply), 800) != 0) {
             fprintf(stderr, "v5ctl: log socket unreachable: %s\n", o->log_socket);
             return 1;
         }
@@ -279,15 +279,15 @@ static int cmd_logs(const struct opts *o, int limit, const char *level, const ch
         }
     }
     for (int k = 0; k < total; k++) {
-        struct v5_json *obj;
+        struct lg_json *obj;
         char err[64];
         const char *lvl;
         const char *srcv;
         char *text = ring[(head - total + k + MAX_LOG_LINES) % MAX_LOG_LINES];
 
-        obj = v5_json_parse(text, err, sizeof(err));
-        if (obj == NULL || obj->type != V5_JSON_OBJ) {
-            v5_json_free(obj);
+        obj = lg_json_parse(text, err, sizeof(err));
+        if (obj == NULL || obj->type != LG_JSON_OBJ) {
+            lg_json_free(obj);
             matched[mhead] = text;
             mhead = (mhead + 1) % MAX_LOG_LINES;
             if (mtotal < MAX_LOG_LINES) {
@@ -295,8 +295,8 @@ static int cmd_logs(const struct opts *o, int limit, const char *level, const ch
             }
             continue;
         }
-        lvl = v5_json_get_str(obj, "level", "info");
-        srcv = v5_json_get_str(obj, "src", "-");
+        lvl = lg_json_get_str(obj, "level", "info");
+        srcv = lg_json_get_str(obj, "src", "-");
         if ((level == NULL || strcmp(lvl, level) == 0) &&
             (src == NULL || strcmp(srcv, src) == 0)) {
             matched[mhead] = text;
@@ -305,27 +305,27 @@ static int cmd_logs(const struct opts *o, int limit, const char *level, const ch
                 mtotal++;
             }
         }
-        v5_json_free(obj);
+        lg_json_free(obj);
     }
     start = (limit > 0 && mtotal > limit) ? mtotal - limit : 0;
     for (int k = start; k < mtotal; k++) {
-        struct v5_json *obj;
+        struct lg_json *obj;
         char err[64];
         char stamp[40];
         char *text = matched[(mhead - mtotal + k + MAX_LOG_LINES) % MAX_LOG_LINES];
 
-        obj = v5_json_parse(text, err, sizeof(err));
-        if (obj == NULL || obj->type != V5_JSON_OBJ) {
-            v5_json_free(obj);
+        obj = lg_json_parse(text, err, sizeof(err));
+        if (obj == NULL || obj->type != LG_JSON_OBJ) {
+            lg_json_free(obj);
             printf("%s\n", text);
             continue;
         }
         format_log_ts(obj, stamp, sizeof(stamp));
         printf("%-20s %-5s %-10s %s\n", stamp,
-               v5_json_get_str(obj, "level", "info"),
-               v5_json_get_str(obj, "src", "-"),
-               v5_json_get_str(obj, "msg", v5_json_get_str(obj, "event", "")));
-        v5_json_free(obj);
+               lg_json_get_str(obj, "level", "info"),
+               lg_json_get_str(obj, "src", "-"),
+               lg_json_get_str(obj, "msg", lg_json_get_str(obj, "event", "")));
+        lg_json_free(obj);
     }
     if (mtotal == 0) {
         fprintf(stderr, "v5ctl: no matching log lines in %s\n", path);
@@ -337,18 +337,18 @@ static int cmd_logs(const struct opts *o, int limit, const char *level, const ch
 static int cmd_health(const struct opts *o)
 {
     char *buf = malloc(TAIL_BYTES);
-    struct v5_json *root;
+    struct lg_json *root;
     char err[96];
 
     if (buf == NULL) {
         return 1;
     }
-    if (v5_read_file(o->health_file, buf, TAIL_BYTES, NULL) != 0) {
+    if (lg_read_file(o->health_file, buf, TAIL_BYTES, NULL) != 0) {
         fprintf(stderr, "v5ctl: health file unavailable: %s\n", o->health_file);
         free(buf);
         return 1;
     }
-    root = v5_json_parse(buf, err, sizeof(err));
+    root = lg_json_parse(buf, err, sizeof(err));
     if (root == NULL) {
         fprintf(stderr, "v5ctl: invalid health json: %s\n", err);
         free(buf);
@@ -357,38 +357,38 @@ static int cmd_health(const struct opts *o)
     if (o->json) {
         printf("%s", buf);
     } else {
-        const struct v5_json *checks = v5_json_obj_get(root, "checks");
-        const struct v5_json *counts = v5_json_obj_get(root, "counts");
-        const struct v5_json *state = v5_json_obj_get(root, "state");
+        const struct lg_json *checks = lg_json_obj_get(root, "checks");
+        const struct lg_json *counts = lg_json_obj_get(root, "counts");
+        const struct lg_json *state = lg_json_obj_get(root, "state");
         printf("overall: %s  ts: %s  generation: %lld  age_ms: %lld\n",
-               v5_json_get_str(root, "overall", "?"), v5_json_get_str(root, "ts", "-"),
-               v5_json_get_int(state, "generation", 0),
-               v5_json_get_int(state, "age_ms", 0));
+               lg_json_get_str(root, "overall", "?"), lg_json_get_str(root, "ts", "-"),
+               lg_json_get_int(state, "generation", 0),
+               lg_json_get_int(state, "age_ms", 0));
         /* v5.health.v2: one row per check, four values (ADR-0018) - the
          * counts let an operator see "1 unknown" instead of guessing. */
         printf("counts: ok=%lld degraded=%lld down=%lld unknown=%lld\n",
-               v5_json_get_int(counts, "ok", 0), v5_json_get_int(counts, "degraded", 0),
-               v5_json_get_int(counts, "down", 0), v5_json_get_int(counts, "unknown", 0));
+               lg_json_get_int(counts, "ok", 0), lg_json_get_int(counts, "degraded", 0),
+               lg_json_get_int(counts, "down", 0), lg_json_get_int(counts, "unknown", 0));
         printf("%-22s %-8s %-4s %-9s %s\n", "CHECK", "VALUE", "LVL", "SEV", "DETAIL");
-        for (size_t i = 0; i < v5_json_len(checks); i++) {
-            const struct v5_json *chk = v5_json_at(checks, i);
+        for (size_t i = 0; i < lg_json_len(checks); i++) {
+            const struct lg_json *chk = lg_json_at(checks, i);
             printf("%-22s %-8s %-4s %-9s %s\n",
-                   v5_json_key_at(checks, i),
-                   v5_json_get_str(chk, "value", "?"),
-                   v5_json_get_str(chk, "level", "-"),
-                   v5_json_get_str(chk, "sev", "-"),
-                   v5_json_get_str(chk, "detail", ""));
+                   lg_json_key_at(checks, i),
+                   lg_json_get_str(chk, "value", "?"),
+                   lg_json_get_str(chk, "level", "-"),
+                   lg_json_get_str(chk, "sev", "-"),
+                   lg_json_get_str(chk, "detail", ""));
         }
     }
-    v5_json_free(root);
+    lg_json_free(root);
     free(buf);
     return 0;
 }
 
 static int cmd_diag(const struct opts *o)
 {
-    struct v5_manifest man;
-    struct v5_json *state = NULL;
+    struct lg_manifest man;
+    struct lg_json *state = NULL;
     char reply[4096];
     unsigned long long free_bytes = 0;
     int state_ok;
@@ -397,22 +397,22 @@ static int cmd_diag(const struct opts *o)
     int problems = 0;
     int state_file_ok = read_state_snapshot(o, &state) == 0;
 
-    state_ok = v5_ping(o->state_socket, 400) == 0;
-    log_ok = v5_request(o->log_socket, "V5 PING", reply, sizeof(reply), 400) == 0 &&
+    state_ok = lg_ping(o->state_socket, 400) == 0;
+    log_ok = lg_request(o->log_socket, "V5 PING", reply, sizeof(reply), 400) == 0 &&
              strncmp(reply, "OK", 2) == 0;
-    super_ok = v5_ping(o->super_socket, 400) == 0;
+    super_ok = lg_ping(o->super_socket, 400) == 0;
     /* Copy-paste defect (audit round 3): both arms were "/", so --state-dir
      * was silently ignored when the diag reported the state filesystem. */
-    (void)v5_dir_free_bytes(o->state_dir[0] ? o->state_dir : "/", &free_bytes);
+    (void)lg_dir_free_bytes(o->state_dir[0] ? o->state_dir : "/", &free_bytes);
     if (!state_ok || !state_file_ok) {
         problems++;
     }
     if (!log_ok) {
         problems++;
     }
-    if (v5_manifest_load_dir(o->manifest_dir, &man, NULL, 0) != 0 && man.count == 0) {
+    if (lg_manifest_load_dir(o->manifest_dir, &man, NULL, 0) != 0 && man.count == 0) {
         fprintf(stderr, "v5ctl: no manifests in %s\n", o->manifest_dir);
-        v5_json_free(state);
+        lg_json_free(state);
         return 1;
     }
     if (o->json) {
@@ -428,14 +428,14 @@ static int cmd_diag(const struct opts *o)
         printf("%-14s %-9s %-7s %s\n", "SERVICE", "MATCHES", "LEVEL", "PIDS");
     }
     for (int i = 0; i < man.count; i++) {
-        struct v5_cmdline want;
+        struct lg_cmdline want;
         pid_t pids[8];
         int total = 0;
         char pidlist[128];
         const char *level;
 
-        v5_service_cmdline(&man.svc[i], &want);
-        (void)v5_proc_scan(&want, pids, 8, &total, NULL, 0);
+        lg_service_cmdline(&man.svc[i], &want);
+        (void)lg_proc_scan(&want, pids, 8, &total, NULL, 0);
         pidlist[0] = '\0';
         for (int k = 0; k < total && k < 8; k++) {
             char one[24];
@@ -443,7 +443,7 @@ static int cmd_diag(const struct opts *o)
             strncat(pidlist, one, sizeof(pidlist) - strlen(pidlist) - 1);
         }
         {
-            int is_oneshot = (man.svc[i].respawn == V5_RESPAWN_NEVER);
+            int is_oneshot = (man.svc[i].respawn == LG_RESPAWN_NEVER);
             if (is_oneshot) {
                 level = total <= 1 ? "ok" : "critical";
                 if (total > 1) {
@@ -466,10 +466,10 @@ static int cmd_diag(const struct opts *o)
     if (o->json) {
         printf("},\"problems\":%d}\n", problems);
     } else if (state != NULL) {
-        printf("generation=%lld boot_id=%s\n", v5_json_get_int(state, "generation", 0),
-               v5_json_get_str(state, "boot_id", ""));
+        printf("generation=%lld boot_id=%s\n", lg_json_get_int(state, "generation", 0),
+               lg_json_get_str(state, "boot_id", ""));
     }
-    v5_json_free(state);
+    lg_json_free(state);
     return problems == 0 ? 0 : 1;
 }
 
@@ -504,26 +504,26 @@ static int cmd_config(const struct opts *o, int argc, char **argv)
         return 1;
     }
     if (strcmp(sub, "show") == 0) {
-        struct v5_buf b;
-        v5_buf_init(&b);
-        (void)v5_json_serialize(doc.data, &b);
-        printf("%s\n", v5_buf_cstr(&b));
-        v5_buf_free(&b);
+        struct lg_buf b;
+        lg_buf_init(&b);
+        (void)lg_json_serialize(doc.data, &b);
+        printf("%s\n", lg_buf_cstr(&b));
+        lg_buf_free(&b);
     } else if (strcmp(sub, "get") == 0 && argc >= 2) {
-        const struct v5_json *node = v5_cfg_get_node(&doc, argv[1]);
-        struct v5_buf b;
+        const struct lg_json *node = v5_cfg_get_node(&doc, argv[1]);
+        struct lg_buf b;
         if (node == NULL) {
             fprintf(stderr, "v5ctl: key not found: %s\n", argv[1]);
             v5_cfg_free_doc(&doc);
             return 1;
         }
-        if (node->type == V5_JSON_STR) {
+        if (node->type == LG_JSON_STR) {
             printf("%s\n", node->str);
         } else {
-            v5_buf_init(&b);
-            (void)v5_json_serialize(node, &b);
-            printf("%s\n", v5_buf_cstr(&b));
-            v5_buf_free(&b);
+            lg_buf_init(&b);
+            (void)lg_json_serialize(node, &b);
+            printf("%s\n", lg_buf_cstr(&b));
+            lg_buf_free(&b);
         }
     } else if (strcmp(sub, "set") == 0 && argc >= 3) {
         if (v5_cfg_set_text(&doc, argv[1], argv[2], err, sizeof(err)) != 0 ||
@@ -650,7 +650,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "v5ctl: logline needs a message\n");
             return 2;
         }
-        if (v5_log_line(o.log_socket, src != NULL ? src : "v5ctl",
+        if (lg_log_line(o.log_socket, src != NULL ? src : "v5ctl",
                         level != NULL ? level : "info", rest[0], 800) != 0) {
             fprintf(stderr, "v5ctl: log socket write failed: %s\n", o.log_socket);
             return 1;

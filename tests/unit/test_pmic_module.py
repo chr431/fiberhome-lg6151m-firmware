@@ -18,9 +18,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULE = ROOT / "src" / "v5pmic" / "mt6361-peek.c"
-RTC_MODULE = ROOT / "src" / "v5pmic" / "mt6685-peek.c"
-MAKEFILE = ROOT / "src" / "v5pmic" / "Makefile"
+MODULE = ROOT / "src" / "lg6151m-pmic" / "mt6361-peek.c"
+RTC_MODULE = ROOT / "src" / "lg6151m-pmic" / "mt6685-peek.c"
+MAKEFILE = ROOT / "src" / "lg6151m-pmic" / "Makefile"
 PMIC = MODULE.parent
 BUILD = ROOT / "tools" / "build" / "pmic_module_build.sh"
 PATCH = ROOT / "patches" / "kernel" / "0002-spmi-mtk-pmif-mt6990.patch"
@@ -299,7 +299,7 @@ class BuildTests(unittest.TestCase):
         sources = {path.stem for path in PMIC.glob("*.c")}
         built = built_modules(MAKEFILE.read_text(encoding="utf-8"))
         self.assertFalse(sorted(sources - built),
-                         "src/v5pmic has sources this Makefile does not build: %s"
+                         "src/lg6151m-pmic has sources this Makefile does not build: %s"
                          % sorted(sources - built))
 
     def test_patch_file_mentions_the_soc_binding(self):

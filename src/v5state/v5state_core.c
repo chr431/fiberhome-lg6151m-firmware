@@ -1,7 +1,7 @@
 /* v5state - schema v1 core: fact table, migration, publish, line protocol. */
 #define _GNU_SOURCE
 #include "v5state.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -20,7 +20,7 @@ static void read_boot_id(char *out, size_t outsz)
     char buf[128];
 
     out[0] = '\0';
-    if (v5_read_file("/proc/sys/kernel/random/boot_id", buf, sizeof(buf), NULL) == 0) {
+    if (lg_read_file("/proc/sys/kernel/random/boot_id", buf, sizeof(buf), NULL) == 0) {
         buf[strcspn(buf, "\r\n")] = '\0';
         snprintf(out, outsz, "%.63s", buf);
     }
@@ -182,7 +182,7 @@ int v5_state_set(struct v5_state *st, const char *key, const char *value)
     }
     if (strcmp(st->facts[idx].value, value) != 0) {
         snprintf(st->facts[idx].value, sizeof(st->facts[idx].value), "%s", value);
-        st->last_change_ms = v5_mono_ms();
+        st->last_change_ms = lg_mono_ms();
         st->dirty = 1;
         /* generation counts content, not traffic (ADR-0033): the health plane
          * keys its snapshot re-parse off this number, and a re-SET of the
@@ -207,7 +207,7 @@ int v5_state_del(struct v5_state *st, const char *key)
         st->facts[i - 1] = st->facts[i];
     }
     st->count--;
-    st->last_change_ms = v5_mono_ms();
+    st->last_change_ms = lg_mono_ms();
     st->dirty = 1;
     st->generation++;
     return 0;
@@ -222,14 +222,14 @@ static int fact_cmp(const void *a, const void *b)
 
 /* ---------------------------------------------------------------- migration */
 
-static void flatten_into(struct v5_state *st, const struct v5_json *obj, const char *prefix)
+static void flatten_into(struct v5_state *st, const struct lg_json *obj, const char *prefix)
 {
-    if (obj == NULL || obj->type != V5_JSON_OBJ) {
+    if (obj == NULL || obj->type != LG_JSON_OBJ) {
         return;
     }
-    for (size_t i = 0; i < v5_json_len(obj); i++) {
-        const char *key = v5_json_key_at(obj, i);
-        const struct v5_json *val = v5_json_at(obj, i);
+    for (size_t i = 0; i < lg_json_len(obj); i++) {
+        const char *key = lg_json_key_at(obj, i);
+        const struct lg_json *val = lg_json_at(obj, i);
         char path[V5_STATE_KEY_MAX];
         if (key == NULL || val == NULL) {
             continue;
@@ -241,15 +241,15 @@ static void flatten_into(struct v5_state *st, const struct v5_json *obj, const c
         } else {
             snprintf(path, sizeof(path), "%s", key);
         }
-        if (val->type == V5_JSON_OBJ) {
+        if (val->type == LG_JSON_OBJ) {
             flatten_into(st, val, path);
-        } else if (val->type == V5_JSON_STR) {
+        } else if (val->type == LG_JSON_STR) {
             (void)v5_state_set(st, path, val->str);
-        } else if (val->type == V5_JSON_NUM) {
+        } else if (val->type == LG_JSON_NUM) {
             char num[32];
             snprintf(num, sizeof(num), "%lld", (long long)val->num);
             (void)v5_state_set(st, path, num);
-        } else if (val->type == V5_JSON_BOOL) {
+        } else if (val->type == LG_JSON_BOOL) {
             (void)v5_state_set(st, path, val->boolean ? "true" : "false");
         }
     }
@@ -258,10 +258,10 @@ static void flatten_into(struct v5_state *st, const struct v5_json *obj, const c
 int v5_state_load(struct v5_state *st, const char *path)
 {
     char *body;
-    struct v5_json *root;
+    struct lg_json *root;
     char err[128];
     unsigned long long generation = 0;
-    const struct v5_json *facts;
+    const struct lg_json *facts;
 
     if (st == NULL) {
         return -1;
@@ -273,43 +273,43 @@ int v5_state_load(struct v5_state *st, const char *path)
     if (body == NULL) {
         return -1;
     }
-    if (v5_read_file(path, body, 65536, NULL) != 0) {
+    if (lg_read_file(path, body, 65536, NULL) != 0) {
         free(body);
         return -1; /* absent state is normal: generation starts at 0 */
     }
-    root = v5_json_parse(body, err, sizeof(err));
+    root = lg_json_parse(body, err, sizeof(err));
     free(body);
-    if (root == NULL || root->type != V5_JSON_OBJ) {
-        v5_json_free(root);
+    if (root == NULL || root->type != LG_JSON_OBJ) {
+        lg_json_free(root);
         snprintf(st->last_error, sizeof(st->last_error), "state load: %.100s", err);
         return -1;
     }
-    generation = (unsigned long long)v5_json_get_int(root, "generation", 0);
+    generation = (unsigned long long)lg_json_get_int(root, "generation", 0);
     {
-        const char *boot = v5_json_get_str(root, "boot_id", NULL);
+        const char *boot = lg_json_get_str(root, "boot_id", NULL);
         if (boot != NULL && boot[0] != '\0') {
             snprintf(st->boot_id, sizeof(st->boot_id), "%.63s", boot);
         }
     }
-    facts = v5_json_obj_get(root, "facts");
-    if (facts != NULL && facts->type == V5_JSON_OBJ) {
+    facts = lg_json_obj_get(root, "facts");
+    if (facts != NULL && facts->type == LG_JSON_OBJ) {
         flatten_into(st, facts, "");
     }
     for (int s = 0; s < V5_STATE_SECTIONS; s++) {
-        const struct v5_json *sec = v5_json_obj_get(root, sections[s]);
-        if (sec != NULL && sec->type == V5_JSON_OBJ) {
+        const struct lg_json *sec = lg_json_obj_get(root, sections[s]);
+        if (sec != NULL && sec->type == LG_JSON_OBJ) {
             flatten_into(st, sec, sections[s]);
         }
     }
     st->generation = generation;
     st->dirty = 0;
-    v5_json_free(root);
+    lg_json_free(root);
     return 0;
 }
 
 /* ------------------------------------------------------------- serialization */
 
-static int put_segment(struct v5_buf *b, const char *key, size_t seglen)
+static int put_segment(struct lg_buf *b, const char *key, size_t seglen)
 {
     char seg[V5_STATE_KEY_MAX];
     if (seglen >= sizeof(seg)) {
@@ -317,10 +317,10 @@ static int put_segment(struct v5_buf *b, const char *key, size_t seglen)
     }
     memcpy(seg, key, seglen);
     seg[seglen] = '\0';
-    return v5_buf_put_json_string(b, seg);
+    return lg_buf_put_json_string(b, seg);
 }
 
-static int emit_level(struct v5_buf *b, const char *const *keys, const char *const *vals,
+static int emit_level(struct lg_buf *b, const char *const *keys, const char *const *vals,
                       size_t n, size_t skip)
 {
     size_t i = 0;
@@ -345,7 +345,7 @@ static int emit_level(struct v5_buf *b, const char *const *keys, const char *con
             i = j > i ? j : i + 1;
             continue;
         }
-        if (!first && v5_buf_putc(b, ',') != 0) {
+        if (!first && lg_buf_putc(b, ',') != 0) {
             return -1;
         }
         first = 0;
@@ -353,19 +353,19 @@ static int emit_level(struct v5_buf *b, const char *const *keys, const char *con
             return -1;
         }
         if (dot == NULL && !has_children) {
-            if (v5_buf_putc(b, ':') != 0 || v5_buf_put_json_string(b, vals[i]) != 0) {
+            if (lg_buf_putc(b, ':') != 0 || lg_buf_put_json_string(b, vals[i]) != 0) {
                 return -1;
             }
             i = j;
             continue;
         }
-        if (v5_buf_putc(b, ':') != 0 || v5_buf_putc(b, '{') != 0) {
+        if (lg_buf_putc(b, ':') != 0 || lg_buf_putc(b, '{') != 0) {
             return -1;
         }
         if (emit_level(b, keys + i, vals + i, j - i, skip + seglen + 1) != 0) {
             return -1;
         }
-        if (v5_buf_putc(b, '}') != 0) {
+        if (lg_buf_putc(b, '}') != 0) {
             return -1;
         }
         i = j;
@@ -373,14 +373,14 @@ static int emit_level(struct v5_buf *b, const char *const *keys, const char *con
     return 0;
 }
 
-static int emit_section(struct v5_buf *b, const struct v5_state *st, const char *name)
+static int emit_section(struct lg_buf *b, const struct v5_state *st, const char *name)
 {
     const char *keys[V5_STATE_MAX_FACTS];
     const char *vals[V5_STATE_MAX_FACTS];
     size_t plen = strlen(name);
     size_t n = 0;
 
-    if (v5_buf_putc(b, '{') != 0) {
+    if (lg_buf_putc(b, '{') != 0) {
         return -1;
     }
     for (size_t i = 0; i < st->count; i++) {
@@ -395,10 +395,10 @@ static int emit_section(struct v5_buf *b, const struct v5_state *st, const char 
     if (emit_level(b, keys, vals, n, plen + 1) != 0) {
         return -1;
     }
-    return v5_buf_putc(b, '}');
+    return lg_buf_putc(b, '}');
 }
 
-int v5_state_serialize(const struct v5_state *st, struct v5_buf *out)
+int v5_state_serialize(const struct v5_state *st, struct lg_buf *out)
 {
     char now[32];
     char boot[128];
@@ -406,39 +406,39 @@ int v5_state_serialize(const struct v5_state *st, struct v5_buf *out)
     if (st == NULL || out == NULL) {
         return -1;
     }
-    v5_iso8601(now, sizeof(now));
-    if (v5_json_escape(st->boot_id, boot, sizeof(boot)) < 0) {
+    lg_iso8601(now, sizeof(now));
+    if (lg_json_escape(st->boot_id, boot, sizeof(boot)) < 0) {
         snprintf(boot, sizeof(boot), "unknown");
     }
-    if (v5_buf_putf(out, "{\"schema\":\"%s\",\"boot_id\":\"%s\",\"generation\":%llu,",
+    if (lg_buf_putf(out, "{\"schema\":\"%s\",\"boot_id\":\"%s\",\"generation\":%llu,",
                     V5_STATE_SCHEMA, boot, st->generation) != 0 ||
-        v5_buf_putf(out, "\"ts\":\"%s\",\"ts_ms\":%llu,\"updated_at\":\"%s\",",
-                    now, v5_now_ms(), now) != 0 ||
-        v5_buf_putf(out, "\"publish_us\":%llu,\"rejected\":%llu,\"facts\":{",
+        lg_buf_putf(out, "\"ts\":\"%s\",\"ts_ms\":%llu,\"updated_at\":\"%s\",",
+                    now, lg_now_ms(), now) != 0 ||
+        lg_buf_putf(out, "\"publish_us\":%llu,\"rejected\":%llu,\"facts\":{",
                     st->last_publish_us, st->rejected) != 0) {
         return -1;
     }
     {
         int first = 1;
         for (size_t i = 0; i < st->count; i++) {
-            if (!first && v5_buf_putc(out, ',') != 0) {
+            if (!first && lg_buf_putc(out, ',') != 0) {
                 return -1;
             }
             first = 0;
-            if (v5_buf_put_json_string(out, st->facts[i].key) != 0 ||
-                v5_buf_putc(out, ':') != 0 ||
-                v5_buf_put_json_string(out, st->facts[i].value) != 0) {
+            if (lg_buf_put_json_string(out, st->facts[i].key) != 0 ||
+                lg_buf_putc(out, ':') != 0 ||
+                lg_buf_put_json_string(out, st->facts[i].value) != 0) {
                 return -1;
             }
         }
     }
-    if (v5_buf_putc(out, '}') != 0) {
+    if (lg_buf_putc(out, '}') != 0) {
         return -1;
     }
     for (int s = 0; s < V5_STATE_SECTIONS; s++) {
-        if (v5_buf_putc(out, ',') != 0 ||
-            v5_buf_put_json_string(out, sections[s]) != 0 ||
-            v5_buf_putc(out, ':') != 0) {
+        if (lg_buf_putc(out, ',') != 0 ||
+            lg_buf_put_json_string(out, sections[s]) != 0 ||
+            lg_buf_putc(out, ':') != 0) {
             return -1;
         }
         if (emit_section(out, st, sections[s]) != 0) {
@@ -448,16 +448,16 @@ int v5_state_serialize(const struct v5_state *st, struct v5_buf *out)
     /* The bus's own refusals travel with the facts, so a reader that never
      * looks at STATS can still see them (audit A3). The field empties on the
      * next successful publish; the count does not. */
-    if (v5_buf_putf(out, ",\"error\":") != 0 ||
-        v5_buf_put_json_string(out, st->last_error) != 0) {
+    if (lg_buf_putf(out, ",\"error\":") != 0 ||
+        lg_buf_put_json_string(out, st->last_error) != 0) {
         return -1;
     }
-    return v5_buf_putc(out, '}');
+    return lg_buf_putc(out, '}');
 }
 
 int v5_state_publish(struct v5_state *st, const char *dir, const char *name)
 {
-    struct v5_buf buf;
+    struct lg_buf buf;
     unsigned long long start;
     int rc;
 
@@ -466,28 +466,28 @@ int v5_state_publish(struct v5_state *st, const char *dir, const char *name)
     }
     /* keep the compatibility map and sections deterministic */
     qsort(st->facts, st->count, sizeof(st->facts[0]), fact_cmp);
-    v5_buf_init(&buf);
-    start = v5_mono_ms();
+    lg_buf_init(&buf);
+    start = lg_mono_ms();
     if (v5_state_serialize(st, &buf) != 0) {
-        v5_buf_free(&buf);
+        lg_buf_free(&buf);
         snprintf(st->last_error, sizeof(st->last_error), "serialize failed");
         return -1;
     }
-    if (v5_buf_putc(&buf, '\n') != 0) {
-        v5_buf_free(&buf);
+    if (lg_buf_putc(&buf, '\n') != 0) {
+        lg_buf_free(&buf);
         return -1;
     }
-    rc = v5_atomic_write(dir, name, v5_buf_cstr(&buf), buf.len);
-    st->last_publish_us = (v5_mono_ms() - start) * 1000ULL;
+    rc = lg_atomic_write(dir, name, lg_buf_cstr(&buf), buf.len);
+    st->last_publish_us = (lg_mono_ms() - start) * 1000ULL;
     if (rc == 0) {
         st->publishes++;
-        st->last_publish_ms = v5_mono_ms();
+        st->last_publish_ms = lg_mono_ms();
         st->dirty = 0;
         st->last_error[0] = '\0';
     } else {
         snprintf(st->last_error, sizeof(st->last_error), "publish: %s", strerror(errno));
     }
-    v5_buf_free(&buf);
+    lg_buf_free(&buf);
     return rc;
 }
 
@@ -579,20 +579,20 @@ int v5_state_handle_line(struct v5_state *st, const char *line,
         return 1;
     }
     if (strcmp(line, "STATE") == 0) {
-        struct v5_buf buf;
+        struct lg_buf buf;
         int ok;
-        v5_buf_init(&buf);
+        lg_buf_init(&buf);
         ok = v5_state_serialize(st, &buf);
         if (ok == 0) {
             if (buf.len + 4 < replysz) {
-                snprintf(reply, replysz, "OK %s", v5_buf_cstr(&buf));
+                snprintf(reply, replysz, "OK %s", lg_buf_cstr(&buf));
             } else {
                 snprintf(reply, replysz, "ERR too large");
             }
         } else {
             snprintf(reply, replysz, "ERR serialize");
         }
-        v5_buf_free(&buf);
+        lg_buf_free(&buf);
         return 1;
     }
     if (strcmp(line, "PUBLISH") == 0) {

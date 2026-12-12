@@ -1,7 +1,7 @@
 /* v5cfg - versioned configuration CLI (get/set/delete/show/validate/backup/restore). */
 #define _GNU_SOURCE
 #include "v5cfg.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,25 +23,25 @@ static void usage(const char *argv0)
             argv0);
 }
 
-static void print_json_node(const struct v5_json *node, int force_json)
+static void print_json_node(const struct lg_json *node, int force_json)
 {
     if (node == NULL) {
         printf("null\n");
         return;
     }
-    if (node->type == V5_JSON_STR && !force_json) {
+    if (node->type == LG_JSON_STR && !force_json) {
         printf("%s\n", node->str == NULL ? "" : node->str);
         return;
     }
     {
-        struct v5_buf b;
-        v5_buf_init(&b);
-        if (v5_json_serialize(node, &b) != 0) {
+        struct lg_buf b;
+        lg_buf_init(&b);
+        if (lg_json_serialize(node, &b) != 0) {
             printf("null\n");
         } else {
-            printf("%s\n", v5_buf_cstr(&b));
+            printf("%s\n", lg_buf_cstr(&b));
         }
-        v5_buf_free(&b);
+        lg_buf_free(&b);
     }
 }
 
@@ -118,7 +118,7 @@ int main(int argc, char **argv)
         if (strcmp(command, "show") == 0) {
             print_json_node(doc.data, force_json);
         } else if (strcmp(command, "get") == 0) {
-            const struct v5_json *node;
+            const struct lg_json *node;
             if (nargs < 1) {
                 fprintf(stderr, "v5cfg: get needs a key\n");
                 v5_cfg_free_doc(&doc);

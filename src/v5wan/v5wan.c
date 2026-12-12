@@ -7,7 +7,7 @@
  */
 #define _GNU_SOURCE
 #include "netjson.h"
-#include "v5util.h"
+#include "lg_util.h"
 #include "wanplan.h"
 
 #include <arpa/inet.h>
@@ -266,7 +266,7 @@ static int write_atomic(const char *path, const char *data, char *err, size_t er
     }
     memcpy(dir, path, n);
     dir[n] = '\0';
-    if (v5_mkdir_p(dir, 0755) != 0) {
+    if (lg_mkdir_p(dir, 0755) != 0) {
         snprintf(err, errsz, "%s: %s", dir, strerror(errno));
         return -1;
     }
@@ -276,7 +276,7 @@ static int write_atomic(const char *path, const char *data, char *err, size_t er
         snprintf(err, errsz, "%s: %s", tmp, strerror(errno));
         return -1;
     }
-    if (v5_write_all(fd, data, strlen(data)) != 0 || fsync(fd) != 0) {
+    if (lg_write_all(fd, data, strlen(data)) != 0 || fsync(fd) != 0) {
         snprintf(err, errsz, "write %s: %s", tmp, strerror(errno));
         close(fd);
         unlink(tmp);
@@ -382,7 +382,7 @@ int main(int argc, char **argv)
     }
     if (strcmp(command, "plan") == 0) {
         char ts[40];
-        v5_iso8601(ts, sizeof(ts));
+        lg_iso8601(ts, sizeof(ts));
         if (active_name == NULL) {
             fprintf(stderr, "v5wan: plan needs --active NAME\n");
             free(plan);
@@ -415,7 +415,7 @@ int main(int argc, char **argv)
     if (strcmp(command, "probe") == 0) {
         int reachable[WAN_MAX_PROFILES] = { 0 };
         char ts[40];
-        v5_iso8601(ts, sizeof(ts));
+        lg_iso8601(ts, sizeof(ts));
         for (size_t i = 0; i < m.nprofiles; i++) {
             reachable[i] = probe_profile(&m.profiles[i], 1);
             printf("%s: %s (%s)\n", m.profiles[i].name, reachable[i] ? "reachable" : "unreachable",
@@ -470,7 +470,7 @@ int main(int argc, char **argv)
                 reachable[i] = probe_profile(&m.profiles[i], 0);
             }
             (void)wan_evaluate(&m, reachable, now_ms(), states, &decision);
-            v5_iso8601(ts, sizeof(ts));
+            lg_iso8601(ts, sizeof(ts));
             if (decision.active != last_written || ticks % 12 == 0) {
                 if (wan_plan_render(&m, &decision, states, ts, plan, PLAN_MAX) != 0) {
                     logmsg("plan too large");

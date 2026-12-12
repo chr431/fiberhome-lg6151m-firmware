@@ -3,7 +3,7 @@
 #include "pluginproto.h"
 #include "pluginseccomp.h"
 #include "netjson.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -180,7 +180,7 @@ int plugin_package_check(const char *dir, const char *id, const char *const *lin
     }
     /* The manifest, by its own rules - the same code the control plane
      * judges a document with. */
-    if (v5_read_file(path, text, sizeof(text), &len) != 0) {
+    if (lg_read_file(path, text, sizeof(text), &len) != 0) {
         return refuse(err, errsz, "plugin.json: %s", strerror(errno));
     }
     if (plugin_manifest_parse(text, len, id, links, nlinks, caps, m, err, errsz) != 0) {
@@ -251,7 +251,7 @@ static int copy_package(const char *from, const char *to)
             rc = ENAMETOOLONG;
             break;
         }
-        if (v5_read_file(src, text, sizeof(text), &len) != 0) {
+        if (lg_read_file(src, text, sizeof(text), &len) != 0) {
             rc = errno != 0 ? errno : EIO;
             break;
         }
@@ -260,7 +260,7 @@ static int copy_package(const char *from, const char *to)
             rc = errno != 0 ? errno : EIO;
             break;
         }
-        if (v5_write_all(fd, text, len) != 0) {
+        if (lg_write_all(fd, text, len) != 0) {
             rc = errno != 0 ? errno : EIO;
             (void)close(fd);
             break;

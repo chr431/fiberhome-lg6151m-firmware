@@ -1250,7 +1250,7 @@ def scenario_logd(s: Scenario) -> dict:
     ok, _ = wait_until(lambda: unix_request(feat_sock, "V5 PING") == "OK", 5)
     if not ok:
         raise RuntimeError("feature logd never became ready")
-    # v5ctl logline goes through v5_log_line, the producer envelope under test.
+    # v5ctl logline goes through lg_log_line, the producer envelope under test.
     subprocess.run([str(s.bin / "v5ctl"), "--log-socket", str(feat_sock),
                     "logline", "via-v5ctl"], capture_output=True, timeout=10)
     fs = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -2672,7 +2672,7 @@ def scenario_power_key(s: Scenario) -> dict:
         out = []
         for f in sorted((base.parent / "logs").glob("v5keyd*.out")):
             out += [line.split(": ", 1)[-1] for line in read_text(f).splitlines()
-                    if line.startswith("v5keyd: ")]
+                    if line.startswith("lg6151m-keyd: ")]
         return out
 
     def collect() -> None:

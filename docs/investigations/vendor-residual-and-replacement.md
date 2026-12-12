@@ -148,7 +148,7 @@ including device iteration; it is not a commitment.
 | # | Replace | With | Effort | Risk | Blocker / next test |
 |---|---|---|---:|---|---|
 | 1 | `iw` + `libnl-tiny` (Tier B) | `v5wifid`: nl80211 `NEW_INTERFACE`/`SET_INTERFACE`/`DEL_INTERFACE`, reusing [v5netd/nl.c](../../src/v5netd/nl.c) | 3-5 d | low | none; the only dependency is the second AP netdev, already proven |
-| 2 | `nvram_daemon` | the existing [nvram_ready](../../src/v5modemd/nvram_ready.c) shim plus the four view mounts | 3-5 d | low | none; the process already exits at boot |
+| 2 | `nvram_daemon` | the existing [nvram_ready](../../src/lg6151m-modemd/nvram_ready.c) shim plus the four view mounts | 3-5 d | low | none; the process already exits at boot |
 | 3 | `ccci_rpcd_com` | `v5rpcd`: the three `op_id`s of E4, DRDI blob read from `md1img` | 2-4 wk | medium-high | needs the AMMS/DRDI framing; E5 supplies the pass/fail oracle |
 | 4 | `ccci_mdinit` | **done 2026-11-12**: `v5mdboot` sets the boot data, starts the MD, gates on the NVRAM marker, declares the image and owns `/dev/ccci_monitor` | done | medium | cold-boot proof pending; the kernel still gates `DO_START_MD` on `current->comm`, see [ccci-mdinit-behaviour](ccci-mdinit-behaviour.md) |
 | 5 | `mipc_wan_cli` | `v5modemd --data-call` | 1-2 wk | medium | **the refusal is explained (2026-11-11)**: the modem requires a 0x0203 deactivate plus a 0x0303 commit before the act, the APN padded to its 100-byte field, and non-empty 0x8106/0x8107 fields carrying a fixed 64-byte template. With all four the modem answers with a bearer; see the evidence note |

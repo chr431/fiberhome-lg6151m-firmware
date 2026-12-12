@@ -4,7 +4,7 @@
 
 ## Scope and authority
 
-- Source-controlled only: original MIT-commented C under `src/v5modemd/` and `src/libmipc/`, host C vectors under `tests/unit/c/`, and Python wrappers under `tests/unit/`.
+- Source-controlled only: original MIT-commented C under `src/lg6151m-modemd/` and `src/libmipc/`, host C vectors under `tests/unit/c/`, and Python wrappers under `tests/unit/`.
 - No vendor headers, binaries, firmware, EEPROM, raw logs, credentials, APN values or SIM identity enter git. Test values are neutral bytes generated in memory.
 - ADR-0012 is the decision boundary; the attended source-first findings document retains the original evidence conclusions. This document records implementation status, exact static limits and test-only build integration.
 

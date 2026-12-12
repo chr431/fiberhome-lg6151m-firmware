@@ -15,5 +15,5 @@ mkdir -p "$OUT"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC "$ROOT/tests/unit/c/test_pluginmanifest.c" \
     "$ROOT/src/v5uplink/pluginmanifest.c" "$ROOT/src/v5netd/netjson.c" \
-    "$ROOT/src/common/v5util.c" -o "$OUT/test_pluginmanifest"
+    "$ROOT/src/common/lg_util.c" -o "$OUT/test_pluginmanifest"
 "$OUT/test_pluginmanifest"

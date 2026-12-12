@@ -7,13 +7,13 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 CC=${1:-${CC:-cc}}
 OUT=${OUT:-"$ROOT/_local/build/source-built-modem-tests"}
 CFLAGS=${CFLAGS:--std=c11 -O1 -g -Wall -Wextra -Werror}
-INC="-I$ROOT/src/libmipc -I$ROOT/src/v5modemd"
+INC="-I$ROOT/src/libmipc -I$ROOT/src/lg6151m-modemd"
 
 mkdir -p "$OUT"
 
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC \
-    "$ROOT/src/v5modemd/nvram_ready.c" \
+    "$ROOT/src/lg6151m-modemd/nvram_ready.c" \
     "$ROOT/tests/unit/c/test_nvram_ready.c" \
     -o "$OUT/test_nvram_ready"
 "$OUT/test_nvram_ready"
@@ -30,8 +30,8 @@ mkdir -p "$OUT"
 # explicit emitter requires both a caller-selected path and --allow-write.
 # shellcheck disable=SC2086
 "$CC" $CFLAGS $INC \
-    "$ROOT/src/v5modemd/nvram_ready.c" \
-    "$ROOT/src/v5modemd/nvram_ready_main.c" \
+    "$ROOT/src/lg6151m-modemd/nvram_ready.c" \
+    "$ROOT/src/lg6151m-modemd/nvram_ready_main.c" \
     -o "$OUT/nvram_ready"
 if "$OUT/nvram_ready" --check >/dev/null 2>&1; then
     echo "nvram_ready default unexpectedly allowed"

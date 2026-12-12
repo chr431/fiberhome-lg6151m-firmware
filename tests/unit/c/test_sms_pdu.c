@@ -1,4 +1,4 @@
-/* Host unit tests for src/v5modemd/sms_pdu.c. Original code, MIT.
+/* Host unit tests for src/lg6151m-modemd/sms_pdu.c. Original code, MIT.
  *
  * The vectors are of two kinds: the two messages the box's store held on
  * 2026-11-30 (exp6-0607-cmgl-raw.log: a 0x0607 read that matched

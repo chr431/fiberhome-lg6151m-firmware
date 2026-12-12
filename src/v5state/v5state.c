@@ -6,8 +6,8 @@
  */
 #define _GNU_SOURCE
 #include "v5state.h"
-#include "v5ipc.h"
-#include "v5util.h"
+#include "lg_ipc.h"
+#include "lg_util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -69,7 +69,7 @@ static void append_event(const char *path, const struct v5_state *st)
     if (path == NULL || path[0] == '\0') {
         return;
     }
-    v5_iso8601(stamp, sizeof(stamp));
+    lg_iso8601(stamp, sizeof(stamp));
     n = snprintf(line, sizeof(line), "%s\t%llu\t%zu\t%llu\t%llu\n",
                  stamp, st->generation, st->count, st->publishes, st->last_publish_us);
     if (n < 0 || (size_t)n >= sizeof(line)) {
@@ -79,7 +79,7 @@ static void append_event(const char *path, const struct v5_state *st)
     if (fd < 0) {
         return;
     }
-    if (v5_write_all(fd, line, (size_t)n) != 0) {
+    if (lg_write_all(fd, line, (size_t)n) != 0) {
         /* Event loss must never stop state publication. */
     }
     (void)close(fd);
@@ -87,10 +87,10 @@ static void append_event(const char *path, const struct v5_state *st)
 
 static int send_reply(int fd, const char *reply)
 {
-    if (v5_write_all(fd, reply, strlen(reply)) != 0) {
+    if (lg_write_all(fd, reply, strlen(reply)) != 0) {
         return -1;
     }
-    return v5_write_all(fd, "\n", 1);
+    return lg_write_all(fd, "\n", 1);
 }
 
 int main(int argc, char **argv)
@@ -125,12 +125,12 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--no-events") == 0) {
             no_events = 1;
         } else if (strcmp(argv[i], "--publish-interval-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &publish_interval_ms) != 0 || publish_interval_ms > 60000) {
+            if (lg_parse_u64(argv[++i], &publish_interval_ms) != 0 || publish_interval_ms > 60000) {
                 fprintf(stderr, "v5state: invalid --publish-interval-ms\n");
                 return 2;
             }
         } else if (strcmp(argv[i], "--heartbeat-ms") == 0 && i + 1 < argc) {
-            if (v5_parse_u64(argv[++i], &heartbeat_ms) != 0 || heartbeat_ms > 3600000) {
+            if (lg_parse_u64(argv[++i], &heartbeat_ms) != 0 || heartbeat_ms > 3600000) {
                 fprintf(stderr, "v5state: invalid --heartbeat-ms\n");
                 return 2;
             }
@@ -148,15 +148,15 @@ int main(int argc, char **argv)
         }
     }
     if (!no_events && events_path == NULL) {
-        if (v5_path_join(events_default, sizeof(events_default), state_dir, "state_events.tsv") == 0) {
+        if (lg_path_join(events_default, sizeof(events_default), state_dir, "state_events.tsv") == 0) {
             events_path = events_default;
         }
     }
-    if (v5_mkdir_p(state_dir, 0755) != 0) {
+    if (lg_mkdir_p(state_dir, 0755) != 0) {
         fprintf(stderr, "v5state: mkdir %s: %s\n", state_dir, strerror(errno));
         return 1;
     }
-    if (v5_path_join(state_path, sizeof(state_path), state_dir, state_name) != 0) {
+    if (lg_path_join(state_path, sizeof(state_path), state_dir, state_name) != 0) {
         fprintf(stderr, "v5state: state path too long\n");
         return 1;
     }
@@ -177,7 +177,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "v5state: socket path too long\n");
             return 1;
         }
-    } else if (v5_path_join(socket_path, sizeof(socket_path), state_dir, "state.sock") != 0) {
+    } else if (lg_path_join(socket_path, sizeof(socket_path), state_dir, "state.sock") != 0) {
         fprintf(stderr, "v5state: socket path too long\n");
         return 1;
     }
@@ -197,7 +197,7 @@ int main(int argc, char **argv)
     }
     {
         char err[160];
-        listen_fd = v5_unix_listen(socket_path, 8, err, sizeof(err));
+        listen_fd = lg_unix_listen(socket_path, 8, err, sizeof(err));
         if (listen_fd < 0) {
             fprintf(stderr, "v5state: %s\n", err);
             free(reply);
@@ -215,7 +215,7 @@ int main(int argc, char **argv)
     while (!stop_requested) {
         struct pollfd pfds[MAX_CLIENTS + 1];
         int nfds = 1;
-        unsigned long long now = v5_mono_ms();
+        unsigned long long now = lg_mono_ms();
         unsigned long long due = state.last_publish_ms;
         int timeout;
 
@@ -246,7 +246,7 @@ int main(int argc, char **argv)
             }
             break;
         }
-        now = v5_mono_ms();
+        now = lg_mono_ms();
         {
             int do_publish = 0;
             if (publish_requested) {

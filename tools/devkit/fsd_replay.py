@@ -55,7 +55,7 @@ HDR = 16                 # the CCCI header region: 4 words, then the payload
 
 RPC_PORT_FD = 3          # the trace's fd for /dev/ccci_rpc
 
-# The md1drdi sub-image, as the daemon scans for it (src/v5rpcd/drdi.h owns the
+# The md1drdi sub-image, as the daemon scans for it (src/lg6151m-rpcd/drdi.h owns the
 # format): u32 magic, u32 size, char name[16] at +8, data at +0x200. A fixture
 # carries the header and zeros; the board's own base is 0x270e740 of md1img.
 DRDI_IMAGE_MAGIC = 0x58881688

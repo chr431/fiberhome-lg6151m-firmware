@@ -20,7 +20,7 @@
 #define _GNU_SOURCE
 #include "tls.h"
 
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -239,7 +239,7 @@ int v5tls_make_cert(const char *cert, const char *key, const char *const *names,
         goto out;
     }
     pem_len = BIO_get_mem_data(bo, &pem);
-    if (pem_len <= 0 || v5_atomic_write_path_mode(cert, pem, (size_t)pem_len, CERT_MODE) != 0) {
+    if (pem_len <= 0 || lg_atomic_write_path_mode(cert, pem, (size_t)pem_len, CERT_MODE) != 0) {
         snprintf(err, errsz, "cannot write %.120s", cert);
         goto out;
     }
@@ -250,7 +250,7 @@ int v5tls_make_cert(const char *cert, const char *key, const char *const *names,
         goto out;
     }
     pem_len = BIO_get_mem_data(bo, &pem);
-    if (pem_len <= 0 || v5_atomic_write_path_mode(key, pem, (size_t)pem_len, KEY_MODE) != 0) {
+    if (pem_len <= 0 || lg_atomic_write_path_mode(key, pem, (size_t)pem_len, KEY_MODE) != 0) {
         snprintf(err, errsz, "cannot write %.120s", key);
         goto out;
     }
@@ -275,7 +275,7 @@ int v5tls_read_cert(const char *cert, char *fp, size_t fpsz, long long *left_s,
     X509 *x = NULL;
     int rc = -1;
 
-    if (v5_read_file(cert, buf, sizeof(buf) - 1, &len) != 0 || len == 0) {
+    if (lg_read_file(cert, buf, sizeof(buf) - 1, &len) != 0 || len == 0) {
         snprintf(err, errsz, "cannot read %.120s", cert);
         return -1;
     }

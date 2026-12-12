@@ -1,6 +1,6 @@
 # V5 log sink. Supervised by v5super (ADR-0005).
 #
-# Parser limit: a manifest value must stay under V5_PATH_MAX (128). Paths and
+# Parser limit: a manifest value must stay under LG_PATH_MAX (128). Paths and
 # sockets use the daemon defaults; rotation and the watermark are explicit.
 #
 # --kmsg hands the sink the kernel ring to follow (until 2026-12-05 nothing

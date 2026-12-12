@@ -12,5 +12,5 @@ CFLAGS=${CFLAGS:--std=c11 -O1 -g -Wall -Wextra -Werror}
 mkdir -p "$OUT"
 # shellcheck disable=SC2086
 "$CC" $CFLAGS -I"$ROOT/src/common" "$ROOT/tests/unit/c/test_v5hash.c" \
-    "$ROOT/src/common/v5hash.c" -o "$OUT/test_v5hash"
+    "$ROOT/src/common/lg_hash.c" -o "$OUT/test_v5hash"
 "$OUT/test_v5hash"

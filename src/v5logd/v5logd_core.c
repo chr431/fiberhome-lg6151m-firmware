@@ -1,7 +1,7 @@
 /* v5logd - structured JSON log sink core. */
 #define _GNU_SOURCE
 #include "v5logd.h"
-#include "v5util.h"
+#include "lg_util.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -11,38 +11,38 @@
 #include <strings.h>
 #include <unistd.h>
 
-int v5_log_normalize(const char *line, struct v5_buf *out)
+int v5_log_normalize(const char *line, struct lg_buf *out)
 {
     char err[96];
-    struct v5_json *parsed;
+    struct lg_json *parsed;
 
     if (line == NULL || out == NULL) {
         return -1;
     }
     if (line[0] == '{') {
-        parsed = v5_json_parse(line, err, sizeof(err));
-        if (parsed != NULL && parsed->type == V5_JSON_OBJ) {
-            v5_json_free(parsed);
-            return v5_buf_puts(out, line);
+        parsed = lg_json_parse(line, err, sizeof(err));
+        if (parsed != NULL && parsed->type == LG_JSON_OBJ) {
+            lg_json_free(parsed);
+            return lg_buf_puts(out, line);
         }
-        v5_json_free(parsed);
+        lg_json_free(parsed);
         /* Malformed JSON is kept as text rather than dropped. */
     }
     {
         char stamp[32];
-        v5_iso8601(stamp, sizeof(stamp));
-        if (v5_buf_putf(out, "{\"ts\":\"%s\",\"ts_ms\":%llu,\"level\":\"info\","
+        lg_iso8601(stamp, sizeof(stamp));
+        if (lg_buf_putf(out, "{\"ts\":\"%s\",\"ts_ms\":%llu,\"level\":\"info\","
                             "\"src\":\"socket\",\"msg\":",
-                        stamp, v5_now_ms()) != 0 ||
-            v5_buf_put_json_string(out, line) != 0 ||
-            v5_buf_putc(out, '}') != 0) {
+                        stamp, lg_now_ms()) != 0 ||
+            lg_buf_put_json_string(out, line) != 0 ||
+            lg_buf_putc(out, '}') != 0) {
             return -1;
         }
     }
     return 0;
 }
 
-int v5_log_alert_json(struct v5_buf *out, const char *event, unsigned long long free_bytes,
+int v5_log_alert_json(struct lg_buf *out, const char *event, unsigned long long free_bytes,
                       unsigned long long min_free, unsigned long long latency_ms)
 {
     char stamp[32];
@@ -50,13 +50,13 @@ int v5_log_alert_json(struct v5_buf *out, const char *event, unsigned long long 
     if (out == NULL || event == NULL) {
         return -1;
     }
-    v5_iso8601(stamp, sizeof(stamp));
-    return v5_buf_putf(out,
+    lg_iso8601(stamp, sizeof(stamp));
+    return lg_buf_putf(out,
                        "{\"schema\":\"v5.log.v1\",\"ts\":\"%s\",\"ts_ms\":%llu,"
                        "\"level\":\"alert\",\"src\":\"v5logd\",\"pid\":%ld,\"event\":",
-                       stamp, v5_now_ms(), (long)getpid()) != 0 ||
-           v5_buf_put_json_string(out, event) != 0 ||
-           v5_buf_putf(out, ",\"free_bytes\":%llu,\"min_free\":%llu,\"latency_ms\":%llu}",
+                       stamp, lg_now_ms(), (long)getpid()) != 0 ||
+           lg_buf_put_json_string(out, event) != 0 ||
+           lg_buf_putf(out, ",\"free_bytes\":%llu,\"min_free\":%llu,\"latency_ms\":%llu}",
                        free_bytes, min_free, latency_ms) != 0
                ? -1
                : 0;
@@ -64,7 +64,7 @@ int v5_log_alert_json(struct v5_buf *out, const char *event, unsigned long long 
 
 const char *v5_log_level(const char *json)
 {
-    struct v5_json *parsed;
+    struct lg_json *parsed;
     char err[64];
     const char *level;
     const char *canonical = "other";
@@ -72,12 +72,12 @@ const char *v5_log_level(const char *json)
     if (json == NULL) {
         return "info";
     }
-    parsed = v5_json_parse(json, err, sizeof(err));
-    if (parsed == NULL || parsed->type != V5_JSON_OBJ) {
-        v5_json_free(parsed);
+    parsed = lg_json_parse(json, err, sizeof(err));
+    if (parsed == NULL || parsed->type != LG_JSON_OBJ) {
+        lg_json_free(parsed);
         return "info";
     }
-    level = v5_json_get_str(parsed, "level", "info");
+    level = lg_json_get_str(parsed, "level", "info");
     if (strcasecmp(level, "debug") == 0) {
         canonical = "debug";
     } else if (strcasecmp(level, "info") == 0) {
@@ -93,7 +93,7 @@ const char *v5_log_level(const char *json)
     } else if (strcasecmp(level, "fatal") == 0) {
         canonical = "fatal";
     }
-    v5_json_free(parsed);
+    lg_json_free(parsed);
     return canonical;
 }
 
@@ -388,7 +388,7 @@ long long v5_logd_line_ts(const char *line, size_t len)
     if (line == NULL) {
         return -1;
     }
-    p = v5_mem_find(line, len, key);
+    p = lg_mem_find(line, len, key);
     if (p == NULL) {
         return -1;
     }
@@ -417,8 +417,8 @@ long long v5_logd_line_ts(const char *line, size_t len)
     if (n == 0 || p >= end) {
         return -1; /* no closing quote in this line: not a value to judge by */
     }
-    epoch = v5_iso8601_epoch(ts);
-    return v5_clock_sane(epoch) ? epoch : -1;
+    epoch = lg_iso8601_epoch(ts);
+    return lg_clock_sane(epoch) ? epoch : -1;
 }
 
 int v5_logd_line_expired(const char *line, size_t len, long long now_s, long long follows_s)
@@ -428,7 +428,7 @@ int v5_logd_line_expired(const char *line, size_t len, long long now_s, long lon
     char *copy;
 
     /* The clock the board boots with is not one anything may be judged by. */
-    if (line == NULL || len == 0 || !v5_clock_sane(now_s)) {
+    if (line == NULL || len == 0 || !lg_clock_sane(now_s)) {
         return 0;
     }
     date = v5_logd_line_ts(line, len);

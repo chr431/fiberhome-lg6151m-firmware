@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Refuse V5 identifiers in openwrt/ and the platform layer (ADR-0062).
+
+Phase 1 (platform rename):
+- File and directory names under openwrt/, patches/, board/, and the 12
+  platform src/ directories must not contain 'v5' (case-insensitive).
+- Code under openwrt/ (excluding prose README.md and registered
+  interop-surface.tsv) and the 12 platform src/ directories must not carry
+  renamed platform identifiers (v5_*, V5_*, v5ccci_*, v5hash_*, V5HASH_*,
+  or v5{fan,hwmon,led,keyd,modem,modemd,mdboot,mdfs,rpcd,pmic,...}).
+
+V5 service-plane coupling (v5state, v5logd, /run/v5, /data/v5) and tool/env
+names are retired in the decoupling and V5-removal phases (ADR-0062 §9).
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import ROOT, tracked_files  # noqa: E402
+
+PLATFORM_PATHS = Path("openwrt") / "platform-paths.txt"
+BAD_IDENT_RE = re.compile(
+    r"\b(?:"
+    r"v5_[A-Za-z0-9_]+"
+    r"|V5_[A-Za-z0-9_]+"
+    r"|v5ccci_[A-Za-z0-9_]+"
+    r"|v5hash_[A-Za-z0-9_]+"
+    r"|V5HASH_[A-Za-z0-9_]+"
+    r"|v5(?:fan|hwmon|led|keyd|modem|modemd|mdboot|mdfs|rpcd|pmic"
+    r"|backoff|ccci|codec|hash|ipc|json|manifest|proc|util)"
+    r")\b"
+)
+EXEMPT_PROSE = {
+    "openwrt/README.md",
+    "openwrt/interop-surface.tsv",
+}
+
+
+def load_platform_paths(root: Path) -> list[str]:
+    cfg = root / PLATFORM_PATHS
+    if not cfg.is_file():
+        raise FileNotFoundError(f"missing {PLATFORM_PATHS.as_posix()}")
+    return [
+        ln.strip()
+        for ln in cfg.read_text(encoding="utf-8").splitlines()
+        if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+
+
+def collect_files(root: Path, prefixes: tuple[str, ...]) -> list[str]:
+    tracked = tracked_files(root)
+    if tracked:
+        return [
+            f for f in tracked
+            if any(f == p or f.startswith(p + "/") for p in prefixes)
+        ]
+    out: list[str] = []
+    for p in prefixes:
+        base = root / p
+        if base.is_file():
+            out.append(p)
+        elif base.is_dir():
+            out.extend(
+                sorted(path.relative_to(root).as_posix() for path in base.rglob("*") if path.is_file())
+            )
+    return sorted(set(out))
+
+
+def check_tree(root: Path) -> list[str]:
+    findings: list[str] = []
+    platform = load_platform_paths(root)
+    src_platform = [p for p in platform if p.startswith("src/")]
+    name_checked = tuple(["openwrt", "patches", "board", *src_platform])
+    code_checked = tuple(["openwrt", *src_platform])
+
+    for rel in collect_files(root, name_checked):
+        for part in Path(rel).parts:
+            if "v5" in part.lower():
+                findings.append(f"{rel}: path component '{part}' contains 'v5'")
+                break
+
+    for rel in collect_files(root, code_checked):
+        if rel in EXEMPT_PROSE:
+            continue
+        p = root / rel
+        if not p.is_file():
+            continue
+        try:
+            text = p.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            m = BAD_IDENT_RE.search(line)
+            if m:
+                findings.append(f"{rel}:{lineno}: forbidden V5 identifier '{m.group(0)}'")
+    return findings
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    args = parser.parse_args(argv)
+    try:
+        findings = check_tree(args.root)
+    except FileNotFoundError as exc:
+        sys.stderr.write(f"no_v5_identifiers: ERROR: {exc}\n")
+        return 1
+    if findings:
+        for item in findings[:30]:
+            sys.stderr.write(f"no_v5_identifiers: FAIL: {item}\n")
+        if len(findings) > 30:
+            sys.stderr.write(f"no_v5_identifiers: ... and {len(findings) - 30} more\n")
+        return 1
+    print("no_v5_identifiers: OK (openwrt/ and platform layer)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

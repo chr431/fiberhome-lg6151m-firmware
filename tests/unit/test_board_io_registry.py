@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 REGISTER = ROOT / "docs" / "reference" / "board-io-registry.md"
 DTS = ROOT / "board" / "lg6151m" / "mt6990-fiberhome-lg6151m.dts"
-V5LED = ROOT / "src" / "v5led" / "v5led.c"
+V5LED = ROOT / "src" / "lg6151m-led" / "lg6151m-led.c"
 NL = chr(10)
 
 # sha256 of "<id>|<name>|<position>" per row plus a trailing newline, in table
@@ -167,7 +167,7 @@ def c_array_strings(text, name):
 
 def v5led_channels():
     """The channel names in v5led's led_names[] initializer."""
-    return set(c_array_strings(read(V5LED), "led_names[V5_LED_COUNT]"))
+    return set(c_array_strings(read(V5LED), "led_names[LG_LED_COUNT]"))
 
 
 def shell_assign(text, name):
@@ -373,15 +373,15 @@ class CaseRegisterTest(unittest.TestCase):
         self.assertEqual(flags, DT_ACTIVE_LOW, "a pressed key pulls the pad low")
         self.assertEqual({code.group(1).strip()}, backticked(" ".join(row[3:5]), r"KEY_[A-Z_]+"),
                          "the DT's key code is not the one the register names")
-        key_core = read(ROOT / "src/v5keyd/key_core.h")
-        self.assertEqual(key_core.count("#define V5_KEY_RESTART 0x198"), 1)
+        key_core = read(ROOT / "src/lg6151m-keyd/key_core.h")
+        self.assertEqual(key_core.count("#define LG_KEY_RESTART 0x198"), 1)
 
     # -- the absences: a "no function" row must stay true --------------
 
     def test_wps_key_reader_is_v5keyd_boot_check_only(self):
         cache = {}
         hits = scan(cache, ("src", "rootfs"), ("KEY_WPS",))
-        self.assertEqual(hits, ["src/v5keyd/v5keyd.c"],
+        self.assertEqual(hits, ["src/lg6151m-keyd/lg6151m-keyd.c"],
                          "WPS key reader must be v5keyd (--boot-check slot switch) only")
         for path in (ROOT / "rootfs").rglob("*"):
             if path.is_file() and path.suffix in (".conf", ".sh"):
@@ -398,12 +398,12 @@ class CaseRegisterTest(unittest.TestCase):
         """
         cache = {}
         hits = scan(cache, ("src", "rootfs"), ("KEY_POWER", "powerkey"))
-        self.assertEqual(hits, ["src/v5keyd/v5keyd.c", "src/v5pmic/mt6361-keys-peek.c",
-                                "src/v5pmic/mt6361-pwrkey.c"],
+        self.assertEqual(hits, ["src/lg6151m-keyd/lg6151m-keyd.c", "src/lg6151m-pmic/mt6361-keys-peek.c",
+                                "src/lg6151m-pmic/mt6361-pwrkey.c"],
                          "the power key's readers changed")
         reporters = [path for path in hits
                      if "input_report_key" in read(ROOT / path)]
-        self.assertEqual(reporters, ["src/v5pmic/mt6361-pwrkey.c"],
+        self.assertEqual(reporters, ["src/lg6151m-pmic/mt6361-pwrkey.c"],
                          "only the driver may report the key; the peek only measures it")
 
     def test_the_power_key_settings_are_the_ones_the_register_states(self):
@@ -420,7 +420,7 @@ class CaseRegisterTest(unittest.TestCase):
         ceiling = re.search(r"past about (\d+) s", cells)
         for found, what in ((hold, "hold"), (tool, "tool"), (ceiling, "ceiling")):
             self.assertIsNotNone(found, "the register no longer states the power key's " + what)
-        daemon = read(ROOT / "src/v5keyd/v5keyd.c")
+        daemon = read(ROOT / "src/lg6151m-keyd/lg6151m-keyd.c")
         self.assertEqual(c_int(daemon, "c.power_hold_ms"), int(hold.group(1)))
         self.assertEqual(c_str(daemon, "c.power_tool"), tool.group(1))
         self.assertEqual(c_int(daemon, "POWER_HOLD_MAX_MS"), int(ceiling.group(1)) * 1000)
@@ -437,13 +437,13 @@ class CaseRegisterTest(unittest.TestCase):
         cells = " ".join(self.row("POWER")[3:5])
         stated = re.search(r"`(0x[0-9a-fA-F]{3})`", cells)
         self.assertIsNotNone(stated, "the register no longer states the PMIC register")
-        driver = read(ROOT / "src/v5pmic/mt6361-pwrkey.c")
+        driver = read(ROOT / "src/lg6151m-pmic/mt6361-pwrkey.c")
         self.assertEqual(c_int(driver, "MT6361_REG_PWRKEY_STAT"), int(stated.group(1), 16))
         self.assertNotIn("spmi_ext_register_writel", driver,  # v5t: invariant ADR-0044: the PMIC's mode and time registers are the preloader's; a write could move the 8 s hard cut, so the key driver reads and never writes
                          "the key driver must stay read-only: the mode registers are the PMIC's")
 
     def test_the_power_lamp_is_still_driven_by_nobody(self):
-        array = read(V5LED).split("led_names[V5_LED_COUNT]")[1].split("};")[0]
+        array = read(V5LED).split("led_names[LG_LED_COUNT]")[1].split("};")[0]
         self.assertNotIn("5g_evb_sim", array)
         self.assertIn("no V5 function and no identified channel", self.row("LED-PWR")[3])
 

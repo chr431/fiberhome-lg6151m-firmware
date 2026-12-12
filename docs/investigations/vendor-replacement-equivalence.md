@@ -63,9 +63,9 @@ script pre-writes the marker, but it should hold, not release.
 
 Not reproduced as of the audit - UPDATE 2026-11-13: the **CCB user
 registration is now reproduced and was the md1:5 root cause** (f015253,
-`src/v5mdboot/ccb.c`; alpha.16.dev.10 reaches md1:4 at 9 s with the data
+`src/lg6151m-mdboot/ccb.c`; alpha.16.dev.10 reaches md1:4 at 9 s with the data
 call passing). **The monitor event loop is reproduced too** (8f76a71,
-`src/v5mdboot/monitor.{h,c}`): the full vendor dispatch - force/flight
+`src/lg6151m-mdboot/monitor.{h,c}`): the full vendor dispatch - force/flight
 stop and start, reset (stop + cci_fsd + re-run the start sequence),
 exception flag, battery 0x4315, store-md-type 0x4321 with the vendor's
 zero-arg quirk plus the /data/ccci_cfg/md_type persistence, the SIM-lock
@@ -260,7 +260,7 @@ file is 67,416 B in both places. The control is now pinned by hash, not by size.
 | 14-15 | 0x402ecc, 0x402f14 | `DO_STOP_MD` 0x430c | stop/restart | monitor |
 
 Two corrections to E1 fall out of this. The header comment in
-`src/v5mdboot/v5mdboot.c` still says `RELOAD_MD_TYPE` and the monitor are
+`src/lg6151m-mdboot/lg6151m-mdboot.c` still says `RELOAD_MD_TYPE` and the monitor are
 "dropped" and "not reproduced"; the code issues both (v5mdboot.c:556, and
 `MON_STORE_MD_TYPE` in the monitor). And the vendor never issues
 `STORE_MD_TYPE` 0x4320 at all - the constant does not appear in the binary -
@@ -516,7 +516,7 @@ no further daemon change is justified by the evidence.
 
 ### What the repository now says
 
-- `src/v5modem/v5modem-up.sh`: per-role defaults, `RPCD_DEFAULT=v5`,
+- `src/lg6151m-modem/lg6151m-modem-up.sh`: per-role defaults, `RPCD_DEFAULT=v5`,
   `MDFS_DEFAULT=vendor`, `V5_DAEMONS` still overriding both;
 - [vendor-components](../reference/vendor-components.md): `ccci_rpcd_com` moves
   to `replaced`, `ccci_fsd` stays the one `instrument`;
