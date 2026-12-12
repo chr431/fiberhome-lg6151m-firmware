@@ -1,0 +1,62 @@
+#!/bin/sh
+# First-boot password setup CGI (ADR-0064 decision 4 & 9).
+# Served exclusively until root password is set; carries cleartext notice on HTTP.
+set -u
+
+AUTH_BIN=${LG_FIRSTBOOT_BIN:-/usr/sbin/lg6151m-firstboot-auth}
+
+if "$AUTH_BIN" check-rpc >/dev/null 2>&1; then
+	printf 'Status: 302 Found\r\nLocation: /cgi-bin/luci\r\nContent-Type: text/plain\r\n\r\nRedirecting to LuCI.\n'
+	exit 0
+fi
+
+urldecode() {
+	printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')"
+}
+
+err=""
+if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then
+	body=$(head -c "${CONTENT_LENGTH:-0}" 2>/dev/null || true)
+	p1=""
+	p2=""
+	old_ifs=$IFS
+	IFS='&'
+	for kv in $body; do
+		k=${kv%%=*}
+		v=${kv#*=}
+		case "$k" in
+			pw1|password) p1=$(urldecode "$v") ;;
+			pw2|confirm) p2=$(urldecode "$v") ;;
+		esac
+	done
+	IFS=$old_ifs
+	if "$AUTH_BIN" set-password "$p1" "$p2" >/dev/null 2>&1; then
+		printf 'Status: 302 Found\r\nLocation: /cgi-bin/luci\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><body>Password set. Redirecting to <a href="/cgi-bin/luci">LuCI</a>.</body></html>\n'
+		exit 0
+	fi
+	err="Password must be at least 8 characters and match confirmation."
+fi
+
+notice=""
+if [ "${HTTPS:-}" != "on" ]; then
+	notice='<div class="notice"><strong>HTTP cleartext notice:</strong> the password crosses the LAN unencrypted; plain HTTP is the default plane and HTTPS is opt-in.</div>'
+fi
+
+printf 'Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n\r\n'
+cat <<EOF
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>LG6151M Initial Password Setup</title></head>
+<body>
+<h1>LG6151M First-Boot Setup</h1>
+<p>Set a management password for <code>root</code> (min 8 characters) before accessing LuCI or RPC. SSH stays key-only.</p>
+$notice
+$([ -n "$err" ] && printf '<p style="color:red">%s</p>\n' "$err")
+<form method="post" action="/cgi-bin/lg6151m-firstboot">
+  <label for="pw1">New password</label> <input id="pw1" type="password" name="pw1" minlength="8" required><br>
+  <label for="pw2">Confirm password</label> <input id="pw2" type="password" name="pw2" minlength="8" required><br>
+  <button type="submit">Set Password</button>
+</form>
+</body>
+</html>
+EOF

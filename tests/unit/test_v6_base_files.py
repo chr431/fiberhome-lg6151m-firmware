@@ -1,0 +1,162 @@
+"""Host runtime execution tests for lg6151m-base-files (ADR-0064 & ADR-0068)."""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+BASE_FILES = ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files"
+HTTPS_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-https"
+FIRSTBOOT_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-firstboot-auth"
+FIRSTBOOT_CGI = BASE_FILES / "www" / "cgi-bin" / "lg6151m-firstboot"
+WIFI_EEPROM_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-wifi-eeprom"
+USB_APPLY_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-usb-apply"
+SH = shutil.which("sh")
+OPENSSL = shutil.which("openssl")
+
+
+def msys_path(path: Path | str) -> str:
+    text = str(path)
+    m = re.match(r"^([A-Za-z]):[\\/](.*)$", text)
+    if not m:
+        return text.replace("\\", "/")
+    return f"/{m.group(1).lower()}/{m.group(2).replace(chr(92), '/')}"
+
+
+@unittest.skipIf(SH is None or OPENSSL is None, "requires POSIX sh and openssl")
+class V6BaseFilesRuntimeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="v6-bf-rt-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _run_sh(self, script: Path, *args: str, env_extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        env = os.environ.copy()
+        if env_extra:
+            env.update(env_extra)
+        return subprocess.run([SH, msys_path(script), *args], env=env, capture_output=True, text=True, timeout=30)
+
+    def test_forced_https_cert_verification_sticky_and_explicit_disable(self) -> None:
+        ca_key = self.tmp / "ca.key"
+        ca_crt = self.tmp / "ca.crt"
+        srv_key = self.tmp / "srv.key"
+        srv_csr = self.tmp / "srv.csr"
+        srv_crt = self.tmp / "srv.crt"
+        self_key = self.tmp / "self.key"
+        self_crt = self.tmp / "self.crt"
+        ext = self.tmp / "srv.ext"
+        ext.write_text("subjectAltName=DNS:router.local,IP:192.168.9.1\n", encoding="utf-8", newline="\n")
+
+        subprocess.run([OPENSSL, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                        "-nodes", "-keyout", str(ca_key),
+                        "-out", str(ca_crt), "-days", "30", "-subj", "/CN=TestCA"], check=True, capture_output=True)
+        subprocess.run([OPENSSL, "req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                        "-nodes", "-keyout", str(srv_key),
+                        "-out", str(srv_csr), "-subj", "/CN=router.local"], check=True, capture_output=True)
+        subprocess.run([OPENSSL, "x509", "-req", "-in", str(srv_csr), "-CA", str(ca_crt), "-CAkey", str(ca_key),
+                        "-CAcreateserial", "-out", str(srv_crt), "-days", "5", "-extfile", str(ext)],
+                       check=True, capture_output=True)
+        subprocess.run([OPENSSL, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                        "-nodes", "-keyout", str(self_key),
+                        "-out", str(self_crt), "-days", "5", "-subj", "/CN=router.local"], check=True, capture_output=True)
+
+        conf = self.tmp / "https.conf"
+        status = self.tmp / "https.status"
+        logf = self.tmp / "sec.log"
+        base_env = {
+            "LG_HTTPS_CONF": msys_path(conf),
+            "LG_HTTPS_STATUS": msys_path(status),
+            "LG_SEC_LOG": msys_path(logf),
+            "LG_CA_BUNDLE": msys_path(ca_crt),
+            "LG_OPENSSL": OPENSSL,
+        }
+
+        # Self-signed or wrong-host certs refused.
+        self.assertNotEqual(
+            self._run_sh(HTTPS_BIN, "enable", "--cert", msys_path(self_crt), "--key", msys_path(self_key),
+                         "--host", "router.local", env_extra=base_env).returncode, 0
+        )
+        self.assertNotEqual(
+            self._run_sh(HTTPS_BIN, "enable", "--cert", msys_path(srv_crt), "--key", msys_path(srv_key),
+                         "--host", "other.example", env_extra=base_env).returncode, 0
+        )
+
+        # Trusted cert with matching SAN enters forced HTTPS + HSTS max-age=600.
+        r_ok = self._run_sh(HTTPS_BIN, "enable", "--cert", msys_path(srv_crt), "--key", msys_path(srv_key),
+                            "--host", "192.168.9.1", env_extra=base_env)
+        self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+        st = status.read_text(encoding="utf-8")
+        self.assertIn("mode=https\n", st)
+        self.assertIn("sticky=1\n", st)
+        self.assertIn("cert_valid=1\n", st)
+        self.assertIn("hsts_max_age=600\n", st)
+
+        # Expired cert re-check keeps sticky HTTPS (no silent drop to HTTP) and publishes cert_valid=0.
+        future_env = dict(base_env, LG_NOW_EPOCH=str(int(time.time()) + 30 * 86400))
+        r_exp = self._run_sh(HTTPS_BIN, "apply", env_extra=future_env)
+        self.assertEqual(r_exp.returncode, 0, r_exp.stderr)
+        st_exp = status.read_text(encoding="utf-8")
+        self.assertIn("mode=https\n", st_exp)
+        self.assertIn("sticky=1\n", st_exp)
+        self.assertIn("cert_valid=0\n", st_exp)
+
+        # Explicit disable returns to HTTP.
+        r_dis = self._run_sh(HTTPS_BIN, "disable", env_extra=base_env)
+        self.assertEqual(r_dis.returncode, 0, r_dis.stderr)
+        self.assertIn("mode=http\n", status.read_text(encoding="utf-8"))
+
+    def test_firstboot_password_gate_and_cleartext_cgi(self) -> None:
+        shadow = self.tmp / "shadow"
+        flag = self.tmp / "firstboot.pending"
+        shadow.write_text("root:!:19000:0:99999:7:::\n", encoding="utf-8", newline="\n")
+        env = {"LG_SHADOW": msys_path(shadow), "LG_FIRSTBOOT_FLAG": msys_path(flag), "LG_OPENSSL": OPENSSL, "LG_FIRSTBOOT_BIN": msys_path(FIRSTBOOT_BIN)}
+
+        self.assertEqual(self._run_sh(FIRSTBOOT_BIN, "enforce", env_extra=env).returncode, 0)
+        self.assertTrue(flag.exists())
+        self.assertNotEqual(self._run_sh(FIRSTBOOT_BIN, "check-rpc", env_extra=env).returncode, 0)
+
+        cgi_get = self._run_sh(FIRSTBOOT_CGI, env_extra=dict(env, REQUEST_METHOD="GET"))
+        self.assertEqual(cgi_get.returncode, 0, cgi_get.stderr)
+        self.assertIn("HTTP cleartext notice:", cgi_get.stdout)
+
+        self.assertNotEqual(self._run_sh(FIRSTBOOT_BIN, "set-password", "short", "short", env_extra=env).returncode, 0)
+        self.assertNotEqual(self._run_sh(FIRSTBOOT_BIN, "set-password", "longpass1", "longpass2", env_extra=env).returncode, 0)
+
+        r_set = self._run_sh(FIRSTBOOT_BIN, "set-password", "SuperSecret123", "SuperSecret123", env_extra=env)
+        self.assertEqual(r_set.returncode, 0, r_set.stderr)
+        self.assertFalse(flag.exists())
+        self.assertEqual(self._run_sh(FIRSTBOOT_BIN, "check-rpc", env_extra=env).returncode, 0)
+
+    def test_native_wifi_eeprom_and_usb_apply(self) -> None:
+        e2p = self.tmp / "e2p"
+        blob = bytearray(7680)
+        struct.pack_into("<H", blob, 0, 0x7992)
+        blob[406] = 0x03
+        blob[407] = 0x03
+        e2p.write_bytes(bytes(blob))
+        stage = self.tmp / "fw_stage"
+        param = self.tmp / "fw_path"
+        param.write_text("", encoding="utf-8")
+        r_wifi = self._run_sh(
+            WIFI_EEPROM_BIN,
+            env_extra={"LG_WIFI_EEPROM_SRC": msys_path(e2p), "LG_WIFI_FW_STAGE": msys_path(stage), "LG_WIFI_FW_PARAM": msys_path(param)},
+        )
+        self.assertEqual(r_wifi.returncode, 0, r_wifi.stderr)
+        self.assertTrue((stage / "mediatek" / "mt7996" / "mt7992_eeprom_23.bin").is_file())
+
+        r_usb = self._run_sh(
+            USB_APPLY_BIN, "0",
+            env_extra={"LG_SYS_NET": msys_path(self.tmp / "nonexistent-net"), "LG_USB_CONF": msys_path(self.tmp / "usb.conf"), "LG_USB_LOG": msys_path(self.tmp / "usb.log")},
+        )
+        self.assertEqual(r_usb.returncode, 0, r_usb.stderr)
+        self.assertIn('"present":false', r_usb.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+# Enforce ADR-0064 HTTPS / HTTP mode and first-boot credential gate before uhttpd starts.
+
+START=49
+
+start() {
+	/usr/sbin/lg6151m-https apply >/dev/null 2>&1 || true
+	/usr/sbin/lg6151m-firstboot-auth enforce >/dev/null 2>&1 || true
+}
+
+reload() {
+	start
+}

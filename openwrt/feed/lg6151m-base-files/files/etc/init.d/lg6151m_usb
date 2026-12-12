@@ -1,0 +1,23 @@
+#!/bin/sh /etc/rc.common
+# USB-C gadget setup + automatic LAN bridge / OOB 169.254.9.1 fallback.
+
+START=18
+USE_PROCD=1
+
+start_service() {
+	/usr/sbin/lg6151m-usb-setup
+
+	procd_open_instance usb_watch
+	procd_set_param command /bin/sh -c '
+		while true; do
+			/usr/sbin/lg6151m-usb-apply >/dev/null 2>&1 || true
+			sleep 15
+		done
+	'
+	procd_set_param respawn 3600 5 5
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_interface_trigger "interface.*" "lan" /usr/sbin/lg6151m-usb-apply
+}

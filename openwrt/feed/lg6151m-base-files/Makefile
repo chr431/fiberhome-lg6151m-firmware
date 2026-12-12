@@ -1,0 +1,60 @@
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=lg6151m-base-files
+PKG_VERSION:=1.0.0
+PKG_RELEASE:=1
+
+include $(INCLUDE_DIR)/package.mk
+
+LG_V6_VERSION ?= 6.0.0-alpha.1
+
+define Package/lg6151m-base-files
+  SECTION:=base
+  CATEGORY:=Base system
+  TITLE:=LG6151M OpenWrt base-files, security baseline, USB gadget, and WiFi EEPROM
+  DEPENDS:=@(TARGET_mediatek_mt6990) +e2fsprogs +openssl-util
+endef
+
+define Package/lg6151m-base-files/description
+  Board defaults, firewall zones, first-boot credential gate, opt-in forced
+  HTTPS manager (HSTS max-age=600), bounded sysupgrade restore, USB gadget
+  OOB/bridge management, and MT7992 factory EEPROM staging for FiberHome LG6151M.
+endef
+
+define Build/Compile
+	true
+endef
+
+define Package/lg6151m-base-files/install
+	$(INSTALL_DIR) $(1)/data
+	$(INSTALL_DIR) $(1)/vendor/etc/md
+	$(INSTALL_DIR) $(1)/etc/board.d
+	$(INSTALL_BIN) ./files/etc/board.d/03_lg6151m_network $(1)/etc/board.d/03_lg6151m_network
+	$(INSTALL_DIR) $(1)/etc/config
+	$(INSTALL_CONF) ./files/etc/config/lg6151m $(1)/etc/config/lg6151m
+	$(INSTALL_DIR) $(1)/lib/preinit
+	$(INSTALL_DATA) ./files/lib/preinit/82_lg6151m_wifi_eeprom $(1)/lib/preinit/82_lg6151m_wifi_eeprom
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/etc/uci-defaults/10-lg6151m-defaults $(1)/etc/uci-defaults/10-lg6151m-defaults
+	$(INSTALL_BIN) ./files/etc/uci-defaults/99-lg6151m-restore $(1)/etc/uci-defaults/99-lg6151m-restore
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_wifi_eeprom $(1)/etc/init.d/lg6151m_wifi_eeprom
+	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_usb $(1)/etc/init.d/lg6151m_usb
+	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_https $(1)/etc/init.d/lg6151m_https
+	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wifi-eeprom $(1)/usr/sbin/lg6151m-wifi-eeprom
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-usb-setup $(1)/usr/sbin/lg6151m-usb-setup
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-usb-apply $(1)/usr/sbin/lg6151m-usb-apply
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-restore $(1)/usr/sbin/lg6151m-restore
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-https $(1)/usr/sbin/lg6151m-https
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-firstboot-auth $(1)/usr/sbin/lg6151m-firstboot-auth
+	$(INSTALL_DIR) $(1)/www/cgi-bin
+	$(INSTALL_BIN) ./files/www/cgi-bin/lg6151m-firstboot $(1)/www/cgi-bin/lg6151m-firstboot
+	$(INSTALL_DIR) $(1)/usr/share/ucode/luci/plugins/auth/login
+	$(INSTALL_DATA) ./files/usr/share/ucode/luci/plugins/auth/login/00000000000000000000000000006151.uc $(1)/usr/share/ucode/luci/plugins/auth/login/00000000000000000000000000006151.uc
+	$(INSTALL_DIR) $(1)/usr/share/ucode/lg6151m
+	$(INSTALL_DATA) ./files/usr/share/ucode/lg6151m/redirect308.uc $(1)/usr/share/ucode/lg6151m/redirect308.uc
+	printf '{"version": "%s", "board": "fiberhome,lg6151m"}\n' "$(LG_V6_VERSION)" > $(1)/etc/lg6151m-release
+endef
+
+$(eval $(call BuildPackage,lg6151m-base-files))

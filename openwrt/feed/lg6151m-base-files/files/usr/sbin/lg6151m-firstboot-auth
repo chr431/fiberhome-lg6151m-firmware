@@ -1,0 +1,127 @@
+#!/bin/sh
+# lg6151m-firstboot-auth - First-boot root password gate (ADR-0064 decision 4).
+#
+# Ensures no image ships or runs with an empty/default management password.
+# Until root has a real password hash in /etc/shadow, LuCI serves only the
+# first-boot password setup endpoint and rpcd refuses lg6151m RPC calls.
+set -u
+
+SHADOW=${LG_SHADOW:-/etc/shadow}
+PENDING_FLAG=${LG_FIRSTBOOT_FLAG:-/etc/lg6151m/firstboot.pending}
+OPENSSL=${LG_OPENSSL:-openssl}
+
+log() {
+	printf 'lg6151m_firstboot: %s\n' "$*" >&2
+	if command -v logger >/dev/null 2>&1; then
+		logger -t lg6151m_firstboot "$*" 2>/dev/null || true
+	fi
+}
+
+root_hash() {
+	[ -r "$SHADOW" ] || return 1
+	awk -F: '$1 == "root" { print $2; exit }' "$SHADOW" 2>/dev/null | tr -d '\r'
+}
+
+cmd_is_set() {
+	local h
+	h=$(root_hash) || return 1
+	case "$h" in
+		""|"!"|"*"|"!!"|"!*"|x) return 1 ;;
+	esac
+	[ ${#h} -ge 12 ] || return 1
+	return 0
+}
+
+uhttpd_gate_on() {
+	[ -z "${LG_SHADOW:-}" ] || return 0
+	command -v uci >/dev/null 2>&1 || return 0
+	uci -q batch <<-EOF
+		del uhttpd.main.ucode_prefix
+		del uhttpd.main.lua_prefix
+		set uhttpd.main.index_page='cgi-bin/lg6151m-firstboot'
+		set uhttpd.main.error_page='/cgi-bin/lg6151m-firstboot'
+		commit uhttpd
+	EOF
+	/etc/init.d/uhttpd reload >/dev/null 2>&1 || true
+}
+
+uhttpd_gate_off() {
+	[ -z "${LG_SHADOW:-}" ] || return 0
+	command -v uci >/dev/null 2>&1 || return 0
+	uci -q batch <<-EOF
+		del uhttpd.main.ucode_prefix
+		add_list uhttpd.main.ucode_prefix='/cgi-bin/luci=/usr/share/ucode/luci/uhttpd.uc'
+		set uhttpd.main.index_page='cgi-bin/luci'
+		del uhttpd.main.error_page
+		commit uhttpd
+	EOF
+	/etc/init.d/uhttpd reload >/dev/null 2>&1 || true
+}
+
+cmd_enforce() {
+	if cmd_is_set; then
+		rm -f "$PENDING_FLAG"
+		uhttpd_gate_off
+		return 0
+	fi
+	mkdir -p "${PENDING_FLAG%/*}" 2>/dev/null || return 1
+	: > "$PENDING_FLAG"
+	uhttpd_gate_on
+	log "root password unset; management gated to first-boot setup"
+	return 0
+}
+
+cmd_check_rpc() {
+	if [ -f "$PENDING_FLAG" ] || ! cmd_is_set; then
+		return 1
+	fi
+	return 0
+}
+
+cmd_set_password() {
+	local p1="" p2="" hash tmp
+	if [ $# -ge 1 ]; then
+		p1=$1
+		p2=${2:-$1}
+	else
+		IFS= read -r p1 || return 1
+		IFS= read -r p2 || p2=$p1
+	fi
+
+	[ -n "$p1" ] || { log "refusing empty password"; return 1; }
+	[ "$p1" = "$p2" ] || { log "password confirmation mismatch"; return 1; }
+	case "$p1" in
+		*:*|*'\n'*|*'\r'*) log "invalid control character in password"; return 1 ;;
+	esac
+	[ ${#p1} -ge 8 ] || { log "password must be at least 8 characters"; return 1; }
+
+	[ -f "$SHADOW" ] || { log "missing $SHADOW"; return 1; }
+	if hash=$("$OPENSSL" passwd -6 "$p1" 2>/dev/null) && [ -n "$hash" ]; then
+		:
+	elif hash=$("$OPENSSL" passwd -1 "$p1" 2>/dev/null) && [ -n "$hash" ]; then
+		:
+	else
+		log "openssl passwd failed"
+		return 1
+	fi
+
+	tmp=${SHADOW}.tmp
+	awk -F: -v h="$hash" 'BEGIN{OFS=":"} $1=="root" {$2=h; found=1} {print} END{if (!found) print "root:" h ":19000:0:99999:7:::"}' "$SHADOW" > "$tmp" \
+		|| return 1
+	chmod 0600 "$tmp"
+	mv "$tmp" "$SHADOW" || return 1
+	rm -f "$PENDING_FLAG"
+	uhttpd_gate_off
+	log "first-boot root password configured; management unlocked"
+	return 0
+}
+
+[ $# -ge 1 ] || exit 2
+CMD=$1; shift
+case "$CMD" in
+	is-set) cmd_is_set ;;
+	enforce) cmd_enforce ;;
+	check-rpc) cmd_check_rpc ;;
+	set-password) cmd_set_password "$@" ;;
+	*) exit 2 ;;
+esac
