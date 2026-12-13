@@ -344,11 +344,153 @@ def report(result, log):
     log.flush()
 
 
+V6_PROBE_CMD = (
+    "printf '===RELEASE===\\n'; cat /etc/lg6151m-release 2>/dev/null || true; "
+    "printf '\\n===BOOT_ID===\\n'; cat /proc/sys/kernel/random/boot_id 2>/dev/null || true; "
+    "printf '\\n===CMDLINE===\\n'; cat /proc/cmdline 2>/dev/null || true; "
+    "printf '\\n===UPGRADE_STATUS===\\n'; lg6151m-upgrade status 2>&1 || true; "
+    "printf '\\n===UBUS_SERVICES===\\n'; ubus call service list 2>/dev/null || echo '{}'; "
+    "printf '\\n===LEDS===\\n'; ls -1 /sys/class/leds 2>/dev/null | wc -l; "
+    "printf '\\n===WWAN0===\\n'; ip -4 addr show wwan0 2>/dev/null || true; "
+    "printf '\\n===LUCI===\\n'; (wget -qO- http://127.0.0.1/ >/dev/null 2>&1 || pidof uhttpd >/dev/null 2>&1) && echo LUCI_OK || echo LUCI_DOWN"
+)
+
+
+def _v6_sections(stdout: str) -> dict[str, str]:
+    sections: dict[str, str] = {}
+    cur = None
+    buf: list[str] = []
+    for line in (stdout or "").splitlines():
+        m = re.fullmatch(r"===([A-Z0-9_]+)===", line.strip())
+        if m:
+            if cur is not None:
+                sections[cur] = "\n".join(buf).strip()
+            cur = m.group(1)
+            buf = []
+        elif cur is not None:
+            buf.append(line)
+    if cur is not None:
+        sections[cur] = "\n".join(buf).strip()
+    return sections
+
+
+def _parse_v6_release_version(text: str) -> str:
+    m = re.search(r'"version"\s*:\s*"([^"]+)"', text)
+    if m:
+        return m.group(1).strip()
+    for line in text.splitlines():
+        if line.startswith("version="):
+            return line.split("=", 1)[1].strip().strip('"')
+    return "?"
+
+
+def parse_v6_snapshot(stdout: str, expected_version: str, skip_rows=()):
+    """Parse V6 probe stdout into (checks, rows, boot_id, slot)."""
+    skip = frozenset(skip_rows)
+    sec = _v6_sections(stdout)
+    rel_ver = _parse_v6_release_version(sec.get("RELEASE", ""))
+    boot_id = (sec.get("BOOT_ID", "").splitlines() or ["?"])[0].strip() or "?"
+    cmdline = sec.get("CMDLINE", "")
+    slot = "b" if ("bootslot=b" in cmdline or "root=/dev/mmcblk0p39" in cmdline) else "a"
+
+    upg = sec.get("UPGRADE_STATUS", "")
+    upg_ok = "ok" if (upg and "FAIL:" not in upg) else "fail"
+
+    crashed: list[str] = []
+    try:
+        svcs = json.loads(sec.get("UBUS_SERVICES", "{}") or "{}")
+    except json.JSONDecodeError:
+        svcs = {}
+    if isinstance(svcs, dict):
+        for name, info in sorted(svcs.items()):
+            if not name.startswith("lg6151m") or not isinstance(info, dict):
+                continue
+            insts = info.get("instances") or {}
+            if isinstance(insts, dict) and insts:
+                if not any(isinstance(v, dict) and v.get("running") is True for v in insts.values()):
+                    crashed.append(name)
+
+    try:
+        led_cnt = int((sec.get("LEDS", "0").splitlines() or ["0"])[0].strip())
+    except ValueError:
+        led_cnt = 0
+
+    wwan_txt = sec.get("WWAN0", "")
+    wwan_up = "up" if ("inet " in wwan_txt or "state UP" in wwan_txt) else "down"
+    luci_ok = "ok" if "LUCI_OK" in sec.get("LUCI", "") else "down"
+
+    checks = [
+        ("release.version", expected_version, rel_ver),
+        ("upgrade.status", "ok", upg_ok),
+        ("procd.lg6151m", "none", ",".join(crashed) or "none"),
+        ("hw.leds", "present", "present" if led_cnt > 0 else "absent"),
+    ]
+    rows: list[str] = []
+    if crashed:
+        rows.append("procd.lg6151m=down (%s)" % ",".join(crashed))
+    if led_cnt <= 0:
+        rows.append("hw.leds=absent (0 leds)")
+    if "modem.wwan" not in skip:
+        checks.append(("modem.wwan", "up", wwan_up))
+        if wwan_up != "up":
+            rows.append("modem.wwan=down (no IPv4 address)")
+    if "luci.http" not in skip:
+        checks.append(("luci.http", "ok", luci_ok))
+        if luci_ok != "ok":
+            rows.append("luci.http=down (uhttpd unreachable)")
+    return checks, rows, boot_id, slot
+
+
+def audit_v6(expected_version, log, *, rootfs=None, boot=None, bar="down",
+             deadline_s=None, skip_rows=(), host=None):
+    """Audit a V6 OpenWrt boot over SSH. Returns the standard audit result dict."""
+    if bar not in DEADLINES:
+        raise ValueError("unknown bar: " + bar)
+    started = time.time()
+    skip = frozenset(skip_rows)
+    p = ssh(V6_PROBE_CMD, log, 30, host=host) if host else ssh(V6_PROBE_CMD, log, 30)
+    checks, rows, boot_id, slot = parse_v6_snapshot(p.stdout, expected_version, skip)
+
+    if rootfs and boot:
+        boot_part, root_part = ("p38", "p39") if slot == "b" else ("p25", "p26")
+        hash_cmd = (
+            "sha256sum /dev/mmcblk0%s | cut -c1-64; "
+            "head -c %d /dev/mmcblk0%s | sha256sum | cut -c1-64"
+            % (boot_part, pathlib.Path(rootfs).stat().st_size, root_part)
+        )
+        hp = ssh(hash_cmd, log, 180, host=host) if host else ssh(hash_cmd, log, 180)
+        hashes = [ln.strip() for ln in hp.stdout.splitlines()
+                  if re.fullmatch(r"[0-9a-f]{64}", ln.strip())]
+        checks.append(("%s.sha256" % boot_part, sha256_file(boot), hashes[0] if hashes else "?"))
+        checks.append(("%s.prefix_sha256" % root_part, sha256_file(rootfs),
+                       hashes[1] if len(hashes) > 1 else "?"))
+
+    verdict = judge(checks, severe=("release.version", "procd.lg6151m", "upgrade.status",
+                                    "p25.sha256", "p26.prefix_sha256",
+                                    "p38.sha256", "p39.prefix_sha256"))
+    ok_cnt = sum(1 for _n, w, g in checks if w == g)
+    bad_cnt = len(checks) - ok_cnt
+    return {
+        "bar": bar,
+        "checks": checks,
+        "verdict": verdict,
+        "overall": "ok" if bad_cnt == 0 else "down",
+        "counts": {"ok": ok_cnt, "down": bad_cnt},
+        "rows": rows,
+        "skipped": sorted(skip),
+        "elapsed_s": round(time.time() - started, 1),
+        "boot_id": boot_id,
+        "slot": slot,
+    }
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--rootfs", required=True, help="the active slot rootfs image the box should be running")
-    ap.add_argument("--boot", required=True, help="the active slot boot image on the box")
+    ap.add_argument("--v6", action="store_true", help="audit a V6 OpenWrt box")
+    ap.add_argument("--version", default="", help="expected V6 version (defaults to VERSION)")
+    ap.add_argument("--rootfs", default="", help="the active slot rootfs image the box should be running")
+    ap.add_argument("--boot", default="", help="the active slot boot image on the box")
     ap.add_argument("--host", default="", help="device host IP/hostname (default from sshopts / LG_HOST; use 169.254.9.1 over usb0)")
     ap.add_argument("--bar", choices=sorted(DEADLINES), default="health")
     ap.add_argument("--deadline", type=float, default=None,
@@ -362,14 +504,29 @@ def main(argv=None):
     ap.add_argument("--json", default="", help="write the result object here")
     ap.add_argument("--log", default="", help="write the transcript here (default stderr-log)")
     args = ap.parse_args(argv)
+    if not args.v6 and (not args.rootfs or not args.boot):
+        ap.error("--rootfs and --boot are required unless --v6 is set")
     log = open(args.log, "a", encoding="utf-8") if args.log else sys.stdout
-    result = audit(args.rootfs, args.boot, log, bar=args.bar, deadline_s=args.deadline,
-                   settle_s=args.settle_s, hold_s=args.hold_s,
-                   skip_rows=[s for s in args.skip_rows.split(",") if s],
-                   host=args.host or None) if args.host else \
-        audit(args.rootfs, args.boot, log, bar=args.bar, deadline_s=args.deadline,
-              settle_s=args.settle_s, hold_s=args.hold_s,
-              skip_rows=[s for s in args.skip_rows.split(",") if s])
+    skip = [s for s in args.skip_rows.split(",") if s]
+    if args.v6:
+        ver = args.version or (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        result = audit_v6(
+            ver, log,
+            rootfs=args.rootfs or None,
+            boot=args.boot or None,
+            bar=args.bar,
+            deadline_s=args.deadline,
+            skip_rows=skip,
+            host=args.host or None,
+        )
+    else:
+        result = audit(args.rootfs, args.boot, log, bar=args.bar, deadline_s=args.deadline,
+                       settle_s=args.settle_s, hold_s=args.hold_s,
+                       skip_rows=skip,
+                       host=args.host or None) if args.host else \
+            audit(args.rootfs, args.boot, log, bar=args.bar, deadline_s=args.deadline,
+                  settle_s=args.settle_s, hold_s=args.hold_s,
+                  skip_rows=skip)
     report(result, log)
     if args.json:
         pathlib.Path(args.json).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n",

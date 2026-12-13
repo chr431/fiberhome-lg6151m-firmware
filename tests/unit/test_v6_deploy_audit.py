@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Host unit tests for V6 boot_audit and deploy (PR-7.1)."""
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "devkit"))
+
+import boot_audit  # noqa: E402
+import deploy  # noqa: E402
+
+CLEAN_PROBE = """===RELEASE===
+version=6.0.0-alpha.1.dev.1
+===BOOT_ID===
+11111111-2222-3333-4444-555555555555
+===CMDLINE===
+console=ttyS0,921600n1 root=/dev/mmcblk0p26
+===UPGRADE_STATUS===
+slot=a version=6.0.0-alpha.1.dev.1 pending=none
+===UBUS_SERVICES===
+{"lg6151m_fan": {"instances": {"instance1": {"running": true}}}, "lg6151m_modemd": {"instances": {"instance1": {"running": true}}}}
+===LEDS===
+8
+===WWAN0===
+3: wwan0: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1500
+    inet 10.0.0.2/32 scope global wwan0
+===LUCI===
+LUCI_OK
+"""
+
+
+class V6BootAuditTests(unittest.TestCase):
+    def test_clean_v6_snapshot_passes(self):
+        checks, rows, boot_id, slot = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertEqual(boot_id, "11111111-2222-3333-4444-555555555555")
+        self.assertEqual(slot, "a")
+        self.assertEqual(rows, [])
+        self.assertEqual(boot_audit.judge(checks), "ok")
+
+    def test_version_mismatch_and_crashed_procd_service_fail(self):
+        bad_svcs = json.dumps({
+            "lg6151m_fan": {"instances": {"instance1": {"running": False}}},
+        })
+        probe = CLEAN_PROBE.replace("version=6.0.0-alpha.1.dev.1", "version=6.0.0-other").replace(
+            '{"lg6151m_fan": {"instances": {"instance1": {"running": true}}}, "lg6151m_modemd": {"instances": {"instance1": {"running": true}}}}',
+            bad_svcs,
+        )
+        checks, rows, _boot_id, _slot = boot_audit.parse_v6_snapshot(
+            probe, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertIn("procd.lg6151m=down (lg6151m_fan)", rows)
+        self.assertEqual(
+            boot_audit.judge(checks, severe=("release.version", "procd.lg6151m")),
+            "failed",
+        )
+
+    def test_skip_rows_exempts_modem_wwan(self):
+        no_wwan = CLEAN_PROBE.replace("inet 10.0.0.2/32 scope global wwan0", "")
+        checks, rows, _boot_id, _slot = boot_audit.parse_v6_snapshot(
+            no_wwan, "6.0.0-alpha.1.dev.1", skip_rows=("modem.wwan",)
+        )
+        self.assertEqual(rows, [])
+        self.assertEqual(boot_audit.judge(checks), "ok")
+
+
+class V6DeployTests(unittest.TestCase):
+    def test_missing_sysupgrade_refuses_with_exit_2(self):
+        with tempfile.TemporaryDirectory() as td:
+            missing = Path(td) / "nope.tar"
+            rc = deploy.main(["--v6", "--sysupgrade", str(missing)])
+            self.assertEqual(rc, 2)
+
+    def test_refuses_before_reboot_when_apply_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            tar_path = Path(td) / "sysupgrade.tar"
+            tar_path.write_bytes(b"placeholder")
+            args = mock.MagicMock(
+                v6=True,
+                sysupgrade=str(tar_path),
+                version="6.0.0-alpha.1.dev.1",
+                skip_rows="",
+                host="",
+                user="root",
+                bar="down",
+                dry_run=False,
+                rootfs="",
+                boot="",
+                deadline=None,
+                timeout_apply=30.0,
+                no_commit=False,
+            )
+
+            def fake_sh(cmd, _log, _timeout=None):
+                return subprocess.CompletedProcess(cmd, 0, stdout="acquired", stderr="")
+
+            def fake_ssh(cmd, _log, _timeout=None, host=None):
+                if "lg6151m-upgrade status" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="slot=a version=6.0.0-alpha.1.dev.1\n", stderr="")
+                if "lg6151m-upgrade apply" in cmd:
+                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="FAIL: floor rejected\n")
+                return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
+
+            with mock.patch.object(deploy.boot_audit, "sh", side_effect=fake_sh), \
+                 mock.patch.object(deploy, "sh", side_effect=fake_sh), \
+                 mock.patch.object(deploy, "ssh", side_effect=fake_ssh), \
+                 mock.patch.object(deploy.device_lock, "Heartbeat") as hb:
+                hb.return_value.__enter__.return_value = hb.return_value
+                hb.return_value.__exit__.return_value = None
+                rc = deploy.deploy_v6(args)
+            self.assertEqual(rc, 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

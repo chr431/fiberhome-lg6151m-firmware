@@ -94,3 +94,4 @@ test_v6_modem_rpcd	loop	sh	4	-	luci-app-lg6151m and luci.lg6151m RPCD handler au
 test_uplink_contract_v3	contracts	-	3	-	V6 Uplink v3 contract (ADR-0067 & ADR-0068): lg6151m.uplink.contract.v3 doc clauses, COMPATIBILITY.md v3 rule, handler contract metadata and zero public DNS defaults.
 test_stocktrip	loop	-	4	-	tools/devkit/stocktrip.py (ADR-0068 decision 1): bidirectional V6 <-> Stock bundle verification, V6 rootfs gate, direct --uncommitted switch, and safety refusals.
 test_v6_build_fast	loop	sh	4	docs	openwrt/scripts/v6_build_fast.sh: syntax, toolchain lock check, deterministic sysupgrade tar packing, single-source DTS, and image audit invocation.
+test_v6_deploy_audit	loop	-	2	-	Host tests for V6 boot_audit and deploy (PR-7.1).

@@ -48,6 +48,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tarfile
 import time
 
 import boot_audit
@@ -449,10 +450,162 @@ def wait_for_boot(version, log, timeout_s, host=None):
     return ("" if saw_up else "?"), round(time.time() - started, 1)
 
 
+V6_REMOTE_DIR = "/data/v6/update"
+
+
+def v6_sysupgrade_version(tar_path: pathlib.Path) -> str:
+    """Read version= from CONTROL inside a V6 sysupgrade tarball, else root VERSION."""
+    try:
+        with tarfile.open(tar_path, "r:*") as tf:
+            for member in tf.getmembers():
+                if pathlib.Path(member.name).name == "CONTROL" and member.isfile():
+                    f = tf.extractfile(member)
+                    if f is not None:
+                        for line in f.read().decode("utf-8", "replace").splitlines():
+                            if line.startswith("version="):
+                                return line.split("=", 1)[1].strip()
+    except (OSError, tarfile.TarError):
+        pass
+    return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def wait_for_v6_boot(expected_version, log, timeout_s=300.0, poll_s=5.0, host=None):
+    time.sleep(10)
+    deadline = time.time() + timeout_s
+    last = ""
+    while time.time() < deadline:
+        cmd = "cat /etc/lg6151m-release 2>/dev/null || true"
+        p = ssh(cmd, log, 15, host=host) if host else ssh(cmd, log, 15)
+        if p.returncode == 0 and p.stdout.strip():
+            got = boot_audit._parse_v6_release_version(p.stdout)
+            if got and got != "?":
+                last = got
+                if got == expected_version:
+                    return got, round(timeout_s - (deadline - time.time()), 1)
+        time.sleep(poll_s)
+    return last, round(timeout_s, 1)
+
+
+def deploy_v6(args, log_unused=None):
+    sysupgrade = pathlib.Path(args.sysupgrade)
+    if not sysupgrade.is_file():
+        print("deploy: missing --sysupgrade %s" % sysupgrade, file=sys.stderr)
+        return 2
+    version = args.version or v6_sysupgrade_version(sysupgrade)
+    skip = [s for s in args.skip_rows.split(",") if s]
+    host = args.host or None
+    user = push_user(args.user)
+
+    if args.dry_run:
+        print("deploy: would deploy V6 %s via %s (bar %s, skip %s)"
+              % (version, sysupgrade.name, args.bar, ",".join(skip) or "none"))
+        return 0
+
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
+    outdir = ROOT / "_local" / "evidence" / (stamp + "-v6-deploy")
+    outdir.mkdir(parents=True, exist_ok=True)
+    state = {"version": version, "mode": "v6", "bar": args.bar, "skip_rows": skip, "steps": []}
+    with open(outdir / "deploy.log", "a", encoding="utf-8") as log:
+        def step(name, ok, detail=""):
+            state["steps"].append({"step": name, "ok": bool(ok), "detail": detail,
+                                   "at": datetime.datetime.now().isoformat(timespec="seconds")})
+            print("  %-8s %s %s" % (name, "ok  " if ok else "FAIL", detail), flush=True)
+
+        p = boot_audit.sh([sys.executable, str(ROOT / "tools/devkit/device_lock.py"),
+                           "acquire", "--owner", "deploy", "--purpose", "v6 update chain"],
+                          log, 30)
+        if p.returncode != 0:
+            print("deploy: the device lock is held; nothing written", file=sys.stderr)
+            return 2
+        rc = 0
+        heartbeat = device_lock.Heartbeat("deploy").__enter__()
+        try:
+            sp = (ssh("lg6151m-upgrade status", log, 20, host=host)
+                  if host else ssh("lg6151m-upgrade status", log, 20))
+            if sp.returncode != 0 or not sp.stdout.strip():
+                step("status", False, "lg6151m-upgrade status unreadable")
+                print("deploy: lg6151m-upgrade status unreadable; refusing", file=sys.stderr)
+                return 2
+            step("status", True, sp.stdout.strip().splitlines()[0][:120])
+
+            mk = (ssh("mkdir -p %s" % V6_REMOTE_DIR, log, 20, host=host)
+                  if host else ssh("mkdir -p %s" % V6_REMOTE_DIR, log, 20))
+            if mk.returncode != 0:
+                step("stage", False, "mkdir %s failed" % V6_REMOTE_DIR)
+                return 1
+
+            remote_tar = "%s/%s" % (V6_REMOTE_DIR, sysupgrade.name)
+            p = sh(push_command(sysupgrade, remote_tar, user, args.host), log, 900)
+            step("push", p.returncode == 0, sysupgrade.name)
+            if p.returncode != 0:
+                return 1
+
+            p = (ssh("lg6151m-upgrade verify %s" % remote_tar, log, 600, host=host)
+                 if host else ssh("lg6151m-upgrade verify %s" % remote_tar, log, 600))
+            step("verify", p.returncode == 0, (p.stdout or p.stderr or "").strip().splitlines()[-1][:120]
+                 if (p.stdout or p.stderr).strip() else "")
+            if p.returncode != 0:
+                return 1
+
+            p = (ssh("lg6151m-upgrade apply %s" % remote_tar, log, 900, host=host)
+                 if host else ssh("lg6151m-upgrade apply %s" % remote_tar, log, 900))
+            out_txt = (p.stdout or "") + (p.stderr or "")
+            notes = out_txt.strip().splitlines()
+            note = notes[-1][:120] if notes else ""
+            if not apply_reached_the_reboot(p.returncode, out_txt):
+                step("apply", False, "refused before the reboot (rc %d) %s" % (p.returncode, note))
+                print("deploy: lg6151m-upgrade apply did not dispatch (rc %d): %s"
+                      % (p.returncode, note), file=sys.stderr)
+                return 1
+            step("apply", True, "v6-ab-ota dispatched (rc %d) %s" % (p.returncode, note))
+
+            got, waited = (wait_for_v6_boot(version, log, args.timeout_apply, host=host)
+                           if host else wait_for_v6_boot(version, log, args.timeout_apply))
+            step("wait", got == version, "%s after %ss" % (got or "did not answer", waited))
+            if got != version:
+                print("deploy: the box did not come back on %s; job pending" % version, file=sys.stderr)
+                return 1
+
+            result = boot_audit.audit_v6(
+                version, log,
+                rootfs=args.rootfs or None,
+                boot=args.boot or None,
+                bar=args.bar,
+                deadline_s=args.deadline,
+                skip_rows=skip,
+                host=host,
+            )
+            state["audit"] = result
+            boot_audit.report(result, log)
+            step("audit", result["verdict"] == "ok", "%s (%s s)" % (result["verdict"], result["elapsed_s"]))
+
+            if result["verdict"] == "ok" and not args.no_commit:
+                p = (ssh("lg6151m-upgrade commit", log, 120, host=host)
+                     if host else ssh("lg6151m-upgrade commit", log, 120))
+                step("commit", p.returncode == 0, (p.stdout or "").strip().splitlines()[-1][:120]
+                     if p.stdout.strip() else "")
+                if p.returncode != 0:
+                    return 1
+            elif result["verdict"] != "ok":
+                rc = 3
+            return rc
+        finally:
+            heartbeat.__exit__(None, None, None)
+            sh([sys.executable, str(ROOT / "tools/devkit/device_lock.py"), "release",
+                "--owner", "deploy"], log, 30)
+            state["finished"] = datetime.datetime.now().isoformat(timespec="seconds")
+            (outdir / "state.json").write_text(json.dumps(state, indent=2, sort_keys=True) + "\n",
+                                               encoding="utf-8")
+            write_report(outdir, state)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--rootfs", required=True, help="the target slot rootfs image to deploy")
+    ap.add_argument("--v6", action="store_true", help="deploy a V6 OpenWrt sysupgrade tarball")
+    ap.add_argument("--sysupgrade", default="", help="V6 sysupgrade tarball path")
+    ap.add_argument("--version", default="", help="expected V6 version override")
+    ap.add_argument("--rootfs", default="", help="the target slot rootfs image to deploy")
     ap.add_argument("--boot", default="",
                     help="the target slot boot image to deploy (default: current"
                          " generation derived from _local/flash-state.tsv)")
@@ -486,6 +639,12 @@ def main(argv=None):
                     help="use legacy two-phase v5.update.v1 bundle with boot-update.img")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
+    if args.v6:
+        if not args.sysupgrade:
+            ap.error("--sysupgrade is required with --v6")
+        return deploy_v6(args)
+    if not args.rootfs:
+        ap.error("--rootfs is required unless --v6 is set")
     if args.ab and args.legacy_v1:
         ap.error("--ab and --legacy-v1 are mutually exclusive")
     use_ab = not args.legacy_v1
