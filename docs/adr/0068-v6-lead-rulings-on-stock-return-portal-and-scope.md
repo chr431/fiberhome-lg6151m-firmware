@@ -51,11 +51,12 @@ the Decision below.
    top of it. The exact capability boundary and safety invariants are specified
    in `docs/reference/uplink-contract.md` when that contract document lands.
 
-4. **Clean public base-tree mirror and legal review.**
-   The `openwrt-mt6990` base tree will undergo a legal review and be published
-   as a clean public mirror with the exclusion list of
-   [ADR-0066](0066-base-tree-pin-and-declarative-overlay.md) decision 3
-   removed prior to redistribution.
+4. **Clean public base-tree mirror and legal review (closed 2026-12-13).**
+   Superseded by pinning official `openwrt/openwrt` (`openwrt-upstream` @
+   `8ecfbbe00290` in `sources.lock`) and hosting only the clean GPL-2.0 MT6990
+   target overlay in-repo under `openwrt/target/mt6990/` (per
+   [ADR-0066](0066-base-tree-pin-and-declarative-overlay.md) 2026-12-13
+   amendment). No third-party fork mirror is needed or redistributed.
 
 5. **ADR-0062 naming table approved.**
    The proposed naming table in [ADR-0062](0062-platform-layer-and-naming.md)

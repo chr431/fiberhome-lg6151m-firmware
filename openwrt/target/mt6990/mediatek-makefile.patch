@@ -1,0 +1,11 @@
+--- a/target/linux/mediatek/Makefile	2026-09-09 16:19:59.000000000 +0800
++++ b/target/linux/mediatek/Makefile	2026-09-09 23:04:35.000000000 +0800
+@@ -5,7 +5,7 @@
+ ARCH:=arm
+ BOARD:=mediatek
+ BOARDNAME:=MediaTek ARM
+-SUBTARGETS:=filogic mt7622 mt7623 mt7629
++SUBTARGETS:=mt6990 filogic mt7622 mt7623 mt7629
+ FEATURES:=dt-overlay emmc fpu gpio nand pci pcie rootfs-part separate_ramdisk squashfs usb
+ 
+ KERNEL_PATCHVER:=6.18

@@ -28,7 +28,7 @@ class V6PrepareTreeTests(unittest.TestCase):
         (self.root / "openwrt" / "target").mkdir(parents=True)
         (self.root / "sources.lock").write_text(
             "name\turl\tref\tsha256\tlicense\tnotes\n"
-            "openwrt-mt6990\thttps://example.invalid/base.tar.gz\t%s\t%s\tGPL-2.0\t"
+            "openwrt-upstream\thttps://example.invalid/base.tar.gz\t%s\t%s\tGPL-2.0\t"
             "test pin; tree=%s\n" % (BASE, DIGEST, TREE),
             encoding="utf-8",
         )
@@ -90,7 +90,7 @@ class V6PrepareTreeTests(unittest.TestCase):
         before = self.snapshot()
         result = self.run_script("--plan")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("plan: base tree openwrt-mt6990 " + BASE, result.stdout)
+        self.assertIn("plan: base tree openwrt-upstream " + BASE, result.stdout)
         self.assertIn("row: target/linux/mediatek/dts/board.dts (copy)", result.stdout)
         self.assertIn("series: patches/kernel/0002-spmi.patch -> "
                       "target/linux/mediatek/patches-6.18/980-spmi.patch (copy)", result.stdout)
@@ -161,7 +161,7 @@ class V6PrepareTreeTests(unittest.TestCase):
     def test_plan_refuses_a_lock_row_without_a_tree_note(self) -> None:
         (self.root / "sources.lock").write_text(
             "name\turl\tref\tsha256\tlicense\tnotes\n"
-            "openwrt-mt6990\thttps://example.invalid/base.tar.gz\t%s\t%s\tGPL-2.0\t"
+            "openwrt-upstream\thttps://example.invalid/base.tar.gz\t%s\t%s\tGPL-2.0\t"
             "no tree note here\n" % (BASE, DIGEST),
             encoding="utf-8",
         )

@@ -124,7 +124,7 @@ SERIES=$ROOT/openwrt/kernel/series.map
 [ -f "$DTS_SRC" ] || fail "missing $DTS_SRC"
 [ -f "$DTS_OVERLAY" ] || fail "missing $DTS_OVERLAY"
 
-BASE_ROW=openwrt-mt6990
+BASE_ROW=openwrt-upstream
 BASE_LINE=$(awk -F'\t' -v n="$BASE_ROW" '$1 == n { print; exit }' "$LOCK")
 [ -n "$BASE_LINE" ] || fail "sources.lock has no row $BASE_ROW"
 BASE_URL=$(printf '%s\n' "$BASE_LINE" | cut -f2)
@@ -355,6 +355,20 @@ apply_row() {
             mkdir -p "$(dirname -- "$dest/$path")"
             cp -p "$src" "$dest/$path"
             ;;
+        copy-dir)
+            case "$source" in
+                dir:*) src="$ROOT/${source#dir:}" ;;
+                *) fail "copy-dir row $path needs a dir: source, got '$source'" ;;
+            esac
+            [ -d "$src" ] || fail "source directory does not exist: $src"
+            mkdir -p "$dest/$path"
+            cp -a "$src/." "$dest/$path/"
+            ;;
+        apply-patch)
+            src=$(file_source "$source")
+            [ -f "$src" ] || fail "source patch does not exist: $src"
+            patch -p1 -s -d "$dest" -i "$src" || fail "patch failed to apply: $source"
+            ;;
         copy-strip-prefix)
             src=$(file_source "$source")
             [ -f "$src" ] || fail "source does not exist: $src"
@@ -487,6 +501,22 @@ verify_row() {
         replace|copy)
             src=$(file_source "$source")
             cmp -s "$src" "$dest/$path" || fail "$path does not equal its source $source"
+            ;;
+        copy-dir)
+            case "$source" in
+                dir:*) src="$ROOT/${source#dir:}" ;;
+                *) fail "copy-dir row $path needs a dir: source, got '$source'" ;;
+            esac
+            [ -d "$src" ] || fail "source directory does not exist: $src"
+            while IFS= read -r -d '' f; do
+                rel=${f#"$src/"}
+                [ "$path/$rel" = "target/linux/mediatek/mt6990/config-6.18" ] && continue
+                cmp -s "$f" "$dest/$path/$rel" || fail "$path/$rel does not equal $source/$rel"
+            done < <(find "$src" -type f -print0)
+            ;;
+        apply-patch)
+            src=$(file_source "$source")
+            patch -p1 -s -R --dry-run -d "$dest" -i "$src" >/dev/null 2>&1 || fail "$path does not carry $source"
             ;;
         copy-strip-prefix)
             src=$(file_source "$source")

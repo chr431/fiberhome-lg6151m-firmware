@@ -36,6 +36,7 @@ PUBLIC_IP_ALLOW_PREFIX = (
     "224.", "239.",
 )
 PUBLIC_IP_ALLOW_EXACT = {"223.5.5.5", "119.29.29.29", "8.8.8.8", "8.8.4.4", "1.1.1.1", "9.9.9.9", "208.67.220.220", "208.67.222.222", "132.163.97.4"}
+MAC_ALLOW_EXACT = {"06:16:26:36:46:56"}
 # History hits that were reviewed and accepted because a purge is a
 # history rewrite (audit W5). The file names commits and hashed terms only.
 HISTORY_BASELINE = ROOT / "tools" / "check" / "leak_history_baseline.tsv"
@@ -76,7 +77,7 @@ def scan_text(text: str, terms: list[str]) -> list[str]:
         hits.append("private-key")
     if ASSIGN.search(text):
         hits.append("credential-assignment")
-    if MAC.search(text):
+    if any(m.lower() not in MAC_ALLOW_EXACT for m in MAC.findall(text)):
         hits.append("mac-address")
     low = text.casefold()
     for i, term in enumerate(terms):

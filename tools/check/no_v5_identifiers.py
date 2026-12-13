@@ -69,6 +69,8 @@ EXEMPT = {
     "tests/unit/test_v5trip.py": "the test of the tool above",
     "tools/archive/v5lan-up.sh": "an archived V5 script, kept as history",
     "tools/check/archive_freeze.tsv": "the frozen archive's manifest names the archived files as they are",
+    "openwrt/target/mt6990/files-6.18/drivers/misc/mediatek/eccci/fsm/mdee_dumper_v5.c": "MediaTek ECCCI MDEE protocol v5 exception dumper (kernel driver, not firmware V5)",
+    "openwrt/target/mt6990/files-6.18/drivers/misc/mediatek/eccci/fsm/mdee_dumper_v5.h": "MediaTek ECCCI MDEE protocol v5 exception dumper header (kernel driver, not firmware V5)",
 }
 
 

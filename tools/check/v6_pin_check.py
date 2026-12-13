@@ -42,7 +42,7 @@ FEED_HEADER = ("feed", "url", "commit")
 FEEDS = ("packages", "luci", "routing")
 
 SOURCES_HEADER = ("name", "url", "ref", "sha256", "license", "notes")
-BASE_ROW = "openwrt-mt6990"
+BASE_ROW = "openwrt-upstream"
 SIGN_ROW = "vendor-sign-tool"
 
 SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -146,13 +146,6 @@ def check_sources(root: Path, errors: list[str]) -> str:
         judged[name] = (number, ref, digest)
     if BASE_ROW not in judged:
         errors.append("%s: no row %s: the V6 base tree is unpinned" % (rel.as_posix(), BASE_ROW))
-    if BASE_ROW in judged and SIGN_ROW in judged:
-        base = judged[BASE_ROW]
-        sign = judged[SIGN_ROW]
-        if base[1:] != sign[1:]:
-            errors.append("%s:%d,%d: %s and %s name the same tarball but disagree: %s %s vs %s %s"
-                          % (rel.as_posix(), base[0], sign[0], BASE_ROW, SIGN_ROW,
-                             base[1], base[2], sign[1], sign[2]))
     return judged[BASE_ROW][1] if BASE_ROW in judged else ""
 
 
