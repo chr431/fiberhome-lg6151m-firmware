@@ -344,10 +344,45 @@ cmd_apply() {
     fi
 
     if [ "$no_backup" -eq 0 ]; then
+        local raw_bak="$WORK_DIR/backup-raw.tgz"
         if [ -n "${UPGRADE_BACKUP:-}" ] && [ -f "$UPGRADE_BACKUP" ]; then
-            cp -f "$UPGRADE_BACKUP" "$BACKUP" || die "failed to stage UPGRADE_BACKUP"
+            cp -f "$UPGRADE_BACKUP" "$raw_bak" || die "failed to stage UPGRADE_BACKUP"
         elif command -v sysupgrade >/dev/null 2>&1; then
-            sysupgrade -b "$BACKUP" || die "sysupgrade -b config backup failed"
+            sysupgrade -b "$raw_bak" || die "sysupgrade -b config backup failed"
+        fi
+        if [ -f "$raw_bak" ]; then
+            # Filter backup to ADR-0061 allowlist (regular files/dirs under etc/ and root/.ssh/)
+            # so stock keep.d entries (e.g. www/luci-static/...) do not cause lg6151m-restore to refuse.
+            mkdir -p "$WORK_DIR/bak-in" "$WORK_DIR/bak-out"
+            tar -xzf "$raw_bak" -C "$WORK_DIR/bak-in" 2>/dev/null || die "failed to inspect config backup"
+            for sub in etc root/.ssh; do
+                if [ -d "$WORK_DIR/bak-in/$sub" ] && [ ! -L "$WORK_DIR/bak-in/$sub" ]; then
+                    (
+                        cd "$WORK_DIR/bak-in" || exit 1
+                        find "$sub" \( -type d -o -type f \) 2>/dev/null | while IFS= read -r rel; do
+                            [ -L "$rel" ] && continue
+                            if [ -d "$rel" ]; then
+                                mkdir -p "$WORK_DIR/bak-out/$rel"
+                            elif [ -f "$rel" ]; then
+                                mkdir -p "$WORK_DIR/bak-out/$(dirname "$rel")"
+                                cp -p "$rel" "$WORK_DIR/bak-out/$rel"
+                            fi
+                        done
+                    ) || die "failed to filter config backup"
+                fi
+            done
+            (
+                cd "$WORK_DIR/bak-out" || exit 1
+                set --
+                [ -d etc ] && set -- "$@" etc
+                [ -d root/.ssh ] && set -- "$@" root/.ssh
+                if [ $# -gt 0 ]; then
+                    tar -czf "$BACKUP" "$@" || die "failed to pack filtered config backup"
+                else
+                    rm -f "$BACKUP"
+                fi
+            ) || die "failed to pack filtered config backup"
+            rm -rf "$WORK_DIR/bak-in" "$WORK_DIR/bak-out" "$raw_bak"
         fi
         if [ -f "$BACKUP" ]; then
             bsha_bak=$(hash_extent "$BACKUP" "$(wc -c < "$BACKUP" | tr -d ' ')")
