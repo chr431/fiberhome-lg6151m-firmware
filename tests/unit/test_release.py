@@ -178,7 +178,16 @@ class ReleaseTests(unittest.TestCase):
         sysup = ext / "lg6151m-v6-sysupgrade.tar"
         audit = ext / "v6-image-audit.json"
         sysup.write_bytes(b"tarbytes")
-        audit.write_text('{"schema":"v6.image.audit.v1"}\n', encoding="utf-8")
+        audit.write_text(json.dumps({
+            "schema": "v6.image.audit.v1",
+            "sections": {
+                "kernel-config": {"digest": "abc123"},
+                "list": {"kernel": {"release": "6.18.44", "dtb_sha256": "def456"}},
+            },
+        }) + "\n", encoding="utf-8")
+        (self.repo / "openwrt").mkdir(exist_ok=True)
+        (self.repo / "openwrt" / "feeds.lock").write_text("packages\thttps://example.invalid\t" + "a" * 40 + "\n", encoding="utf-8")
+        (self.repo / "sources.lock").write_text("name\turl\tref\tsha256\tlicense\tnotes\nopenwrt-upstream\thttps://example.invalid\t" + "b" * 40 + "\t-\tGPL-2.0\tpin\n", encoding="utf-8")
         k = ext / "lg6151m_release_ed25519"
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(k)],
                        check=True, capture_output=True)
@@ -186,7 +195,7 @@ class ReleaseTests(unittest.TestCase):
         signers = self.repo / "docs" / "reference" / "release_allowed_signers"
         signers.parent.mkdir(parents=True, exist_ok=True)
         signers.write_text(f"release@lg6151m,t@example.invalid {pub}\n", encoding="utf-8")
-        git(self.repo, "add", "docs/reference/release_allowed_signers")
+        git(self.repo, "add", "docs/reference/release_allowed_signers", "openwrt/feeds.lock", "sources.lock")
         git(self.repo, "commit", "-q", "-m", "v6 signers")
         rc = self.cut("--version", v6_ver, "--sysupgrade", str(sysup), "--audit", str(audit),
                       sign=True, key=k.with_suffix(".pub"), signers=signers)
@@ -195,6 +204,10 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(manifest["schema"], "lg6151m.release.v1")
         self.assertEqual(manifest["release_key"]["principal"], "release@lg6151m")
         self.assertIn("image_audit_sha256", manifest)
+        self.assertIn("openwrt/feeds.lock", manifest["locks"])
+        self.assertEqual(manifest["v6_identity"]["base_tree_pin"], "b" * 40)
+        self.assertEqual(manifest["v6_identity"]["kernel_release"], "6.18.44")
+        self.assertEqual(manifest["v6_identity"]["kernel_config_sha256"], "abc123")
         self.assertTrue(any(d.get("kind") == "sysupgrade" for d in manifest["deploy_artifacts"]))
 
 

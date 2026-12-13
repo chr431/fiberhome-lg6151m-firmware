@@ -91,8 +91,38 @@ def verify_manifest(manifest: Path, signature: Path, signers: Path,
 
 def lock_digests() -> dict[str, str]:
     return {name: sha256(ROOT / name)
-            for name in ("sources.lock", "firmware.lock", "toolchain.lock")
+            for name in ("sources.lock", "firmware.lock", "toolchain.lock",
+                         "openwrt/feeds.lock", "openwrt/target/overlay.tsv",
+                         "openwrt/kernel/series.map")
             if (ROOT / name).is_file()}
+
+
+def v6_identity(audit_path: Path | None) -> dict[str, str]:
+    """Collect V6 base-tree pin, feeds lock digest, and kernel identity from audit."""
+    ident: dict[str, str] = {}
+    sources_path = ROOT / "sources.lock"
+    if sources_path.is_file():
+        with sources_path.open(encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh, delimiter="\t"):
+                if row.get("name") == "openwrt-upstream":
+                    ident["base_tree_pin"] = (row.get("ref") or "").strip()
+                    break
+    feeds_lock = ROOT / "openwrt" / "feeds.lock"
+    if feeds_lock.is_file():
+        ident["feeds_lock_sha256"] = sha256(feeds_lock)
+    if audit_path is not None and audit_path.is_file():
+        audit_doc = json.loads(audit_path.read_text(encoding="utf-8"))
+        sections = audit_doc.get("sections", {})
+        kc_sec = sections.get("kernel-config", {})
+        if kc_sec.get("digest"):
+            ident["kernel_config_sha256"] = str(kc_sec["digest"])
+        k_list = sections.get("list", {}).get("kernel", {})
+        if isinstance(k_list, dict):
+            if k_list.get("release"):
+                ident["kernel_release"] = str(k_list["release"])
+            if k_list.get("dtb_sha256"):
+                ident["dtb_sha256"] = str(k_list["dtb_sha256"])
+    return ident
 
 
 def sign_tag(tag, kind, manifest_hash, key):
@@ -211,8 +241,11 @@ def main() -> int:
             rows.append((rel, p.stat().st_size, sha256(p)))
     if args.sbom:
         sbom = ROOT / "out" / "sbom.spdx.json"
-        subprocess.check_call([sys.executable, str(ROOT / "tools/build/sbom.py"),
-                               "--out", str(sbom), "--created", created], cwd=str(ROOT))
+        sbom_cmd = [sys.executable, str(ROOT / "tools/build/sbom.py"),
+                    "--out", str(sbom), "--created", created]
+        if generation == "v6" and args.audit:
+            sbom_cmd += ["--v6-audit", args.audit]
+        subprocess.check_call(sbom_cmd, cwd=str(ROOT))
         target = out_dir / "sbom.spdx.json"
         target.write_bytes(sbom.read_bytes())
         rows.append((f"releases/{version}/sbom.spdx.json", target.stat().st_size, sha256(target)))
@@ -286,6 +319,7 @@ def main() -> int:
         boot_unsigned_sha = sha256(up)
         boot_unsigned_bytes = up.stat().st_size
     audit_sha = None
+    audit_file: Path | None = None
     if args.audit:
         ap_path = Path(args.audit)
         if not ap_path.is_absolute():
@@ -293,6 +327,7 @@ def main() -> int:
         if not ap_path.is_file():
             print(f"release: missing --audit: {ap_path}", file=sys.stderr)
             return 2
+        audit_file = ap_path
         target_audit = out_dir / "v6-image-audit.json"
         target_audit.write_bytes(ap_path.read_bytes())
         audit_sha = sha256(target_audit)
@@ -325,6 +360,8 @@ def main() -> int:
     }
     if audit_sha is not None:
         manifest["image_audit_sha256"] = audit_sha
+    if generation == "v6":
+        manifest["v6_identity"] = v6_identity(audit_file)
     if boot_unsigned_sha is not None:
         manifest["boot_unsigned_sha256"] = boot_unsigned_sha
         manifest["boot_unsigned_bytes"] = boot_unsigned_bytes

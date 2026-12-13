@@ -159,11 +159,13 @@ def manifest_signature_problem(version, root=None):
         manifest_path.write_bytes(manifest)
         signature_path.write_bytes(signature)
         signers_path.write_bytes(signers)
+        principal = "release@lg6151m" if version.startswith("6.") else "release@v5"
+        namespace = "lg6151m-release" if version.startswith("6.") else "v5-release"
         try:
             with manifest_path.open("rb") as fh:
                 res = subprocess.run(
                     ["ssh-keygen", "-Y", "verify", "-f", str(signers_path),
-                     "-I", "release@v5", "-n", "v5-release", "-s", str(signature_path)],
+                     "-I", principal, "-n", namespace, "-s", str(signature_path)],
                     stdin=fh, capture_output=True, text=True)
         except OSError as exc:
             return "ssh-keygen: %s" % exc
@@ -214,20 +216,21 @@ def manifest_problem(version, root=None):
     return None
 
 
-def version_problem(version, release=False):
+def version_problem(version, release=False, generation="v5"):
     """The version's shape, and - only under --release - its generation.
 
     The major is not judged in the default path. This repository carries two
     generations at once: V5 on release/5.0 and V6 on main. The default check
-    runs on both, so it judges the shape. What a V5 release may call itself is
+    runs on both, so it judges the shape. What a release may call itself is
     judged at the one moment it matters, by --release (charter 5.3,
     runbooks/release.md). Returns None when there is nothing to report.
     """
     m = SEMVER.match(version)
     if not m:
         return f"VERSION: invalid semver {version!r}"
-    if release and m.group("major") != "5":
-        return f"release: VERSION {version!r} is not a 5.x V5 release"
+    expected_major = "6" if generation == "v6" else "5"
+    if release and m.group("major") != expected_major:
+        return f"release: VERSION {version!r} is not a {expected_major}.x {generation.upper()} release"
     return None
 
 
@@ -373,6 +376,7 @@ def read_tsv_rows_text(text: str, header: tuple[str, ...]) -> list[list[str]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--release", action="store_true", help="also require a clean tree, matching tag, and a signed tag per release row")
+    ap.add_argument("--generation", choices=("v5", "v6"), default="v5", help="target generation for --release")
     ap.add_argument("--tag-audit", action="store_true", help="print the per-release tag table (existence, annotation, signature, manifest) and exit")
     args = ap.parse_args()
     if args.tag_audit:
@@ -399,7 +403,7 @@ def main() -> int:
         return 1 if problems else 0
     errors: list[str] = []
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    problem = version_problem(version, release=args.release)
+    problem = version_problem(version, release=args.release, generation=args.generation)
     if problem:
         errors.append(problem)
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")

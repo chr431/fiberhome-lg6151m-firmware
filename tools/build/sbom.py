@@ -23,6 +23,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default="out/sbom.spdx.json", help="output path (gitignored)")
     ap.add_argument("--created", default=None, help="ISO-8601 creation timestamp; defaults to SOURCE_DATE_EPOCH or now")
+    ap.add_argument("--v6-audit", default=None, help="optional v6-image-audit.json to include image packages")
     args = ap.parse_args()
     out = ROOT / args.out
     created = args.created
@@ -43,6 +44,38 @@ def main() -> int:
             "checksum": {"algorithm": "SHA256", "value": row["sha256"]},
             "sourceInfo": row["notes"],
         })
+    if args.v6_audit:
+        audit_path = Path(args.v6_audit)
+        if not audit_path.is_absolute():
+            audit_path = ROOT / audit_path
+        audit_doc = json.loads(audit_path.read_text(encoding="utf-8"))
+        sections = audit_doc.get("sections", {})
+        seen = {(p["name"], p["version"]) for p in packages}
+        v6_entries = []
+        lic_entries = sections.get("licenses", {}).get("entries")
+        if isinstance(lic_entries, list) and lic_entries:
+            v6_entries.extend(lic_entries)
+        list_pkgs = sections.get("list", {}).get("packages")
+        if isinstance(list_pkgs, list):
+            v6_entries.extend(list_pkgs)
+        elif isinstance(list_pkgs, dict):
+            for name, ver in list_pkgs.items():
+                v6_entries.append({"name": name, "version": str(ver)})
+        for entry in sorted(v6_entries, key=lambda x: (str(x.get("name", "")), str(x.get("version", "")))):
+            name = str(entry.get("name", "")).strip()
+            ver = str(entry.get("version", "")).strip()
+            if not name or (name, ver) in seen:
+                continue
+            seen.add((name, ver))
+            lics = entry.get("licenses") or []
+            lic_str = " AND ".join(str(x) for x in lics) if isinstance(lics, list) and lics else "NOASSERTION"
+            packages.append({
+                "name": name,
+                "version": ver or "unknown",
+                "downloadLocation": "NOASSERTION",
+                "licenseConcluded": lic_str,
+                "sourceInfo": "v6-image-audit",
+            })
     doc = {
         "spdxVersion": "SPDX-2.3",
         "dataLicense": "CC0-1.0",
