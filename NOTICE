@@ -1,18 +1,21 @@
 # Notices
 
-V5 original code is MIT; see [LICENSE](LICENSE). This file is the index of the
+V5 and V6 original project code is MIT; see [LICENSE](LICENSE). This file is the index of the
 third-party components the build uses, their licences and the source each is
 built from. It is not a substitute for the upstream licence text: every archive
 named in [sources.lock](sources.lock) carries its own `LICENSE` / `COPYING` /
 `NOTICE` (the `vendor-sign-tool` row is the exception: proprietary, no licence
 file, not redistributed). A V5 image ships this file and the texts in
-`LICENSES/` under `/usr/share/licenses/v5/`; each upstream archive retains its
-own per-component notices.
+`LICENSES/` under `/usr/share/licenses/v5/`; V6 images carry per-package
+OpenWrt licence manifests and `LICENSES/` texts; each upstream archive retains
+its own per-component notices.
 
 ## Components
 
 | Component | Version / ref | Licence | Source |
 |---|---|---|---|
+| openwrt-upstream (V6 base) | 8ecfbbe0 (commit) | GPL-2.0 | https://github.com/openwrt/openwrt |
+| luci-theme-argon-3.2.1 (V6 LuCI) | v3.2.1 | Apache-2.0 AND MIT | https://github.com/jerrykuku/luci-theme-argon |
 | openwrt-mt6990 | a40df9a5 (commit) | GPL-2.0 | https://github.com/13179415360/openwrt-mt6990-lg6851f |
 | linux-6.18.44 | 6.18.44 | GPL-2.0 | https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.44.tar.xz |
 | busybox-1.36.1 | 1.36.1 | GPL-2.0 | https://busybox.net/downloads/busybox-1.36.1.tar.bz2 |
@@ -40,6 +43,7 @@ own per-component notices.
 | lineage-apn-2842825e | 2842825e (commit) | Apache-2.0 | https://github.com/LineageOS/android_vendor_apn |
 | mbpi-20261111 | 20261111 | CC0-1.0 | https://gitlab.gnome.org/GNOME/mobile-broadband-provider-info |
 | linux-firmware (mt7992) | 2026-03-10 | MediaTek-Firmware (`LICENCE.mediatek`) | packages/p4-firmware-inventory.tsv (redistributable=yes; staged outside git) |
+| kmod-mt7990/7992-firmware (V6) | 6.18.44.2026.09.01~be5ce791-r1 | MediaTek-Firmware (`LICENCE.mediatek`) | openwrt-upstream (`mt76` / `linux-firmware`, redistributable) |
 | vendor-sign-tool | MediaTek OpenSDK | NOASSERTION | sources.lock row vendor-sign-tool (not redistributed) |
 
 ## Copyright notices
