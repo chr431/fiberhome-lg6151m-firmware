@@ -70,7 +70,14 @@ Current release identity:
 
 | name | fingerprint | generated | custodian |
 |---|---|---|---|
-| `v5-release-2026` | `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk` | 2026-12-08 | Lead |
+| `v5-release-2026` | `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk` | 2026-12-08 | Lead (V5 `release@v5`, namespace `v5-release`) |
+| `lg6151m-release-2026` | pending mint before V6 beta | V6+ (D8) | Lead (V6 `release@lg6151m`, namespace `lg6151m-release`) |
+
+For V6 (`generation: "v6"`, `schema: "lg6151m.release.v1"`), `release.py --generation v6`
+defaults to `_local/keys/lg6151m_release_ed25519`, principal `release@lg6151m`,
+and namespace `lg6151m-release`; `verify_release.py` auto-selects this
+principal and namespace from the manifest while keeping the device OTA `usign`
+root continuous across V5 and V6 ([key-custody.md](key-custody.md)).
 
 The release key is Ed25519, passphrase-protected, and backed up in the
 encrypted archive ([key-custody.md](key-custody.md)). It is never copied into

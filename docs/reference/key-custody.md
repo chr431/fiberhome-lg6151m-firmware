@@ -20,8 +20,13 @@ keys are baked into tracked image files.
 | asset | private half | public half pinned where | loss | leak |
 |---|---|---|---|---|
 | Update signing key (usign/ed25519) | `_local/keys/v5-update/update.key` | tracked: `openwrt/feed/lg6151m-slot/files/etc/lg6151m/keys/update.pub`, baked into every image; the bundle's verification root | no new signed bundles; recover from offline backup, else new key + image + reflash | attacker can sign an image the device accepts; floor blocks downgrade, not a malicious higher version; revoke by new key + image + reflash |
-| Release signing key (SSH ed25519) | `_local/keys/release_ed25519` (passphrase-protected) | tracked: `docs/reference/release_allowed_signers` (`release@v5`, `chr431@users.noreply.github.com`), fingerprint `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk` | no new beta+ manifest or tag signatures; old releases still verify; recover from offline backup | can sign a beta+ manifest or tag; rotate by a new key, a signed notice and a re-cut |
+| Release signing key (SSH ed25519, V5) | `_local/keys/release_ed25519` (passphrase-protected) | tracked: `docs/reference/release_allowed_signers` (`release@v5`, `chr431@users.noreply.github.com`), fingerprint `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk` | no new beta+ manifest or tag signatures; old releases still verify; recover from offline backup | can sign a beta+ manifest or tag; rotate by a new key, a signed notice and a re-cut |
+| Release signing key (SSH ed25519, V6+, D8) | `_local/keys/lg6151m_release_ed25519` (passphrase-protected; minted before first V6 beta) | tracked: `docs/reference/release_allowed_signers` (`release@lg6151m`, namespace `lg6151m-release`) | no new V6 manifest or tag signatures; old releases still verify; recover from offline backup | can sign a V6 manifest or tag; rotate by a new key, a signed notice and a re-cut |
 | Operator device login key (SSH) | operator's own SSH key | operator places public key at `/data/v5/etc/authorized_keys` (staged at boot by `v5ssh-keys`, or managed via GUI **SSH access**) | no SSH; replace on `/data` via serial console or GUI | root SSH to devices trusting that key; rotate on `/data` or via GUI |
+
+Note on OTA key continuity: the device OTA `usign` keypair (`update.key` /
+`update.pub`) continues uninterrupted across V5 (`release/5.0`) and V6 (`main`),
+so V5 devices can verify and apply V6 signed bundles without re-flashing keys.
 
 Tracked image trees must contain zero baked SSH login keys in git (`keycheck.py` enforces this in CI). A
 **prod** image strips both paths during build; a local **dev** build may inject
@@ -29,9 +34,15 @@ workstation keys from `_local/keys/` before packing.
 
 ## 2. Encrypted backup custody
 
-- Keep private signing halves (`_local/keys/v5-update/update.key` and
-  `_local/keys/release_ed25519`) in an AES-256 header-encrypted archive
+- Keep private signing halves (`_local/keys/v5-update/update.key`,
+  `_local/keys/release_ed25519`, and `_local/keys/lg6151m_release_ed25519`
+  once minted) in an AES-256 header-encrypted archive
   (`7z -mhe=on`, e.g. `_local/backup/<archive>.7z`) outside `_local/keys/`.
+- Before cutting the first V6 beta/GA release, mint
+  `_local/keys/lg6151m_release_ed25519` (passphrase-protected Ed25519), append
+  `release@lg6151m namespaces="lg6151m-release"` to
+  `docs/reference/release_allowed_signers`, refresh the encrypted backup
+  archive, and run the restore drill below.
 - Store the archive passphrase offline (never in git, never beside the archive)
   and verify header encryption and key pairing after any rotation.
 

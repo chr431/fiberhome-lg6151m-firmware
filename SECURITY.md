@@ -30,9 +30,9 @@ Report vulnerabilities privately through **GitHub Security Advisories** (**Secur
 
 ## Scope
 
-- **In scope**: V5 userspace services (`src/`), web UI (`v5webd`), OTA update verification (`v5update`), build/release tooling (`tools/`), and kernel/board configuration (`board/`, `configs/`, `patches/`).
+- **In scope**: V6 OpenWrt integration (`openwrt/`), platform daemons (`src/`), web UI, OTA update verification (`lg6151m-slot` / `lg6151m-upgrade`), build/release tooling (`tools/`), and kernel/board configuration (`board/`, `configs/`, `patches/`).
 - **Out of scope**: Vendor B0 firmware/bootloader/modem binaries (`firmware.lock`) and stock FiberHome images.
 
 ## Verifying releases
 
-Public releases (`5.0.0-beta.1` onward) are signed with the SSH release key `v5-release-2026`, fingerprint `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk`. See [docs/reference/release-signing.md](docs/reference/release-signing.md) and `tools/verify_release.py` for offline verification instructions.
+Public V5 releases (`5.0.0-beta.1` onward) are signed with the SSH release key `v5-release-2026`, fingerprint `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk` (`release@v5`, namespace `v5-release`). V6 releases (`6.0.0-beta.1` onward) use the dedicated V6 identity `lg6151m-release-2026` (`release@lg6151m`, namespace `lg6151m-release`, minted prior to V6 beta). See [docs/reference/release-signing.md](docs/reference/release-signing.md) and `python3 tools/verify_release.py --dir releases/<version>` for offline verification instructions.
