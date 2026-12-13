@@ -119,6 +119,20 @@ class V6DeployTests(unittest.TestCase):
                 rc = deploy.deploy_v6(args)
             self.assertEqual(rc, 1)
 
+    def test_apply_reached_reboot_recognizes_v6_message_on_windows_ssh_drop(self):
+        self.assertTrue(
+            deploy.apply_reached_the_reboot(
+                4294967295,
+                "lg6151m-upgrade: upgrade staged on slot b; rebooting\n",
+            )
+        )
+        self.assertFalse(
+            deploy.apply_reached_the_reboot(
+                4294967295,
+                "lg6151m-upgrade: FAIL: signature verification failed\n",
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

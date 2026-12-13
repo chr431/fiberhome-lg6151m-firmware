@@ -328,7 +328,11 @@ def apply_reached_the_reboot(rc, output=""):
     if rc in (0, 255):
         return True
     low = (output or "").lower()
-    return "rebooting into phase 2" in low or "rebooting into slot" in low
+    return (
+        "rebooting into phase 2" in low
+        or "rebooting into slot" in low
+        or ("upgrade staged on slot " in low and "rebooting" in low)
+    )
 
 
 def wsl_path(text, root=None):
