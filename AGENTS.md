@@ -11,14 +11,14 @@
 
 ## 1. What this repository is
 
-V5 is a **source-first rebuild of the FiberHome LG6151M firmware**
-(MediaTek MT6990/T830, MT7992 WiFi, eMMC). It runs from either slot
-([ADR-0050](docs/adr/0050-dual-v5-ab-slots.md)) and is meant to replace the
-vendor image with a full-function system, not a rescue image.
+`main` builds **V6**: an **OpenWrt-based firmware for the FiberHome LG6151M**
+(MediaTek MT6990/T830, MT7992 WiFi, eMMC) combining a pinned OpenWrt base tree,
+the declarative `openwrt/` overlay and feed packages, a shared Linux `6.18.44`
+kernel, and `src/` platform daemons ([ADR-0060](docs/adr/0060-v6-openwrt-base-and-platform-split.md)).
+It runs from either slot ([ADR-0050](docs/adr/0050-dual-v5-ab-slots.md)).
 
-The older V4 firmware is **retired** (2026-12-03): historical references remain
-only as design context; no V4 ↔ V5 cutover will be built
-([matrix](docs/archive/reference/V5_PARITY_MATRIX.md) row 72).
+V5 Core (`5.0.1`) is **frozen** on branch `release/5.0` ([ADR-0063](docs/adr/0063-generation-model-by-reference.md));
+V4 is retired (2026-12-03, [matrix](docs/archive/reference/V5_PARITY_MATRIX.md) row 72).
 
 ## 2. Where the truth lives
 
@@ -26,7 +26,8 @@ only as design context; no V4 ↔ V5 cutover will be built
 |---|---|
 | What version is this? | [VERSION](VERSION), [CHANGELOG.md](CHANGELOG.md) |
 | Which release artifacts exist? | [VERSIONS.tsv](VERSIONS.tsv) |
-| Sources, firmware and toolchain pins | [sources.lock](sources.lock), [firmware.lock](firmware.lock), [toolchain.lock](toolchain.lock) |
+| Sources, firmware and toolchain pins | [sources.lock](sources.lock), [firmware.lock](firmware.lock), [toolchain.lock](toolchain.lock), [openwrt/feeds.lock](openwrt/feeds.lock) |
+| V6 OpenWrt overlay & prepare/build scripts | [openwrt/README.md](openwrt/README.md) |
 | What does the local device hold? | `_local/flash-state.tsv` (local workstation state, untracked; [ADR-0015](docs/adr/0015-image-provenance.md)) |
 | What must the system do? | [V6_PARITY_MATRIX.md](docs/reference/V6_PARITY_MATRIX.md) (75 rows) |
 | What is where on the case, and what does it do? | [board-io-registry](docs/reference/board-io-registry.md) |
@@ -35,6 +36,7 @@ only as design context; no V4 ↔ V5 cutover will be built
 | Which tools exist? | [tools/TOOLS.tsv](tools/TOOLS.tsv) |
 | Why was a decision made? | [docs/adr/](docs/adr/) |
 | How do I reach the device? | [docs/access.md](docs/access.md) |
+| V6 uplink auth contract (`v3`) | [uplink-contract.md](docs/reference/uplink-contract.md) |
 | How are tests run, and what may a test assert? | [test-discipline.md](docs/reference/test-discipline.md), [tests/TESTS.tsv](tests/TESTS.tsv) |
 | Everything else (board, vendor, components) | [docs/README.md](docs/README.md), the catalog |
 
@@ -53,33 +55,39 @@ owns a local workstation's device slot state.
 
 1. **Active rootfs and B0 partitions are read-only ([ADR-0050](docs/adr/0050-dual-v5-ab-slots.md)).**
    The routine write set is the **inactive** slot's pair (`p38`/`p39` from A,
-   `p25`/`p26` from B) plus `p1[2060..2069]` via `v5slot`/`v5update`; a full-disk
-   restore is a disaster exception ([ADR-0003](docs/adr/0003-p39-disaster-restore.md)).
+   `p25`/`p26` from B) plus `p1[2060..2069]` via `lg6151m-slot`/`lg6151m-upgrade`;
+   a full-disk restore is a disaster exception ([ADR-0003](docs/adr/0003-p39-disaster-restore.md)).
 2. **bootctrl only through `/dev/mmcblk0p1`, never the raw device**: offset 2061
    of `/dev/mmcblk0` is GPT. Use [lk_bootctrl.py](tools/devkit/lk_bootctrl.py),
    which refuses to reboot without a matching readback.
-3. **A bootctrl write needs the four-fold p26 gate first** (`rcS` anchor, `toor`
-   in `passwd` and `shadow`, an `S98` link, no `S99zmtk_boot_done`;
-   [p26_gate.py](tools/devkit/p26_gate.py)). `S98v5boot` is the only boot-time
-   writer that clears a slot's `TRY`, and LK counts it
-   ([ADR-0014](docs/adr/0014-boot-success-handshake.md)); the panic budget
-   (`S05v5logd`) and `S08v5reset` only switch to the peer, through `v5slot`.
+3. **A bootctrl write needs the four-fold p26 gate first** (or V6 slot gate via
+   `lg6151m-slot`, [ADR-0061](docs/adr/0061-v6-update-chain.md));
+   `lg6151m_boot_done` is the boot-time writer that clears a slot's `TRY`, and LK
+   counts it ([ADR-0014](docs/adr/0014-boot-success-handshake.md)).
    Never "stabilise" a boot by rewriting flags outside that path.
 4. **No credentials, private terms, baked SSH login keys, APNs or MACs in git**:
    secrets and personal keys stay in `_local/` or the environment, and
    [leak_check](tools/check/leak_check.py) + [keycheck](tools/check/keycheck.py)
-   gate tracked *and* untracked files. A **published default** is not a
-   credential - the GUI's image default is defined once in `src/v5webd/cred.c`
-   and dies at the first sign-in ([ADR-0027](docs/archive/adr/0027-gui-password.md)).
+   gate tracked *and* untracked files. V6 transport, first-boot root password,
+   and key-only SSH follow [ADR-0064](docs/adr/0064-v6-security-baseline.md).
 5. **No vendor binary, firmware or EEPROM in git** - names, sizes and SHA-256 in
    [firmware.lock](firmware.lock).
 6. **No source trees in git** - fetched into `_local/`, pinned by
-   [sources.lock](sources.lock).
-7. **No device writes from CI.** CI runs `make check` on every pull request and
+   [sources.lock](sources.lock) and [openwrt/feeds.lock](openwrt/feeds.lock).
+7. **Generation, naming, and boundary gates**: `main` builds V6 only
+   ([ADR-0063](docs/adr/0063-generation-model-by-reference.md));
+   [no_v5_identifiers](tools/check/no_v5_identifiers.py),
+   [v6_boundary_check](tools/check/v6_boundary_check.py),
+   [v6_pin_check](tools/check/v6_pin_check.py),
+   [v6_single_source_check](tools/check/v6_single_source_check.py), and
+   [v6_security_check](tools/check/v6_security_check.py) enforce single-source
+   and decoupling rules ([ADR-0062](docs/adr/0062-platform-layer-and-naming.md),
+   [ADR-0066](docs/adr/0066-base-tree-pin-and-declarative-overlay.md)).
+8. **No device writes from CI.** CI runs `make check` on every pull request and
    on every push to `main`, and never touches a device.
-8. **One fact, one place**: one owning file per value or rule; every other
+9. **One fact, one place**: one owning file per value or rule; every other
    mention links to it. Duplicated truth is a defect.
-9. **Raw evidence stays in `_local/evidence/`, conclusions go to `docs/`**:
+10. **Raw evidence stays in `_local/evidence/`, conclusions go to `docs/`**:
    public docs record reproducible commands and sanitized metrics/conclusions,
    never raw dumps or dead links to untracked local evidence folders.
 
@@ -146,8 +154,8 @@ before the first write. The rules that cost a boot:
   with `--reason`.
 - **Session shape**: pre-state, act, verify with hashes (`p25`, `p26` prefix,
   `p39`, bootctrl), local evidence file, release the lock.
-  [drill](docs/runbooks/drill.md) and [deploy.py](tools/devkit/deploy.py) are
-  that shape as one command.
+  [drill](docs/runbooks/drill.md), [deploy.py](tools/devkit/deploy.py), and
+  [stocktrip.py](tools/devkit/stocktrip.py) are that shape as one command.
 - **ADB is an available option, not a forbidden one** - off, never a boot or
   recovery path, and enabling it is a security decision
   ([access.md](docs/access.md) section 7). Do not improvise one.
@@ -184,7 +192,7 @@ replacement may not ride on an unproved first one.
    [project-state.md](docs/reference/project-state.md).
 2. Run `python3 tools/test/lgt.py doctor`, then `python3 tools/test/lgt.py` and
    `make checklist-views`; open `out/checklist/checklist.html`.
-3. Read the three ADRs that shape everything: 0005 (supervisor), 0010 (vendor
-   window), 0012 (source-built boundary).
+3. Read the three ADRs that shape V6: 0060 (OpenWrt base), 0062 (platform split
+   and naming), 0063 (generation model).
 4. Read the checklist rows for your area first; a row marked `partial` or
    `blocked` already has its reason in the note.

@@ -57,10 +57,11 @@ fiberhome-lg6151m-firmware/
     releases/              # Human-readable release notes
     templates/             # adr/runbook/investigation/incident/release
     archive/               # Retired/superseded docs (read-only)
-  src/                     # Self-written C services
-  packages/                # Build recipes & CVE views
-  board/lg6151m/           # DTS & board data
-  configs/                 # Kernel/BusyBox/network/health configs
+  openwrt/                 # V6 OpenWrt declarative overlay, feed packages, kernel series/DTS overlay, build scripts
+  src/                     # Shared platform C daemons & libraries (lg6151m-*, libmipc, common)
+  packages/                # SBOM inputs & CVE advisory views
+  board/lg6151m/           # Authoritative DTS & board data
+  configs/                 # Shared kernel/reset configs
   tools/
     README.md
     TOOLS.tsv
@@ -187,11 +188,11 @@ Hard-checked rules (`tools/check/toollint.py`):
 
 ### 5.1 Version Numbers
 
-- Firmware versions: `MAJOR.MINOR.PATCH`; pre-releases: `5.0.0-alpha.1`, `5.0.0-beta.1`, `5.0.0-rc.1`, `5.0.0`.
-- `VERSION` holds the current version; builds inject `/etc/v5-release` (`version`, git SHA, `dirty`, build time, `profile` `dev`/`prod`, builder, SBOM hash).
+- Firmware versions: `MAJOR.MINOR.PATCH`; pre-releases: `6.0.0-alpha.1`, `6.0.0-beta.1`, `6.0.0-rc.1`, `6.0.0` (on `main` for V6; `release/5.0` holds frozen V5 `5.0.x`).
+- `VERSION` holds the current version; V6 builds inject `/etc/lg6151m-release` (via `openwrt/scripts/v6_build_fast.sh`).
 
 **Pre-release stage entry criteria (amended 2026-12-03, Lead decision):**
-- **alpha -> beta**: all functional `must` rows in [V5_PARITY_MATRIX.md](archive/reference/V5_PARITY_MATRIX.md) are `done` (i.e., `must` rows not in the matrix's "measurement and soak `must` rows" table). Source of truth: [checklist-state.tsv](reference/checklist-state.tsv), judged by `python3 tools/checklist/checklist.py check`.
+- **alpha -> beta**: all functional `must` rows in [V6_PARITY_MATRIX.md](reference/V6_PARITY_MATRIX.md) are `done` (i.e., `must` rows not in the matrix's "Measurement and long-run must rows" table). Source of truth: [checklist-state.tsv](reference/checklist-state.tsv), judged by `python3 tools/checklist/checklist.py check`.
 - **During beta**: complete the measurement/soak `must` rows (hours/days stability, throughput vs baseline, multi-client, N boots, N fault injections, N-day soak).
 - **Rows Lead decides not to build (`na`)**: record reason and date in `checklist-state.tsv` and the matrix `exception` column. `na` `must` rows do not block beta or M6 (e.g., matrix row 72 V4<->V5 cutover, retired 2026-12-03).
 - Stage transitions update `VERSION`, `CHANGELOG.md`, `VERSIONS.tsv`, release notes, and signed tag per sections 5.2–5.3.
@@ -210,7 +211,7 @@ Hard-checked rules (`tools/check/toollint.py`):
 
 ### 5.3 Tags and Releases
 
-- Annotated SSH-signed tags (`v5.0.0-beta.1`, `v5.0.0-rc.1`, `v5.0.0`); tag message includes `manifest sha256 <digest>`.
+- Annotated SSH-signed tags (`v6.0.0-beta.1`, `v6.0.0-rc.1`, `v6.0.0`; V5 tags `v5.0.0-beta.1`, `v5.0.1` on `release/5.0`); tag message includes `manifest sha256 <digest>`.
 - `releases/<version>/` holds `manifest.json`, `manifest.json.sig`, `SHA256SUMS`, `sbom.spdx.json` only (binaries go to release attachments/local, never git).
 - Release workflow: freeze scope & update `CHANGELOG.md` -> `make check` / build / test / `sbom` -> cut `release.py` directory + PR -> squash commit -> `--tag-only` signed tag -> `repocheck --release`.
 - An untagged build is a build, never a release.
@@ -226,7 +227,7 @@ Hard-checked rules (`tools/check/toollint.py`):
 ### 5.5 Compatibility and Deprecation
 
 - `COMPATIBILITY.md` tracks firmware version x plugin API x hardware revision.
-- Plugin API v2 (`uplink.json`/`login.plugin`/`v5.uplink.plugin.v1`/`v5.uplink.proto.v1`) is frozen; breaking changes require a MAJOR bump. Legacy v1 (`uplink.conf`/`AUTHD_CMD`/`plugins.js`) was removed in MAJOR transition per ADR-0054.
+- Uplink plugin API `v3` (`lg6151m.uplink.contract.v3`, [ADR-0067](adr/0067-v6-uplink-auth-contract.md), [uplink-contract.md](reference/uplink-contract.md)) is active for V6 on `main`. Legacy v2 (`ADR-0054`) belongs to frozen `release/5.0`.
 - Deprecations stay for one minor release before removal in the next major; config schemas are versioned with N-1 migration support.
 
 ---
@@ -236,8 +237,8 @@ Hard-checked rules (`tools/check/toollint.py`):
 ### 6.1 Required Checks (Every PR and Push to `main`)
 
 CI ([ci.yml](../.github/workflows/ci.yml)) runs on `pull_request`, `push` to `main`, and manual `workflow_dispatch` with three required jobs (`[GitHub repo setting]`):
-- `docs` (runs on every PR; docs-only PRs stop here): `docindex`, `doccheck`, `archive_freeze`, `linkcheck`, `refcheck`, `checklist`, `capcheck`, `repocheck`, `toollint --strict`, `leak`, plus `scope=docs` unit tests.
-- `check` (`make check`, when not docs-only and on `main`): every loop and gate check (`archive_freeze`, `refcheck`, `v6_pin_check`, `v6_single_source_check`, `docindex`, `doccheck`, `compile`, `capcheck`, `webcheck`, `toollint --strict`, `repocheck`, `netwriter`, `storagecheck`, `healthcheck`, `keycheck`, `cvecheck`, `checklist`, `p1check`, `testlint`, `wheelcheck`, `hygiene`, `linkcheck`, `leak`) plus `unit` (`loop` + `gate` tiers).
+- `docs` (runs on every PR; docs-only PRs stop here): `docindex`, `doccheck`, `archive_freeze`, `linkcheck`, `refcheck`, `checklist`, `repocheck`, `toollint --strict`, `leak`, plus `scope=docs` unit tests.
+- `check` (`make check`, when not docs-only and on `main`): every loop and gate check (`docindex`, `doccheck`, `archive_freeze`, `refcheck`, `v6_pin_check`, `v6_single_source_check`, `no_v5_identifiers`, `v6_boundary_check`, `v6_security_check`, `compile`, `toollint --strict`, `repocheck`, `keycheck`, `cvecheck`, `checklist`, `testlint`, `hygiene`, `linkcheck`, `leak`) plus `unit` (`loop` + `gate` tiers).
 - `contracts` (when not docs-only and on `main`): real-time contracts (`python3 tools/test/lgt.py contracts`).
 - Four test tiers ([test-discipline.md](reference/test-discipline.md), ADR-0045): `loop`, `gate` (`make check`), `contracts` (independent required job), and `nightly` (on-demand workstation tier; all 5 `nightly` modules require `_local/` or cross-toolchain inputs absent on hosted runners, so CI runs no cron schedule).
 - Single proving venue: Linux native filesystem + `toolchain.lock`-pinned Python (`python3 tools/test/lgt.py`).
@@ -248,9 +249,9 @@ CI ([ci.yml](../.github/workflows/ci.yml)) runs on `pull_request`, `push` to `ma
 
 ### 6.3 Makefile Entrypoints
 
-- `make check`: required PR gate (`docindex`, `doccheck`, `archive_freeze`, `refcheck`, `compile`, `capcheck`, `webcheck`, `toollint`, `repocheck`, `netwriter`, `storagecheck`, `healthcheck`, `keycheck`, `cvecheck`, `checklist`, `p1check`, `testlint`, `wheelcheck`, `v6_pin_check`, `v6_single_source_check`, `hygiene`, `linkcheck`, `leak`, `unit`).
+- `make check`: required PR gate (`docindex`, `doccheck`, `archive_freeze`, `refcheck`, `v6_pin_check`, `v6_single_source_check`, `no_v5_identifiers`, `v6_boundary_check`, `v6_security_check`, `compile`, `toollint`, `repocheck`, `keycheck`, `cvecheck`, `checklist`, `testlint`, `hygiene`, `linkcheck`, `leak`, `unit`).
 - `make test`: dev loop (`python3 tools/test/lgt.py`).
-- `make p1-busybox` / `make p1-services` / `make p1-kernel` / `make p1-rootfs` / `make p1-bootimg`: stage build entrypoints.
+- `make v6-prepare` / `make v6-build` / `make v6-audit`: V6 OpenWrt prepare, build, and image-audit entrypoints.
 - `make unit` / `make contracts`: unit suite (`loop`+`gate`) and real-time contracts per `tests/TESTS.tsv`.
 - `make deploy ROOTFS=...`: normal device deploy (update chain, holds device lock).
 - `make drill`: exempted serial flash loop (holds device lock).
