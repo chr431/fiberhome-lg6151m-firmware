@@ -24,6 +24,7 @@ P39=${LG_P39:-/dev/mmcblk0p39}
 DATA_DEV=${LG_DATA_DEV:-/dev/mmcblk0p46}
 DATA_MNT=${LG_DATA_MNT:-/data}
 UPD=${LG_UPDATE_DIR:-/data/v6/update}
+OVERLAY_ROOT=${LG_OVERLAY_ROOT:-$DATA_MNT/v6/overlay}
 REBOOT_BIN=${LG_REBOOT:-reboot}
 PENDING=$UPD/pending
 TRIAL=$UPD/trial
@@ -333,6 +334,14 @@ cmd_apply() {
         --yes || die "lg6151m-slot write-inactive failed"
 
     rm -f "$WORK_DIR/boot.img" "$WORK_DIR/rootfs.squashfs"
+
+    # Clear stale target-slot overlay so first-boot uci-defaults and 99-lg6151m-restore
+    # run cleanly on the newly written inactive slot (never touch active slot).
+    if [ "$target" != "$active" ] && [ -n "$OVERLAY_ROOT" ] && [ -d "$OVERLAY_ROOT/$target" ]; then
+        rm -rf "$OVERLAY_ROOT/$target/upper" "$OVERLAY_ROOT/$target/work"
+        mkdir -p "$OVERLAY_ROOT/$target/upper" "$OVERLAY_ROOT/$target/work"
+        sync
+    fi
 
     if [ "$no_backup" -eq 0 ]; then
         if [ -n "${UPGRADE_BACKUP:-}" ] && [ -f "$UPGRADE_BACKUP" ]; then
