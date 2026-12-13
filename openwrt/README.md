@@ -1,7 +1,7 @@
 # The V6 OpenWrt overlay: one pin, one registry, one entry point
 
-> **Conclusion.** The V6 base tree is a pinned vendor tree plus the rows of
-> [`target/overlay.tsv`](target/overlay.tsv). `scripts/v6_prepare_tree.sh` is
+> **Conclusion.** The V6 base tree is a pinned official `openwrt/openwrt` tree
+> (`openwrt-upstream`) plus the rows of [`target/overlay.tsv`](target/overlay.tsv). `scripts/v6_prepare_tree.sh` is
 > the only thing that creates or changes it; a manual edit to a prepared tree
 > is a defect, not a shortcut ([ADR-0066](../docs/adr/0066-base-tree-pin-and-declarative-overlay.md)).
 
@@ -9,7 +9,7 @@
 
 | What | Owner |
 |---|---|
-| The base tree: one commit, its digest and its git tree id | the `openwrt-mt6990` row of [`sources.lock`](../sources.lock) |
+| The base tree: one commit, its digest and its git tree id | the `openwrt-upstream` row of [`sources.lock`](../sources.lock) |
 | The three upstream feeds, each at a full commit | [`feeds.lock`](feeds.lock) |
 | Every change the overlay makes to the base tree | [`target/overlay.tsv`](target/overlay.tsv) |
 | The board DT | [`board/lg6151m/mt6990-fiberhome-lg6151m.dts`](../board/lg6151m/mt6990-fiberhome-lg6151m.dts) |
@@ -18,7 +18,7 @@
 | The kernel series the tree receives, and where each patch goes | [`kernel/series.map`](kernel/series.map) |
 | The sysupgrade platform hooks | [`target/base-files/lib/upgrade/platform.sh`](target/base-files/lib/upgrade/platform.sh) |
 | The kernel config fragment | [`target/config-6.18-lg6151m.fragment`](target/config-6.18-lg6151m.fragment) |
-| The device definition block | [`target/mt6990-device.mk`](target/mt6990-device.mk) |
+| The device definition block | [`target/mt6990/image-mt6990.mk`](target/mt6990/image-mt6990.mk) |
 | The build seed | [`configs/lg6151m-v6.defconfig`](configs/lg6151m-v6.defconfig) |
 | The pinned LuCI theme | the `luci-theme-argon-3.2.1` row of [`sources.lock`](../sources.lock) |
 

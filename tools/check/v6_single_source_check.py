@@ -109,6 +109,16 @@ def source_problem(root: Path, source: str, locks: set[str]) -> str:
         if not (root / rel).is_file():
             return "no such file: %s" % rel
         return ""
+    if source.startswith("dir:"):
+        rel = source[4:]
+        if not rel:
+            return "the dir: source is empty"
+        d = root / rel
+        if not d.is_dir():
+            return "no such directory: %s" % rel
+        if not any(p.is_file() for p in d.rglob("*")):
+            return "directory is empty: %s" % rel
+        return ""
     if source.startswith("lock:"):
         name = source[5:]
         if not name:
@@ -152,6 +162,13 @@ def check_registry(root: Path, errors: list[str]) -> tuple[set[str], int]:
             errors.append("%s:%d: %s: %s" % (REGISTRY.as_posix(), number, source, problem))
         if source.startswith("file:"):
             named.add(source[5:].replace("\\", "/"))
+        elif source.startswith("dir:"):
+            rel_dir = source[4:].replace("\\", "/").rstrip("/")
+            d = root / rel_dir
+            if d.is_dir():
+                for p in d.rglob("*"):
+                    if p.is_file():
+                        named.add(p.relative_to(root).as_posix())
     return named, len(rows)
 
 

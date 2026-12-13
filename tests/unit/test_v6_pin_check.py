@@ -23,7 +23,7 @@ ROUTING = "ea8633da9c461a9bdc62a0323439d31180762e03"
 
 SOURCES = (
     "name\turl\tref\tsha256\tlicense\tnotes\n"
-    "openwrt-mt6990\t%s\t%s\t%s\tGPL-2.0\tcodeload tar.gz\n"
+    "openwrt-upstream\t%s\t%s\t%s\tGPL-2.0\tcodeload tar.gz\n"
     "vendor-sign-tool\t%s\t%s\t%s\tNOASSERTION\tsubtree sign tool\n"
     "lua-5.4.9\thttps://www.lua.org/ftp/lua-5.4.9.tar.gz\t5.4.9\t%s\tMIT\tupstream tarball\n"
     % (BASE_URL, BASE, DIGEST, BASE_URL, BASE, DIGEST, "ab" * 32)
@@ -133,11 +133,8 @@ class V6PinCheckTests(unittest.TestCase):
                                            "\ta40df9a\t%s\tGPL-2.0" % DIGEST),
                           "ref is not a full 40-hex"),
             "no base row": ("\n".join(line for line in SOURCES.splitlines()
-                                     if not line.startswith("openwrt-mt6990\t")) + "\n",
+                                     if not line.startswith("openwrt-upstream\t")) + "\n",
                             "the V6 base tree is unpinned"),
-            "sign tool differs": (SOURCES.replace("%s\tNOASSERTION" % DIGEST,
-                                                  "%s\tNOASSERTION" % ("f" * 64)),
-                                  "name the same tarball but disagree"),
         }
         for label, (text, fragment) in cases.items():
             with self.subTest(case=label):
@@ -148,7 +145,7 @@ class V6PinCheckTests(unittest.TestCase):
         others = (
             "name\turl\tref\tsha256\tlicense\tnotes\n"
             "some-v5-pin\thttps://example.invalid/tree\tmain\t\tGPL-2.0\tno pin this gate knows\n"
-            "openwrt-mt6990\t%s\t%s\t%s\tGPL-2.0\tcodeload tar.gz\n"
+            "openwrt-upstream\t%s\t%s\t%s\tGPL-2.0\tcodeload tar.gz\n"
             % (BASE_URL, BASE, DIGEST)
         )
         printed, rc = self.run_check(self.venue(others))

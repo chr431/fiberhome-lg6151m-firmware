@@ -2,6 +2,14 @@
 
 Status: **accepted 2026-12-12**.
 
+> Amended 2026-12-13 (official OpenWrt base): the V6 base tree is switched from
+> the third-party `openwrt-mt6990` fork to the pinned official
+> `openwrt/openwrt` snapshot (`openwrt-upstream` @ `8ecfbbe00290`,
+> `linux-6.18.44`) plus the clean in-repo MT6990 target overlay under
+> `openwrt/target/mt6990/` (and `openwrt/target/mt76/patches/`), built from zero
+> and verified on device Slot A (`boot_audit --v6` 6/6 OK, TX burst 100/100 0%
+> loss). No public base-tree mirror is required.
+
 > Amended 2026-12-12: the archive service does not return stable bytes for the
 > pinned commit, so the lock row's sha256 is the custodied copy's digest and a
 > download is verified by the commit's identity instead. `v6_prepare_tree.sh`
