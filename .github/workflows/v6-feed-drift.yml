@@ -1,0 +1,28 @@
+name: v6-feed-drift
+
+# Monthly report-only check comparing openwrt/feeds.lock pins against upstream HEADs.
+# Never mutates the repository or opens automatic commits.
+on:
+  schedule:
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  feed-drift-report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Report V6 feed drift
+        run: python3 tools/build/v6_feed_bump.py --report --json out/v6-feed-drift.json
+      - name: Upload drift report
+        uses: actions/upload-artifact@v4
+        with:
+          name: v6-feed-drift-report
+          path: out/v6-feed-drift.json
