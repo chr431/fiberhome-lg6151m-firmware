@@ -18,9 +18,9 @@ Start here:
 ### Start here
 
 - [V5 Access Contract](access.md)
-- [V5 Architecture](architecture.md)
 - [V5 Complete Roadmap v1.3 (Attended / No New Hardware / Optional ADB)](roadmap.md)
 - [V5 Repository Charter: Documentation, Tooling, and Release Discipline](charter.md)
+- [V6 Architecture](architecture.md)
 
 ### Decisions
 
@@ -100,7 +100,7 @@ Start here:
 - [Legal and License Review (P0.6b)](reference/legal-review.md)
 - [MT6361 regulator map (recovered) and the modem RF rails](reference/mt6361-regulator.md)
 - [P1 Config Matrix](reference/config-matrix.md)
-- [Project state - the dated snapshot (2026-12-08)](reference/project-state.md)
+- [Project state - the dated snapshot (2026-12-13)](reference/project-state.md)
 - [Release signing: the key, the manifest, and how a user verifies a download](reference/release-signing.md)
 - [Reproducible full-image releases and minimal device dependencies: engineering design](reference/reproducible-full-image-release-design.md)
 - [Source-built modem readiness and data-call codec](reference/source-built-modem-readiness-codec.md)

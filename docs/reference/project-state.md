@@ -1,37 +1,34 @@
-# Project state - the dated snapshot (2026-12-08)
+# Project state - the dated snapshot (2026-12-13)
 
 > This is the public baseline snapshot complementing [AGENTS.md](../../AGENTS.md)
 > section 3. [checklist-state.tsv](checklist-state.tsv) owns what is done (on a
 > disagreement the checklist wins), and [VERSIONS.tsv](../../VERSIONS.tsv) records
 > public release artifacts starting at `5.0.0-beta.1`.
 
-- **Beta readiness and release signing (2026-12-08).** All functional `must`
-  items in [V5_PARITY_MATRIX.md](../archive/reference/V5_PARITY_MATRIX.md) are closed (`0` open at the
-  Beta functional gate). Release signing ([ADR-0058](../adr/0058-release-signing.md),
-  [release-signing.md](release-signing.md)) is active with public identity
-  `v5-release-2026` (`SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk`) in
-  [release_allowed_signers](release_allowed_signers). Release images (`profile=prod`)
-  carry no baked SSH login keys; operator keys are placed at
-  `/data/v5/etc/authorized_keys` (or managed through the GUI **SSH access** page)
-  and staged into `/etc/dropbear` and `/root/.ssh` by `v5ssh-keys` at boot.
-- **Public repository initialization (2026-12-08).** Exported clean source-first
-  baseline ahead of `5.0.0-beta.1`: local workstation flash ledgers
-  (`_local/flash-state.tsv`), personal SSH login keys, raw bench captures
-  (`_local/evidence/`), and pre-beta internal alpha logs are excluded from git.
-- **Core platform capabilities at Beta entry:**
-  - **Kernel & Boot:** Linux `6.18.44-v5` (base + tracked patches + tracked DTS,
-    SquashFS ZSTD level 19 rootfs), symmetric dual-V5 A/B slots
-    ([ADR-0050](../adr/0050-dual-v5-ab-slots.md)), signed `.v5u` updates with
-    600 s `v5trial` auto-rollback, and hardware `WPS` / `RESET` boot-key handling.
-  - **Modem & Radio:** zero vendor userspace binaries (`B2=0`,
-    [ADR-0053](../adr/0053-modem-vendor-exception-ends.md)); source-built
-    `v5modemd`/`v5rpcd`/`v5mdfs`/`v5mdboot`, `AT+C5GREG?` NR registration, and
-    `mt7996e` WiFi 7 MLO using per-board factory EEPROM from `fh_data`.
-  - **Network, GUI & Observability:** `v5netd` single-writer network plane with
-    `nftables` SW `flowtable` offload, `v5statsd` `ctnetlink` accounting,
-    confined Lua uplink plugins ([ADR-0054](../adr/0054-uplink-plugin-is-a-script-on-a-link.md)),
-    `v5webd` Primer GUI with OpenSSL `PKCS5_PBKDF2_HMAC` authentication, and
-    severity-banded crash/log retention ([ADR-0056](../archive/adr/0056-crash-retention-and-log-plane.md)).
+- **V6 development on `main` (`6.0.0-alpha.1.dev.1`, 2026-12-13).** `main` now
+  builds V6 only ([ADR-0060](../adr/0060-v6-openwrt-base-and-platform-split.md),
+  [ADR-0063](../adr/0063-generation-model-by-reference.md)):
+  - **OpenWrt Base & Build Chain:** Pinned OpenWrt base tree and feeds
+    (`sources.lock`, `openwrt/feeds.lock`, `toolchain.lock`), declarative
+    overlay (`openwrt/target/overlay.tsv`, `openwrt/kernel/series.map`),
+    single `board/lg6151m/` DTS + `v6-overlay.patch`, ADR-0065 `field` kernel
+    profile, and `v6_build_fast.sh` reading root `VERSION`.
+  - **Platform & OpenWrt Packages:** Decoupled `src/` platform daemons
+    (`lg6151m-*` via `lg_sink` ubus+syslog, [ADR-0062](../adr/0062-platform-layer-and-naming.md)),
+    `lg6151m-slot` ([ADR-0061](../adr/0061-v6-update-chain.md)),
+    `lg6151m-base-files` ([ADR-0064](../adr/0064-v6-security-baseline.md)),
+    `lg6151m-hw`, `lg6151m-modem` (`B2=0`), `luci-app-lg6151m`,
+    `lg6151m.uplink.contract.v3` ([ADR-0067](../adr/0067-v6-uplink-auth-contract.md)),
+    and `stocktrip` ([ADR-0068](../adr/0068-v6-lead-rulings-on-stock-return-portal-and-scope.md)).
+  - **Governance Gates:** V5 userspace retired from `main`; `no_v5_identifiers`,
+    `v6_boundary_check`, `v6_pin_check`, `v6_single_source_check`,
+    `v6_security_check`, and `archive_freeze` enforce single-source and
+    generation boundaries.
+- **V5 Core frozen on `release/5.0` (`5.0.1`, 2026-12-12).** V5 Core (`5.0.0-beta.1`
+  and `5.0.1`, signed by `v5-release-2026` `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk`)
+  is frozen on `release/5.0` for security fixes only; all functional `must` rows
+  in [V5_PARITY_MATRIX.md](../archive/reference/V5_PARITY_MATRIX.md) were closed
+  at `5.0.0-beta.1`.
 
 - **Capability status:** 0 of 75 rows done (0.0%), weighted 32.2%,
   48 partial, 24 todo, 54 must rows open (0 blocked). Regenerate before

@@ -12,7 +12,13 @@ place a reviewer can point at.
 |---|---|---|
 | `doccheck` | a document's "the device runs X" sentence vs `flash-state.tsv` | a stale device claim in prose |
 | `checklist` | the numbers quoted in `project-state.md` vs `checklist-state.tsv` | a figure that moved in one file and not the other |
-| `healthcheck` | the health registry vs the manifest set, the storage table's arithmetic, `V5_PROC_ROSTER_MAX` | a row without a manifest, a sum that does not add up |
+| `v6_pin_check` | `sources.lock`, `openwrt/feeds.lock`, and `toolchain.lock` | unpinned feeds, mismatched base-tree pin, or missing V6 toolchain row |
+| `v6_single_source_check` | `openwrt/target/overlay.tsv`, `openwrt/kernel/series.map`, and `VERSION` | duplicate target files, untracked kernel patches, or multiple `VERSION` files |
+| `no_v5_identifiers` | managed paths vs `openwrt/platform-paths.txt` & `EXEMPT`/`ALLOWED_TOKENS` | V5-named files or `v5_*`/`V5_*` symbols leaking into V6 code or tooling |
+| `v6_boundary_check` | `openwrt/`, `src/` platform layer, `openwrt/interop-surface.tsv`, `openwrt/platform-paths.txt` | runtime generation probing, hardcoded workstation paths, or feed `sed` coupling |
+| `v6_security_check` | `openwrt/feed/` UCI defaults, LuCI ACLs, and `rpcd` handlers | hardcoded public DNS, HTTP/HSTS/cookie regressions, or unlinked ACL/RPCD methods |
+| `archive_freeze` | `docs/archive/` content vs `tools/check/archive_freeze.tsv` | unrecorded edits, additions, or deletions in the frozen archive |
+| `refcheck` | `docs/...` path literals outside `docs/` | stale doc path references in code comments, docstrings, or `Makefile` |
 | `cvecheck` | advisory rows vs `sources.lock` | a CVE row about a package that is no longer pinned |
 | `linkcheck` / `docindex` | relative links and the README catalogue | a broken path, an unindexed document |
 | `compile` | every `src/**/*.c` vs the host compiler | a file no other gate ever compiled |
@@ -52,8 +58,6 @@ this page is where that phrase's consequence is stated once.
   2026-11-22 by a Lead-ordered `git filter-repo` rewrite (every commit hash
   and tag signature changed; the signed release tags were re-signed), so the
   baseline exists as a mechanism, not as a record.
-- **`webcheck`** is a signature list of forbidden substrings; a concatenated
-  `el["inner"+"HTML"]` passes. It is a cheap tripwire, not a DOM analysis.
 - **`doccheck`'s device-claim rule** is a narrow verb regex and exempts
   `docs/releases`, `docs/investigations` and `docs/adr` (dated history). A
   claim phrased outside the verb set is invisible - that is how the kernel
