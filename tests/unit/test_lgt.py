@@ -327,5 +327,19 @@ class LocalLayoutTests(unittest.TestCase):
         self.assertEqual(lgt.unregistered_local_roots(tmp), [])
 
 
+class ClassifyTests(unittest.TestCase):
+    """Changes under openwrt/ are never classified as docs-only (PR-7.4)."""
+
+    def test_openwrt_paths_are_not_docs_only(self):
+        for path in (
+            "openwrt/README.md",
+            "openwrt/feeds.lock",
+            "openwrt/scripts/v6_prepare_tree.sh",
+            "openwrt/target/overlay.tsv",
+        ):
+            self.assertFalse(lgt.DOC_ONLY.match(path), path)
+        self.assertTrue(lgt.DOC_ONLY.match("docs/runbooks/v6-drill.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,24 @@
+name: v6-build
+
+# On-demand V6 OpenWrt structure and prepare-plan verification in a clean
+# container. Never writes to devices and never runs on a cron schedule.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  v6-prepare-plan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install host check tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck squashfs-tools
+      - name: Run V6 structural gates
+        run: make v6_pin_check v6_single_source_check v6_boundary_check v6_security_check no_v5_identifiers
+      - name: Verify V6 prepare plan
+        run: bash openwrt/scripts/v6_prepare_tree.sh --plan
