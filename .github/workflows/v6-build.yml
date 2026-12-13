@@ -22,3 +22,36 @@ jobs:
         run: make v6_pin_check v6_single_source_check v6_boundary_check v6_security_check no_v5_identifiers
       - name: Verify V6 prepare plan
         run: bash openwrt/scripts/v6_prepare_tree.sh --plan
+
+  v6-from-zero-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs: v6-prepare-plan
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install host tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq curl git patch quilt shellcheck squashfs-tools tar
+      - name: Fetch and verify pinned openwrt-upstream tarball
+        run: |
+          python3 - <<'EOF'
+          import csv, hashlib, subprocess, sys
+          with open('sources.lock', encoding='utf-8') as fh:
+              rows = {r['name']: r for r in csv.DictReader(fh, delimiter='\t')}
+          row = rows['openwrt-upstream']
+          subprocess.run(['curl', '-fsSL', '-o', '/tmp/openwrt-upstream.tar.gz', row['url']], check=True)
+          h = hashlib.sha256()
+          with open('/tmp/openwrt-upstream.tar.gz', 'rb') as f:
+              for chunk in iter(lambda: f.read(65536), b''):
+                  h.update(chunk)
+          if h.hexdigest() != row['sha256']:
+              print(f"SHA256 mismatch: {h.hexdigest()} != {row['sha256']}", file=sys.stderr)
+              sys.exit(1)
+          print(f"openwrt-upstream SHA-256 OK: {h.hexdigest()}")
+          EOF
+      - name: Run v6_prepare_tree --from-zero
+        run: bash openwrt/scripts/v6_prepare_tree.sh --from-zero --dest /tmp/v6-from-zero-tree --archive /tmp/openwrt-upstream.tar.gz
+      - name: Verify prepared tree (--verify)
+        run: bash openwrt/scripts/v6_prepare_tree.sh --verify --dest /tmp/v6-from-zero-tree
