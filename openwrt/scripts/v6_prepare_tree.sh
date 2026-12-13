@@ -207,7 +207,7 @@ apply_series() {
                 [ -n "$target" ] && [ "$target" != "-" ] || fail "series drop row names no target"
                 rm -f -- "$dest/$target"
                 ;;
-            not-carried) ;;
+            not-carried|folded) ;;
             *) fail "unknown series action: $action" ;;
         esac
     done < <(series_rows)
@@ -232,7 +232,7 @@ verify_series() {
             drop)
                 [ ! -e "$dest/$target" ] || fail "series drop row $target: it is still in the tree"
                 ;;
-            not-carried) ;;
+            not-carried|folded) ;;
             *) fail "unknown series action: $action" ;;
         esac
     done < <(series_rows)
