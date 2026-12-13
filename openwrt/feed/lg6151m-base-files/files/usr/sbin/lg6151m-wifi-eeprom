@@ -69,10 +69,10 @@ fi
 size=$(wc -c < "$src" | tr -d '[:space:]')
 [ "$size" = 7680 ] || fail_fallback "unexpected size ${size:-?} on $src_label (want 7680)"
 
-chip_hex=$(dd if="$src" bs=1 count=2 2>/dev/null | od -An -tx1 | tr -d '[:space:]')
+chip_hex=$(dd if="$src" bs=1 count=2 2>/dev/null | hexdump -v -e '1/1 "%02x"')
 [ "$chip_hex" = 9279 ] || fail_fallback "unexpected chip_id '${chip_hex:-?}' on $src_label (want 9279)"
 
-fem_hex=$(dd if="$src" bs=1 skip=406 count=2 2>/dev/null | od -An -tx1 | tr -d '[:space:]')
+fem_hex=$(dd if="$src" bs=1 skip=406 count=2 2>/dev/null | hexdump -v -e '1/1 "%02x"')
 case "$fem_hex" in
     [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])
         b196=${fem_hex%??}

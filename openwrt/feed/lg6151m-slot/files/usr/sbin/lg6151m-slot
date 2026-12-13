@@ -109,9 +109,9 @@ hash_extent() {
 
 rootfs_extent() {
     local node=$1 magic ext hex le
-    magic=$(dd if="$node" bs=1 skip=0 count=4 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    magic=$(dd if="$node" bs=1 skip=0 count=4 2>/dev/null | hexdump -v -e '1/1 "%02x"')
     [ "$magic" = "68737173" ] || return 1
-    ext=$(dd if="$node" bs=1 skip=40 count=8 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    ext=$(dd if="$node" bs=1 skip=40 count=8 2>/dev/null | hexdump -v -e '1/1 "%02x"')
     [ ${#ext} -eq 16 ] || return 1
     hex=$(printf '%s' "$ext" | awk '{ for (i = length($0) - 1; i >= 1; i -= 2) printf "%s", substr($0, i, 2) }')
     le=$((0x$hex))
@@ -121,7 +121,7 @@ rootfs_extent() {
 
 read_bootctrl_hex() {
     assert_safe_p1
-    dd if="$P1" bs=1 skip=2060 count=10 2>/dev/null | od -An -tx1 -v | tr -d ' \n'
+    dd if="$P1" bs=1 skip=2060 count=10 2>/dev/null | hexdump -v -e '1/1 "%02x"'
 }
 
 hex_byte() {
@@ -131,7 +131,7 @@ hex_byte() {
 check_boot_image() {
     local target=$1 magic
     assert_safe_dev "$target"
-    magic=$(dd if="$target" bs=1 skip=0 count=8 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    magic=$(dd if="$target" bs=1 skip=0 count=8 2>/dev/null | hexdump -v -e '1/1 "%02x"')
     [ "$magic" = "414e44524f494421" ] || die "boot image $target lacks ANDROID! header"
     if ! grep -a -q 'cert1' "$target" 2>/dev/null; then
         die "boot image $target lacks the MTK cert1 marker"
@@ -417,7 +417,7 @@ cmd_commit() {
     dd if="$bin_tmp" of="$P1" bs=1 seek="$off" count=1 conv=notrunc 2>/dev/null \
         || die "failed to clear TRY_$cur"
     sync
-    rb=$(dd if="$P1" bs=1 skip="$off" count=1 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    rb=$(dd if="$P1" bs=1 skip="$off" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
     [ "$rb" = "00" ] || die "TRY_$cur read-back mismatch: $rb"
     if [ -f "$TRIAL_FILE" ]; then
         rm -f "$TRIAL_FILE" || die "failed to remove $TRIAL_FILE"
