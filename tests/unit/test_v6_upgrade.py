@@ -486,6 +486,51 @@ class V6UpgradeTests(unittest.TestCase):
         self.assertTrue((ovl_root / "b" / "upper").is_dir())
         self.assertTrue((ovl_root / "b" / "work").is_dir())
 
+    def test_apply_filters_backup_to_restore_allowlist(self) -> None:
+        raw_bak = self.tmp / "raw-backup.tgz"
+        bak_src = self.tmp / "bak-src"
+        (bak_src / "etc" / "config").mkdir(parents=True)
+        (bak_src / "root" / ".ssh").mkdir(parents=True)
+        (bak_src / "www" / "luci-static" / "argon" / "background").mkdir(parents=True)
+        (bak_src / "etc" / "config" / "system").write_text("config system\n", encoding="utf-8")
+        (bak_src / "root" / ".ssh" / "authorized_keys").write_text("ssh-ed25519 AAAA\n", encoding="utf-8")
+        (bak_src / "www" / "luci-static" / "argon" / "background" / "README.md").write_text("theme\n", encoding="utf-8")
+        with tarfile.open(raw_bak, "w:gz") as tf:
+            for sub in ("etc", "root", "www"):
+                tf.add(bak_src / sub, arcname=sub)
+
+        fast_bundle = self._make_bundle(
+            "bak_a2.tar",
+            boot_bytes=make_boot_image(8192),
+            rootfs_bytes=make_squashfs(8192, marker=7),
+            version="6.0.0-alpha.2",
+        )
+        res = self._run(
+            UPGRADE_BIN, "apply", msys_path(fast_bundle), "--no-reboot",
+            LG_BOOT_SIZE="8192",
+            UPGRADE_BACKUP=msys_path(raw_bak),
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        staged = self.upd / "sysupgrade.tgz"
+        self.assertTrue(staged.is_file())
+        with tarfile.open(staged, "r:gz") as tf:
+            names = tf.getnames()
+        self.assertIn("etc/config/system", names)
+        self.assertIn("root/.ssh/authorized_keys", names)
+        self.assertFalse(any(n.startswith("www") for n in names), names)
+
+        # Simulate boot into slot b and verify lg6151m-restore accepts the filtered backup.
+        restore_bin = ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "usr" / "sbin" / "lg6151m-restore"
+        restore_root = self.tmp / "restore-root"
+        restore_root.mkdir()
+        self.cmdline.write_text("console=ttyS0 bootslot=b root=/dev/mmcblk0p39\n", encoding="utf-8", newline="\n")
+        self.release.write_text('{\n  "version": "6.0.0-alpha.2"\n}\n', encoding="utf-8", newline="\n")
+        r_res = self._run(restore_bin, LG_RESTORE_ROOT=msys_path(restore_root))
+        self.assertEqual(r_res.returncode, 0, r_res.stderr)
+        self.assertTrue((restore_root / "etc" / "config" / "system").is_file())
+        self.assertTrue((restore_root / "root" / ".ssh" / "authorized_keys").is_file())
+        self.assertTrue((self.upd / "sysupgrade.tgz.applied").is_file())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
