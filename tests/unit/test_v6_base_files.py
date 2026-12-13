@@ -157,6 +157,35 @@ class V6BaseFilesRuntimeTests(unittest.TestCase):
         self.assertEqual(r_usb.returncode, 0, r_usb.stderr)
         self.assertIn('"present":false', r_usb.stdout)
 
+    def test_usb_apply_bridges_when_br_lan_operstate_is_down(self) -> None:
+        sys_net = self.tmp / "sys_net"
+        (sys_net / "usb0").mkdir(parents=True)
+        (sys_net / "br-lan" / "brif").mkdir(parents=True)
+        (sys_net / "br-lan" / "operstate").write_text("down\n", encoding="utf-8")
+        (sys_net / "br-lan" / "flags").write_text("0x1003\n", encoding="utf-8")
+
+        stubs = self.tmp / "stubs"
+        stubs.mkdir()
+        ip_stub = stubs / "ip"
+        ip_stub.write_text("#!/bin/sh\necho '1: br-lan    inet 192.168.9.1/24'\nexit 0\n", encoding="utf-8")
+        ip_stub.chmod(0o755)
+        brctl_stub = stubs / "brctl"
+        brctl_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        brctl_stub.chmod(0o755)
+
+        r_bridge = self._run_sh(
+            USB_APPLY_BIN, "1",
+            env_extra={
+                "PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}",
+                "LG_SYS_NET": msys_path(sys_net),
+                "LG_USB_CONF": msys_path(self.tmp / "usb.conf"),
+                "LG_USB_LOG": msys_path(self.tmp / "usb.log"),
+            },
+        )
+        self.assertEqual(r_bridge.returncode, 0, r_bridge.stderr)
+        self.assertIn('"mode":"lan_bridge"', r_bridge.stdout)
+        self.assertIn('"bridged":true', r_bridge.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
