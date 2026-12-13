@@ -1,7 +1,7 @@
 # reviewed: 2026-12-13  (V6 capability checklist state, derived from V6_PARITY_MATRIX.md v0)
 id	state	evidence	note
 1	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-6/DR-2/DR-1): A/B slots boot, switch, rollback, and commit on real hardware
-2	todo		no V6 image boots from tracked code and no cold-start campaign is recorded
+2	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-8): 10/10 consecutive COM9 cold boots reached committed state (34.4-41.5 s SSH, boot_audit --v6 6/6 ok)
 3	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-2/DR-1): lg6151m-slot writes only inactive slot; running rootfs and B0 stay untouched
 4	na	docs/reference/V6_PARITY_MATRIX.md	V5 Lead decision 2026-12-03 (V5 checklist row 4 is `na`); ADR-0050's peer-slot model is inherited and ADR-0061 (planned) owns the V6 trial and rollback
 5	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-6/DR-2/DR-1): lg6151m_boot_done clears active slot TRY byte and lg6151m-upgrade commit clears TRY_b=00
@@ -69,9 +69,9 @@ id	state	evidence	note
 67	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (LuCI/rpcd session auth + ACL): the session and ACL deny unauthenticated calls, but no first-boot root password and no HTTPS mode exist
 68	todo		no plugin loader or plugin API exists in the V6 tree
 69	todo		there is no V6 state plane, so no detect/publish/render budget
-70	todo		no V6 fault-injection campaign
+70	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-9): 30/30 controlled fault injections (6 V6 daemons, 7 system services, wwan/eth1 link flaps) recovered with unchanged boot_id and boot_audit --v6 6/6 ok
 71	todo		no 30-day soak on V6
 72	na	docs/reference/V6_PARITY_MATRIX.md	V5 Lead decision 2026-12-03 (V5 checklist row 72 is `na`) and the V6 install ruling (serial drill only, no bridge release; ADR-0061 planned owns the migration runbook)
 73	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (OpenWrt base tree + `v6_prepare_tree.sh`): the base tree is pinned in `sources.lock` and prepared by a script, but the script neither fetches nor verifies the pin and the feeds are `src-git` without commits
 74	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): OpenWrt application plane (LuCI uhttpd, rpcd, dnsmasq, dropbear) verified running on hardware
-75	todo		no V6 stock round-trip tool or runbook yet
+75	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-7): stocktrip.py to-stock (no serial) and to-v6 round-trip verified on hardware; both slots restored to committed official OpenWrt V6
