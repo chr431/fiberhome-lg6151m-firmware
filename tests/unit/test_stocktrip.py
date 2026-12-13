@@ -144,6 +144,16 @@ class StocktripTests(unittest.TestCase):
             stocktrip.main(["to-v6"])
         self.assertEqual(ctx2.exception.code, 2)
 
+    def test_free_cmd_uses_df_not_stat_and_push_uses_root_user(self) -> None:
+        self.assertIn("df -kP", stocktrip.FREE_CMD)
+        self.assertNotIn("stat ", stocktrip.FREE_CMD)
+        ns = mock.Mock(host="192.168.9.1", key=Path("k"))
+        with mock.patch.object(stocktrip.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="", stderr="")) as m_run:
+            stocktrip.push(ns, Path("local.bin"), "/tmp/remote.bin")
+        argv = m_run.call_args[0][0]
+        self.assertIn("--user", argv)
+        self.assertEqual(argv[argv.index("--user") + 1], "root")
+
 
 if __name__ == "__main__":
     unittest.main()

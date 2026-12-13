@@ -68,7 +68,7 @@ TICKET_BYTES = rawshell.PART_BYTES["p25"] + 24 * MIB
 MARGIN_BYTES = 32 * MIB
 SETTLE_TRIES = 3
 CURL = "LD_LIBRARY_PATH=/fhrom/lib:/fhrom/usr/lib /fhrom/bin/curl -s --connect-timeout 8 --max-time %d"
-FREE_CMD = "stat -f -c '%a %S' /data"
+FREE_CMD = "df -kP /data | awk 'NR==2 {print $4, 1024}'"
 V6_DATA_CLEAN_TARGETS = (
     "/data/v6/update",
     "/data/v6/roundtrip",
@@ -435,7 +435,7 @@ def free_bytes(a) -> int:
 
 def push(a, local: Path, remote: str) -> None:
     cmd = [sys.executable, str(REPO / "tools" / "devkit" / "push.py"), "--yes",
-           "--host", a.host, "--key", str(a.key),
+           "--user", "root", "--host", a.host, "--key", str(a.key),
            "--local", str(local), "--remote", remote, "--skip-if-match"]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
     if proc.returncode != 0:
