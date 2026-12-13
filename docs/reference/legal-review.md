@@ -357,10 +357,38 @@ release candidate, with the SBOM diff attached to the release record.
 
 ## 12. V6 OpenWrt base tree and clean mirror (ADR-0066 / ADR-0068)
 
-For V6, `openwrt-mt6990` is prepared and published as a clean public mirror
-with the exclusion list from [ADR-0066](../adr/0066-base-tree-pin-and-declarative-overlay.md)
+For V6, the base tree migrated from the third-party `openwrt-mt6990` fork to the
+pinned official `openwrt/openwrt` snapshot
+(`8ecfbbe00290c1fdc0fea15a50972097ecff92af`, `sources.lock` row
+`openwrt-upstream`) combined with the declarative target overlay
+(`openwrt/target/overlay.tsv`) and kernel patch series
+(`openwrt/kernel/series.map`). Any legacy `openwrt-mt6990` archive retains the
+exclusion list from [ADR-0066](../adr/0066-base-tree-pin-and-declarative-overlay.md)
 decision 3 (`lg6851f_sign_tool/`, `private-key.pem`, `public-key.pem`, and
 `*成功包*`) stripped prior to redistribution (`ADR-0068` decision 4). The base
 pin and tree hash are enforced by `tools/check/v6_pin_check.py` and
 `openwrt/scripts/v6_prepare_tree.sh` (`--from-zero` / `--verify`), and V6
-image license inventories are checked by `tools/build/v6_image_audit.py`.
+image inventories are checked by `tools/build/v6_image_audit.py`.
+
+## 13. V6 Appendix: License Census, `vendor-sign-tool`, and WiFi Firmware
+
+1. **191-package image census (`v6-image-audit.json`)**:
+   - The current V6 image audit records **191** installed packages in the squashfs
+     rootfs. In the fast-build `v6-image-audit.json`, all 191 entries currently
+     have empty `licenses: []` (`NOASSERTION` in `sbom.py --v6-audit` and
+     `v6_cve_view.py`); full OpenWrt `PKG_LICENSE` / `licenses.manifest`
+     population is a pre-beta release-cut requirement.
+   - Added V6 upstream source pins in `sources.lock` and `NOTICE`:
+     `openwrt-upstream` (`GPL-2.0`) and `luci-theme-argon-3.2.1` (`Apache-2.0 AND MIT`).
+2. **`vendor-sign-tool` boundary**:
+   - `lg6851f_sign_tool/` remains local-only (`NOASSERTION`, proprietary MediaTek
+     signing tool and test keys), never committed to git and never included in
+     public source offers or releases; used solely in the lab `p25` boot-image
+     signing step ([boot-image-signing.md](boot-image-signing.md)).
+3. **V6 WiFi driver & firmware inventory (from `v6-image-audit.json`)**:
+   - `kmod-mt76-core` (`6.18.44.2026.09.01~be5ce791-r1`) — GPL-2.0
+   - `kmod-mt76-connac` (`6.18.44.2026.09.01~be5ce791-r1`) — GPL-2.0
+   - `kmod-mt7996e` (`6.18.44.2026.09.01~be5ce791-r1`) — GPL-2.0
+   - `kmod-mt7990-firmware` (`6.18.44.2026.09.01~be5ce791-r1`) — MediaTek redistributable firmware (`LICENCE.mediatek`)
+   - `kmod-mt7992-firmware` (`6.18.44.2026.09.01~be5ce791-r1`) — MediaTek redistributable firmware (`LICENCE.mediatek`)
+   - `kmod-mt7992-23-firmware` (`6.18.44.2026.09.01~be5ce791-r1`) — MediaTek redistributable firmware (`LICENCE.mediatek`)
