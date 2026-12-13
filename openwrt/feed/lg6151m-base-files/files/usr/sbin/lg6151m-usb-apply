@@ -54,10 +54,6 @@ fi
 
 br_usable() {
 	[ -d "$SYS_NET/$BR" ] || return 1
-	if [ -r "$SYS_NET/$BR/operstate" ]; then
-		st=$(cat "$SYS_NET/$BR/operstate" 2>/dev/null || true)
-		[ "$st" = "down" ] && return 1
-	fi
 	if [ -r "$SYS_NET/$BR/flags" ]; then
 		fl=$(cat "$SYS_NET/$BR/flags" 2>/dev/null || echo 0)
 		[ $((fl & 1)) -eq 1 ] || return 1
