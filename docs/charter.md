@@ -191,7 +191,7 @@ Hard-checked rules (`tools/check/toollint.py`):
 - `VERSION` holds the current version; builds inject `/etc/v5-release` (`version`, git SHA, `dirty`, build time, `profile` `dev`/`prod`, builder, SBOM hash).
 
 **Pre-release stage entry criteria (amended 2026-12-03, Lead decision):**
-- **alpha -> beta**: all functional `must` rows in [V5_PARITY_MATRIX.md](reference/V5_PARITY_MATRIX.md) are `done` (i.e., `must` rows not in the matrix's "measurement and soak `must` rows" table). Source of truth: [checklist-state.tsv](reference/checklist-state.tsv), judged by `python3 tools/checklist/checklist.py check`.
+- **alpha -> beta**: all functional `must` rows in [V5_PARITY_MATRIX.md](archive/reference/V5_PARITY_MATRIX.md) are `done` (i.e., `must` rows not in the matrix's "measurement and soak `must` rows" table). Source of truth: [checklist-state.tsv](reference/checklist-state.tsv), judged by `python3 tools/checklist/checklist.py check`.
 - **During beta**: complete the measurement/soak `must` rows (hours/days stability, throughput vs baseline, multi-client, N boots, N fault injections, N-day soak).
 - **Rows Lead decides not to build (`na`)**: record reason and date in `checklist-state.tsv` and the matrix `exception` column. `na` `must` rows do not block beta or M6 (e.g., matrix row 72 V4<->V5 cutover, retired 2026-12-03).
 - Stage transitions update `VERSION`, `CHANGELOG.md`, `VERSIONS.tsv`, release notes, and signed tag per sections 5.2–5.3.

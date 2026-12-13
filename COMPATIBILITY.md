@@ -4,7 +4,7 @@
 
 | Firmware | Hardware | Kernel | Plugin API | Status |
 |---|---|---|---|---|
-| V4.x (retired 2026-12-03) | LG6151M RP0103 | 5.15.134 vendor | v1 | retired legacy baseline; no V4 <-> V5 cutover ([ADR-0050](docs/adr/0050-dual-v5-ab-slots.md), [matrix](docs/reference/V5_PARITY_MATRIX.md) row 72) |
+| V4.x (retired 2026-12-03) | LG6151M RP0103 | 5.15.134 vendor | v1 | retired legacy baseline; no V4 <-> V5 cutover ([ADR-0050](docs/adr/0050-dual-v5-ab-slots.md), [matrix](docs/archive/reference/V5_PARITY_MATRIX.md) row 72) |
 | V5.0.0-alpha.0 | LG6151M RP0103 | not built | v1 target | repository skeleton only |
 | V5.0.0-alpha.7 | LG6151M RP0103 | 6.18.44-v5 | v1 frozen | lab p26 rootfs; P2 service plane verified on device; WiFi/modem/network gates excepted |
 | V5.0.0-alpha.43.dev.12 | LG6151M RP0103 | 6.18.44-v5 | v2 | wired login is a confined Lua package; the private 802.1X package logged in on the real wire; the v1 `AUTHD_CMD` path is deleted and the migration adopts the `wan.env` address only, with no login |

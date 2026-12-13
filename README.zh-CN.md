@@ -27,7 +27,7 @@
 | **硬件外设** | LED、风扇、RESET/POWER 按键、USB-C | LED、温控风扇阶梯调速、硬件看门狗、RESET/POWER/WPS 物理切槽键、USB-C NCM/ECM 网卡与 OOB |
 | **主动精简项** | VoIP/SIP、DDNS、VPN 服务端、EasyMesh、云管理 | 按架构设计主动移除 |
 
-完整 104 项实测对照表见 [capability-inventory.md](docs/reference/capability-inventory.md)（基线目标矩阵：[V5_PARITY_MATRIX.md](docs/reference/V5_PARITY_MATRIX.md)）。
+完整 104 项实测对照表见 [capability-inventory.md](docs/archive/reference/capability-inventory.md)（基线目标矩阵：[V5_PARITY_MATRIX.md](docs/archive/reference/V5_PARITY_MATRIX.md)）。
 
 ## 开始之前
 

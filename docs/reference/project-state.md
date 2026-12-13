@@ -6,7 +6,7 @@
 > public release artifacts starting at `5.0.0-beta.1`.
 
 - **Beta readiness and release signing (2026-12-08).** All functional `must`
-  items in [V5_PARITY_MATRIX.md](V5_PARITY_MATRIX.md) are closed (`0` open at the
+  items in [V5_PARITY_MATRIX.md](../archive/reference/V5_PARITY_MATRIX.md) are closed (`0` open at the
   Beta functional gate). Release signing ([ADR-0058](../adr/0058-release-signing.md),
   [release-signing.md](release-signing.md)) is active with public identity
   `v5-release-2026` (`SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk`) in
@@ -33,11 +33,12 @@
     `v5webd` Primer GUI with OpenSSL `PKCS5_PBKDF2_HMAC` authentication, and
     severity-banded crash/log retention ([ADR-0056](../archive/adr/0056-crash-retention-and-log-plane.md)).
 
-- **Capability status:** 54 of 75 rows done (72.0%), weighted 81.6%,
-  9 partial, 5 todo, 9 must rows open (1 blocked). Regenerate before
+- **Capability status:** 0 of 75 rows done (0.0%), weighted 32.2%,
+  48 partial, 24 todo, 54 must rows open (0 blocked). Regenerate before
   quoting it: `python3 tools/checklist/checklist.py check`;
   `make checklist-views` for the page and the PNG in `out/checklist/`.
-  The remaining `9` open `must` rows are Beta measurement/soak items.
+  All 75 rows are currently derived from [V6_PARITY_MATRIX.md](V6_PARITY_MATRIX.md)
+  v0 pending V6 device verification.
 
 **Maintenance rule: this section is a dated snapshot, not a description.** Any
 change that moves a capability, closes or opens a gate, or ships a public

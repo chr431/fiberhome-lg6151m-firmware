@@ -1,5 +1,7 @@
 # Capability inventory: the vendor image, V4 and V5
 
+> **Retired on main (2026-12-13).** Authoritative copy: branch `release/5.0` at `docs/reference/capability-inventory.md`.
+
 > **What this page owns:** one row per capability, read three ways - what the
 > shipped FiberHome image (RP0103) does, what the V4 firmware does, and what
 > V5 does **today** - with the evidence for the V5 cell. It is the three-way

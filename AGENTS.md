@@ -18,7 +18,7 @@ vendor image with a full-function system, not a rescue image.
 
 The older V4 firmware is **retired** (2026-12-03): historical references remain
 only as design context; no V4 ↔ V5 cutover will be built
-([matrix](docs/reference/V5_PARITY_MATRIX.md) row 72).
+([matrix](docs/archive/reference/V5_PARITY_MATRIX.md) row 72).
 
 ## 2. Where the truth lives
 
@@ -28,7 +28,7 @@ only as design context; no V4 ↔ V5 cutover will be built
 | Which release artifacts exist? | [VERSIONS.tsv](VERSIONS.tsv) |
 | Sources, firmware and toolchain pins | [sources.lock](sources.lock), [firmware.lock](firmware.lock), [toolchain.lock](toolchain.lock) |
 | What does the local device hold? | `_local/flash-state.tsv` (local workstation state, untracked; [ADR-0015](docs/adr/0015-image-provenance.md)) |
-| What must the system do? | [V5_PARITY_MATRIX.md](docs/reference/V5_PARITY_MATRIX.md) (75 rows, frozen per release) |
+| What must the system do? | [V6_PARITY_MATRIX.md](docs/reference/V6_PARITY_MATRIX.md) (75 rows) |
 | What is where on the case, and what does it do? | [board-io-registry](docs/reference/board-io-registry.md) |
 | What is done? | [checklist-state.tsv](docs/reference/checklist-state.tsv) + `make checklist` |
 | What is the dated history? | [project-state.md](docs/reference/project-state.md) |

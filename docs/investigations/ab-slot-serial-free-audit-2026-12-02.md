@@ -223,7 +223,7 @@ that the box is reachable from the wire.
   [VERSIONS.tsv](../../VERSIONS.tsv) has no `alpha.42.dev.*` row, though
   `dev.3` and `dev.5` are on both slots.
 - **Row 3 of the parity matrix**
-  ([V5_PARITY_MATRIX.md](../reference/V5_PARITY_MATRIX.md)) still reads
+  ([V5_PARITY_MATRIX.md](../archive/reference/V5_PARITY_MATRIX.md)) still reads
   "p39 invariance ... must", and checklist row 3 marks the ADR done over
   it.
 - **[AGENTS.md](../../AGENTS.md)** dates the third rung at 2m43 where
