@@ -212,10 +212,10 @@ Hard-checked rules (`tools/check/toollint.py`):
 ### 5.3 Tags and Releases
 
 - Annotated SSH-signed tags (`v6.0.0-beta.1`, `v6.0.0-rc.1`, `v6.0.0`; V5 tags `v5.0.0-beta.1`, `v5.0.1` on `release/5.0`); tag message includes `manifest sha256 <digest>`.
-- `releases/<version>/` holds `manifest.json`, `manifest.json.sig`, `SHA256SUMS`, `sbom.spdx.json` only (binaries go to release attachments/local, never git).
-- Release workflow: freeze scope & update `CHANGELOG.md` -> `make check` / build / test / `sbom` -> cut `release.py` directory + PR -> squash commit -> `--tag-only` signed tag -> `repocheck --release`.
+- `releases/<version>/` holds `manifest.json`, `manifest.json.sig`, `SHA256SUMS`, `sbom.spdx.json` only (binaries go to release attachments/local, never git). V6 manifests use schema `lg6151m.release.v1` with `v6_identity` (`base_tree_pin`, `feeds_lock_sha256`, `kernel_config_sha256`) and SPDX SBOMs from `v6-image-audit.json`.
+- Release workflow (V6): freeze scope & update `CHANGELOG.md` -> `make check` / `v6_build_fast.sh` / `v6_cve_view.py` + `cvecheck --v6-view` -> cut `release.py --generation v6` directory + PR -> squash commit -> `--tag-only` signed tag -> `repocheck --release --generation v6` ([release-v6.md](runbooks/release-v6.md)).
 - An untagged build is a build, never a release.
-- Enforcement boundaries: pre-charter (`alpha.7`–`alpha.35`) and pre-manifest (`alpha.36`–`alpha.41`) rules apply to the private archive history; the public repository enforces full signed manifest + tag verification from `5.0.0-beta.1` onward ([ADR-0058](adr/0058-release-signing.md), [release.md](runbooks/release.md)).
+- Enforcement boundaries: pre-charter (`alpha.7`–`alpha.35`) and pre-manifest (`alpha.36`–`alpha.41`) rules apply to the private archive history; the public repository enforces full signed manifest + tag verification from `5.0.0-beta.1` onward ([ADR-0058](adr/0058-release-signing.md), [release.md](runbooks/release.md), [release-v6.md](runbooks/release-v6.md)).
 
 ### 5.4 Branching Model
 
@@ -245,7 +245,7 @@ CI ([ci.yml](../.github/workflows/ci.yml)) runs on `pull_request`, `push` to `ma
 
 ### 6.2 Pre-Release and On-Demand Workstation Gates
 
-- Before every release ([release.md](runbooks/release.md)): `make check`, `make keycheck-strict`, `make sbom`, `make release-check`, `make cve-refresh` advisory review, and local `python3 tools/test/lgt.py nightly` (plus soak and rollback drill on hardware).
+- Before every release ([release-v6.md](runbooks/release-v6.md)): `make check`, `make keycheck-strict`, `make sbom`, `cvecheck --v6-view`, `repocheck --release --generation v6`, `make cve-refresh` advisory review, and local `python3 tools/test/lgt.py nightly` (plus soak and rollback drill on hardware).
 
 ### 6.3 Makefile Entrypoints
 
