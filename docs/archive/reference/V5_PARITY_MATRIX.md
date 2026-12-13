@@ -1,5 +1,7 @@
 # V5 Parity Matrix (frozen baseline, 75 rows)
 
+> **Retired on main (2026-12-13).** Authoritative copy: branch `release/5.0` at `docs/reference/V5_PARITY_MATRIX.md`.
+
 > Status: **frozen for v5.0.0-alpha.7** by Lead-signed acceptance, **extended
 > by rows 73/74 at the v5.0.0-alpha.29 release review** (2026-11-18,
 > Lead-signed) **and by row 75 on 2026-12-03 by Lead direction**; M6 is not

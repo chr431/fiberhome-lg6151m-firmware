@@ -9,12 +9,12 @@ LEAK_ARGS ?=
 # public clone can still run `make check`.
 LEAK_REQUIRE_TERMS ?=
 
-.PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze refcheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile capcheck linkcheck toollint repocheck keycheck keycheck-strict cvecheck cve-refresh leak checklist hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views drill deploy v6-prepare v6-build v6-audit
+.PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze refcheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile linkcheck toollint repocheck keycheck keycheck-strict cvecheck cve-refresh leak checklist hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views drill deploy v6-prepare v6-build v6-audit
 
 # The tiers are owned by docs/reference/test-discipline.md (ADR-0045). The
 # loop gates are cheap and run on every iteration; the gate's two scans read
 # the whole tree and the history, and run before a merge and in CI.
-GATES_LOOP = docindex doccheck archive_freeze refcheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile capcheck toollint repocheck keycheck cvecheck checklist testlint hygiene
+GATES_LOOP = docindex doccheck archive_freeze refcheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile toollint repocheck keycheck cvecheck checklist testlint hygiene
 GATES_GATE = linkcheck leak
 
 # The gate: CI runs this, and a change is done when it is green.
@@ -55,9 +55,6 @@ refcheck:
 # (build_services.sh, -Werror cross gcc) stays the authority for the binary.
 compile:
 	$(PYTHON) tools/check/compile_check.py
-
-capcheck:
-	$(PYTHON) tools/check/capcheck.py
 
 linkcheck:
 	$(PYTHON) tools/check/linkcheck.py

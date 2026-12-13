@@ -12,7 +12,6 @@ place a reviewer can point at.
 |---|---|---|
 | `doccheck` | a document's "the device runs X" sentence vs `flash-state.tsv` | a stale device claim in prose |
 | `checklist` | the numbers quoted in `project-state.md` vs `checklist-state.tsv` | a figure that moved in one file and not the other |
-| `capcheck` | `capability-inventory.md` glyphs vs checklist rows | a capability judged stronger than its row |
 | `healthcheck` | the health registry vs the manifest set, the storage table's arithmetic, `V5_PROC_ROSTER_MAX` | a row without a manifest, a sum that does not add up |
 | `cvecheck` | advisory rows vs `sources.lock` | a CVE row about a package that is no longer pinned |
 | `linkcheck` / `docindex` | relative links and the README catalogue | a broken path, an unindexed document |
@@ -22,9 +21,9 @@ place a reviewer can point at.
 
 ## The worked example of the boundary
 
-Set one `checklist-state.tsv` row to `done`, cite any live document in its
-`evidence` column, and update the matching glyph in `capability-inventory.md`.
-Every gate above stays green: the join is satisfied because all three inputs
+Set one `checklist-state.tsv` row to `done` and cite any live document in its
+`evidence` column.
+Every gate above stays green: the join is satisfied because the inputs
 were changed together. Nothing in the repository can distinguish that from a
 capability that was actually built and measured.
 
@@ -67,8 +66,8 @@ this page is where that phrase's consequence is stated once.
   are still refused there.
 - **`checklist` evidence** checks that the cited path exists and is not
   superseded. It does not open the document to see whether it supports the row.
-- **`V5_PARITY_MATRIX.md`** columns 2-9 are parsed for `id` and `klass` only;
-  the target/test/evidence text is not validated.
+- **`V6_PARITY_MATRIX.md`** columns 2-10 are parsed for `id`, `klass`, and `owner` only;
+  the status/reason/evidence text is not cross-validated against `checklist-state.tsv`.
 - **Venue gates** are only as good as their declared needs: a module that
   skipped is visible (the runner counts it and refuses a skip without an
   unmet need in [tests/TESTS.tsv](../../tests/TESTS.tsv)), but it is not proof.

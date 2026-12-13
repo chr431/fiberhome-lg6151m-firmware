@@ -11,7 +11,7 @@
 
 | Half | File | Changes when |
 |---|---|---|
-| Capability set | [V5_PARITY_MATRIX.md](V5_PARITY_MATRIX.md) rows 1..75 | only through a Lead-signed release review |
+| Capability set | [V6_PARITY_MATRIX.md](V6_PARITY_MATRIX.md) rows 1..75 | only through a Lead-signed release review |
 | Live state | [checklist-state.tsv](checklist-state.tsv) | any time evidence changes; one row per capability |
 
 `tools/checklist/checklist.py` parses both and refuses to run unless the pair is
@@ -82,7 +82,7 @@ evidence rule, then prints the current summary.
   the functional ones - every one of them blocks beta - and the measurement
   and long-run ones, which are finished during beta. Which rows are
   measurement rows is the matrix's table
-  ([V5_PARITY_MATRIX.md](V5_PARITY_MATRIX.md), "Measurement and long-run must
+  ([V6_PARITY_MATRIX.md](V6_PARITY_MATRIX.md), "Measurement and long-run must
   rows"); a must row it does not name is functional.
 
 ## 4. State of the world (2026-11-10 snapshot)

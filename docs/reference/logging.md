@@ -16,7 +16,7 @@ naming, kernel-ring following, severity-split retention, shutdown
 classification and ledger intake live in
 [ADR-0056](../archive/adr/0056-crash-retention-and-log-plane.md); the original choice to
 ship a source-built sink instead of syslog is
-[capability inventory](../reference/capability-inventory.md) row 19 and
+[capability inventory](../archive/reference/capability-inventory.md) row 19 and
 [p2-service-plane](../investigations/p2-service-plane.md) c15.
 
 ## The channels

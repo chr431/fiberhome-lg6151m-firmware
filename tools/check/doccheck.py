@@ -21,9 +21,9 @@ DIR_NAME_RULES = {
     "reference": re.compile(r"^[a-z0-9-]+\.md$"),
 }
 NAME_EXEMPT = {
-    ("reference", "V5_PARITY_MATRIX.md"),
     ("reference", "V6_PARITY_MATRIX.md"),
 }
+PARITY_MATRIX_RE = re.compile(r"^V\d+_PARITY_MATRIX\.md$")
 
 
 def naming_problems(rel_paths: list[str]) -> list[str]:
@@ -38,7 +38,9 @@ def naming_problems(rel_paths: list[str]) -> list[str]:
             cat, fname = parts[2], parts[-1]
         else:
             cat, fname = parts[1], parts[-1]
-        if fname == "README.md" or (cat, fname) in NAME_EXEMPT:
+        if fname == "README.md" or (cat, fname) in NAME_EXEMPT or (
+            cat == "reference" and PARITY_MATRIX_RE.match(fname)
+        ):
             continue
         pat = DIR_NAME_RULES.get(cat)
         if pat and not pat.match(fname):

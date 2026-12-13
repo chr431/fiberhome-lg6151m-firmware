@@ -27,7 +27,7 @@ Source-first replacement firmware for the **FiberHome LG6151M** 5G CPE (MediaTek
 | **Hardware I/O** | LEDs, fan, RESET/POWER keys, USB-C | LEDs, thermal fan ladder, hardware WDT, RESET/POWER/WPS slot-switch keys, USB-C NCM/ECM LAN & OOB |
 | **Omitted by design** | VoIP/SIP, DDNS, VPN server, EasyMesh, cloud management | Intentionally excluded |
 
-Full 104-row audited breakdown: [capability-inventory.md](docs/reference/capability-inventory.md) (baseline targets: [V5_PARITY_MATRIX.md](docs/reference/V5_PARITY_MATRIX.md)).
+Full 104-row audited breakdown: [capability-inventory.md](docs/archive/reference/capability-inventory.md) (baseline targets: [V5_PARITY_MATRIX.md](docs/archive/reference/V5_PARITY_MATRIX.md)).
 
 ## Before you start
 

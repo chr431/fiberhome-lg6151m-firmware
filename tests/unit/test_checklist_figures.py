@@ -24,7 +24,7 @@ class QuotedFiguresTest(unittest.TestCase):
         self.assertEqual(checklist.quoted_figures(self.items), [])
 
     def test_a_stale_number_is_an_error(self):
-        stale = checklist.counts(self.items)["done"] - 1
+        stale = checklist.counts(self.items)["done"] + 1
         total = checklist.progress(self.items)["total"]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "AGENTS.md"

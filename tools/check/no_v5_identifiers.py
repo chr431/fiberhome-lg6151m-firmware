@@ -52,7 +52,6 @@ V5_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])v5(?![0-9])", re.IGNORECASE)
 # Tokens that name something that is not ours to rename: a workstation fact, the
 # V5 image's own vocabulary, or a table column that says "V5" on purpose.
 ALLOWED_TOKENS = {
-    "V5_PARITY_MATRIX": "the V5 matrix document; PR-6.7 moves it to docs/archive/",
     "v5_string": "the interop table's column for a V5 string (openwrt/interop-surface.tsv)",
     "v5_deploy": "the deploy key pair's file name under _local/keys (local-layout.md)",
     "v5_deploy_ed25519": "the same pair's public half",
@@ -62,7 +61,6 @@ ALLOWED_TOKENS = {
     "V5_ROOTFS_READY": "the boot marker the V5 image's rcS prints; the name is the device's",
     "v5_health_sample_gap_ms": "a field the V5 health plane publishes",
     "V5_BOOT_DONE": "the V5 image's boot-done marker; the name is the device's",
-    "v5_v4": "capcheck's column label for a row that holds the V5/V4 comparison",
 }
 EXEMPT = {
     "tools/check/no_v5_identifiers.py": "the gate names what it refuses",

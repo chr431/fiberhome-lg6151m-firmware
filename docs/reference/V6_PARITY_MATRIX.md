@@ -2,7 +2,7 @@
 
 > **Status: version 0, written before V6 code lands on `main`.** The V6
 > requirement baseline is derived row by row from the frozen 75-row V5 matrix
-> ([V5_PARITY_MATRIX.md](V5_PARITY_MATRIX.md)): same rows, same order, same
+> ([V5_PARITY_MATRIX.md](../archive/reference/V5_PARITY_MATRIX.md)): same rows, same order, same
 > identifiers 1..75, so the two tables can be read side by side. Version 0
 > records what the V6 tree holds today, read from the V6 scaffold working
 > tree as it stood on 2026-12-11 (not on `main`). No V6 code is on `main`,
@@ -186,59 +186,35 @@ does not have to scan 75 rows to find it:
 - **The stock return** (row 75): no V6 round-trip tool; whether V6 keeps one is
   ADR-0061's to decide.
 
+## Measurement and long-run must rows
+
+The must rows whose acceptance is a quantity over time, load, or repetitions.
+`tools/checklist/checklist.py` splits open must rows into functional (blocking
+alpha/beta functional completeness) and measurement/long-run using this table.
+
+| # | feature | what is measured |
+|---:|---|---|
+| 2 | Boot: 10 cold starts | 9 of 10 cold boots |
+| 31 | Net: 24h reliability | the R3 contract over 24 h, client side |
+| 32 | Net: throughput >=80% baseline | NAT iperf3 against the V4 baseline |
+| 42 | WiFi: 20 clients/24h | 20 clients held for 24 h |
+| 43 | WiFi: throughput | W06: at least 80% of the baseline |
+| 55 | Modem: 24h stability | no drop and no zombie address over 24 h |
+| 69 | Reliability: state <=3s | detect, publish and render, each within 1 s on the box |
+| 70 | Reliability: fault injection | 30 injections |
+| 71 | Soak: 30 days | 30 calendar days |
+
 ## The checklist tool and this matrix
 
-`make checklist` runs `tools/checklist/checklist.py check`. The tool reads
-exactly two paths, both module constants:
+`make checklist` runs `tools/checklist/checklist.py check`, reading this
+page (`MATRIX = ROOT / "docs" / "reference" / "V6_PARITY_MATRIX.md"`) and
+`STATE = ROOT / "docs" / "reference" / "checklist-state.tsv"`.
 
-- `MATRIX = ROOT / "docs" / "reference" / "V5_PARITY_MATRIX.md"`
-- `STATE = ROOT / "docs" / "reference" / "checklist-state.tsv"`
-
-`parse_matrix(path=MATRIX)` and `load_state(path=STATE)` accept a path
-argument, but `main()` never passes one and the command line exposes only
-`check`, `build`, `png`, `summary`, `all`, `--out-dir` and `--strict`. There
-is no `--matrix`, no registry and no environment variable. So the tool cannot
-read a second matrix today, and `make checklist` is unchanged by this page.
-
-What a takeover takes, in the order the tool would refuse:
-
-1. **A path into the tool.** A `--matrix`/`--state` pair (or a registry) and
-   the argument plumbing through `parse_matrix`, `load_state`, `parse_measured`
-   and `main`.
-2. **A V6 column contract.** `parse_matrix` accepts only rows of exactly nine
-   cells whose first cell is a digit and then requires the id set to be
-   exactly 1..75. This page has ten columns, so the parser would skip every
-   row and fail the inventory check loudly rather than misparse it - a
-   deliberate property, not an accident. A takeover either gives the V6 table
-   its own reader or teaches `parse_matrix` a second schema.
-3. **A state source.** `validate()` demands one state row per matrix row, with
-   a state from `done`/`partial`/`todo`/`blocked`/`na`, an evidence path that
-   exists and is not under `docs/archive/`, and a note for `na`. The V6 status
-   column is not that vocabulary, and its evidence names files that are not on
-   `main`; a takeover must decide whether the V6 page's own status column is
-   the state, or whether V6 gets a `checklist-state.tsv` of its own, and how
-   the evidence rule treats snapshot paths.
-4. **The measurement table.** `parse_measured` reads the
-   `## Measurement and long-run must rows` table from the matrix to split the
-   beta gate. This page does not duplicate that table - the V5 matrix owns the
-   set - so a takeover must point `parse_measured` at the V5 table or add the
-   V6 one.
-5. **The quoted-figure check.** `quoted_figures()` compares the counts quoted
-   in `AGENTS.md` section 3 and `project-state.md` with the computed ones. A
-   second matrix with different counts would be judged against the same two
-   prose files unless the check is parameterized.
-
-The host tests pin the current shape: `tests/unit/test_checklist.py` asserts
-`parse_matrix()` is exactly 1..75 with 75 unique features and
-`tests/unit/test_checklist_figures.py` asserts the live tree agrees with the
-computed figures. Both use the module defaults, so a second matrix does not
-disturb them, and neither would prove a takeover works.
-
-No row is added to `checklist-state.tsv`: the tool does not read this page, so
-a state row would be an orphan, and `validate()` refuses orphans. When the
-takeover happens, the V5 matrix and its state file move to `docs/archive/`
-together and this page becomes the object - one change, not two half-read
-tables.
+- `parse_matrix()` parses the 10-column V6 table (`1..75`).
+- `parse_measured()` reads `## Measurement and long-run must rows` above.
+- `validate()` checks that `checklist-state.tsv` has one row per capability
+  with a valid state (`done`, `partial`, `todo`, `blocked`, `na`), an existing
+  non-archived evidence path for `done`/`partial`/`blocked`, and a note for `na`.
 
 ## Provenance
 

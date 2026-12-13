@@ -11,7 +11,7 @@ Status: **accepted 2026-11-19**
 ## Status
 
 Accepted 2026-11-19. Closes roadmap P6.4 and parity rows 61/62
-([V5_PARITY_MATRIX.md](../reference/V5_PARITY_MATRIX.md)); the operator flow
+([V5_PARITY_MATRIX.md](../archive/reference/V5_PARITY_MATRIX.md)); the operator flow
 is [docs/runbooks/update.md](../runbooks/update.md) and the measured runs are
 (local workstation capture).
 

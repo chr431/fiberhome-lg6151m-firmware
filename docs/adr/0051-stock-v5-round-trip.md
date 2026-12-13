@@ -117,7 +117,7 @@ This tool never writes B0. On `V5 -> stock`, stock's own script mirrors all 16 p
 - **Post-round-trip state**: slot A is byte-identical to pre-departure backup; slot B holds slot A's pair.
 - **No image changes**: round-trip tested on existing `alpha.43.dev.2` + `g26` without modifying `rcS` or `v5slot`.
 - **Tool inventory**: [`v5trip.py`](../../tools/devkit/v5trip.py) (unified round-trip/first-install orchestrator, replacing `to_stock.py`/`to_v5.py`), [`stock_web.py`](../../tools/devkit/stock_web.py), [`tripbackup.py`](../../tools/devkit/tripbackup.py), [`depot.py`](../../tools/devkit/depot.py), each with a row in [TOOLS.tsv](../../tools/TOOLS.tsv) and host unit tests; [firmware.lock](../../firmware.lock) tracks RP0103 and `vendor-md.sq`; procedure is in [round-trip](../runbooks/stock-v5-round-trip.md).
-- **Parity matrix & checklist row 75** (added 2026-12-03 per Lead, [matrix](../reference/V5_PARITY_MATRIX.md), [checklist](../reference/checklist-state.tsv)): `should` extension row, `partial` pending verification of section 3 serial fallback and ticketless fresh install.
+- **Parity matrix & checklist row 75** (added 2026-12-03 per Lead, [matrix](../archive/reference/V5_PARITY_MATRIX.md), [checklist](../archive/reference/v5-checklist-state.tsv)): `should` extension row, `partial` pending verification of section 3 serial fallback and ticketless fresh install.
 
 ## Alternatives
 

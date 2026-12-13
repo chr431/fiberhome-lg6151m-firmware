@@ -101,7 +101,7 @@ class DoccheckRuleTests(unittest.TestCase):
             "docs/runbooks/recovery.md",
             "docs/releases/v5.0.0-beta.1.md",
             "docs/investigations/some-topic.md",
-            "docs/reference/V5_PARITY_MATRIX.md",
+            "docs/reference/V6_PARITY_MATRIX.md",
             "docs/reference/board-facts.md",
         ]
         self.assertEqual(doccheck.naming_problems(good), [])

@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""Build the V5 capability checklist: interactive HTML, dashboard PNG, gate check.
+"""Build the V6 capability checklist: interactive HTML, dashboard PNG, gate check.
 
 The checklist has two halves and keeps each fact in one place:
 
-* the capability set is the frozen inventory in
-  docs/reference/V5_PARITY_MATRIX.md (1..72 since the alpha.7 freeze, plus
-  the ADR-0024 extension rows 73/74 added 2026-11-18 and the ADR-0051
-  extension row 75 added 2026-12-03) - this tool parses it and refuses to
-  run if the row set is not exactly 1..75, so an item cannot silently
-  disappear;
+* the capability set is the 75-row V6 parity matrix in
+  docs/reference/V6_PARITY_MATRIX.md (derived row by row from the frozen V5
+  baseline) - this tool parses it and refuses to run if the row set is not
+  exactly 1..75, so an item cannot silently disappear;
 * the live state is docs/reference/checklist-state.tsv - one row per capability
   with a state, the evidence that justifies it, and a note;
 * the counts two prose files quote (AGENTS section 3 and the snapshot's
@@ -45,7 +43,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "check"))
 from _common import ROOT, read_tsv_rows  # noqa: E402
 
-MATRIX = ROOT / "docs" / "reference" / "V5_PARITY_MATRIX.md"
+MATRIX = ROOT / "docs" / "reference" / "V6_PARITY_MATRIX.md"
 STATE = ROOT / "docs" / "reference" / "checklist-state.tsv"
 OUT = ROOT / "out" / "checklist"
 
@@ -96,19 +94,20 @@ def parse_matrix(path: Path = MATRIX) -> list[dict]:
         if not line.startswith("|"):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) != 9 or not cells[0].isdigit():
+        if len(cells) != 10 or not cells[0].isdigit():
             continue
         rows.append(
             {
                 "id": int(cells[0]),
                 "feature": cells[1],
-                "v4": cells[2],
-                "target": cells[3],
-                "klass": cells[4],
-                "weight": cells[5],
-                "test": cells[6],
-                "evidence": cells[7],
-                "exception": cells[8],
+                "klass": cells[2],
+                "weight": cells[3],
+                "test": cells[4],
+                "target": cells[5],
+                "v6_status": cells[6],
+                "reason": cells[7],
+                "evidence": cells[8],
+                "exception": cells[9],
             }
         )
     ids = [r["id"] for r in rows]
@@ -312,7 +311,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>V5 capability checklist</title>
+<title>V6 capability checklist</title>
 <style>
   :root { --bg:#f8f9fa; --fg:#212529; --line:#dee2e6; --card:#ffffff; }
   * { box-sizing: border-box; }
@@ -370,7 +369,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 </head>
 <body>
 <header>
-  <h1>V5 capability checklist</h1>
+  <h1>V6 capability checklist</h1>
   <div class="sub" id="stamp"></div>
   <div class="bars">
     <div class="bar"><div class="label"><span>Done (count)</span><span id="lblDone"></span></div>
@@ -401,7 +400,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 <footer id="foot"></footer>
 <script>
 const DATA = __DATA__;
-const STORE = "v5-checklist:" + DATA.generated.slice(0, 10);
+const STORE = "v6-checklist:" + DATA.generated.slice(0, 10);
 let items = DATA.items.map(function (i) { return Object.assign({}, i); });
 let saved = JSON.parse(localStorage.getItem(STORE) || "{}");
 items.forEach(function (i) { if (saved[i.id]) i.state = saved[i.id]; });
@@ -419,7 +418,7 @@ function esc(s) {
 }
 function pct(x) { return (x * 100).toFixed(1) + "%"; }
 $("#stamp").textContent = "generated " + DATA.generated + " - " + items.length +
-  " capabilities from docs/reference/V5_PARITY_MATRIX.md, state from docs/reference/checklist-state.tsv";
+  " capabilities from docs/reference/V6_PARITY_MATRIX.md, state from docs/reference/checklist-state.tsv";
 $("#area").innerHTML = '<option value="">All areas</option>' +
   DATA.areas.map(function (a) { return '<option value="' + a + '">' + a + "</option>"; }).join("");
 $("#klass").innerHTML = '<option value="">All classes</option>' +
@@ -586,7 +585,7 @@ def build_png(items: list[dict], stamp: str, path: Path,
     draw = ImageDraw.Draw(img)
 
     draw.rectangle([0, 0, width, 96], fill="#212529")
-    draw.text((pad, 24), "V5 capability checklist", font=title_font, fill="#ffffff")
+    draw.text((pad, 24), "V6 capability checklist", font=title_font, fill="#ffffff")
     draw.text((pad, 62), "%s - %d capabilities - parity matrix 1..%d" % (stamp, len(items), len(items)),
               font=small, fill="#adb5bd")
 
@@ -680,7 +679,7 @@ def summary(items: list[dict], measured: set[int] | None = None) -> str:
     m = progress(items)
     c = counts(items)
     lines = [
-        "V5 checklist: %d capabilities" % m["total"],
+        "V6 checklist: %d capabilities" % m["total"],
         "  done %d (%.1f%%), partial %d, todo %d, blocked %d, na %d"
         % (c["done"], 100 * m["done_ratio"], c["partial"], c["todo"], c["blocked"], c["na"]),
         "  weighted %.1f%% (must 1.0 / should 0.5 / nice 0.2, partial counts half)" % (100 * m["weighted"]),
