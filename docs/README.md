@@ -70,6 +70,7 @@ Start here:
 
 - [Building an image: one command, every stage](runbooks/image-build.md)
 - [Cutting a release: the directory, the signed tag and the gate of charter 5.3](runbooks/release.md)
+- [Cutting a V6 release: build, CVE view, signed manifest, and tag](runbooks/release-v6.md)
 - [E1 Serial-Deaf Drill](runbooks/e1-serial-deaf.md)
 - [E2 Bad-Rootfs Injection Drill](runbooks/e2-badrootfs.md)
 - [First image: from a clone to a tested box](runbooks/first-image.md)
