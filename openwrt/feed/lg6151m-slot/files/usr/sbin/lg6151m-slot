@@ -30,6 +30,7 @@ RUN_DIR=${LG_RUN_DIR:-/run/lg6151m}
 FALLBACK_FILE=${LG_FALLBACK_FILE:-$RUN_DIR/slot.fallback}
 MNT_BASE=${LG_SLOT_MNT:-$RUN_DIR/slot-gate}
 BOOT_SIZE=33554432
+ROOTFS_PART_KB=${LG_ROOTFS_PART_KB:-131072}
 
 SHA256=${LG_SHA256:-}
 if [ -z "$SHA256" ]; then
@@ -323,9 +324,15 @@ cmd_write_inactive() {
     log "writing rootfs ($rootfs_sz B) to slot $target ($t_rootfs)"
     dd if="$rootfs" of="$t_rootfs" bs=1M conv=notrunc 2>/dev/null || die "rootfs write to $t_rootfs failed"
     off_kb=$(( ((rootfs_sz + 65535) / 65536) * 64 ))
-    log "clearing stale overlay tail on $t_rootfs at ${off_kb} KiB (1024 KiB zeros)"
-    dd if=/dev/zero of="$t_rootfs" bs=1024 seek="$off_kb" count=1024 conv=notrunc 2>/dev/null \
-        || die "failed to clear overlay tail on $t_rootfs"
+    if [ "$off_kb" -lt "$ROOTFS_PART_KB" ]; then
+        local tail_kb=$((ROOTFS_PART_KB - off_kb))
+        [ "$tail_kb" -gt 1024 ] && tail_kb=1024
+        log "clearing stale overlay tail on $t_rootfs at ${off_kb} KiB (${tail_kb} KiB zeros)"
+        dd if=/dev/zero of="$t_rootfs" bs=1024 seek="$off_kb" count="$tail_kb" conv=notrunc 2>/dev/null \
+            || die "failed to clear overlay tail on $t_rootfs"
+    else
+        log "rootfs fills partition (${off_kb} KiB >= ${ROOTFS_PART_KB} KiB); skipping overlay tail clear"
+    fi
     sync
     got=$(hash_extent "$t_rootfs" "$rootfs_sz")
     [ "$got" = "$rootfs_sha" ] || die "rootfs read-back mismatch on $t_rootfs: $got != $rootfs_sha"

@@ -531,6 +531,25 @@ class V6UpgradeTests(unittest.TestCase):
         self.assertTrue((restore_root / "root" / ".ssh" / "authorized_keys").is_file())
         self.assertTrue((self.upd / "sysupgrade.tgz.applied").is_file())
 
+    def test_write_inactive_skips_tail_clear_when_rootfs_fills_partition(self) -> None:
+        boot = self.tmp / "boot.img"
+        boot.write_bytes(make_boot_image(8192))
+        rfs = self.tmp / "full-rootfs.img"
+        rfs_bytes = make_squashfs(65536, marker=9)
+        rfs.write_bytes(rfs_bytes)
+        self.p39.write_bytes(b"\xff" * 65536)
+        res = self._run(
+            SLOT_BIN, "write-inactive",
+            "--boot", msys_path(boot), "--rootfs", msys_path(rfs),
+            "--boot-sha256", sha256_bytes(boot.read_bytes()),
+            "--rootfs-sha256", sha256_bytes(rfs_bytes),
+            "--allow-vendor-forensics", "--yes",
+            LG_ROOTFS_PART_KB="64",
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("skipping overlay tail clear", res.stderr)
+        self.assertEqual(self.p39.read_bytes(), rfs_bytes)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
