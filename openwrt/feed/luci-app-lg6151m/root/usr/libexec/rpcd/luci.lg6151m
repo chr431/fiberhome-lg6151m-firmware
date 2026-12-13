@@ -118,7 +118,7 @@ case "${1:-}" in
 					slot_a=$(printf '%s\n' "$st" | sed -n 's/^slot_a=//p' | head -n1)
 					slot_b=$(printf '%s\n' "$st" | sed -n 's/^slot_b=//p' | head -n1)
 				elif [ -e "$P1" ] && [ "$P1" != "/dev/mmcblk0" ]; then
-					bc=$(dd if="$P1" bs=1 skip=2060 count=10 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+					bc=$(dd if="$P1" bs=1 skip=2060 count=10 2>/dev/null | hexdump -v -e '1/1 "%02x"')
 				fi
 				printf '{"active_slot":"%s","bootctrl":"%s","slot_a":"%s","slot_b":"%s"}\n' \
 					"$(json_escape "$slot")" "$(json_escape "$bc")" "$(json_escape "$slot_a")" "$(json_escape "$slot_b")"

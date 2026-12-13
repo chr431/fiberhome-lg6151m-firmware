@@ -86,7 +86,7 @@ done
 mkdir -p "$RUN_DIR" 2>/dev/null || true
 printf '%s\n' "$SLOT" > "$RUN_DIR/slot.active" 2>/dev/null || true
 
-peer_try=$(dd if="$P1" bs=1 skip="$PEER_OFFSET" count=1 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+peer_try=$(dd if="$P1" bs=1 skip="$PEER_OFFSET" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
 peer_dec=$(printf '%d' "0x${peer_try:-00}" 2>/dev/null || echo 0)
 if [ "${peer_dec:-0}" -ge 4 ] 2>/dev/null; then
     printf '%s\n' "$PEER" > "$RUN_DIR/slot.fallback" 2>/dev/null || true
@@ -146,7 +146,7 @@ if [ -f "$TRIAL_FILE" ]; then
     fi
 fi
 
-active_try=$(dd if="$P1" bs=1 skip="$TRY_OFFSET" count=1 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+active_try=$(dd if="$P1" bs=1 skip="$TRY_OFFSET" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
 if [ "$active_try" = "00" ]; then
     log "TRY_$SLOT already clear"
     exit 0
@@ -157,7 +157,7 @@ printf '\000' > "$bin_tmp" 2>/dev/null || gate_fail "cannot stage zero byte in $
 dd if="$bin_tmp" of="$P1" bs=1 seek="$TRY_OFFSET" count=1 conv=notrunc 2>/dev/null \
     || gate_fail "bootctrl write failed on $P1"
 sync
-readback=$(dd if="$P1" bs=1 skip="$TRY_OFFSET" count=1 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+readback=$(dd if="$P1" bs=1 skip="$TRY_OFFSET" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
 if [ "$readback" != "00" ]; then
     log "FAIL readback TRY_$SLOT=$readback"
     exit 0
