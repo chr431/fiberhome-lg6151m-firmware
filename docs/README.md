@@ -84,6 +84,7 @@ Start here:
 - [The gateway GUI: first sign-in, reset, lockout](runbooks/gui-access.md)
 - [Update runbook: applying a signed bundle on the box itself](runbooks/update.md)
 - [V4 Performance Baseline (P0.1b, night window only)](runbooks/performance-baseline.md)
+- [V6 Drill and Acceptance Runbook (DR-1 to DR-10)](runbooks/v6-drill.md)
 - [Working from the vendor slot (slot B, vendor forensics only)](runbooks/vendor-slot-operations.md)
 
 ### Reference
