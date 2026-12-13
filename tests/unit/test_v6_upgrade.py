@@ -459,6 +459,33 @@ class V6UpgradeTests(unittest.TestCase):
         self.assertEqual(self.p1.read_bytes()[2060:2070].hex(), "0f000100000e00010000")
         self.assertIn("floor=6.0.0-alpha.1\n", (self.upd / "state").read_text(encoding="utf-8"))
 
+    def test_apply_clears_target_slot_overlay_without_touching_active_slot(self) -> None:
+        ovl_root = self.tmp / "overlay"
+        (ovl_root / "a" / "upper").mkdir(parents=True)
+        (ovl_root / "b" / "upper" / "etc" / "uci-defaults").mkdir(parents=True)
+        (ovl_root / "b" / "work").mkdir(parents=True)
+        keep_file = ovl_root / "a" / "upper" / "keep.txt"
+        keep_file.write_text("active-slot-state\n", encoding="utf-8")
+        stale = ovl_root / "b" / "upper" / "etc" / "uci-defaults" / "99-lg6151m-restore"
+        stale.write_text("stale-whiteout\n", encoding="utf-8")
+
+        fast_bundle = self._make_bundle(
+            "ovl_a2.tar",
+            boot_bytes=make_boot_image(8192),
+            rootfs_bytes=make_squashfs(8192, marker=7),
+            version="6.0.0-alpha.2",
+        )
+        res = self._run(
+            UPGRADE_BIN, "apply", msys_path(fast_bundle), "--no-backup", "--no-reboot",
+            LG_BOOT_SIZE="8192",
+            LG_OVERLAY_ROOT=msys_path(ovl_root),
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(keep_file.exists(), "active slot overlay must remain untouched")
+        self.assertFalse(stale.exists(), "target slot stale overlay must be cleared")
+        self.assertTrue((ovl_root / "b" / "upper").is_dir())
+        self.assertTrue((ovl_root / "b" / "work").is_dir())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
