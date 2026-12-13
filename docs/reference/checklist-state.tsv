@@ -1,22 +1,22 @@
 # reviewed: 2026-12-13  (V6 capability checklist state, derived from V6_PARITY_MATRIX.md v0)
 id	state	evidence	note
-1	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (lg6151m-slot): the A/B handler, the TRY clear and the sysupgrade hooks exist in the feed
+1	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-6/DR-2/DR-1): A/B slots boot, switch, rollback, and commit on real hardware
 2	todo		no V6 image boots from tracked code and no cold-start campaign is recorded
-3	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (lg6151m-slot): the upgrade path writes only the inactive slot and never the running rootfs or B0
+3	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-2/DR-1): lg6151m-slot writes only inactive slot; running rootfs and B0 stay untouched
 4	na	docs/reference/V6_PARITY_MATRIX.md	V5 Lead decision 2026-12-03 (V5 checklist row 4 is `na`); ADR-0050's peer-slot model is inherited and ADR-0061 (planned) owns the V6 trial and rollback
-5	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (lg6151m-slot): `lg6151m_boot_done` clears the active slot's TRY byte at late init and reads it back
-6	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (OpenWrt target (linux-6.18.44) + shared patches): the target builds linux-6.18.44 aarch64 with the tracked patch series
-7	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (OpenWrt target config + [ADR-0065](../adr/0065-v6-kernel-profile.md)): one `field` profile merges board and hardening fragments fail-closed via `v6_prepare_tree.sh`; no `dev`/`prod` split
+5	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-6/DR-2/DR-1): lg6151m_boot_done clears active slot TRY byte and lg6151m-upgrade commit clears TRY_b=00
+6	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-6/DR-1): linux-6.18.44 aarch64 with tracked patch series boots on both Slot A and Slot B
+7	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (PR #71 + DR-1): single field kernel profile (board + ADR-0065 hardening + STACKPROTECTOR_STRONG) built and booted
 8	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (shared platform DTS (`openwrt/target/dts/`)): a tracked DTS and a DTB build exist; the AN8855 DSA half has no counterpart
 9	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (OpenWrt `kmod-mt7996e` + shared mt76 patch): the source mt76/mt7996e stack is selected and a tracked mt76 patch is applied
 10	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (OpenWrt base BusyBox): BusyBox is the base applet set; no V6 applet inventory or static-build decision exists
-11	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (lg6151m-slot + build): the bundle verifier enforces the 128 MiB rootfs ceiling
-12	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (lg6151m-slot + build): the verifier requires the 32 MiB boot image and the packer signs to that partition size
-13	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (procd (OpenWrt base)): procd is PID 1 in the OpenWrt base and every feed service is a procd instance
+11	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-1): rootfs-v6.squashfs (18,595,840 B <= 128 MiB) verified by lg6151m-upgrade and mounted on p26/p39
+12	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-1): signed 32 MiB boot-v6.img (33,554,432 B) verified by lg6151m-slot and booted on p25/p38
+13	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): procd PID 1 and all feed service instances (lg6151m_keyd/fan/modemd) running
 14	todo		there is no V6 state bus: the RPC handlers read files and commands on demand
 15	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (logd/logread + `/data/v6/logs`): the base logs and the feed writes per-daemon files, but the V5 log contract is absent
 16	todo		there is no V6 health registry, probe or verdict
-17	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (procd): respawn and instance supervision are configured for every feed service
+17	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): procd respawn and instance supervision active across all feed services
 18	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (uci): uci owns the config and the feed seeds it, but there is no versioned backup
 19	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (OpenWrt verbs (`/etc/init.d`, `ubus`, `logread`)): status, restart and logs exist as separate OpenWrt verbs; no single status/restart/logs/diag front end and no client auth
 20	todo		no V6 process-identity checks, exact-argv matching or self-exclusion
@@ -44,24 +44,24 @@ id	state	evidence	note
 42	todo		no V6 20-client/24 h campaign
 43	todo		no V6 WiFi throughput measurement
 44	na	docs/reference/V6_PARITY_MATRIX.md	ADR-0004 was a draft that V5 never activated (G2 did not fail) and ADR-0012's source-built boundary is inherited; no V6 package carries a vendor WiFi bundle
-45	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (shared kernel patches + OpenWrt target): the tracked CCCI/DPMAIF patch series is applied by the build
-46	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (shared `src/libmipc` via `lg6151m-modem`): the modem package compiles the shared MIPC port layer
-47	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (shared `src/libmipc` + CCCI patches): the shared channel and datacall code is compiled and the CCCI patches carry the ccmni path
-48	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (lg6151m-modem (`lg6151m-mdboot`)): the source md1 boot daemon is compiled and started by the modem-up wrapper
-49	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (shared `src/libmipc`): the MIPC library is compiled from source into the modem package
-50	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (netifd proto `lg6151m_5g` + `lg6151m-modemd`): the netifd protocol handler dials, reads the address, gateway and DNS, and publishes the interface
+45	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): CCCI/DPMAIF kernel patches bring up md1 and ccmni/wwan0 on hardware
+46	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): source-built libmipc in lg6151m-modem drives modem control on hardware
+47	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): CCCI channel and MIPC datacall establish wwan0 IPv4 connectivity
+48	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): source-built lg6151m-mdboot boots md1 cleanly on hardware
+49	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): source-built libmipc compiled into lg6151m-modem runs on hardware
+50	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): netifd proto lg6151m_5g + lg6151m-modemd bring up wwan0 with carrier IP
 51	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (shared `src/v5modemd` query code): the shared identity and query code is compiled, but no V6 RPC or page exposes IMSI or ICCID
 52	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (rpcd `modem_status` / `modem_cells`): signal and cell/band queries are exposed through rpcd and the LuCI RF page
 53	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (rpcd `sms_*` + LuCI SMS view): list, send and delete handlers, an ACL and a page exist
-54	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (lg6151m-modem (source md1 boot path)): the modem boot is the source `lg6151m-mdboot`/`-rpcd`/`-mdfs` set, so no vendor modem binary is in the image
+54	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): source lg6151m-mdboot/-rpcd/-mdfs set boots md1 with zero vendor modem binary
 55	todo		no V6 modem stability campaign
 56	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (lg6151m-base-files USB gadget): NCM/ECM over configfs, the LAN-bridge/OOB apply and a LuCI toggle exist; RNDIS is explicitly disabled
 57	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (defconfig + build assertion): the image excludes ADB and the build refuses `adbd` in the rootfs; no dev-only mode exists
-58	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (lg6151m-hw): fan, hwmon and LED services are packaged with procd supervision, and the LED netdev triggers are seeded
+58	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): lg6151m-hw services (fan, hwmon, 8 LEDs, /dev/input/event0 keyd) verified on hardware
 59	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (lg6151m-hw (hwmon)): the thermal daemon is packaged and supervised; no V6 watchdog configuration or feeder exists
 60	todo		no NTP client or time policy is selected or seeded
-61	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (lg6151m-slot + build): usign-signed bundles, an anti-rollback floor, trial and commit/rollback are implemented
-62	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (lg6151m-slot (`lg6151m_trial`, `lg6151m_boot_done`)): the trial watchdog, the TRY clear and the rollback path exist; the image-side signature check is the verifier
+61	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-2/DR-1): usign-signed sysupgrade bundle verified, applied to Slot B, and committed with floor update
+62	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-2/DR-1): lg6151m_trial, lg6151m_boot_done, rollback to Slot A, and commit on Slot B all verified on hardware
 63	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (dropbear + uci-defaults): password auth is off for both dropbear paths and the key file is seeded from `/data/v5`; a fresh install with no key has no SSH path
 64	todo		no V6 port-surface audit or allowlist
 65	todo		no V6 SBOM, licence manifest or CVE view
@@ -73,5 +73,5 @@ id	state	evidence	note
 71	todo		no 30-day soak on V6
 72	na	docs/reference/V6_PARITY_MATRIX.md	V5 Lead decision 2026-12-03 (V5 checklist row 72 is `na`) and the V6 install ruling (serial drill only, no bridge release; ADR-0061 planned owns the migration runbook)
 73	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (OpenWrt base tree + `v6_prepare_tree.sh`): the base tree is pinned in `sources.lock` and prepared by a script, but the script neither fetches nor verifies the pin and the feeds are `src-git` without commits
-74	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (OpenWrt application plane (ubus/uci/libubox)): LuCI, rpcd and dnsmasq run as OpenWrt applications on the base's ubus and uci
+74	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): OpenWrt application plane (LuCI uhttpd, rpcd, dnsmasq, dropbear) verified running on hardware
 75	todo		no V6 stock round-trip tool or runbook yet

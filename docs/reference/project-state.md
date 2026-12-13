@@ -30,12 +30,12 @@
   in [V5_PARITY_MATRIX.md](../archive/reference/V5_PARITY_MATRIX.md) were closed
   at `5.0.0-beta.1`.
 
-- **Capability status:** 0 of 75 rows done (0.0%), weighted 32.2%,
-  48 partial, 24 todo, 54 must rows open (0 blocked). Regenerate before
+- **Capability status:** 20 of 75 rows done (26.7%), weighted 47.0%,
+  28 partial, 24 todo, 36 must rows open (0 blocked). Regenerate before
   quoting it: `python3 tools/checklist/checklist.py check`;
   `make checklist-views` for the page and the PNG in `out/checklist/`.
-  All 75 rows are currently derived from [V6_PARITY_MATRIX.md](V6_PARITY_MATRIX.md)
-  v0 pending V6 device verification.
+  20 rows are verified on real V6 hardware (2026-12-13 DR-6/DR-2/DR-1);
+  remaining rows derive from [V6_PARITY_MATRIX.md](V6_PARITY_MATRIX.md) v0.
 
 **Maintenance rule: this section is a dated snapshot, not a description.** Any
 change that moves a capability, closes or opens a gate, or ships a public
