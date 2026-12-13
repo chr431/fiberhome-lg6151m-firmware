@@ -75,7 +75,7 @@ missing (`wsl -d Ubuntu-24.04 -- bash tools/test/venue.sh`).
 | `loop` | the loop gates, then every module of tier `loop` | `lgt` (`make test`) | on every change |
 | `gate` | `make check`: both gate lists and every module of tier `loop` and `gate`; then the contracts | `lgt gate` | once before a merge, and in CI |
 | `contracts` | the real-time contract scenarios | `lgt contracts` | when their daemon changes, and in CI's own job |
-| `nightly` | the gate, then the contracts and the tier `nightly` | `lgt nightly` | every night on `main`, and before a release |
+| `nightly` | the gate, then the contracts and the tier `nightly` | `lgt nightly` | on-demand on a local workstation, and before a release |
 
 A module belongs to exactly one tier. **`loop` is deterministic**: no
 assertion on elapsed time, no sleep longer than a second. **`gate`** holds
@@ -177,20 +177,22 @@ created `/mnt/vendor` and CI judged whatever the host held.
 
 ## CI
 
-Four jobs, one workflow, and a new push to a pull request retires its old
-run:
+Three jobs in `.github/workflows/ci.yml`, plus an on-demand `v6-build.yml`
+structure check; a new push to a pull request retires its old run:
 
 - **`docs`** - always: the document gates and every module with
   `scope=docs`. A pull request that changed only documents and ledgers stops
-  here.
+  here (changes under `openwrt/` are never `docs_only`).
 - **`check`** - `make check`, on every pull request that changed anything
   else, and on every push to `main`. Required.
-- **`contracts`** - `lgt contracts`, when code, tests or configuration
-  changed. Required, and its own job: a flake there must not read as a
-  broken unit suite. A module that fails there is rerun once, and the rerun
-  is reported as such - never a silent pass.
-- **`nightly`** - on `main`, every night: `make check`, then
-  `lgt nightly`, and `out/test-times.json` kept as an artifact.
+- **`contracts`** - `lgt contracts` (including `test_uplink_contract_v3`),
+  when code, tests or configuration changed. Required, and its own job: a flake
+  there must not read as a broken unit suite. A module that fails there is
+  rerun once, and the rerun is reported as such - never a silent pass.
+- **`nightly`** (workstation on-demand, no GitHub cron) - `lgt nightly` runs
+  `make check`, `contracts`, and the `nightly` tier (including
+  `test_v6_kernel_profile` for ADR-0065 and `test_fsd_bootdiff`), which require
+  `_local/` or cross-build inputs absent on hosted runners.
 
 `push: main` runs the full set whatever changed. The path filters shorten a
 pull request's wait; they never decide what `main` is judged by.
