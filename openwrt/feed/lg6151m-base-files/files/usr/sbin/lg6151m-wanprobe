@@ -1,0 +1,238 @@
+#!/bin/sh
+# Active gateway / first-hop blackhole probe for V6 multi-WAN failover (Row 28 / N03).
+set -u
+
+UCI_BIN="${LG_UCI_BIN:-uci}"
+UBUS_BIN="${LG_UBUS_BIN:-ubus}"
+IP_BIN="${LG_IP_BIN:-ip}"
+PING_BIN="${LG_PING_BIN:-ping}"
+JSONFILTER_BIN="${LG_JSONFILTER_BIN:-jsonfilter}"
+LOGGER_BIN="${LG_LOGGER_BIN:-logger}"
+WANPROBE_STATE="${LG_WANPROBE_STATE:-/run/lg6151m/wanprobe.state}"
+
+is_uint() {
+	case "${1:-}" in
+		''|*[!0-9]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+clamp_uint() {
+	local val=$1 def=$2 min=$3 max=$4
+	is_uint "$val" || val=$def
+	[ "$val" -lt "$min" ] && val=$min
+	[ "$val" -gt "$max" ] && val=$max
+	printf '%d' "$val"
+}
+
+to_bool01() {
+	case "${1:-1}" in
+		0|false|FALSE|no|NO|off|OFF) printf '0' ;;
+		*) printf '1' ;;
+	esac
+}
+
+load_config() {
+	CFG_ENABLED=$(to_bool01 "$("$UCI_BIN" -q get lg6151m.wanprobe.enabled 2>/dev/null || printf '1')")
+	CFG_PRIMARY=$("$UCI_BIN" -q get lg6151m.wanprobe.primary_iface 2>/dev/null || printf 'wan')
+	[ -n "$CFG_PRIMARY" ] || CFG_PRIMARY="wan"
+	CFG_BACKUP=$("$UCI_BIN" -q get lg6151m.wanprobe.backup_iface 2>/dev/null || printf 'wwan')
+	[ -n "$CFG_BACKUP" ] || CFG_BACKUP="wwan"
+	CFG_TARGET=$("$UCI_BIN" -q get lg6151m.wanprobe.target 2>/dev/null || printf 'gateway')
+	[ -n "$CFG_TARGET" ] || CFG_TARGET="gateway"
+	CFG_INTERVAL=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wanprobe.interval 2>/dev/null || printf '5')" 5 2 60)
+	CFG_TIMEOUT=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wanprobe.timeout 2>/dev/null || printf '2')" 2 1 10)
+	CFG_FAIL_THRESH=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wanprobe.fail_threshold 2>/dev/null || printf '3')" 3 1 10)
+	CFG_RECOVER_THRESH=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wanprobe.recover_threshold 2>/dev/null || printf '2')" 2 1 10)
+	CFG_DEMOTE_METRIC=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wanprobe.demote_metric 2>/dev/null || printf '250')" 250 100 1000)
+	CFG_BASE_METRIC=$(clamp_uint "$("$UCI_BIN" -q get "network.${CFG_PRIMARY}.metric" 2>/dev/null || printf '10')" 10 0 99)
+}
+
+iface_info() {
+	local iface=$1 json up dev gw
+	json=$("$UBUS_BIN" call "network.interface.${iface}" status 2>/dev/null || printf '{}')
+	up=$(printf '%s' "$json" | "$JSONFILTER_BIN" -e '@.up' 2>/dev/null | head -n1 || true)
+	dev=$(printf '%s' "$json" | "$JSONFILTER_BIN" -e '@.l3_device' 2>/dev/null | head -n1 || true)
+	[ -n "$dev" ] || dev=$(printf '%s' "$json" | "$JSONFILTER_BIN" -e '@.device' 2>/dev/null | head -n1 || true)
+	gw=$(printf '%s' "$json" | "$JSONFILTER_BIN" -e '@.route[@.target="0.0.0.0" && @.mask=0].nexthop' 2>/dev/null | head -n1 || true)
+	[ "$up" = "true" ] && up=1 || up=0
+	printf '%s|%s|%s' "$up" "$dev" "$gw"
+}
+
+read_prev_state() {
+	PREV_STATE="down"
+	PREV_FAIL=0
+	PREV_PASS=0
+	[ -r "$WANPROBE_STATE" ] || return 0
+	while IFS='=' read -r k v; do
+		case "$k" in
+			primary_state) [ -n "$v" ] && PREV_STATE="$v" ;;
+			fail_count) is_uint "$v" && PREV_FAIL="$v" ;;
+			pass_count) is_uint "$v" && PREV_PASS="$v" ;;
+		esac
+	done < "$WANPROBE_STATE"
+}
+
+probe_targets() {
+	local dev=$1 gw=$2 targets=$3 t resolved
+	for t in $targets; do
+		if [ "$t" = "gateway" ]; then
+			resolved="$gw"
+		else
+			resolved="$t"
+		fi
+		[ -n "$resolved" ] || continue
+		if "$PING_BIN" -I "$dev" -c 1 -W "$CFG_TIMEOUT" "$resolved" >/dev/null 2>&1; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+write_state() {
+	local dir tmp epoch
+	dir=$(dirname "$WANPROBE_STATE")
+	mkdir -p "$dir"
+	tmp="${WANPROBE_STATE}.tmp.$$"
+	epoch=$(date +%s 2>/dev/null || echo 0)
+	{
+		printf 'enabled=%s\n' "$CFG_ENABLED"
+		printf 'primary_iface=%s\n' "$CFG_PRIMARY"
+		printf 'primary_dev=%s\n' "$P_DEV"
+		printf 'primary_up=%s\n' "$P_UP"
+		printf 'primary_gw=%s\n' "$P_GW"
+		printf 'primary_state=%s\n' "$CUR_STATE"
+		printf 'primary_metric=%s\n' "$CUR_METRIC"
+		printf 'fail_count=%s\n' "$CUR_FAIL"
+		printf 'pass_count=%s\n' "$CUR_PASS"
+		printf 'backup_iface=%s\n' "$CFG_BACKUP"
+		printf 'backup_dev=%s\n' "$B_DEV"
+		printf 'backup_up=%s\n' "$B_UP"
+		printf 'active_uplink=%s\n' "$ACTIVE_UPLINK"
+		printf 'epoch=%s\n' "$epoch"
+	} > "$tmp" && mv "$tmp" "$WANPROBE_STATE"
+}
+
+cmd_once() {
+	local p_info b_info
+	load_config
+	read_prev_state
+
+	p_info=$(iface_info "$CFG_PRIMARY")
+	P_UP=${p_info%%|*}
+	p_info=${p_info#*|}
+	P_DEV=${p_info%%|*}
+	P_GW=${p_info#*|}
+
+	b_info=$(iface_info "$CFG_BACKUP")
+	B_UP=${b_info%%|*}
+	b_info=${b_info#*|}
+	B_DEV=${b_info%%|*}
+
+	CUR_STATE="$PREV_STATE"
+	CUR_FAIL="$PREV_FAIL"
+	CUR_PASS="$PREV_PASS"
+	CUR_METRIC="$CFG_BASE_METRIC"
+
+	if [ "$CFG_ENABLED" = "0" ] || [ "$P_UP" != "1" ] || [ -z "$P_DEV" ] || [ -z "$P_GW" ]; then
+		CUR_STATE="down"
+		CUR_FAIL=0
+		CUR_PASS=0
+		if [ "$B_UP" = "1" ]; then
+			ACTIVE_UPLINK="$CFG_BACKUP"
+		else
+			ACTIVE_UPLINK="none"
+		fi
+		write_state
+		return 0
+	fi
+
+	if probe_targets "$P_DEV" "$P_GW" "$CFG_TARGET"; then
+		CUR_FAIL=0
+		if [ "$PREV_STATE" = "demoted" ]; then
+			CUR_PASS=$((PREV_PASS + 1))
+			if [ "$CUR_PASS" -ge "$CFG_RECOVER_THRESH" ]; then
+				"$IP_BIN" route replace default via "$P_GW" dev "$P_DEV" metric "$CFG_BASE_METRIC" >/dev/null 2>&1 || true
+				"$IP_BIN" route del default via "$P_GW" dev "$P_DEV" metric "$CFG_DEMOTE_METRIC" >/dev/null 2>&1 || true
+				CUR_STATE="healthy"
+				CUR_PASS=0
+				CUR_METRIC="$CFG_BASE_METRIC"
+				"$LOGGER_BIN" -t lg6151m-wanprobe \
+					"recovered ${CFG_PRIMARY} (${P_DEV} via ${P_GW}) metric=${CFG_BASE_METRIC}" \
+					>/dev/null 2>&1 || true
+			else
+				CUR_STATE="demoted"
+				CUR_METRIC="$CFG_DEMOTE_METRIC"
+			fi
+		else
+			CUR_STATE="healthy"
+			CUR_PASS=0
+			CUR_METRIC="$CFG_BASE_METRIC"
+		fi
+	else
+		CUR_PASS=0
+		CUR_FAIL=$((PREV_FAIL + 1))
+		if [ "$PREV_STATE" != "demoted" ] && [ "$CUR_FAIL" -ge "$CFG_FAIL_THRESH" ]; then
+			"$IP_BIN" route replace default via "$P_GW" dev "$P_DEV" metric "$CFG_DEMOTE_METRIC" >/dev/null 2>&1 || true
+			"$IP_BIN" route del default via "$P_GW" dev "$P_DEV" metric "$CFG_BASE_METRIC" >/dev/null 2>&1 || true
+			CUR_STATE="demoted"
+			CUR_METRIC="$CFG_DEMOTE_METRIC"
+			"$LOGGER_BIN" -t lg6151m-wanprobe \
+				"demoted ${CFG_PRIMARY} (${P_DEV} via ${P_GW}) after ${CUR_FAIL} failed probes metric=${CFG_DEMOTE_METRIC}" \
+				>/dev/null 2>&1 || true
+		elif [ "$PREV_STATE" = "demoted" ]; then
+			"$IP_BIN" route replace default via "$P_GW" dev "$P_DEV" metric "$CFG_DEMOTE_METRIC" >/dev/null 2>&1 || true
+			"$IP_BIN" route del default via "$P_GW" dev "$P_DEV" metric "$CFG_BASE_METRIC" >/dev/null 2>&1 || true
+			CUR_STATE="demoted"
+			CUR_METRIC="$CFG_DEMOTE_METRIC"
+		else
+			CUR_STATE="healthy"
+			CUR_METRIC="$CFG_BASE_METRIC"
+		fi
+	fi
+
+	if [ "$CUR_STATE" = "demoted" ]; then
+		if [ "$B_UP" = "1" ]; then
+			ACTIVE_UPLINK="$CFG_BACKUP"
+		else
+			ACTIVE_UPLINK="$CFG_PRIMARY"
+		fi
+	else
+		ACTIVE_UPLINK="$CFG_PRIMARY"
+	fi
+
+	write_state
+	return 0
+}
+
+cmd_daemon() {
+	while true; do
+		cmd_once || true
+		load_config
+		sleep "$CFG_INTERVAL"
+	done
+}
+
+cmd_status() {
+	if [ -r "$WANPROBE_STATE" ]; then
+		cat "$WANPROBE_STATE"
+	else
+		printf 'primary_state=down\nactive_uplink=none\n'
+	fi
+}
+
+case "${1:-status}" in
+	once)
+		cmd_once
+		;;
+	daemon)
+		cmd_daemon
+		;;
+	status)
+		cmd_status
+		;;
+	*)
+		echo "usage: $0 {once|daemon|status}" >&2
+		exit 2
+		;;
+esac

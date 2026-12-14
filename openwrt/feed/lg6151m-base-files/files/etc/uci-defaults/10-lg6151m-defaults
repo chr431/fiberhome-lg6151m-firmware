@@ -307,4 +307,20 @@ elif [ -z "$(uci -q get system.ntp.enable_server)" ]; then
 	uci -q commit system
 fi
 
+if [ -z "$(uci -q get lg6151m.wanprobe)" ]; then
+	uci -q batch <<-EOF
+		set lg6151m.wanprobe=wanprobe
+		set lg6151m.wanprobe.enabled='1'
+		set lg6151m.wanprobe.primary_iface='wan'
+		set lg6151m.wanprobe.backup_iface='wwan'
+		set lg6151m.wanprobe.target='gateway'
+		set lg6151m.wanprobe.interval='5'
+		set lg6151m.wanprobe.timeout='2'
+		set lg6151m.wanprobe.fail_threshold='3'
+		set lg6151m.wanprobe.recover_threshold='2'
+		set lg6151m.wanprobe.demote_metric='250'
+		commit lg6151m
+	EOF
+fi
+
 exit 0

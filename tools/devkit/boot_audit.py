@@ -356,7 +356,8 @@ V6_PROBE_CMD = (
     "printf '\\n===PORTS===\\n'; netstat -tulnp 2>/dev/null || true; "
     "printf '\\n===WATCHDOG===\\n'; for f in identity state timeout; do printf '%s=%s\\n' \"$f\" \"$(cat /sys/class/watchdog/watchdog0/$f 2>/dev/null || true)\"; done; ubus call system watchdog 2>/dev/null || echo '{}'; "
     "printf '\\n===HWMON===\\n'; cat /run/lg6151m/lg6151m-hwmon.state 2>/dev/null || true; "
-    "printf '\\n===TIME===\\n'; lg6151m-time status 2>/dev/null || true"
+    "printf '\\n===TIME===\\n'; lg6151m-time status 2>/dev/null || true; "
+    "printf '\\n===WANPROBE===\\n'; cat /run/lg6151m/wanprobe.state 2>/dev/null || true"
 )
 
 
@@ -548,6 +549,23 @@ def parse_v6_snapshot(stdout: str, expected_version: str, skip_rows=()):
         checks.append(("time.ntp", "ok", time_val))
         if time_val != "ok":
             rows.append("time.ntp=%s" % time_val)
+    if "net.wanprobe" not in skip and "WANPROBE" in sec and sec.get("WANPROBE", "").strip():
+        wp_kv = {}
+        for ln in sec.get("WANPROBE", "").splitlines():
+            if "=" in ln:
+                k, v = ln.split("=", 1)
+                wp_kv[k.strip()] = v.strip()
+        p_state = wp_kv.get("primary_state", "")
+        uplink = wp_kv.get("active_uplink", "")
+        if p_state not in ("down", "healthy", "demoted"):
+            wp_val = "invalid_state(%s)" % (p_state or "?")
+        elif uplink not in ("wan", "wwan", "none"):
+            wp_val = "invalid_uplink(%s)" % (uplink or "?")
+        else:
+            wp_val = "ok"
+        checks.append(("net.wanprobe", "ok", wp_val))
+        if wp_val != "ok":
+            rows.append("net.wanprobe=%s" % wp_val)
     return checks, rows, boot_id, slot
 
 
