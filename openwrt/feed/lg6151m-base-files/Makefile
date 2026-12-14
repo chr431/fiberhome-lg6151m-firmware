@@ -42,6 +42,9 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_usb $(1)/etc/init.d/lg6151m_usb
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_https $(1)/etc/init.d/lg6151m_https
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_watchdog $(1)/etc/init.d/lg6151m_watchdog
+	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_time $(1)/etc/init.d/lg6151m_time
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
+	$(INSTALL_DATA) ./files/etc/hotplug.d/ntp/30-lg6151m-time $(1)/etc/hotplug.d/ntp/30-lg6151m-time
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wifi-eeprom $(1)/usr/sbin/lg6151m-wifi-eeprom
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-usb-setup $(1)/usr/sbin/lg6151m-usb-setup
@@ -50,6 +53,7 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-https $(1)/usr/sbin/lg6151m-https
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-firstboot-auth $(1)/usr/sbin/lg6151m-firstboot-auth
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-watchdog $(1)/usr/sbin/lg6151m-watchdog
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-time $(1)/usr/sbin/lg6151m-time
 	$(INSTALL_DIR) $(1)/www/cgi-bin
 	$(INSTALL_BIN) ./files/www/cgi-bin/lg6151m-firstboot $(1)/www/cgi-bin/lg6151m-firstboot
 	$(INSTALL_DIR) $(1)/usr/share/ucode/luci/plugins/auth/login

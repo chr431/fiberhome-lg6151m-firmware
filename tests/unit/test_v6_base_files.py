@@ -19,6 +19,8 @@ FIRSTBOOT_CGI = BASE_FILES / "www" / "cgi-bin" / "lg6151m-firstboot"
 WIFI_EEPROM_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-wifi-eeprom"
 USB_APPLY_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-usb-apply"
 WATCHDOG_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-watchdog"
+TIME_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-time"
+TIME_HOTPLUG = BASE_FILES / "etc" / "hotplug.d" / "ntp" / "30-lg6151m-time"
 SH = shutil.which("sh")
 OPENSSL = shutil.which("openssl")
 
@@ -410,6 +412,93 @@ exit 0
         d_txt = d_log.read_text(encoding="utf-8")
         self.assertIn("set lg6151m.watchdog.timeout='30'", d_txt)
         self.assertIn("set lg6151m.watchdog.frequency='5'", d_txt)
+
+    def test_time_ntp_policy_and_unsync_hotplug(self) -> None:
+        stubs = self.tmp / "time_stubs"
+        stubs.mkdir()
+        uci_state = self.tmp / "time_uci.state"
+        uci_state.write_text("TIME_ENABLED=1\nNTP_ENABLED=1\nENABLE_SERVER=0\n", encoding="utf-8", newline="\n")
+        uci_log = self.tmp / "time_uci.log"
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f"""#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+  . "{msys_path(uci_state)}"
+  case "$3" in
+    lg6151m.time.enabled) printf '%s' "$TIME_ENABLED" ;;
+    system.ntp.enabled) printf '%s' "$NTP_ENABLED" ;;
+    system.ntp.enable_server) printf '%s' "$ENABLE_SERVER" ;;
+  esac
+  exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then
+  cat >> "{msys_path(uci_log)}"
+  exit 0
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        pidof_stub = stubs / "pidof"
+        pidof_stub.write_text("#!/bin/sh\necho 1234\nexit 0\n", encoding="utf-8", newline="\n")
+        pidof_stub.chmod(0o755)
+        logger_stub = stubs / "logger"
+        logger_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        logger_stub.chmod(0o755)
+        sysntpd_log = self.tmp / "sysntpd.log"
+        sysntpd_stub = stubs / "sysntpd"
+        sysntpd_stub.write_text(f'#!/bin/sh\necho "$1" >> "{msys_path(sysntpd_log)}"\nexit 0\n', encoding="utf-8", newline="\n")
+        sysntpd_stub.chmod(0o755)
+
+        state_file = self.tmp / "time.state"
+        t_env = {
+            "LG_UCI_BIN": msys_path(uci_stub),
+            "LG_TIME_STATE": msys_path(state_file),
+            "LG_PIDOF_BIN": msys_path(pidof_stub),
+            "LG_LOGGER_BIN": msys_path(logger_stub),
+            "LG_SYSTIME_INIT": msys_path(sysntpd_stub),
+            "LG_RTC_DEV": msys_path(self.tmp / "missing_rtc0"),
+        }
+
+        # 1. init sets explicit unsync boot state
+        r_init = self._run_sh(TIME_BIN, "init", env_extra=t_env)
+        self.assertEqual(r_init.returncode, 0, r_init.stderr)
+        st0 = state_file.read_text(encoding="utf-8")
+        self.assertIn("synced=0\n", st0)
+        self.assertIn("state=unsync\n", st0)
+        self.assertIn("action=boot\n", st0)
+
+        # 2. Hotplug stratum -> synced=1, unsync -> synced=0
+        hp_cmd = (
+            f'ACTION=stratum stratum=2 offset=0.001 . "{msys_path(TIME_HOTPLUG)}"; '
+            f'cat "{msys_path(state_file)}"; '
+            f'echo "---"; '
+            f'ACTION=unsync . "{msys_path(TIME_HOTPLUG)}"; '
+            f'cat "{msys_path(state_file)}"'
+        )
+        env_hp = os.environ.copy()
+        env_hp.update(t_env)
+        r_hp = subprocess.run([SH, "-c", hp_cmd], env=env_hp, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r_hp.returncode, 0, r_hp.stderr)
+        part_sync, part_unsync = r_hp.stdout.split("---\n", 1)
+        self.assertIn("synced=1\n", part_sync)
+        self.assertIn("state=synced\n", part_sync)
+        self.assertIn("stratum=2\n", part_sync)
+        self.assertIn("synced=0\n", part_unsync)
+        self.assertIn("state=unsync\n", part_unsync)
+
+        # 3. apply enforces enable_server=0 & status reports live checks
+        r_app = self._run_sh(TIME_BIN, "apply", env_extra=t_env)
+        self.assertEqual(r_app.returncode, 0, r_app.stderr)
+        self.assertIn("set system.ntp.enable_server='0'", uci_log.read_text(encoding="utf-8"))
+        self.assertIn("reload", sysntpd_log.read_text(encoding="utf-8"))
+
+        r_st = self._run_sh(TIME_BIN, "status", env_extra=t_env)
+        self.assertEqual(r_st.returncode, 0, r_st.stderr)
+        self.assertIn("ntpd_running=1\n", r_st.stdout)
+        self.assertIn("enable_server=0\n", r_st.stdout)
+        self.assertIn("rtc_present=0\n", r_st.stdout)
 
 
 if __name__ == "__main__":

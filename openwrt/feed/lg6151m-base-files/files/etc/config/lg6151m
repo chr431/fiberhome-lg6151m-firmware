@@ -14,3 +14,8 @@ config watchdog 'watchdog'
 	option timeout '30'
 	option frequency '5'
 	option magicclose '0'
+
+config time 'time'
+	option enabled '1'
+	option require_sync '1'
+	option unsync_warn_s '120'

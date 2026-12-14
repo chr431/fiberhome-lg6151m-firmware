@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+# Initialize V6 explicit unsync state and apply client-only NTP policy.
+
+START=19
+
+start() {
+	if [ -x /usr/sbin/lg6151m-time ]; then
+		/usr/sbin/lg6151m-time init
+		/usr/sbin/lg6151m-time apply
+	fi
+}
+
+reload() {
+	[ -x /usr/sbin/lg6151m-time ] && /usr/sbin/lg6151m-time apply
+}

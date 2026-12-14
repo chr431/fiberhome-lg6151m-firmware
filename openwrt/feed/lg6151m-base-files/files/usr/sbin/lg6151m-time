@@ -1,0 +1,117 @@
+#!/bin/sh
+# Manage V6 NTP client-only policy and explicit unsync state tracking.
+set -u
+
+UCI_BIN="${LG_UCI_BIN:-uci}"
+TIME_STATE="${LG_TIME_STATE:-/run/lg6151m/time.state}"
+PIDOF_BIN="${LG_PIDOF_BIN:-pidof}"
+LOGGER_BIN="${LG_LOGGER_BIN:-logger}"
+SYSNTPD_INIT="${LG_SYSTIME_INIT:-/etc/init.d/sysntpd}"
+RTC_DEV="${LG_RTC_DEV:-/dev/rtc0}"
+
+to_bool01() {
+	case "${1:-1}" in
+		0|false|FALSE|no|NO|off|OFF) printf '0' ;;
+		*) printf '1' ;;
+	esac
+}
+
+rtc_present() {
+	[ -e "$RTC_DEV" ] && printf '1' || printf '0'
+}
+
+write_state() {
+	local synced=$1 state=$2 action=$3
+	local dir tmp epoch utc
+	dir=$(dirname "$TIME_STATE")
+	mkdir -p "$dir"
+	tmp="${TIME_STATE}.tmp.$$"
+	epoch=$(date +%s 2>/dev/null || echo 0)
+	utc=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")
+	{
+		printf 'synced=%s\n' "$synced"
+		printf 'state=%s\n' "$state"
+		printf 'action=%s\n' "$action"
+		printf 'stratum=\n'
+		printf 'offset=\n'
+		printf 'poll_interval=\n'
+		printf 'rtc=%s\n' "$(rtc_present)"
+		printf 'epoch=%s\n' "$epoch"
+		printf 'utc=%s\n' "$utc"
+	} > "$tmp" && mv "$tmp" "$TIME_STATE"
+}
+
+cmd_init() {
+	local dir
+	dir=$(dirname "$TIME_STATE")
+	mkdir -p "$dir"
+	if [ ! -s "$TIME_STATE" ]; then
+		write_state 0 unsync boot
+		"$LOGGER_BIN" -t lg6151m-time \
+			"initialized explicit unsync state (rtc=$(rtc_present))" \
+			>/dev/null 2>&1 || true
+	fi
+	return 0
+}
+
+cmd_apply() {
+	local raw_enabled enabled
+	raw_enabled=$("$UCI_BIN" -q get lg6151m.time.enabled 2>/dev/null || printf '1')
+	enabled=$(to_bool01 "$raw_enabled")
+
+	"$UCI_BIN" -q batch <<-EOF >/dev/null 2>&1 || return 1
+		set system.ntp=timeserver
+		set system.ntp.enable_server='0'
+		set system.ntp.enabled='${enabled}'
+		commit system
+	EOF
+
+	if [ -x "$SYSNTPD_INIT" ]; then
+		if [ "$enabled" = "1" ]; then
+			"$SYSNTPD_INIT" reload >/dev/null 2>&1 || "$SYSNTPD_INIT" start >/dev/null 2>&1 || true
+		else
+			"$SYSNTPD_INIT" stop >/dev/null 2>&1 || true
+		fi
+	fi
+
+	"$LOGGER_BIN" -t lg6151m-time \
+		"applied ntp enabled=${enabled} enable_server=0" \
+		>/dev/null 2>&1 || true
+	return 0
+}
+
+cmd_status() {
+	local ntpd_running ntp_enabled enable_server
+	if [ -s "$TIME_STATE" ]; then
+		cat "$TIME_STATE"
+	else
+		printf 'synced=0\nstate=unsync\naction=none\nstratum=\noffset=\npoll_interval=\nepoch=0\nutc=\n'
+	fi
+	if "$PIDOF_BIN" ntpd >/dev/null 2>&1; then
+		ntpd_running=1
+	else
+		ntpd_running=0
+	fi
+	ntp_enabled=$("$UCI_BIN" -q get system.ntp.enabled 2>/dev/null || printf '1')
+	enable_server=$("$UCI_BIN" -q get system.ntp.enable_server 2>/dev/null || printf '0')
+	printf 'ntpd_running=%s\n' "$ntpd_running"
+	printf 'ntp_enabled=%s\n' "${ntp_enabled:-1}"
+	printf 'enable_server=%s\n' "${enable_server:-0}"
+	printf 'rtc_present=%s\n' "$(rtc_present)"
+}
+
+case "${1:-status}" in
+	init)
+		cmd_init
+		;;
+	apply)
+		cmd_apply
+		;;
+	status)
+		cmd_status
+		;;
+	*)
+		echo "usage: $0 {init|apply|status}" >&2
+		exit 2
+		;;
+esac
