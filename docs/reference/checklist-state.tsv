@@ -20,16 +20,16 @@ id	state	evidence	note
 18	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (uci): uci owns the config and the feed seeds it, but there is no versioned backup
 19	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (OpenWrt verbs (`/etc/init.d`, `ubus`, `logread`)): status, restart and logs exist as separate OpenWrt verbs; no single status/restart/logs/diag front end and no client auth
 20	todo		no V6 process-identity checks, exact-argv matching or self-exclusion
-21	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (netifd): netifd is the single writer and the port mapping is a board.d script
-22	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (fw4 (firewall4)): fw4 is selected and the feed edits its zones and rules through uci
-23	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (fw4): masquerade is the wan zone's job in the OpenWrt base and the feed keeps wwan in it
-24	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (dnsmasq-full): dnsmasq-full is selected as the LAN DHCP and DNS server
-25	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (fw4 redirects (LuCI firewall app)): the native redirect mechanism is selected and exposed
-26	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (odhcpd-ipv6only + dnsmasq): the IPv6 RA and DHCPv6 packages are selected
-27	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (odhcp6c + odhcpd-ipv6only): the PD client and server packages are selected
-28	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (netifd route metrics): the feed sets wan metric 10 and wwan metric 20, which gives preference and basic failover; nothing probes
-29	todo		no guest bridge, guest SSID or guest zone exists in the V6 tree
-30	partial	docs/reference/V6_PARITY_MATRIX.md	V6 present-unverified (netifd (`03_lg6151m_network`)): the board mapping puts eth0 in lan and eth1 in wan
+21	done	openwrt/feed/lg6151m-base-files/files/etc/board.d/03_lg6151m_network	V6 verified 2026-12-14 (N01): netifd is single writer, ifdown/ifup wwan reuses active bearer with mnt_count=1, br-lan/eth0/eth1/wwan0 verified on hardware
+22	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (N02/N05): fw4 inet table, wan/lan/guest/usb zones, and nft rules verified live on hardware
+23	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (N02): nft list chain inet fw4 srcnat_wan shows masquerade for wan (eth1/wwan0) on hardware
+24	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (N01/X01): dnsmasq-full serves DHCPv4 + DNS on lan/guest only (nonwildcard=1, localservice=1); nslookup via 127.0.0.1/192.168.9.1 passes on hardware
+25	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (N02): fw4 redirect drill creates dnat ip to 192.168.9.100:8080 in dstnat_wan and cleans up cleanly on hardware
+26	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (N04): ULA fd94:88dd:5678::/48 (/60 br-lan, /64 br-guest), odhcpd RA/DHCPv6 server (:547), and stateful+SLAAC lan/guest pools verified on hardware
+27	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (N04): odhcp6c PD client on wan6 (eth1, reqprefix=auto) + odhcpd delegation verified running on hardware (:546/:547)
+28	partial	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 partial (N03 hardware-verified): netifd wan metric 10 vs wwan metric 20 preference & link-down failover verified on hardware; active gateway blackhole probing remains open
+29	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (N05): br-guest 192.168.10.1/24, dhcp.guest, and fw4 input_guest/forward_guest (wan-only forwarding, lan/usb rejected) verified on hardware
+30	done	openwrt/feed/lg6151m-base-files/files/etc/board.d/03_lg6151m_network	V6 verified 2026-12-14 (N01): 03_lg6151m_network maps eth0 to br-lan (192.168.9.1/24) and eth1 to wan on hardware
 31	todo		a 24 h campaign needs an image that ships and a V6 harness
 32	todo		no V6 throughput measurement and no WAN-side peer
 33	done	docs/reference/uplink-contract.md	V6 verified 2026-12-14: lg6151m.uplink.contract.v3 frozen (ADR-0067, ADR-0068 decision 3) and enforced by test_uplink_contract_v3
@@ -63,7 +63,7 @@ id	state	evidence	note
 61	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-2/DR-1): usign-signed sysupgrade bundle verified, applied to Slot B, and committed with floor update
 62	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-2/DR-1): lg6151m_trial, lg6151m_boot_done, rollback to Slot A, and commit on Slot B all verified on hardware
 63	done	docs/adr/0064-v6-security-baseline.md	V6 verified 2026-12-14: DR-5 verified locked root:!::, PasswordAuth=off, RootPasswordAuth=off, first-boot setup gate, and key-only SSH
-64	todo		no V6 port-surface audit or allowlist
+64	done	docs/adr/0064-v6-security-baseline.md	V6 verified 2026-12-14 (X01/boot_audit): netstat -tulnp passes ADR-0064 allowlist (22/53/67/68/80/443/546/547) with zero :53 on usb0/wwan0/eth1
 65	partial	tools/build/v6_cve_view.py	V6 partial: sbom.py --v6-audit, v6_cve_view.py, and cvecheck.py --v6-view landed (PR #82/#83/#87); full PKG_LICENSE manifest population pending before beta
 66	done	openwrt/feed/luci-app-lg6151m/root/usr/share/luci/menu.d/luci-app-lg6151m.json	V6 verified 2026-12-14: LuCI + Argon + 4 luci-app-lg6151m views verified serving on hardware port 80
 67	done	docs/adr/0064-v6-security-baseline.md	V6 verified 2026-12-14: DR-5 verified first-boot password gate & RPCD lockout (check-rpc rc=1), live HTTP 403 unauthenticated denial, 16-method ACL parity, and lg6151m-https forced-HTTPS HSTS 600
