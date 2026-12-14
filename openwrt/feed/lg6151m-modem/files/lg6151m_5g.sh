@@ -32,7 +32,7 @@ proto_lg6151m_5g_setup() {
 
 	local ok=0 i=1
 	while [ "$i" -le "$retries" ]; do
-		if LG_RUN_DIR="$run_dir" LG_MODEM_LOG="$modem_log" "$modem_up" >>"$init_log" 2>&1; then
+		if LG_NETIFD_MANAGED=1 LG_RUN_DIR="$run_dir" LG_MODEM_LOG="$modem_log" "$modem_up" >>"$init_log" 2>&1; then
 			ok=1
 			break
 		fi
@@ -45,22 +45,33 @@ proto_lg6151m_5g_setup() {
 		return 1
 	fi
 
-	local cidr ip mask gw dns
-	cidr=$(ip -4 -o addr show dev wwan0 2>/dev/null | awk '{print $4}' | head -n 1)
-	ip="${cidr%/*}"
-	mask="${cidr#*/}"
-	gw=$(sed -n 's/.* gw=\([0-9.]*\).*/\1/p' "$modem_log" 2>/dev/null | tail -n 1)
-	dns=$(sed -n 's/.* dns=\([0-9.]*\).*/\1/p' "$modem_log" 2>/dev/null | tail -n 1)
+	local cidr ip mask gw dns dns2
+	local state_file="$run_dir/bearer.state"
+	if [ -f "$state_file" ]; then
+		ip=$(sed -n 's/^ADDR=//p' "$state_file" 2>/dev/null | head -n 1 | tr -d '\r')
+		mask=$(sed -n 's/^PREFIX=//p' "$state_file" 2>/dev/null | head -n 1 | tr -d '\r')
+		gw=$(sed -n 's/^GW=//p' "$state_file" 2>/dev/null | head -n 1 | tr -d '\r')
+		dns=$(sed -n 's/^DNS1=//p' "$state_file" 2>/dev/null | head -n 1 | tr -d '\r')
+		dns2=$(sed -n 's/^DNS2=//p' "$state_file" 2>/dev/null | head -n 1 | tr -d '\r')
+	fi
+	if [ -z "$ip" ] || [ -z "$mask" ]; then
+		cidr=$(ip -4 -o addr show dev wwan0 2>/dev/null | awk '{print $4}' | head -n 1)
+		ip="${cidr%/*}"
+		mask="${cidr#*/}"
+		[ -z "$gw" ] && gw=$(sed -n 's/.* gw=\([0-9.]*\).*/\1/p' "$modem_log" 2>/dev/null | tail -n 1)
+		[ -z "$dns" ] && dns=$(sed -n 's/.* dns=\([0-9.]*\).*/\1/p' "$modem_log" 2>/dev/null | tail -n 1)
+	fi
 
-	if [ -z "$ip" ] || [ -z "$mask" ] || [ "$ip" = "$cidr" ]; then
+	if [ -z "$ip" ] || [ -z "$mask" ] || [ "$ip" = "${cidr:-}" ]; then
 		proto_notify_error "$config" "NO_IP"
 		return 1
 	fi
 
 	proto_init_update "wwan0" 1
 	proto_add_ipv4_address "$ip" "$mask"
-	[ -n "$gw" ] && proto_add_ipv4_route "0.0.0.0" 0 "$gw" "" "$metric"
+	[ -n "$gw" ] && proto_add_ipv4_route "0.0.0.0" 0 "$gw" "$ip" "$metric"
 	[ -n "$dns" ] && proto_add_dns_server "$dns"
+	[ -n "$dns2" ] && proto_add_dns_server "$dns2"
 	proto_send_update "$config"
 }
 

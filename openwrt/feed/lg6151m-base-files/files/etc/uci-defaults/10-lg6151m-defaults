@@ -11,10 +11,25 @@ uci -q batch <<-EOF
 	set system.@system[0].hostname='lg6151m'
 	set network.lan.ipaddr='192.168.9.1'
 	set network.lan.netmask='255.255.255.0'
+	set network.lan.ip6assign='60'
 	set network.wan.metric='10'
+	set network.wan6.reqaddress='try'
+	set network.wan6.reqprefix='auto'
+	set network.wan6.metric='10'
 	set network.wwan=interface
 	set network.wwan.proto='lg6151m_5g'
 	set network.wwan.metric='20'
+
+	set network.br_guest=device
+	set network.br_guest.name='br-guest'
+	set network.br_guest.type='bridge'
+	set network.br_guest.bridge_empty='1'
+	set network.guest=interface
+	set network.guest.device='br-guest'
+	set network.guest.proto='static'
+	set network.guest.ipaddr='192.168.10.1'
+	set network.guest.netmask='255.255.255.0'
+	set network.guest.ip6assign='64'
 
 	set dropbear.@dropbear[0].PasswordAuth='off'
 	set dropbear.@dropbear[0].RootPasswordAuth='off'
@@ -49,7 +64,74 @@ uci -q batch <<-EOF
 	set firewall.allow_usb_icmp.proto='icmp'
 	set firewall.allow_usb_icmp.target='ACCEPT'
 
+	set firewall.zone_guest=zone
+	set firewall.zone_guest.name='guest'
+	del firewall.zone_guest.network
+	add_list firewall.zone_guest.network='guest'
+	set firewall.zone_guest.input='REJECT'
+	set firewall.zone_guest.output='ACCEPT'
+	set firewall.zone_guest.forward='REJECT'
+
+	set firewall.guest_wan=forwarding
+	set firewall.guest_wan.src='guest'
+	set firewall.guest_wan.dest='wan'
+
+	set firewall.allow_guest_dhcp=rule
+	set firewall.allow_guest_dhcp.name='Allow-Guest-DHCP'
+	set firewall.allow_guest_dhcp.src='guest'
+	set firewall.allow_guest_dhcp.proto='udp'
+	set firewall.allow_guest_dhcp.dest_port='67-68'
+	set firewall.allow_guest_dhcp.target='ACCEPT'
+
+	set firewall.allow_guest_dhcpv6=rule
+	set firewall.allow_guest_dhcpv6.name='Allow-Guest-DHCPv6'
+	set firewall.allow_guest_dhcpv6.src='guest'
+	set firewall.allow_guest_dhcpv6.family='ipv6'
+	set firewall.allow_guest_dhcpv6.proto='udp'
+	set firewall.allow_guest_dhcpv6.dest_port='547'
+	set firewall.allow_guest_dhcpv6.target='ACCEPT'
+
+	set firewall.allow_guest_dns=rule
+	set firewall.allow_guest_dns.name='Allow-Guest-DNS'
+	set firewall.allow_guest_dns.src='guest'
+	set firewall.allow_guest_dns.proto='tcp udp'
+	set firewall.allow_guest_dns.dest_port='53'
+	set firewall.allow_guest_dns.target='ACCEPT'
+
+	set firewall.allow_guest_icmp=rule
+	set firewall.allow_guest_icmp.name='Allow-Guest-ICMP'
+	set firewall.allow_guest_icmp.src='guest'
+	set firewall.allow_guest_icmp.proto='icmp'
+	set firewall.allow_guest_icmp.target='ACCEPT'
+
 	del dhcp.@dnsmasq[0].server
+	del dhcp.@dnsmasq[0].interface
+	add_list dhcp.@dnsmasq[0].interface='lan'
+	add_list dhcp.@dnsmasq[0].interface='guest'
+	del dhcp.@dnsmasq[0].notinterface
+	add_list dhcp.@dnsmasq[0].notinterface='usb0'
+	add_list dhcp.@dnsmasq[0].notinterface='wwan0'
+	add_list dhcp.@dnsmasq[0].notinterface='eth1'
+	set dhcp.@dnsmasq[0].nonwildcard='1'
+	set dhcp.@dnsmasq[0].localservice='1'
+
+	set dhcp.lan.start='100'
+	set dhcp.lan.limit='150'
+	set dhcp.lan.leasetime='12h'
+	set dhcp.lan.dhcpv4='server'
+	set dhcp.lan.dhcpv6='server'
+	set dhcp.lan.ra='server'
+	set dhcp.lan.ra_slaac='1'
+
+	set dhcp.guest=dhcp
+	set dhcp.guest.interface='guest'
+	set dhcp.guest.start='100'
+	set dhcp.guest.limit='150'
+	set dhcp.guest.leasetime='1h'
+	set dhcp.guest.dhcpv4='server'
+	set dhcp.guest.dhcpv6='server'
+	set dhcp.guest.ra='server'
+	set dhcp.guest.ra_slaac='1'
 
 	set luci_plugins.global=global
 	set luci_plugins.global.auth_login_enabled='1'
