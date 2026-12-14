@@ -245,9 +245,10 @@ uci -q batch <<-EOF
 	set system.led_wan=led
 	set system.led_wan.name='WAN'
 	set system.led_wan.sysfs='green:wan'
-	set system.led_wan.trigger='netdev'
-	set system.led_wan.dev='eth1'
-	set system.led_wan.mode='link tx rx'
+	set system.led_wan.trigger='none'
+	set system.led_wan.default='0'
+	del system.led_wan.dev
+	del system.led_wan.mode
 	set system.led_wifi=led
 	set system.led_wifi.name='WiFi'
 	set system.led_wifi.sysfs='green:wifi'

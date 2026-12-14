@@ -422,8 +422,25 @@ enum mipc_datacall_error mipc_datacall_parse_context(
     if (!have_addr || !have_prefix) {
         return MIPC_DATACALL_ERR_MISSING_CONTEXT;
     }
-    /* The answer carries no gateway; the vendor client uses address + 1. */
-    out->v4_gw = out->v4_addr + 1u;
+    /* The answer carries no gateway; pick a valid in-subnet peer rather than
+     * blindly adding 1 (which hits the broadcast address on even /30 hosts). */
+    if (out->v4_prefix >= 1 && out->v4_prefix <= 30) {
+        uint32_t mask = 0xffffffffu << (32u - out->v4_prefix);
+        uint32_t net = out->v4_addr & mask;
+        uint32_t bcast = net | ~mask;
+
+        if (out->v4_addr + 1u != bcast) {
+            out->v4_gw = out->v4_addr + 1u;
+        } else if (out->v4_addr - 1u != net) {
+            out->v4_gw = out->v4_addr - 1u;
+        } else {
+            out->v4_gw = 0u;
+        }
+    } else if (out->v4_prefix == 31) {
+        out->v4_gw = out->v4_addr ^ 1u;
+    } else {
+        out->v4_gw = 0u;
+    }
     out->present = 1;
     return MIPC_DATACALL_OK;
 }
