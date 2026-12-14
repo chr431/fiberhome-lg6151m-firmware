@@ -36,11 +36,11 @@ id	state	evidence	note
 34	done	openwrt/configs/lg6151m-v6.defconfig	V6 verified 2026-12-14: kmod-mt7996e loaded on hardware exposing Wiphy phy0 2.4 GHz and 5 GHz bands via iw phy
 35	done	openwrt/configs/lg6151m-v6.defconfig	V6 verified 2026-12-14: /lib/firmware/mediatek/mt7996/ firmware blobs staged and loaded by mt7996e on hardware
 36	done	openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-wifi-eeprom	V6 verified 2026-12-14: per-board fh_data EEPROM staged at preinit and phy0 band frequencies/txpower initialized on hardware
-37	todo		the AP package is selected but no wireless config, SSID or key is seeded
-38	todo		no 5 GHz AP configuration exists in the tree
-39	todo		no 160 MHz configuration or capability record
-40	todo		no MLO/EHT configuration and no explicit exception statement
-41	todo		no guest BSS in the V6 tree
+37	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (W01/W02): 2.4 GHz AP (LG6151M-2.4G, radio0 EHT20, sae-mixed, country CN, disabled=1 default) seeded and verified AP-ENABLED on br-lan on hardware
+38	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (W01/W02): 5 GHz AP (LG6151M-5G, radio1 EHT80, sae-mixed, country CN, disabled=1 default) seeded and verified AP-ENABLED on br-lan on hardware
+39	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (W04): radio1 EHT160 on ch 36 (center 50) completes 60s DFS CAC and enters AP-ENABLED at 160 MHz on hardware (default remains EHT80 to avoid 60s boot CAC)
+40	done	openwrt/configs/lg6151m-v6.defconfig	V6 verified 2026-12-14 (W04): mlo=1 + sae on default_radio0/1 creates ap-mld0 (link 0, 2.4G) and ap-mld1 (link 1, 5G) with mld_ap=1 in AP-ENABLED on hardware; multi-link client throughput remains under W05/W06
+41	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (W03): guest_radio0 (LG6151M-Guest, sae-mixed, isolate=1, disabled=1 default) verified AP-ENABLED bridged to br-guest with ap_isolate=1 and fw4 guest isolation on hardware
 42	todo		no V6 20-client/24 h campaign
 43	todo		no V6 WiFi throughput measurement
 44	na	docs/reference/V6_PARITY_MATRIX.md	ADR-0004 was a draft that V5 never activated (G2 did not fail) and ADR-0012's source-built boundary is inherited; no V6 package carries a vendor WiFi bundle
