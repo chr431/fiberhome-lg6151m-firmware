@@ -65,7 +65,7 @@ import boot_audit
 import device_lock
 import sshopts
 from boot_audit import health_snapshot, image_version, sha256_file, sh, ssh
-from v5trip import clear_known_host
+from stocktrip import clear_known_host
 
 # The five checks and their verdict live in boot_audit.py, because the update
 # chain's deploy path (deploy.py) asks the same question at a lighter bar. The
@@ -435,7 +435,7 @@ def boot_step(log, repin=False, timeout_s=150.0, known_hosts=None):
     sshopts pins trust-on-first-use, so a changed identity stays a refusal; what
     changes here is that this session knows the identity changed, because it
     wrote the image. Dropping the entry immediately before the first SSH makes
-    that connection record the new key - the step v5trip takes by hand before
+    that connection record the new key - the step stocktrip takes by hand before
     its Hop 1.
 
     `repin` is false when this session wrote nothing (--skip-flash, or a slot

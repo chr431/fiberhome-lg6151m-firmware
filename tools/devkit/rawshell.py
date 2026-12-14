@@ -10,7 +10,7 @@ inside one tool invocation that owns COM6 from the Ctrl-C barrage to the
 reboot. `lk_console.Console` owns the port and the pacing, `lk_write` the
 small-file upload, `lk_flash` the gated write; none of them can hand a live
 session to another process. This module adds what the stock<->V5 round trip
-(ADR-0051) needs between them. It has no CLI: `v5trip.py`
+(ADR-0051) needs between them. It has no CLI: `stocktrip.py`
 drive it.
 
 What works in a raw shell, and what does not

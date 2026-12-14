@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """stock_web.py - read-only host route discovery and vendor/V5 HTTP UI probe.
 
-Used by `v5trip.py` (and directly by an operator) to:
+Used by `stocktrip.py` (and directly by an operator) to:
 1. Discover which IP address the vendor RP0103 firmware answered on (its DHCP
    gateway is read from the host route table, never guessed from `/data/config`).
 2. Distinguish V5 (`/api/v1`, `v5-`) from vendor RP0103 (`login.html`, `fhrom`).

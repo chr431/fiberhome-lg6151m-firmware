@@ -5,7 +5,7 @@ Two tiers, because a clean checkout and the operator's workstation can prove
 different things:
 
 **Tier 1 - a clean checkout (CI):**
-  * `rootfs/etc/v5/keys/update.pub` parses as a usign public key;
+  * `openwrt/feed/lg6151m-slot/files/etc/lg6151m/keys/update.pub` parses as a usign public key;
   * `rootfs/etc/dropbear/authorized_keys` and `rootfs/root/.ssh/authorized_keys`
     carry zero baked SSH login keys (comments/blank lines only);
   * no tracked file carries private key material (a PEM block with a body,

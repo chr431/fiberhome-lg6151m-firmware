@@ -60,13 +60,16 @@ class VersionShapeTests(unittest.TestCase):
         self.assertLess(repocheck.version_key("6.0.0-alpha.1.dev.1"),
                         repocheck.version_key("6.0.0-alpha.1"))
 
-    def test_a_six_is_refused_at_a_release(self):
-        problem = repocheck.version_problem("6.0.0-alpha.3", release=True)
+    def test_a_six_passes_release_default_and_is_refused_for_v5(self):
+        self.assertIsNone(repocheck.version_problem("6.0.0-alpha.3", release=True))
+        problem = repocheck.version_problem("6.0.0-alpha.3", release=True, generation="v5")
         self.assertIn("not a 5.x", problem)
 
-    def test_a_five_passes_both(self):
+    def test_a_five_passes_v5_and_is_refused_for_v6_default(self):
         self.assertIsNone(repocheck.version_problem("5.0.0"))
-        self.assertIsNone(repocheck.version_problem("5.0.0", release=True))
+        self.assertIsNone(repocheck.version_problem("5.0.0", release=True, generation="v5"))
+        problem = repocheck.version_problem("5.0.0", release=True)
+        self.assertIn("not a 6.x", problem)
 
     def test_a_malformed_version_is_refused_in_both(self):
         self.assertIn("invalid semver", repocheck.version_problem("6.0.0-alpha"))

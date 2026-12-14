@@ -6,7 +6,7 @@
 > pre-departure); measured timings are in
 > [round-trip](../runbooks/stock-v5-round-trip.md) ("Measured").
 > 2026-12-08 revision: `to_v5.py` and `to_stock.py` were unified into
-> [`v5trip.py`](../../tools/devkit/v5trip.py), the lab mains relay
+> `v5trip.py` (preserved on `release/5.0`; superseded on `main` by `stocktrip.py`), the lab mains relay
 > (`power_socket.py`) was removed, and [`stock_web.py`](../../tools/devkit/stock_web.py)
 > retains only read-only route discovery and HTTP state probing. `to-v5` hop 1
 > uses a manual reboot (via stock gateway UI or physical power cycle) to catch
@@ -116,7 +116,7 @@ This tool never writes B0. On `V5 -> stock`, stock's own script mirrors all 16 p
 - **Stock -> V5 takes 6 min 55 s / 7 min 50 s** (measured 2026-12-08, `v5trip.py to-v5`; earlier `to_v5.py` took 440 s on 2026-12-03). Serial upload is 31.7 KiB/s (~30 min without a ticket), making the return ticket worthwhile.
 - **Post-round-trip state**: slot A is byte-identical to pre-departure backup; slot B holds slot A's pair.
 - **No image changes**: round-trip tested on existing `alpha.43.dev.2` + `g26` without modifying `rcS` or `v5slot`.
-- **Tool inventory**: [`v5trip.py`](../../tools/devkit/v5trip.py) (unified round-trip/first-install orchestrator, replacing `to_stock.py`/`to_v5.py`), [`stock_web.py`](../../tools/devkit/stock_web.py), [`tripbackup.py`](../../tools/devkit/tripbackup.py), [`depot.py`](../../tools/devkit/depot.py), each with a row in [TOOLS.tsv](../../tools/TOOLS.tsv) and host unit tests; [firmware.lock](../../firmware.lock) tracks RP0103 and `vendor-md.sq`; procedure is in [round-trip](../runbooks/stock-v5-round-trip.md).
+- **Tool inventory**: `v5trip.py` (V5 orchestrator on `release/5.0`; superseded on `main` by [`stocktrip.py`](../../tools/devkit/stocktrip.py)), [`stock_web.py`](../../tools/devkit/stock_web.py), [`tripbackup.py`](../../tools/devkit/tripbackup.py), [`depot.py`](../../tools/devkit/depot.py), each with a row in [TOOLS.tsv](../../tools/TOOLS.tsv) and host unit tests; [firmware.lock](../../firmware.lock) tracks RP0103 and `vendor-md.sq`; procedure is in [round-trip](../runbooks/stock-v5-round-trip.md).
 - **Parity matrix & checklist row 75** (added 2026-12-03 per Lead, [matrix](../archive/reference/V5_PARITY_MATRIX.md), [checklist](../archive/reference/v5-checklist-state.tsv)): `should` extension row, `partial` pending verification of section 3 serial fallback and ticketless fresh install.
 
 ## Alternatives
