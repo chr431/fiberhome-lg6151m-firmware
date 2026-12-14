@@ -28,8 +28,8 @@ sufficient, and which of OpenWrt's two shapes fits a read-only V5 rootfs?
   hash links exist for OpenSSL's hashed-directory lookup only. Clients point
   at the bundle (`/etc/ssl/certs/ca-certificates.crt`, and `/etc/ssl/cert.pem`
   is a symlink to it, the conventional second path).
-- Tool: [ca_certificates_build.sh](../../tools/build/ca_certificates_build.sh);
-  contract: [test_ca_certificates_build.py](../../tests/unit/test_ca_certificates_build.py).
+- Tool: `ca_certificates_build.sh` (V5 host-build helper, preserved on `release/5.0`; V6 uses OpenWrt `ca-bundle`);
+  contract: `test_ca_certificates_build.py` (on `release/5.0`).
 - Host: WSL2 Ubuntu 24.04, python3 3.12.
 
 ## Result

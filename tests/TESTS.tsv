@@ -15,7 +15,6 @@ test_board_io_registry	gate	-	2	docs	The case register: names and positions pinn
 test_boot_audit	loop	-	2	docs	-
 test_bootimg	loop	-	2	-	-
 test_mtk_sign	loop	cryptography	2	-	The independent MTK signer: shape refusals and a synthetic sign/verify roundtrip.
-test_ca_certificates_build	loop	-	2	-	Host-side contract for the ca-certificates bundle build (ADR-0024, P6.11).
 test_cell_hold	loop	sh	2	-	Host tests for tools/devkit/cell_hold.py.
 test_checklist	gate	pillow	2	docs	Rules added after the 2026-11-16 doc-drift audit.
 test_checklist_figures	gate	-	2	docs	Host unit tests for the checklist's quoted figures (AGENTS, project-state).
@@ -72,7 +71,6 @@ test_lgt	loop	git	7	docs	lgt and the runner: a module without a tier is refused,
 test_lg6151m_fan_c	loop	cc	2	-	lg6151m-fan: the fan ladder's decision - every level, the hysteresis, no reading, silent, the duties.
 test_lg6151m_fan_stage	gate	cc	8	-	lg6151m-fan with the real binary on a fake sysfs - the tach fan found by name, every duty read back, the two measured top levels, the boot speed back on a clean stop.
 test_verify_release	loop	-	2	-	tools/verify_release.py - the manifest signature and the artifact hashes; a tampered file, a tampered manifest and a missing signature are refused (ADR-0058).
-test_fetch_inputs	loop	-	2	-	tools/build/fetch_inputs.py - a matching baseline installs, a wrong hash or a foreign local file is refused before anything lands, and an unpinned toolchain row is refused.
 test_unit_run	loop	-	2	-	tools/check/unit_run.py - a module that overruns its deadline is reported, not raised.
 test_archive_freeze	loop	-	2	-	tools/check/archive_freeze.py - every drift the manifest can see is refused, and --update prints it.
 test_linkcheck	loop	-	2	-	tools/check/linkcheck.py - a live page's dead link is refused with file and target, a frozen record's is counted and not judged, and the archive still obeys the path rules.
