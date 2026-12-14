@@ -1,0 +1,258 @@
+#!/bin/sh
+# OpenWrt-native V6 state bus & health plane aggregator (Rows 14, 16, 20).
+# Reads authoritative state from ubus + /run/lg6151m/*.state and judges procd
+# instances by exact PID + command[0] (never pidof substring matching).
+set -u
+
+UBUS_BIN="${LG_UBUS_BIN:-ubus}"
+JSONFILTER_BIN="${LG_JSONFILTER_BIN:-jsonfilter}"
+UCI_BIN="${LG_UCI_BIN:-uci}"
+RUN_DIR="${LG_RUN_DIR:-/run/lg6151m}"
+WATCHDOG_ROOT="${LG_WATCHDOG_ROOT:-/sys/class/watchdog/watchdog0}"
+LEDS_ROOT="${LG_LEDS_ROOT:-/sys/class/leds}"
+UPGRADE_BIN="${LG_UPGRADE_BIN:-lg6151m-upgrade}"
+TIME_BIN="${LG_TIME_BIN:-lg6151m-time}"
+
+json_escape() {
+	printf '%s' "$1" | tr '\r\n' '  ' | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+is_uint() {
+	case "${1:-}" in
+		''|*[!0-9]*) return 1 ;;
+		*) [ "$1" -gt 0 ] 2>/dev/null ;;
+	esac
+}
+
+kv_get() {
+	local file=$1 key=$2
+	[ -r "$file" ] || return 0
+	sed -n "s/^${key}=//p" "$file" 2>/dev/null | head -n1
+}
+
+check_procd_service() {
+	local svc=$1 svc_json run pid cmd0
+	svc_json=$(printf '%s' "$SVCS_JSON" | "$JSONFILTER_BIN" -e "@['${svc}']" 2>/dev/null || true)
+	[ -n "$svc_json" ] || { printf 'missing|%s not registered' "$svc"; return 0; }
+	run=$(printf '%s' "$svc_json" | "$JSONFILTER_BIN" -e '@.instances[*].running' 2>/dev/null | head -n1 || true)
+	pid=$(printf '%s' "$svc_json" | "$JSONFILTER_BIN" -e '@.instances[*].pid' 2>/dev/null | head -n1 || true)
+	cmd0=$(printf '%s' "$svc_json" | "$JSONFILTER_BIN" -e '@.instances[*].command[0]' 2>/dev/null | head -n1 || true)
+	if [ "$run" = "true" ] && is_uint "$pid" && [ -n "$cmd0" ]; then
+		printf 'ok|pid=%s cmd=%s' "$pid" "$cmd0"
+	else
+		printf 'down|%s running=%s pid=%s' "$svc" "${run:-false}" "${pid:-0}"
+	fi
+}
+
+eval_all() {
+	EPOCH=$(date +%s 2>/dev/null || echo 0)
+	SVCS_JSON=$("$UBUS_BIN" call service list 2>/dev/null || printf '{}')
+	WDT_UBUS=$("$UBUS_BIN" call system watchdog 2>/dev/null || printf '{}')
+	WWAN_JSON=$("$UBUS_BIN" call network.interface.wwan status 2>/dev/null || printf '{}')
+	WAN_JSON=$("$UBUS_BIN" call network.interface.wan status 2>/dev/null || printf '{}')
+	UPG_ST=$("$UPGRADE_BIN" status 2>/dev/null || printf '')
+
+	# 1. service.procd_lg6151m (instance-exact judgment: running=true, pid>0, cmd[0])
+	local down_svcs="" ok_cnt=0 s res st
+	for s in lg6151m_fan lg6151m_hwmon lg6151m_modem lg6151m_wanprobe; do
+		res=$(check_procd_service "$s")
+		st=${res%%|*}
+		if [ "$st" = "ok" ]; then
+			ok_cnt=$((ok_cnt + 1))
+		else
+			down_svcs="${down_svcs:+$down_svcs,}$s"
+		fi
+	done
+	if [ -z "$down_svcs" ] && [ "$ok_cnt" -ge 1 ]; then
+		V_PROCD_LG="ok"
+		D_PROCD_LG="${ok_cnt} instances running"
+	elif [ -n "$down_svcs" ]; then
+		V_PROCD_LG="down"
+		D_PROCD_LG="down:${down_svcs}"
+	else
+		V_PROCD_LG="down"
+		D_PROCD_LG="no lg6151m procd instances"
+	fi
+
+	# 2. service.sysntpd
+	res=$(check_procd_service "sysntpd")
+	V_SYSNTPD=${res%%|*}
+	D_SYSNTPD=${res#*|}
+	[ "$V_SYSNTPD" = "ok" ] || V_SYSNTPD="down"
+
+	# 3. service.uhttpd
+	res=$(check_procd_service "uhttpd")
+	V_UHTTPD=${res%%|*}
+	D_UHTTPD=${res#*|}
+	[ "$V_UHTTPD" = "ok" ] || V_UHTTPD="down"
+
+	# 4. hw.watchdog
+	WDT_STATE=""
+	[ -r "$WATCHDOG_ROOT/state" ] && WDT_STATE=$(head -n1 "$WATCHDOG_ROOT/state" 2>/dev/null || true)
+	WDT_STATUS=$(printf '%s' "$WDT_UBUS" | "$JSONFILTER_BIN" -e '@.status' 2>/dev/null | head -n1 || true)
+	if [ "$WDT_STATE" = "active" ] && [ "$WDT_STATUS" = "running" ]; then
+		V_WDT="ok"
+		D_WDT="state=active,status=running"
+	else
+		V_WDT="down"
+		D_WDT="state=${WDT_STATE:-?},status=${WDT_STATUS:-?}"
+	fi
+
+	# 5. hw.thermal
+	HW_TEMP_OK=$(kv_get "$RUN_DIR/lg6151m-hwmon.state" "hw.temp_ok")
+	HW_ZONES=$(kv_get "$RUN_DIR/lg6151m-hwmon.state" "hw.zones")
+	HW_TEMP_MAX=$(kv_get "$RUN_DIR/lg6151m-hwmon.state" "hw.temp_max")
+	if [ "$HW_TEMP_OK" = "1" ] && is_uint "${HW_ZONES:-0}"; then
+		V_THERM="ok"
+		D_THERM="zones=${HW_ZONES},max_mc=${HW_TEMP_MAX:-0}"
+	else
+		V_THERM="down"
+		D_THERM="temp_ok=${HW_TEMP_OK:-?},zones=${HW_ZONES:-0}"
+	fi
+
+	# 6. hw.leds
+	LED_CNT=$(ls -1 "$LEDS_ROOT" 2>/dev/null | wc -l | tr -d ' ')
+	if is_uint "${LED_CNT:-0}"; then
+		V_LEDS="ok"
+		D_LEDS="count=${LED_CNT}"
+	else
+		V_LEDS="down"
+		D_LEDS="count=0"
+	fi
+
+	# 7. time.ntp
+	local t_out t_state t_ntpd t_srv
+	t_out=$("$TIME_BIN" status 2>/dev/null || true)
+	t_state=$(printf '%s\n' "$t_out" | sed -n 's/^state=//p' | head -n1)
+	t_ntpd=$(printf '%s\n' "$t_out" | sed -n 's/^ntpd_running=//p' | head -n1)
+	t_srv=$(printf '%s\n' "$t_out" | sed -n 's/^enable_server=//p' | head -n1)
+	T_STATE="${t_state:-unknown}"
+	if [ "$t_ntpd" = "1" ] && [ "$t_srv" = "0" ] && [ "$t_state" = "synced" ]; then
+		V_TIME="ok"
+		D_TIME="state=synced,enable_server=0"
+	elif [ "$t_ntpd" = "1" ] && [ "$t_srv" = "0" ] && [ "$t_state" = "unsync" ]; then
+		V_TIME="degraded"
+		D_TIME="state=unsync,ntpd_running=1"
+	else
+		V_TIME="down"
+		D_TIME="state=${t_state:-?},ntpd=${t_ntpd:-?},srv=${t_srv:-?}"
+	fi
+
+	# 8. net.wwan
+	WWAN_UP=$(printf '%s' "$WWAN_JSON" | "$JSONFILTER_BIN" -e '@.up' 2>/dev/null | head -n1 || true)
+	WAN_UP=$(printf '%s' "$WAN_JSON" | "$JSONFILTER_BIN" -e '@.up' 2>/dev/null | head -n1 || true)
+	[ "$WWAN_UP" = "true" ] && WWAN_UP_B="true" || WWAN_UP_B="false"
+	[ "$WAN_UP" = "true" ] && WAN_UP_B="true" || WAN_UP_B="false"
+	if [ "$WWAN_UP" = "true" ]; then
+		V_WWAN="ok"
+		D_WWAN="up=true"
+	else
+		V_WWAN="degraded"
+		D_WWAN="up=${WWAN_UP:-false}"
+	fi
+
+	# 9. net.wanprobe
+	WP_PSTATE=$(kv_get "$RUN_DIR/wanprobe.state" "primary_state")
+	WP_UPLINK=$(kv_get "$RUN_DIR/wanprobe.state" "active_uplink")
+	case "${WP_PSTATE}:${WP_UPLINK}" in
+		down:wan|down:wwan|down:none|healthy:wan|healthy:wwan|healthy:none|demoted:wan|demoted:wwan|demoted:none)
+			V_WANP="ok"
+			D_WANP="primary=${WP_PSTATE},uplink=${WP_UPLINK}"
+			;;
+		*)
+			V_WANP="down"
+			D_WANP="primary=${WP_PSTATE:-?},uplink=${WP_UPLINK:-?}"
+			;;
+	esac
+
+	CNT_OK=0
+	CNT_DEG=0
+	CNT_DOWN=0
+	for v in "$V_PROCD_LG" "$V_SYSNTPD" "$V_UHTTPD" "$V_WDT" "$V_THERM" "$V_LEDS" "$V_TIME" "$V_WWAN" "$V_WANP"; do
+		case "$v" in
+			ok) CNT_OK=$((CNT_OK + 1)) ;;
+			degraded) CNT_DEG=$((CNT_DEG + 1)) ;;
+			*) CNT_DOWN=$((CNT_DOWN + 1)) ;;
+		esac
+	done
+
+	if [ "$CNT_DOWN" -gt 0 ]; then
+		OVERALL="down"
+	elif [ "$CNT_DEG" -gt 0 ]; then
+		OVERALL="degraded"
+	else
+		OVERALL="ok"
+	fi
+}
+
+render_health_json() {
+	printf '{"schema":"lg6151m.health.v1","bus":"ubus","overall":"%s","epoch":%s,"counts":{"ok":%d,"degraded":%d,"down":%d},"checks":{' \
+		"$OVERALL" "$EPOCH" "$CNT_OK" "$CNT_DEG" "$CNT_DOWN"
+	printf '"service.procd_lg6151m":{"value":"%s","detail":"%s"},' "$V_PROCD_LG" "$(json_escape "$D_PROCD_LG")"
+	printf '"service.sysntpd":{"value":"%s","detail":"%s"},' "$V_SYSNTPD" "$(json_escape "$D_SYSNTPD")"
+	printf '"service.uhttpd":{"value":"%s","detail":"%s"},' "$V_UHTTPD" "$(json_escape "$D_UHTTPD")"
+	printf '"hw.watchdog":{"value":"%s","detail":"%s"},' "$V_WDT" "$(json_escape "$D_WDT")"
+	printf '"hw.thermal":{"value":"%s","detail":"%s"},' "$V_THERM" "$(json_escape "$D_THERM")"
+	printf '"hw.leds":{"value":"%s","detail":"%s"},' "$V_LEDS" "$(json_escape "$D_LEDS")"
+	printf '"time.ntp":{"value":"%s","detail":"%s"},' "$V_TIME" "$(json_escape "$D_TIME")"
+	printf '"net.wwan":{"value":"%s","detail":"%s"},' "$V_WWAN" "$(json_escape "$D_WWAN")"
+	printf '"net.wanprobe":{"value":"%s","detail":"%s"}' "$V_WANP" "$(json_escape "$D_WANP")"
+	printf '}}\n'
+}
+
+cmd_json() {
+	local publish=0 json_out tmp
+	[ "${1:-}" = "--publish" ] && publish=1
+	eval_all
+	json_out=$(render_health_json)
+	if [ "$publish" = "1" ]; then
+		mkdir -p "$RUN_DIR"
+		tmp="${RUN_DIR}/health.json.tmp.$$"
+		printf '%s\n' "$json_out" > "$tmp" && mv "$tmp" "${RUN_DIR}/health.json"
+	fi
+	printf '%s\n' "$json_out"
+}
+
+cmd_status() {
+	eval_all
+	printf 'overall=%s ok=%d degraded=%d down=%d\n' "$OVERALL" "$CNT_OK" "$CNT_DEG" "$CNT_DOWN"
+	printf 'service.procd_lg6151m=%s (%s)\n' "$V_PROCD_LG" "$D_PROCD_LG"
+	printf 'service.sysntpd=%s (%s)\n' "$V_SYSNTPD" "$D_SYSNTPD"
+	printf 'service.uhttpd=%s (%s)\n' "$V_UHTTPD" "$D_UHTTPD"
+	printf 'hw.watchdog=%s (%s)\n' "$V_WDT" "$D_WDT"
+	printf 'hw.thermal=%s (%s)\n' "$V_THERM" "$D_THERM"
+	printf 'hw.leds=%s (%s)\n' "$V_LEDS" "$D_LEDS"
+	printf 'time.ntp=%s (%s)\n' "$V_TIME" "$D_TIME"
+	printf 'net.wwan=%s (%s)\n' "$V_WWAN" "$D_WWAN"
+	printf 'net.wanprobe=%s (%s)\n' "$V_WANP" "$D_WANP"
+	[ "$OVERALL" = "down" ] && return 1
+	return 0
+}
+
+cmd_state() {
+	eval_all
+	printf '{"schema":"lg6151m.state.v1","bus":"ubus","epoch":%s,"watchdog":{"state":"%s","status":"%s"},"hwmon":{"temp_ok":"%s","zones":%s,"temp_max":%s},"time":{"state":"%s"},"wanprobe":{"primary_state":"%s","active_uplink":"%s"},"wwan_up":%s,"wan_up":%s}\n' \
+		"$EPOCH" \
+		"$(json_escape "${WDT_STATE:-unknown}")" "$(json_escape "${WDT_STATUS:-unknown}")" \
+		"$(json_escape "${HW_TEMP_OK:-0}")" "${HW_ZONES:-0}" "${HW_TEMP_MAX:-0}" \
+		"$(json_escape "$T_STATE")" \
+		"$(json_escape "${WP_PSTATE:-down}")" "$(json_escape "${WP_UPLINK:-none}")" \
+		"$WWAN_UP_B" "$WAN_UP_B"
+}
+
+case "${1:-status}" in
+	json)
+		shift
+		cmd_json "${1:-}"
+		;;
+	status)
+		cmd_status
+		;;
+	state)
+		cmd_state
+		;;
+	*)
+		echo "usage: $0 {status|json [--publish]|state}" >&2
+		exit 2
+		;;
+esac

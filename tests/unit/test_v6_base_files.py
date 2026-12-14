@@ -22,6 +22,7 @@ WATCHDOG_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-watchdog"
 TIME_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-time"
 TIME_HOTPLUG = BASE_FILES / "etc" / "hotplug.d" / "ntp" / "30-lg6151m-time"
 WANPROBE_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-wanprobe"
+HEALTH_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-health"
 SH = shutil.which("sh")
 OPENSSL = shutil.which("openssl")
 
@@ -631,6 +632,142 @@ esac
         ip_txt2 = ip_log.read_text(encoding="utf-8")
         self.assertIn("route replace default via 192.0.2.1 dev eth1 metric 10", ip_txt2)
         self.assertIn("route del default via 192.0.2.1 dev eth1 metric 250", ip_txt2)
+
+    def test_health_state_bus_and_judgment_discipline(self) -> None:
+        import json
+
+        stubs = self.tmp / "hl_stubs"
+        stubs.mkdir()
+        hl_mode = self.tmp / "hl_mode.env"
+        hl_run = self.tmp / "hl_run"
+        hl_run.mkdir()
+        hl_wdt = self.tmp / "hl_wdt"
+        hl_wdt.mkdir()
+        hl_leds = self.tmp / "hl_leds"
+        hl_leds.mkdir()
+        (hl_leds / "green:wan").mkdir()
+        (hl_wdt / "state").write_text("active\n", encoding="utf-8", newline="\n")
+        (hl_run / "lg6151m-hwmon.state").write_text(
+            "hw.temp_max=51000\nhw.zones=13\nhw.temp_ok=1\n", encoding="utf-8", newline="\n"
+        )
+        (hl_run / "wanprobe.state").write_text(
+            "primary_state=down\nactive_uplink=wwan\n", encoding="utf-8", newline="\n"
+        )
+
+        ubus_stub = stubs / "ubus"
+        ubus_stub.write_text(
+            f"""#!/bin/sh
+. "{msys_path(hl_mode)}"
+if [ "$1" = "call" ] && [ "$2" = "service" ] && [ "$3" = "list" ]; then
+  echo "SVCS:$SVC_MODE"
+elif [ "$1" = "call" ] && [ "$2" = "system" ] && [ "$3" = "watchdog" ]; then
+  echo "WDT:running"
+elif [ "$1" = "call" ] && [ "$2" = "network.interface.wwan" ]; then
+  echo "WWAN:true"
+elif [ "$1" = "call" ] && [ "$2" = "network.interface.wan" ]; then
+  echo "WAN:false"
+fi
+""",
+            encoding="utf-8", newline="\n",
+        )
+        ubus_stub.chmod(0o755)
+
+        jf_stub = stubs / "jsonfilter"
+        jf_stub.write_text(
+            """#!/bin/sh
+line=$(cat)
+expr=$2
+case "$line" in
+  SVCS:ok)
+    case "$expr" in
+      "@['lg6151m_fan']"*) echo "FAN_OK" ;;
+      "@['lg6151m_hwmon']"*) echo "HWMON_OK" ;;
+      "@['lg6151m_modem']"*) echo "MODEM_OK" ;;
+      "@['lg6151m_wanprobe']"*) echo "WANP_OK" ;;
+      "@['sysntpd']"*) echo "NTP_OK" ;;
+      "@['uhttpd']"*) echo "HTTP_OK" ;;
+    esac
+    ;;
+  SVCS:fan_missing)
+    case "$expr" in
+      "@['lg6151m_fan']"*) ;;
+      "@['lg6151m_hwmon']"*) echo "HWMON_OK" ;;
+      "@['lg6151m_modem']"*) echo "MODEM_OK" ;;
+      "@['lg6151m_wanprobe']"*) echo "WANP_OK" ;;
+      "@['sysntpd']"*) echo "NTP_OK" ;;
+      "@['uhttpd']"*) echo "HTTP_OK" ;;
+    esac
+    ;;
+  *_OK)
+    case "$expr" in
+      "@.instances[*].running") echo "true" ;;
+      "@.instances[*].pid") echo "1234" ;;
+      "@.instances[*].command[0]") echo "/usr/sbin/daemon" ;;
+    esac
+    ;;
+  WDT:*) [ "$expr" = "@.status" ] && echo "running" ;;
+  WWAN:*) [ "$expr" = "@.up" ] && echo "true" ;;
+  WAN:*) [ "$expr" = "@.up" ] && echo "false" ;;
+esac
+""",
+            encoding="utf-8", newline="\n",
+        )
+        jf_stub.chmod(0o755)
+
+        upg_stub = stubs / "lg6151m-upgrade"
+        upg_stub.write_text("#!/bin/sh\necho state=committed\n", encoding="utf-8", newline="\n")
+        upg_stub.chmod(0o755)
+
+        time_stub = stubs / "lg6151m-time"
+        time_stub.write_text(
+            f'#!/bin/sh\n. "{msys_path(hl_mode)}"\necho "state=$TIME_STATE"\necho "ntpd_running=1"\necho "enable_server=0"\n',
+            encoding="utf-8", newline="\n",
+        )
+        time_stub.chmod(0o755)
+
+        hl_env = {
+            "LG_UBUS_BIN": msys_path(ubus_stub),
+            "LG_JSONFILTER_BIN": msys_path(jf_stub),
+            "LG_RUN_DIR": msys_path(hl_run),
+            "LG_WATCHDOG_ROOT": msys_path(hl_wdt),
+            "LG_LEDS_ROOT": msys_path(hl_leds),
+            "LG_UPGRADE_BIN": msys_path(upg_stub),
+            "LG_TIME_BIN": msys_path(time_stub),
+        }
+
+        # 1. Healthy + --publish
+        hl_mode.write_text("SVC_MODE=ok\nTIME_STATE=synced\n", encoding="utf-8", newline="\n")
+        r_ok = self._run_sh(HEALTH_BIN, "json", "--publish", env_extra=hl_env)
+        self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+        doc_ok = json.loads(r_ok.stdout)
+        self.assertEqual(doc_ok["schema"], "lg6151m.health.v1")
+        self.assertEqual(doc_ok["bus"], "ubus")
+        self.assertEqual(doc_ok["overall"], "ok")
+        self.assertEqual(doc_ok["counts"]["down"], 0)
+        self.assertTrue((hl_run / "health.json").is_file())
+
+        # 2. Missing/stopped procd service -> down + status exit 1
+        hl_mode.write_text("SVC_MODE=fan_missing\nTIME_STATE=synced\n", encoding="utf-8", newline="\n")
+        r_down = self._run_sh(HEALTH_BIN, "json", env_extra=hl_env)
+        doc_down = json.loads(r_down.stdout)
+        self.assertEqual(doc_down["overall"], "down")
+        self.assertEqual(doc_down["checks"]["service.procd_lg6151m"]["value"], "down")
+        self.assertIn("lg6151m_fan", doc_down["checks"]["service.procd_lg6151m"]["detail"])
+        r_st_down = self._run_sh(HEALTH_BIN, "status", env_extra=hl_env)
+        self.assertEqual(r_st_down.returncode, 1)
+
+        # 3. Unsynced NTP -> degraded + status exit 0
+        hl_mode.write_text("SVC_MODE=ok\nTIME_STATE=unsync\n", encoding="utf-8", newline="\n")
+        r_deg = self._run_sh(HEALTH_BIN, "status", env_extra=hl_env)
+        self.assertEqual(r_deg.returncode, 0)
+        self.assertIn("overall=degraded ", r_deg.stdout)
+
+        # 4. state verb -> lg6151m.state.v1 + bus=ubus
+        r_state = self._run_sh(HEALTH_BIN, "state", env_extra=hl_env)
+        self.assertEqual(r_state.returncode, 0, r_state.stderr)
+        doc_state = json.loads(r_state.stdout)
+        self.assertEqual(doc_state["schema"], "lg6151m.state.v1")
+        self.assertEqual(doc_state["bus"], "ubus")
 
 
 if __name__ == "__main__":
