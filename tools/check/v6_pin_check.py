@@ -9,12 +9,11 @@ rule for, and its own consumer keeps those checks.
    packages, luci and routing - each with the upstream URL `feeds.conf.default`
    names and a full 40-hex lowercase commit. A short, empty, duplicate or
    unknown row is a tree that builds against a moving feed.
-2. The `sources.lock` row `openwrt-mt6990` (the base tree) must name a URL that
+2. The `sources.lock` row `openwrt-upstream` (the base tree) must name a URL that
    embeds its pinned commit, so a fetch path can tie the bytes it downloads to
    the row that pins them.
-3. That row and `vendor-sign-tool` - a subtree of the same tarball - must carry
-   a 64-hex lowercase sha256 and agree on commit and digest: a sign-tool row
-   naming a different tarball describes something no build fetched.
+3. That row and `vendor-sign-tool` must carry
+   a 64-hex lowercase sha256 and a full 40-hex commit embedded in the URL.
 4. `toolchain.lock` carries the V6 cross toolchain's identity: the directory the
    build takes its compiler from, and the gcc, binutils and musl versions it was
    built from. A directory name recorded nowhere else is not a pin (ADR-0066
