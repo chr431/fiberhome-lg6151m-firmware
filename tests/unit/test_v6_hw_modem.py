@@ -245,13 +245,15 @@ class V6HwModemTests(unittest.TestCase):
                 "#!/bin/sh\n"
                 'case "$*" in\n'
                 '  *"--dial"*) exit 3 ;;\n'
-                '  *"AT+CGPADDR"*) echo "at.rsp=+CGPADDR: 1,10.1.0.2"; exit 0 ;;\n'
+                '  *"AT+CGDCONT?"*) printf \'at.rsp=+CGDCONT: 1,"IPV4V6","ims","","",0,0\\n+CGDCONT: 2,"IP","","",0,0\\n\'; exit 0 ;;\n'
+                '  *"AT+CGPADDR=2"*) printf \'at.rsp=+CGPADDR: 2,"10.1.0.2",""\\n\'; exit 0 ;;\n'
+                '  *"AT+CGPADDR"*) printf \'at.rsp=+CME ERROR: 100\\n\'; exit 0 ;;\n'
                 "esac\nexit 0\n",
                 encoding="utf-8", newline="\n",
             )
             modemd_stub.chmod(0o755)
             ip_stub = stubs / "ip"
-            ip_stub.write_text('#!/bin/sh\necho "2: wwan0    inet 10.1.0.2/29 scope global wwan0"\n', encoding="utf-8", newline="\n")
+            ip_stub.write_text('#!/bin/sh\nexit 0\n', encoding="utf-8", newline="\n")
             ip_stub.chmod(0o755)
 
             sys_net = tmp / "sys_net"

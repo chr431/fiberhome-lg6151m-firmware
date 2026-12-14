@@ -358,6 +358,7 @@ V6_PROBE_CMD = (
 
 
 V6_ALLOWED_PORTS = {22, 53, 67, 68, 80, 443, 546, 547}
+V6_EPHEMERAL_UDP_PROGS = ("/dnsmasq", "/odhcp6c", "/udhcpc")
 
 
 def _check_v6_ports(ports_txt: str, wwan_txt: str) -> list[str]:
@@ -380,6 +381,8 @@ def _check_v6_ports(ports_txt: str, wwan_txt: str) -> list[str]:
         if not port_s.isdigit():
             continue
         port = int(port_s)
+        if s.startswith("udp") and port >= 32768 and cols[-1].endswith(V6_EPHEMERAL_UDP_PROGS):
+            continue
         if port not in V6_ALLOWED_PORTS:
             bad.append(f"unexpected:{local}")
         elif port == 53 and (local.startswith("169.254.") or (wwan_ip and local.startswith(wwan_ip + ":"))):
@@ -426,6 +429,7 @@ def parse_v6_snapshot(stdout: str, expected_version: str, skip_rows=()):
 
     upg = sec.get("UPGRADE_STATUS", "")
     upg_ok = "ok" if (upg and "FAIL:" not in upg) else "fail"
+    committed = "state=committed" in upg
 
     crashed: list[str] = []
     try:
@@ -435,6 +439,8 @@ def parse_v6_snapshot(stdout: str, expected_version: str, skip_rows=()):
     if isinstance(svcs, dict):
         for name, info in sorted(svcs.items()):
             if not name.startswith("lg6151m") or not isinstance(info, dict):
+                continue
+            if committed and name == "lg6151m_trial":
                 continue
             insts = info.get("instances") or {}
             if isinstance(insts, dict) and insts:
@@ -478,14 +484,22 @@ def parse_v6_snapshot(stdout: str, expected_version: str, skip_rows=()):
 
 
 def audit_v6(expected_version, log, *, rootfs=None, boot=None, bar="down",
-             deadline_s=None, skip_rows=(), host=None):
+             deadline_s=None, settle_s=45.0, poll_s=5.0, skip_rows=(), host=None):
     """Audit a V6 OpenWrt boot over SSH. Returns the standard audit result dict."""
     if bar not in DEADLINES:
         raise ValueError("unknown bar: " + bar)
     started = time.time()
     skip = frozenset(skip_rows)
-    p = ssh(V6_PROBE_CMD, log, 30, host=host) if host else ssh(V6_PROBE_CMD, log, 30)
-    checks, rows, boot_id, slot = parse_v6_snapshot(p.stdout, expected_version, skip)
+    v6_severe = ("release.version", "procd.lg6151m", "upgrade.status",
+                 "p25.sha256", "p26.prefix_sha256",
+                 "p38.sha256", "p39.prefix_sha256")
+    while True:
+        p = ssh(V6_PROBE_CMD, log, 30, host=host) if host else ssh(V6_PROBE_CMD, log, 30)
+        checks, rows, boot_id, slot = parse_v6_snapshot(p.stdout, expected_version, skip)
+        prelim_verdict = judge(checks, severe=v6_severe)
+        if bar == "identity" or prelim_verdict != "plane-pending" or (time.time() - started) >= settle_s:
+            break
+        time.sleep(poll_s)
 
     if rootfs and boot:
         boot_part, root_part = ("p38", "p39") if slot == "b" else ("p25", "p26")
@@ -501,9 +515,7 @@ def audit_v6(expected_version, log, *, rootfs=None, boot=None, bar="down",
         checks.append(("%s.prefix_sha256" % root_part, sha256_file(rootfs),
                        hashes[1] if len(hashes) > 1 else "?"))
 
-    verdict = judge(checks, severe=("release.version", "procd.lg6151m", "upgrade.status",
-                                    "p25.sha256", "p26.prefix_sha256",
-                                    "p38.sha256", "p39.prefix_sha256"))
+    verdict = judge(checks, severe=v6_severe)
     ok_cnt = sum(1 for _n, w, g in checks if w == g)
     bad_cnt = len(checks) - ok_cnt
     return {
@@ -552,6 +564,7 @@ def main(argv=None):
             boot=args.boot or None,
             bar=args.bar,
             deadline_s=args.deadline,
+            settle_s=args.settle_s,
             skip_rows=skip,
             host=args.host or None,
         )
