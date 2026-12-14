@@ -126,18 +126,24 @@ class V6HwModemTests(unittest.TestCase):
             for label, log_line, want_dns in (
                 ("with_modem_dns", "12:00:00 bearer ccmni0 10.20.30.2/29 gw=10.20.30.1 mtu=1500 dns=10.99.88.77\n", ["dns:10.99.88.77"]),
                 ("without_modem_dns", "12:00:00 bearer ccmni0 10.20.30.2/29 gw=10.20.30.1 mtu=1500 dns=\n", []),
+                ("slash30_bcast_gw", "12:00:00 bearer ccmni2 10.64.195.30/30 gw=10.64.195.31 mtu=1500 dns=43.239.172.1\n", ["dns:43.239.172.1"]),
             ):
                 with self.subTest(label):
                     ev = tmp / f"ev-{label}.log"
                     mlog = tmp / f"modem-{label}.log"
                     mlog.write_text(log_line, encoding="utf-8", newline="\n")
+                    ip_cidr = "10.64.195.30/30" if label == "slash30_bcast_gw" else "10.20.30.2/29"
+                    ip_stub.write_text(
+                        f'#!/bin/sh\necho "2: wwan0    inet {ip_cidr} scope global wwan0"\n',
+                        encoding="utf-8", newline="\n",
+                    )
                     script = (
                         f"INCLUDE_ONLY=1\n. '{msys_path(PROTO_5G)}'\n"
                         f"json_get_vars() {{ apn='auto'; metric='20'; }}\n"
                         f"proto_notify_error() {{ printf 'err:%s:%s\\n' \"$1\" \"$2\" >> '{msys_path(ev)}'; }}\n"
                         f"proto_init_update() {{ printf 'init:%s:%s\\n' \"$1\" \"$2\" >> '{msys_path(ev)}'; }}\n"
                         f"proto_add_ipv4_address() {{ printf 'ip:%s/%s\\n' \"$1\" \"$2\" >> '{msys_path(ev)}'; }}\n"
-                        f"proto_add_ipv4_route() {{ printf 'route:%s\\n' \"$3\" >> '{msys_path(ev)}'; }}\n"
+                        f"proto_add_ipv4_route() {{ printf 'route:%s/%s gw=%s src=%s metric=%s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> '{msys_path(ev)}'; }}\n"
                         f"proto_add_dns_server() {{ printf 'dns:%s\\n' \"$1\" >> '{msys_path(ev)}'; }}\n"
                         f"proto_send_update() {{ printf 'send:%s\\n' \"$1\" >> '{msys_path(ev)}'; }}\n"
                         f"proto_lg6151m_5g_setup wwan\n"
@@ -157,8 +163,9 @@ class V6HwModemTests(unittest.TestCase):
                     lines = ev.read_text(encoding="utf-8").splitlines()
                     dns_lines = [ln for ln in lines if ln.startswith("dns:")]
                     self.assertEqual(dns_lines, want_dns)
-                    self.assertIn("ip:10.20.30.2/29", lines)
-                    self.assertIn("route:10.20.30.1", lines)
+                    self.assertIn(f"ip:{ip_cidr}", lines)
+                    want_src = ip_cidr.split("/")[0]
+                    self.assertIn(f"route:0.0.0.0/0 gw= src={want_src} metric=20", lines)
 
     @unittest.skipIf(SH is None, "no POSIX sh available")
     def test_modem_up_passes_state_dir_and_led_maps_csq(self) -> None:
@@ -208,22 +215,42 @@ class V6HwModemTests(unittest.TestCase):
             self.assertTrue((run_dir / "wan.map").is_file())
             self.assertTrue((run_dir / "modem.keep").is_file())
 
-            # LED controller mapping: down -> red; CSQ 20 -> green; CSQ 10 -> amber.
+            # LED controller mapping: down -> red; CSQ 20 -> green; CSQ 10 -> amber;
+            # green:wan tracks L3 wanprobe.state (healthy -> 1, down/demoted -> 0).
             leds = tmp / "leds"
-            for name in ("green:5g", "amber:5g", "red:5g"):
+            for name in ("green:5g", "amber:5g", "red:5g", "green:wan"):
                 (leds / name).mkdir(parents=True)
                 (leds / name / "brightness").write_text("0\n", encoding="utf-8")
+            (leds / "green:wan" / "trigger").write_text("none [netdev] timer\n", encoding="utf-8")
+            wp_state = tmp / "wanprobe.state"
+            wp_state.write_text("enabled=1\nprimary_state=down\nprimary_up=0\n", encoding="utf-8")
             led_env = os.environ.copy()
             led_env.update({
                 "LG_LED_SYSFS": msys_path(leds),
                 "LG_SYS_NET": msys_path(sys_net),
                 "LG_MODEM_LOG": msys_path(mlog),
+                "LG_WANPROBE_STATE": msys_path(wp_state),
                 "LG_LED_ONCE": "1",
             })
             mlog.write_text("12:00:00 csq=+CSQ: 20,99\n", encoding="utf-8", newline="\n")
             self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
             self.assertEqual((leds / "green:5g" / "brightness").read_text(encoding="utf-8").strip(), "1")
             self.assertEqual((leds / "red:5g" / "brightness").read_text(encoding="utf-8").strip(), "0")
+            self.assertEqual((leds / "green:wan" / "trigger").read_text(encoding="utf-8").strip(), "none")
+            self.assertEqual((leds / "green:wan" / "brightness").read_text(encoding="utf-8").strip(), "0")
+
+            (leds / "green:wan" / "trigger").write_text("[none] netdev timer\n", encoding="utf-8")
+            wp_state.write_text("enabled=1\nprimary_state=healthy\nprimary_up=1\n", encoding="utf-8")
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            self.assertEqual((leds / "green:wan" / "brightness").read_text(encoding="utf-8").strip(), "1")
+
+            wp_state.write_text("enabled=1\nprimary_state=demoted\nprimary_up=1\n", encoding="utf-8")
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            self.assertEqual((leds / "green:wan" / "brightness").read_text(encoding="utf-8").strip(), "0")
+
+            wp_state.write_text("enabled=0\nprimary_state=down\nprimary_up=1\n", encoding="utf-8")
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            self.assertEqual((leds / "green:wan" / "brightness").read_text(encoding="utf-8").strip(), "1")
 
             mlog.write_text("12:00:00 csq=+CSQ: 10,99\n", encoding="utf-8", newline="\n")
             self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)

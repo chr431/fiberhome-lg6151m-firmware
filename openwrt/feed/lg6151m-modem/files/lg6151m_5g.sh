@@ -69,7 +69,7 @@ proto_lg6151m_5g_setup() {
 
 	proto_init_update "wwan0" 1
 	proto_add_ipv4_address "$ip" "$mask"
-	[ -n "$gw" ] && proto_add_ipv4_route "0.0.0.0" 0 "$gw" "$ip" "$metric"
+	proto_add_ipv4_route "0.0.0.0" 0 "" "$ip" "$metric"
 	[ -n "$dns" ] && proto_add_dns_server "$dns"
 	[ -n "$dns2" ] && proto_add_dns_server "$dns2"
 	proto_send_update "$config"
