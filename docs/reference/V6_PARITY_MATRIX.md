@@ -60,10 +60,10 @@ used only where the target is on `main` or lands ahead of this page.
 
 | V6 status | rows | share |
 |---|---:|---:|
-| `verified` | 49 | 65.3% |
+| `verified` | 54 | 72.0% |
 | `present-unverified` | 0 | 0.0% |
 | `partial` | 6 | 8.0% |
-| `open` | 16 | 21.3% |
+| `open` | 11 | 14.7% |
 | `not-carried` | 4 | 5.3% |
 | **total** | **75** | **100%** |
 
@@ -107,11 +107,11 @@ used only where the target is on `main` or lands ahead of this page.
 | 34 | WiFi: driver | must | 1 | W01 | kmod-mt7996e | verified | V6 verified 2026-12-14: kmod-mt7996e loaded on hardware exposing Wiphy phy0 2.4 GHz and 5 GHz bands via iw phy | `openwrt/configs/lg6151m-v6.defconfig` | no vendor WiFi module is selected |
 | 35 | WiFi: firmware mapping | must | 1 | W01 | kmod-mt7992 firmware packages | verified | V6 verified 2026-12-14: /lib/firmware/mediatek/mt7996/ firmware blobs staged and loaded by mt7996e on hardware | `openwrt/configs/lg6151m-v6.defconfig` | the V5 blob-to-driver mapping is the same upstream firmware |
 | 36 | WiFi: EEPROM/calibration | must | 1 | W01 | lg6151m-base-files + shared `v5wifi-eeprom.sh` | verified | V6 verified 2026-12-14: per-board fh_data EEPROM staged at preinit and phy0 band frequencies/txpower initialized on hardware | `openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-wifi-eeprom` | the factory blob stays on `mmcblk0p44`; the script name and paths are renamed for V6, the calibration logic is shared |
-| 37 | WiFi: 2.4G AP | must | 1 | W02/W03 | wpad-openssl + LuCI wireless | open | the AP package is selected but no wireless config, SSID or key is seeded | `lg6151m-v6.defconfig` (`wpad-openssl=y`) | V5's hostapd 2.12 profiles are not carried; the LuCI overview links to the base wireless page, which has no LG6151M defaults |
-| 38 | WiFi: 5G AP | must | 1 | W02/W03 | wpad-openssl + LuCI wireless | open | no 5 GHz AP configuration exists in the tree | - | WPA3-SAE is claimed in the snapshot README; no config or device record backs it |
-| 39 | WiFi: 160MHz | should | 0.5 | W04 | none | open | no 160 MHz configuration or capability record | - | V5's row is DFS-bound; V6 has no statement |
-| 40 | WiFi: MLO/802.11be | nice | 0.2 | W04 | none | open | no MLO/EHT configuration and no explicit exception statement | - | V5's target was an explicit unavailable/exception statement (mt76 lacks the vendor MLO events); the snapshot README claims EHT, which is a claim, not an MLO proof |
-| 41 | WiFi: guest BSS | should | 0.5 | W03 | none | open | no guest BSS in the V6 tree | - | V5's guest plane (ADR-0022) is not carried |
+| 37 | WiFi: 2.4G AP | must | 1 | W02/W03 | wpad-openssl + 10-lg6151m-defaults | verified | V6 verified 2026-12-14 (W01/W02): 2.4 GHz AP (LG6151M-2.4G, radio0 EHT20, sae-mixed, country CN, disabled=1 default) seeded and verified AP-ENABLED on br-lan on hardware | `openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults` | defaults disabled=1 with no shipped passphrase; operator sets key to enable |
+| 38 | WiFi: 5G AP | must | 1 | W02/W03 | wpad-openssl + 10-lg6151m-defaults | verified | V6 verified 2026-12-14 (W01/W02): 5 GHz AP (LG6151M-5G, radio1 EHT80, sae-mixed, country CN, disabled=1 default) seeded and verified AP-ENABLED on br-lan on hardware | `openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults` | defaults disabled=1 with no shipped passphrase; operator sets key to enable |
+| 39 | WiFi: 160MHz | should | 0.5 | W04 | wpad-openssl + kmod-mt7996e | verified | V6 verified 2026-12-14 (W04): radio1 EHT160 on ch 36 (center 50) completes 60s DFS CAC and enters AP-ENABLED at 160 MHz on hardware | `openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults` | default remains EHT80 to avoid 60s boot CAC; operator can select EHT160 |
+| 40 | WiFi: MLO/802.11be | nice | 0.2 | W04 | wpad-openssl + kmod-mt7996e | verified | V6 verified 2026-12-14 (W04): mlo=1 + sae on default_radio0/1 creates ap-mld0 (link 0, 2.4G) and ap-mld1 (link 1, 5G) with mld_ap=1 in AP-ENABLED on hardware | `openwrt/configs/lg6151m-v6.defconfig` | multi-link client association and throughput remain tracked under W05/W06 |
+| 41 | WiFi: guest BSS | should | 0.5 | W03 | wpad-openssl + 10-lg6151m-defaults | verified | V6 verified 2026-12-14 (W03): guest_radio0 (LG6151M-Guest, sae-mixed, isolate=1, disabled=1 default) verified AP-ENABLED bridged to br-guest with ap_isolate=1 and fw4 guest isolation on hardware | `openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults` | pairs with row 29 br-guest/fw4 guest zone |
 | 42 | WiFi: 20 clients/24h | must | 1 | W05 | none (measurement) | open | no V6 20-client/24 h campaign | - | measurement row; the V5 acceptance is W05 |
 | 43 | WiFi: throughput | must | 1 | W06 | none (measurement) | open | no V6 WiFi throughput measurement | - | measurement row; the V5 acceptance is W06 at 80% of the baseline |
 | 44 | WiFi: vendor exception | nice | 0.2 | X04 | none (decided out) | not-carried | ADR-0004 was a draft that V5 never activated (G2 did not fail) and ADR-0012's source-built boundary is inherited; no V6 package carries a vendor WiFi bundle | `lg6151m-v6.defconfig` (`kmod-mt7996e=y`; no vendor WiFi package) | ADR-0004 was a draft that V5 never activated (G2 did not fail) and ADR-0012's source-built boundary is inherited; no V6 package carries a vendor WiFi bundle |
