@@ -10,13 +10,9 @@ start_service() {
 	procd_set_param command /bin/sh -c '
 		sleep 25
 		while true; do
-			st=$(ubus call network.interface.wwan status 2>/dev/null || true)
-			case "$st" in
-				*'"up": true'*|*'"pending": true'*) ;;
-				*)
-					ifup wwan >/dev/null 2>&1 || true
-					;;
-			esac
+			if ! ubus call network.interface.wwan status 2>/dev/null | grep -Eq "\"(up|pending)\"[[:space:]]*:[[:space:]]*true"; then
+				ifup wwan >/dev/null 2>&1 || true
+			fi
 			sleep 60
 		done
 	'
