@@ -361,6 +361,32 @@ class V6DeployTests(unittest.TestCase):
         )
         self.assertEqual(rows_skip, [])
 
+    def test_v6_service_health_check(self):
+        ok_hl = (
+            "===HEALTH===\n"
+            '{"schema":"lg6151m.health.v1","bus":"ubus","overall":"ok","counts":{"ok":9,"degraded":0,"down":0}}\n'
+        )
+        checks, rows, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + ok_hl, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertEqual(rows, [])
+        self.assertIn(("service.health", "ok", "ok"), checks)
+        self.assertEqual(boot_audit.judge(checks), "ok")
+
+        down_hl = (
+            "===HEALTH===\n"
+            '{"schema":"lg6151m.health.v1","bus":"ubus","overall":"down","counts":{"ok":8,"degraded":0,"down":1}}\n'
+        )
+        _cd, rows_down, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + down_hl, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertIn("service.health=down(down)", rows_down)
+
+        _cs, rows_skip, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + down_hl, "6.0.0-alpha.1.dev.1", skip_rows=("service.health",)
+        )
+        self.assertEqual(rows_skip, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -13,13 +13,13 @@ id	state	evidence	note
 11	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-1): rootfs-v6.squashfs (18,595,840 B <= 128 MiB) verified by lg6151m-upgrade and mounted on p26/p39
 12	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-1): signed 32 MiB boot-v6.img (33,554,432 B) verified by lg6151m-slot and booted on p25/p38
 13	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): procd PID 1 and all feed service instances (lg6151m_keyd/fan/modemd) running
-14	todo		there is no V6 state bus: the RPC handlers read files and commands on demand
+14	done	openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-health	V6 verified 2026-12-14 (S02): OpenWrt ubus serves as authoritative V6 state bus; lg6151m-health state aggregates live ubus + /run/lg6151m/*.state into lg6151m.state.v1 on hardware (boot_audit --v6 12/12 ok)
 15	done	docs/adr/0068-v6-lead-rulings-on-stock-return-portal-and-scope.md	V6 verified 2026-12-14: ADR-0068 decision 2 accepts OpenWrt logd/logread + lg_sink syslog + /data/v6/logs verified on hardware
-16	todo		there is no V6 health registry, probe or verdict
+16	done	openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-health	V6 verified 2026-12-14 (S01): lg6151m-health aggregates 9 checks (procd, sysntpd, uhttpd, watchdog, thermal, leds, ntp, wwan, wanprobe) into lg6151m.health.v1; fault injection (stop/start lg6151m_fan) verified on hardware
 17	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): procd respawn and instance supervision active across all feed services
 18	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (uci): uci owns the config and the feed seeds it, but there is no versioned backup
 19	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (OpenWrt verbs (`/etc/init.d`, `ubus`, `logread`)): status, restart and logs exist as separate OpenWrt verbs; no single status/restart/logs/diag front end and no client auth
-20	todo		no V6 process-identity checks, exact-argv matching or self-exclusion
+20	done	openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-health	V6 verified 2026-12-14 (S01): procd PID 1 instance-exact judgment (running=true, pid>0, command[0] via ubus call service list; zero pidof substring matching, self-excluded) verified on hardware
 21	done	openwrt/feed/lg6151m-base-files/files/etc/board.d/03_lg6151m_network	V6 verified 2026-12-14 (N01): netifd is single writer, ifdown/ifup wwan reuses active bearer with mnt_count=1, br-lan/eth0/eth1/wwan0 verified on hardware
 22	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (N02/N05): fw4 inet table, wan/lan/guest/usb zones, and nft rules verified live on hardware
 23	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (N02): nft list chain inet fw4 srcnat_wan shows masquerade for wan (eth1/wwan0) on hardware

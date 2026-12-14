@@ -357,7 +357,8 @@ V6_PROBE_CMD = (
     "printf '\\n===WATCHDOG===\\n'; for f in identity state timeout; do printf '%s=%s\\n' \"$f\" \"$(cat /sys/class/watchdog/watchdog0/$f 2>/dev/null || true)\"; done; ubus call system watchdog 2>/dev/null || echo '{}'; "
     "printf '\\n===HWMON===\\n'; cat /run/lg6151m/lg6151m-hwmon.state 2>/dev/null || true; "
     "printf '\\n===TIME===\\n'; lg6151m-time status 2>/dev/null || true; "
-    "printf '\\n===WANPROBE===\\n'; cat /run/lg6151m/wanprobe.state 2>/dev/null || true"
+    "printf '\\n===WANPROBE===\\n'; cat /run/lg6151m/wanprobe.state 2>/dev/null || true; "
+    "printf '\\n===HEALTH===\\n'; lg6151m-health json --publish 2>/dev/null || true"
 )
 
 
@@ -566,6 +567,24 @@ def parse_v6_snapshot(stdout: str, expected_version: str, skip_rows=()):
         checks.append(("net.wanprobe", "ok", wp_val))
         if wp_val != "ok":
             rows.append("net.wanprobe=%s" % wp_val)
+    if "service.health" not in skip and "HEALTH" in sec and sec.get("HEALTH", "").strip():
+        h_raw = sec.get("HEALTH", "").strip()
+        h_doc = {}
+        try:
+            h_doc = json.loads(h_raw)
+        except json.JSONDecodeError:
+            h_doc = {}
+        if not isinstance(h_doc, dict) or h_doc.get("schema") != "lg6151m.health.v1":
+            h_val = "invalid_json"
+        else:
+            overall = str(h_doc.get("overall", "")).strip()
+            if overall in ("ok", "degraded"):
+                h_val = "ok"
+            else:
+                h_val = "down(%s)" % (overall or "?")
+        checks.append(("service.health", "ok", h_val))
+        if h_val != "ok":
+            rows.append("service.health=%s" % h_val)
     return checks, rows, boot_id, slot
 
 

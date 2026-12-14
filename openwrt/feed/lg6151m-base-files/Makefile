@@ -57,6 +57,7 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-watchdog $(1)/usr/sbin/lg6151m-watchdog
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-time $(1)/usr/sbin/lg6151m-time
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wanprobe $(1)/usr/sbin/lg6151m-wanprobe
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-health $(1)/usr/sbin/lg6151m-health
 	$(INSTALL_DIR) $(1)/www/cgi-bin
 	$(INSTALL_BIN) ./files/www/cgi-bin/lg6151m-firstboot $(1)/www/cgi-bin/lg6151m-firstboot
 	$(INSTALL_DIR) $(1)/usr/share/ucode/luci/plugins/auth/login
