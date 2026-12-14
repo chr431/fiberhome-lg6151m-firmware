@@ -1,0 +1,12 @@
+#!/bin/sh /etc/rc.common
+# Apply V6 hardware watchdog policy to procd PID 1 feeder.
+
+START=12
+
+start() {
+	/usr/sbin/lg6151m-watchdog apply >/dev/null 2>&1 || true
+}
+
+reload() {
+	start
+}

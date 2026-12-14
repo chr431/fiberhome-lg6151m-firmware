@@ -8,6 +8,7 @@ if grep -q '^root::' /etc/shadow 2>/dev/null; then
 fi
 
 [ -d /etc/config ] && { [ -f /etc/config/wireless ] || touch /etc/config/wireless; }
+[ -d /etc/config ] && { [ -f /etc/config/lg6151m ] || touch /etc/config/lg6151m; }
 
 if [ "${LG_POST_RESTORE:-0}" != "1" ]; then
 	uci -q batch <<-EOF
@@ -267,5 +268,16 @@ if [ -s /data/v5/etc/authorized_keys ]; then
 fi
 
 [ -x /usr/sbin/lg6151m-firstboot-auth ] && /usr/sbin/lg6151m-firstboot-auth enforce >/dev/null 2>&1 || true
+
+if [ -z "$(uci -q get lg6151m.watchdog)" ]; then
+	uci -q batch <<-EOF
+		set lg6151m.watchdog=watchdog
+		set lg6151m.watchdog.enabled='1'
+		set lg6151m.watchdog.timeout='30'
+		set lg6151m.watchdog.frequency='5'
+		set lg6151m.watchdog.magicclose='0'
+		commit lg6151m
+	EOF
+fi
 
 exit 0
