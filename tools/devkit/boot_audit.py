@@ -353,7 +353,9 @@ V6_PROBE_CMD = (
     "printf '\\n===LEDS===\\n'; ls -1 /sys/class/leds 2>/dev/null | wc -l; "
     "printf '\\n===WWAN0===\\n'; ip -4 addr show wwan0 2>/dev/null || true; "
     "printf '\\n===LUCI===\\n'; (wget -qO- http://127.0.0.1/ >/dev/null 2>&1 || pidof uhttpd >/dev/null 2>&1) && echo LUCI_OK || echo LUCI_DOWN; "
-    "printf '\\n===PORTS===\\n'; netstat -tulnp 2>/dev/null || true"
+    "printf '\\n===PORTS===\\n'; netstat -tulnp 2>/dev/null || true; "
+    "printf '\\n===WATCHDOG===\\n'; for f in identity state timeout; do printf '%s=%s\\n' \"$f\" \"$(cat /sys/class/watchdog/watchdog0/$f 2>/dev/null || true)\"; done; ubus call system watchdog 2>/dev/null || echo '{}'; "
+    "printf '\\n===HWMON===\\n'; cat /run/lg6151m/lg6151m-hwmon.state 2>/dev/null || true"
 )
 
 
@@ -480,6 +482,51 @@ def parse_v6_snapshot(stdout: str, expected_version: str, skip_rows=()):
         checks.append(("port.surface", "ok", "ok" if not bad_ports else ",".join(bad_ports)))
         if bad_ports:
             rows.append("port.surface=exposed (%s)" % ",".join(bad_ports))
+    if "hw.watchdog" not in skip and "WATCHDOG" in sec:
+        wdt_sec = sec.get("WATCHDOG", "")
+        wdt_state = ""
+        for ln in wdt_sec.splitlines():
+            if ln.startswith("state="):
+                wdt_state = ln.split("=", 1)[1].strip()
+                break
+        json_start = wdt_sec.find("{")
+        wdt_ubus = {}
+        if json_start >= 0:
+            try:
+                wdt_ubus = json.loads(wdt_sec[json_start:])
+            except json.JSONDecodeError:
+                wdt_ubus = {}
+        ubus_status = str(wdt_ubus.get("status", "")).strip()
+        if wdt_state == "active" and ubus_status == "running":
+            wdt_val = "ok"
+        elif not wdt_state:
+            wdt_val = "absent"
+        elif wdt_state != "active":
+            wdt_val = "inactive(%s)" % wdt_state
+        else:
+            wdt_val = "stopped(%s)" % (ubus_status or "unknown")
+        checks.append(("hw.watchdog", "ok", wdt_val))
+        if wdt_val != "ok":
+            rows.append("hw.watchdog=%s" % wdt_val)
+    if "hw.thermal" not in skip and "HWMON" in sec:
+        hwmon_sec = sec.get("HWMON", "")
+        kv = {}
+        for ln in hwmon_sec.splitlines():
+            if "=" in ln:
+                k, v = ln.split("=", 1)
+                kv[k.strip()] = v.strip()
+        temp_ok = kv.get("hw.temp_ok", "")
+        try:
+            zones = int(kv.get("hw.zones", "0"))
+        except ValueError:
+            zones = 0
+        therm_ok = (temp_ok == "1" and zones >= 1)
+        therm_val = "ok" if therm_ok else (
+            "absent" if not kv else "temp_ok=%s,zones=%d" % (temp_ok or "?", zones)
+        )
+        checks.append(("hw.thermal", "ok", therm_val))
+        if not therm_ok:
+            rows.append("hw.thermal=%s" % therm_val)
     return checks, rows, boot_id, slot
 
 

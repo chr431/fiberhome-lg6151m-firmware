@@ -65,6 +65,10 @@ return view.extend({
 		var tempC = thermal.max_temp_mc ? (thermal.max_temp_mc / 1000).toFixed(1) + ' °C' : '-';
 		var pwmStr = (thermal.pwm !== undefined && thermal.pwm !== null) ? String(thermal.pwm) : '-';
 		var rpmStr = (thermal.rpm !== undefined && thermal.rpm !== null) ? String(thermal.rpm) : '-';
+		var wdtStr = thermal.wdt_identity
+			? (thermal.wdt_identity + ' (' + (thermal.wdt_state || 'unknown') +
+				(thermal.wdt_timeout ? (', ' + thermal.wdt_timeout + 's') : '') + ')')
+			: '-';
 		var trialStr = (upg.trial && upg.trial !== 'none')
 			? (_('TRIAL on slot ') + String(upg.trial).toUpperCase() + (upg.pending_version ? (' (' + upg.pending_version + ')') : ''))
 			: _('Committed (no active trial)');
@@ -150,6 +154,10 @@ return view.extend({
 					E('tr', { 'class': 'tr' }, [
 						E('td', { 'class': 'td left' }, _('Fan PWM / RPM')),
 						E('td', { 'class': 'td left' }, pwmStr + ' / ' + rpmStr)
+					]),
+					E('tr', { 'class': 'tr' }, [
+						E('td', { 'class': 'td left' }, _('Hardware Watchdog')),
+						E('td', { 'class': 'td left' }, wdtStr)
 					])
 				]),
 				E('div', { 'class': 'cbi-page-actions' }, [

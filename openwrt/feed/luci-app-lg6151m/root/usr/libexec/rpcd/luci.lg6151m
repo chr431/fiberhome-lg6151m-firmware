@@ -24,6 +24,7 @@ UDC_DIR="${LG_UDC:-/sys/class/udc}"
 SYS_NET="${LG_SYS_NET:-/sys/class/net}"
 THERMAL_ROOT="${LG_THERMAL_ROOT:-/sys/class/thermal}"
 HWMON_ROOT="${LG_HWMON_ROOT:-/sys/class/hwmon}"
+WATCHDOG_ROOT="${LG_WATCHDOG_ROOT:-/sys/class/watchdog/watchdog0}"
 CCCI_BOOT="${LG_CCCI_BOOT:-/sys/kernel/ccci/boot}"
 USB_CONF="${LG_USB_CONF:-/etc/lg6151m/usb.conf}"
 
@@ -148,7 +149,18 @@ case "${1:-}" in
 					[ "${v:-0}" -gt 0 ] && { rpm="$v"; break; }
 					rpm="$v"
 				done
-				printf '{"max_temp_mc":%d,"pwm":%d,"rpm":%d}\n' "$max_mc" "${pwm:-0}" "${rpm:-0}"
+				wdt_id=""
+				wdt_state="unknown"
+				wdt_timeout=0
+				[ -r "$WATCHDOG_ROOT/identity" ] && wdt_id=$(cat "$WATCHDOG_ROOT/identity" 2>/dev/null | head -n1)
+				[ -r "$WATCHDOG_ROOT/state" ] && wdt_state=$(cat "$WATCHDOG_ROOT/state" 2>/dev/null | head -n1)
+				if [ -r "$WATCHDOG_ROOT/timeout" ]; then
+					_wt=$(cat "$WATCHDOG_ROOT/timeout" 2>/dev/null | head -n1)
+					case "$_wt" in ''|*[!0-9]*) ;; *) wdt_timeout="$_wt" ;; esac
+				fi
+				printf '{"max_temp_mc":%d,"pwm":%d,"rpm":%d,"wdt_identity":"%s","wdt_state":"%s","wdt_timeout":%d}\n' \
+					"$max_mc" "${pwm:-0}" "${rpm:-0}" \
+					"$(json_escape "$wdt_id")" "$(json_escape "${wdt_state:-unknown}")" "$wdt_timeout"
 				;;
 
 			modem_status)

@@ -18,6 +18,7 @@ FIRSTBOOT_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-firstboot-auth"
 FIRSTBOOT_CGI = BASE_FILES / "www" / "cgi-bin" / "lg6151m-firstboot"
 WIFI_EEPROM_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-wifi-eeprom"
 USB_APPLY_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-usb-apply"
+WATCHDOG_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-watchdog"
 SH = shutil.which("sh")
 OPENSSL = shutil.which("openssl")
 
@@ -310,6 +311,105 @@ exit 0
         self.assertIn("set wireless.guest_radio0.ssid='LG6151M-Guest'", post)
         self.assertIn("set wireless.radio0.country=CN", post)
         self.assertIn("set wireless.radio1.country=CN", post)
+
+    def test_watchdog_policy_clamping_stop_and_defaults(self) -> None:
+        sh_syn = subprocess.run([SH, "-n", msys_path(WATCHDOG_BIN)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(sh_syn.returncode, 0, sh_syn.stderr)
+
+        stubs = self.tmp / "wdt_stubs"
+        stubs.mkdir()
+        ubus_log = self.tmp / "ubus_wdt.log"
+        uci_vals = self.tmp / "wdt_uci.env"
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f'''#!/bin/sh
+. "{msys_path(uci_vals)}"
+case "$3" in
+    lg6151m.watchdog.enabled) printf '%s' "${{WDT_ENABLED:-1}}" ;;
+    lg6151m.watchdog.timeout) printf '%s' "${{WDT_TIMEOUT:-30}}" ;;
+    lg6151m.watchdog.frequency) printf '%s' "${{WDT_FREQ:-5}}" ;;
+    lg6151m.watchdog.magicclose) printf '%s' "${{WDT_MAGIC:-0}}" ;;
+esac
+exit 0
+''',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        ubus_stub = stubs / "ubus"
+        ubus_stub.write_text(
+            f'''#!/bin/sh
+if [ "$1" = "call" ] && [ "$2" = "system" ] && [ "$3" = "watchdog" ]; then
+    if [ -n "${{4:-}}" ]; then
+        printf '%s\\n' "$4" >> "{msys_path(ubus_log)}"
+    else
+        printf '{{"status":"running","timeout":30,"frequency":5,"magicclose":false}}\\n'
+    fi
+fi
+exit 0
+''',
+            encoding="utf-8", newline="\n",
+        )
+        ubus_stub.chmod(0o755)
+        logger_stub = stubs / "logger"
+        logger_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        logger_stub.chmod(0o755)
+
+        wdt_sysfs = self.tmp / "watchdog0"
+        wdt_sysfs.mkdir()
+        (wdt_sysfs / "identity").write_text("mtk-wdt\n", encoding="utf-8", newline="\n")
+        (wdt_sysfs / "state").write_text("active\n", encoding="utf-8", newline="\n")
+        (wdt_sysfs / "timeout").write_text("30\n", encoding="utf-8", newline="\n")
+
+        wdt_env = {
+            "LG_UCI_BIN": msys_path(uci_stub),
+            "LG_UBUS_BIN": msys_path(ubus_stub),
+            "LG_LOGGER_BIN": msys_path(logger_stub),
+            "LG_WATCHDOG_ROOT": msys_path(wdt_sysfs),
+        }
+
+        # 1. Default policy
+        uci_vals.write_text("WDT_ENABLED=1\nWDT_TIMEOUT=30\nWDT_FREQ=5\nWDT_MAGIC=0\n", encoding="utf-8", newline="\n")
+        r1 = self._run_sh(WATCHDOG_BIN, "apply", env_extra=wdt_env)
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+
+        # 2. Out-of-range clamping + magicclose=1 + enabled=0
+        uci_vals.write_text("WDT_ENABLED=0\nWDT_TIMEOUT=99\nWDT_FREQ=25\nWDT_MAGIC=1\n", encoding="utf-8", newline="\n")
+        r2 = self._run_sh(WATCHDOG_BIN, "apply", env_extra=wdt_env)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+
+        lines = ubus_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[0], '{"timeout":30,"frequency":5,"magicclose":false,"stop":false}')
+        self.assertEqual(lines[1], '{"timeout":30,"frequency":15,"magicclose":true,"stop":true}')
+
+        # 3. Status & unknown verb
+        r_st = self._run_sh(WATCHDOG_BIN, "status", env_extra=wdt_env)
+        self.assertEqual(r_st.returncode, 0, r_st.stderr)
+        self.assertIn("identity=mtk-wdt", r_st.stdout)
+        self.assertIn("state=active", r_st.stdout)
+        self.assertIn('"status":"running"', r_st.stdout)
+
+        r_bad = self._run_sh(WATCHDOG_BIN, "bogus", env_extra=wdt_env)
+        self.assertEqual(r_bad.returncode, 2)
+
+        # 4. 10-lg6151m-defaults seeds lg6151m.watchdog when absent
+        defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        d_log = self.tmp / "wdt_defaults.log"
+        d_uci = stubs / "d_uci"
+        d_uci.write_text(
+            f'#!/bin/sh\nif [ "$1" = "-q" ] && [ "$2" = "batch" ]; then cat >> "{msys_path(d_log)}"; fi\nexit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        d_uci.chmod(0o755)
+        (stubs / "uci").unlink()
+        d_uci.rename(stubs / "uci")
+        r_def = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1"},
+        )
+        self.assertEqual(r_def.returncode, 0, r_def.stderr)
+        d_txt = d_log.read_text(encoding="utf-8")
+        self.assertIn("set lg6151m.watchdog.timeout='30'", d_txt)
+        self.assertIn("set lg6151m.watchdog.frequency='5'", d_txt)
 
 
 if __name__ == "__main__":

@@ -74,6 +74,11 @@ class V6ModemRpcdTests(unittest.TestCase):
         (self.hwmon / "hwmon0").mkdir(parents=True)
         (self.hwmon / "hwmon0" / "pwm1").write_text("128\n", encoding="utf-8")
         (self.hwmon / "hwmon0" / "fan1_input").write_text("3200\n", encoding="utf-8")
+        self.watchdog = self.tmp / "watchdog0"
+        self.watchdog.mkdir(parents=True)
+        (self.watchdog / "identity").write_text("mtk-wdt\n", encoding="utf-8")
+        (self.watchdog / "state").write_text("active\n", encoding="utf-8")
+        (self.watchdog / "timeout").write_text("30\n", encoding="utf-8")
 
         self.ccci = self.tmp / "ccci_boot"
         self.ccci.write_text("md1:4\n", encoding="utf-8")
@@ -137,6 +142,7 @@ class V6ModemRpcdTests(unittest.TestCase):
             "LG_SYS_NET": msys_path(self.sys_net),
             "LG_THERMAL_ROOT": msys_path(self.thermal),
             "LG_HWMON_ROOT": msys_path(self.hwmon),
+            "LG_WATCHDOG_ROOT": msys_path(self.watchdog),
             "LG_CCCI_BOOT": msys_path(self.ccci),
             "LG_USB_CONF": msys_path(self.usb_conf),
             "LG_JSHN": "/nonexistent-jshn",
@@ -179,7 +185,14 @@ class V6ModemRpcdTests(unittest.TestCase):
     def test_all_8_read_methods_return_valid_json(self) -> None:
         expectations = {
             "slot_status": lambda d: d["active_slot"] == "a" and len(d["bootctrl"]) == 20,
-            "thermal_fan": lambda d: d["max_temp_mc"] == 48500 and d["pwm"] == 128 and d["rpm"] == 3200,
+            "thermal_fan": lambda d: (
+                d["max_temp_mc"] == 48500
+                and d["pwm"] == 128
+                and d["rpm"] == 3200
+                and d["wdt_identity"] == "mtk-wdt"
+                and d["wdt_state"] == "active"
+                and d["wdt_timeout"] == 30
+            ),
             "modem_status": lambda d: d["md1_state"] == "4" and d["wwan0_up"] == 1 and "10.0.0.2/29" in d["wwan0_ip4"],
             "upgrade_status": lambda d: d["running_version"] == "6.0.0-alpha.1" and d["active_slot"] == "a",
             "modem_cells": lambda d: d["ok"] and d["cells"][0]["band"] == "N78" and d["bands"][0]["cqi"] == 12,

@@ -238,6 +238,55 @@ class V6DeployTests(unittest.TestCase):
         self.assertEqual(res["verdict"], "ok")
         self.assertEqual(slp.call_count, 1)
 
+    def test_v6_watchdog_and_thermal_checks(self):
+        ok_hw = (
+            "===WATCHDOG===\n"
+            "identity=mtk-wdt\n"
+            "state=active\n"
+            "timeout=30\n"
+            '{"status":"running","timeout":30,"frequency":5,"magicclose":false}\n'
+            "===HWMON===\n"
+            "hw.temp_max=53729\n"
+            "hw.zones=13\n"
+            "hw.temp_ok=1\n"
+        )
+        checks, rows, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + ok_hw, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertEqual(rows, [])
+        self.assertIn(("hw.watchdog", "ok", "ok"), checks)
+        self.assertIn(("hw.thermal", "ok", "ok"), checks)
+        self.assertEqual(boot_audit.judge(checks), "ok")
+
+        bad_hw = (
+            "===WATCHDOG===\n"
+            "identity=mtk-wdt\n"
+            "state=active\n"
+            "timeout=30\n"
+            '{"status":"stopped","timeout":30,"frequency":5,"magicclose":false}\n'
+            "===HWMON===\n"
+            "hw.temp_max=95000\n"
+            "hw.zones=13\n"
+            "hw.temp_ok=0\n"
+        )
+        checks_bad, rows_bad, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + bad_hw, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertIn("hw.watchdog=stopped(stopped)", rows_bad)
+        self.assertIn("hw.thermal=temp_ok=0,zones=13", rows_bad)
+        self.assertEqual(
+            boot_audit.judge(checks_bad, severe=("hw.watchdog", "hw.thermal")),
+            "failed",
+        )
+
+        checks_skip, rows_skip, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + bad_hw,
+            "6.0.0-alpha.1.dev.1",
+            skip_rows=("hw.watchdog", "hw.thermal"),
+        )
+        self.assertEqual(rows_skip, [])
+        self.assertEqual(boot_audit.judge(checks_skip), "ok")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

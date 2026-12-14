@@ -1,0 +1,86 @@
+#!/bin/sh
+# Apply or inspect V6 hardware watchdog policy via procd system.watchdog.
+set -u
+
+UCI_BIN="${LG_UCI_BIN:-uci}"
+UBUS_BIN="${LG_UBUS_BIN:-ubus}"
+LOGGER_BIN="${LG_LOGGER_BIN:-logger}"
+WATCHDOG_ROOT="${LG_WATCHDOG_ROOT:-/sys/class/watchdog/watchdog0}"
+
+is_uint() {
+	case "${1:-}" in
+		''|*[!0-9]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+to_bool() {
+	case "${1:-0}" in
+		1|true|TRUE|yes|YES|on|ON) printf 'true' ;;
+		*) printf 'false' ;;
+	esac
+}
+
+read_sysfs() {
+	local path="$WATCHDOG_ROOT/$1"
+	if [ -r "$path" ]; then
+		cat "$path" 2>/dev/null || true
+	fi
+}
+
+cmd_apply() {
+	local enabled timeout freq magicclose
+	local max_freq magic_bool stop_bool payload
+
+	enabled=$("$UCI_BIN" -q get lg6151m.watchdog.enabled 2>/dev/null || printf '1')
+	timeout=$("$UCI_BIN" -q get lg6151m.watchdog.timeout 2>/dev/null || printf '30')
+	freq=$("$UCI_BIN" -q get lg6151m.watchdog.frequency 2>/dev/null || printf '5')
+	magicclose=$("$UCI_BIN" -q get lg6151m.watchdog.magicclose 2>/dev/null || printf '0')
+
+	is_uint "$timeout" || timeout=30
+	[ "$timeout" -lt 10 ] && timeout=10
+	[ "$timeout" -gt 30 ] && timeout=30
+
+	is_uint "$freq" || freq=5
+	max_freq=$((timeout / 2))
+	[ "$max_freq" -lt 1 ] && max_freq=1
+	[ "$freq" -lt 1 ] && freq=1
+	[ "$freq" -gt "$max_freq" ] && freq="$max_freq"
+
+	magic_bool=$(to_bool "$magicclose")
+	if [ "$(to_bool "$enabled")" = "false" ]; then
+		stop_bool="true"
+	else
+		stop_bool="false"
+	fi
+
+	payload=$(printf '{"timeout":%d,"frequency":%d,"magicclose":%s,"stop":%s}' \
+		"$timeout" "$freq" "$magic_bool" "$stop_bool")
+	"$UBUS_BIN" call system watchdog "$payload" || return 1
+	"$LOGGER_BIN" -t lg6151m-watchdog \
+		"applied enabled=${enabled} timeout=${timeout} frequency=${freq} magicclose=${magic_bool} stop=${stop_bool}" \
+		>/dev/null 2>&1 || true
+	return 0
+}
+
+cmd_status() {
+	local f val
+	for f in identity state timeout nowayout bootstatus; do
+		val=$(read_sysfs "$f")
+		[ -n "$val" ] && printf '%s=%s\n' "$f" "$val"
+	done
+	"$UBUS_BIN" call system watchdog 2>/dev/null || printf '{}\n'
+}
+
+case "${1:-status}" in
+	apply)
+		cmd_apply
+		;;
+	status)
+		cmd_status
+		;;
+	*)
+		echo "usage: $0 {apply|status}" >&2
+		exit 2
+		;;
+esac

@@ -58,7 +58,7 @@ id	state	evidence	note
 56	done	docs/adr/0064-v6-security-baseline.md	V6 verified 2026-12-14: configfs NCM/ECM usb0 OOB 169.254.9.1/16 and LAN bridge verified on hardware (PR #80); RNDIS disabled per ADR-0064
 57	done	docs/adr/0065-v6-kernel-profile.md	V6 verified 2026-12-14: single field profile excludes ADB and v6_build_fast.sh refuses adbd
 58	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): lg6151m-hw services (fan, hwmon, 8 LEDs, /dev/input/event0 keyd) verified on hardware
-59	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (lg6151m-hw (hwmon)): the thermal daemon is packaged and supervised; no V6 watchdog configuration or feeder exists
+59	done	openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-watchdog	V6 verified 2026-12-14 (H02): lg6151m-watchdog UCI policy + procd feeder + mtk-wdt deliberate-hang 30s reset/recovery + lg6151m-hwmon 13 zones verified on hardware (boot_audit --v6 9/9 ok)
 60	todo		no NTP client or time policy is selected or seeded
 61	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-2/DR-1): usign-signed sysupgrade bundle verified, applied to Slot B, and committed with floor update
 62	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-2/DR-1): lg6151m_trial, lg6151m_boot_done, rollback to Slot A, and commit on Slot B all verified on hardware
