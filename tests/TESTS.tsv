@@ -94,3 +94,4 @@ test_v6_build_fast	loop	sh	4	docs	openwrt/scripts/v6_build_fast.sh: syntax, tool
 test_v6_deploy_audit	loop	-	2	-	Host tests for V6 boot_audit and deploy (PR-7.1).
 test_v6_cve_view	loop	-	2	-	Host tests for tools/build/v6_cve_view.py and cvecheck.py --v6-view.
 test_v6_feed_bump	loop	-	2	-	Host tests for tools/build/v6_feed_bump.py --report and --offline-fixture.
+test_v6_licenses_manifest	loop	-	2	-	Host tests for tools/build/v6_licenses_manifest.py (feed PKG_LICENSE, packageinfo inheritance, ABI suffix, and --strict).

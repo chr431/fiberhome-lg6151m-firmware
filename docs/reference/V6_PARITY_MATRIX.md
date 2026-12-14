@@ -60,9 +60,9 @@ used only where the target is on `main` or lands ahead of this page.
 
 | V6 status | rows | share |
 |---|---:|---:|
-| `verified` | 57 | 76.0% |
+| `verified` | 58 | 77.3% |
 | `present-unverified` | 0 | 0.0% |
-| `partial` | 4 | 5.3% |
+| `partial` | 3 | 4.0% |
 | `open` | 10 | 13.3% |
 | `not-carried` | 4 | 5.3% |
 | **total** | **75** | **100%** |
@@ -135,7 +135,7 @@ used only where the target is on `main` or lands ahead of this page.
 | 62 | Update: recovery verify | must | 1 | G04 | lg6151m-slot (`lg6151m_trial`, `lg6151m_boot_done`) | verified | V6 verified 2026-12-13 (DR-2/DR-1): lg6151m_trial, lg6151m_boot_done, rollback to Slot A, and commit on Slot B all verified on hardware | `docs/reference/V6_PARITY_MATRIX.md` | the LK and Preloader fallback nets are board-level and unchanged; no V6 drill record |
 | 63 | Security: SSH key-only | must | 1 | X02 | dropbear + uci-defaults | verified | V6 verified 2026-12-14: DR-5 verified locked root:!::, PasswordAuth=off, RootPasswordAuth=off, first-boot setup gate, and key-only SSH | `docs/adr/0064-v6-security-baseline.md` | the seeding path is a V5 interop surface kept on purpose; the V6 access ruling's first-boot root password (ADR-0064 planned) is not implemented, so a fresh box has no key and no password path |
 | 64 | Security: port surface | must | 1 | X01 | `boot_audit.py` + `dnsmasq` confinement | verified | V6 verified 2026-12-14 (X01/boot_audit): netstat -tulnp passes ADR-0064 allowlist (22/53/67/68/80/443/546/547) with zero :53 on usb0/wwan0/eth1 | `docs/adr/0064-v6-security-baseline.md` | ADR-0064 Decision 5 port allowlist enforced by `boot_audit --v6` and verified on hardware |
-| 65 | Security: SBOM/licence | must | 1 | X05 | planned V6 SBOM/CVE view | partial | V6 partial: sbom.py --v6-audit, v6_cve_view.py, and cvecheck.py --v6-view landed (PR #82/#83/#87); full PKG_LICENSE manifest population pending before beta | `tools/build/v6_cve_view.py` | V5's `sbom.py` and `cvecheck` judge V5's package views; a V6 view is planned with the release engineering |
+| 65 | Security: SBOM/licence | must | 1 | X05 | `v6_licenses_manifest.py` + `v6_image_audit.py` + `sbom.py` | verified | V6 verified 2026-12-14 (X05): all 5 feed Makefiles carry PKG_LICENSE:=MIT; v6_licenses_manifest.py resolves 193/193 image packages; v6_build_fast.sh --audit passes --require-licenses and generates sbom-v6.spdx.json (203 packages) + v6-cve-view.tsv (193 packages) | `tools/build/v6_licenses_manifest.py` | `v6_build_fast.sh --audit` enforces `--require-licenses` and `--check` |
 | 66 | GUI: basic pages | must | 1 | G01 | LuCI + luci-app-lg6151m | verified | V6 verified 2026-12-14: LuCI + Argon + 4 luci-app-lg6151m views verified serving on hardware port 80 | `openwrt/feed/luci-app-lg6151m/root/usr/share/luci/menu.d/luci-app-lg6151m.json` | the V5 SPA is not carried; LuCI is the V6 GUI |
 | 67 | GUI: API auth | must | 1 | G02 | LuCI/rpcd session auth + ACL | verified | V6 verified 2026-12-14: DR-5 verified first-boot password gate & RPCD lockout (check-rpc rc=1), live HTTP 403 unauthenticated denial, 16-method ACL parity, and lg6151m-https forced-HTTPS HSTS 600 | `docs/adr/0064-v6-security-baseline.md` | the V6 access ruling (ADR-0064 planned): plain HTTP on port 80 by default, forced HTTPS only with a browser-trusted certificate, first boot forces a root password; the snapshot has the HTTP default only and its README says hardening is pending |
 | 68 | GUI: plugins | should | 0.5 | G03 | none (no plugin plane) | not-carried | ADR-0067 decision 6 (2026-12-12): V6 carries no general GUI plugin loader or uploader; LuCI apps and v3 uplink handlers are standard OpenWrt packages | - | V5's confined uplink plugin (ADR-0054) is not carried; ADR-0067 (planned) owns the V6 uplink-auth contract, and the LuCI app is a native package, not a plugin |

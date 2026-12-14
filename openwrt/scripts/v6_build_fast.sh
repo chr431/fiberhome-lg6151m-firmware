@@ -272,10 +272,52 @@ sync_kcfg() {
 
 run_image_audit() {
     local audit_json="$STAGE_DIR/v6-image-audit.json"
-    python3 "$REPO_ROOT/tools/build/v6_image_audit.py" \
+    local lic_dir="$STAGE_DIR/licenses"
+    local lic_manifest="$lic_dir/licenses.manifest"
+    local sbom_json="$STAGE_DIR/sbom-v6.spdx.json"
+    local cve_tsv="$STAGE_DIR/v6-cve-view.tsv"
+    local kcfg_built=""
+    local krel_built=""
+    local kdir
+
+    for kdir in "$OWRT_DIR"/build_dir/target-*/linux-mediatek_mt6990/linux-*; do
+        [ -d "$kdir" ] || continue
+        [ -f "$kdir/.config" ] && kcfg_built="$kdir/.config"
+        [ -f "$kdir/include/config/kernel.release" ] && krel_built="$kdir/include/config/kernel.release"
+        break
+    done
+
+    make -C "$OWRT_DIR" json_overview_image_info >/dev/null
+
+    python3 "$REPO_ROOT/tools/build/v6_licenses_manifest.py" \
         --build-root "$OWRT_DIR" \
+        --profile fiberhome_lg6151m \
+        --feed-dir "$REPO_ROOT/openwrt/feed" \
+        --out "$lic_manifest" \
+        --strict
+
+    local manifest_file=""
+    local mf
+    for mf in "$OWRT_DIR"/bin/targets/mediatek/mt6990/*fiberhome_lg6151m*.manifest; do
+        [ -f "$mf" ] && manifest_file="$mf" && break
+    done
+
+    local audit_args=(
+        --build-root "$OWRT_DIR"
+        --licenses-dir "$lic_dir"
+        --require-licenses
         --out "$audit_json"
-    echo "IMAGE_AUDIT path=$audit_json"
+    )
+    [ -n "$manifest_file" ] && audit_args+=(--manifest "$manifest_file")
+    [ -f "$STAGE_DIR/rootfs-v6.squashfs" ] && audit_args+=(--rootfs "$STAGE_DIR/rootfs-v6.squashfs")
+    [ -n "$kcfg_built" ] && audit_args+=(--kernel-config-file "$kcfg_built")
+    [ -n "$krel_built" ] && audit_args+=(--kernel-release "$krel_built")
+
+    python3 "$REPO_ROOT/tools/build/v6_image_audit.py" "${audit_args[@]}"
+    python3 "$REPO_ROOT/tools/build/sbom.py" --v6-audit "$audit_json" --out "$sbom_json"
+    python3 "$REPO_ROOT/tools/build/v6_cve_view.py" --audit "$audit_json" --out "$cve_tsv"
+    python3 "$REPO_ROOT/tools/build/v6_cve_view.py" --audit "$audit_json" --out "$cve_tsv" --check
+    echo "IMAGE_AUDIT path=$audit_json sbom=$sbom_json cve_view=$cve_tsv"
 }
 
 t0=$(date +%s)
