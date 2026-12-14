@@ -1,4 +1,4 @@
-# Project state - the dated snapshot (2026-12-13)
+# Project state - the dated snapshot (2026-12-14)
 
 > This is the public baseline snapshot complementing [AGENTS.md](../../AGENTS.md)
 > section 3. [checklist-state.tsv](checklist-state.tsv) owns what is done (on a
@@ -30,12 +30,12 @@
   in [V5_PARITY_MATRIX.md](../archive/reference/V5_PARITY_MATRIX.md) were closed
   at `5.0.0-beta.1`.
 
-- **Capability status:** 23 of 75 rows done (30.7%), weighted 50.9%,
-  28 partial, 21 todo, 34 must rows open (0 blocked). Regenerate before
+- **Capability status:** 39 of 75 rows done (52.0%), weighted 62.7%,
+  14 partial, 18 todo, 23 must rows open (0 blocked). Regenerate before
   quoting it: `python3 tools/checklist/checklist.py check`;
   `make checklist-views` for the page and the PNG in `out/checklist/`.
-  23 rows are verified on real V6 hardware (2026-12-13 DR-1..DR-9);
-  remaining rows derive from [V6_PARITY_MATRIX.md](V6_PARITY_MATRIX.md) v0.
+  39 rows are verified on real V6 hardware / CI (2026-12-13..14);
+  remaining rows derive from [V6_PARITY_MATRIX.md](V6_PARITY_MATRIX.md).
 
 **Maintenance rule: this section is a dated snapshot, not a description.** Any
 change that moves a capability, closes or opens a gate, or ships a public
