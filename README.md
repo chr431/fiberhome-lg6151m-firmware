@@ -38,13 +38,14 @@ V6 capability baseline: [V6_PARITY_MATRIX.md](docs/reference/V6_PARITY_MATRIX.md
 
 ## First-boot access
 
-Connect your computer by Ethernet to the **lower 1G LAN port** on the back of the CPE (recommended for initial setup and management).
+Connect your computer by Ethernet to the **lower 1G LAN port** on the back of the CPE (recommended for initial setup and management), or join the default Wi-Fi (`LG6151M-2.4G` / `LG6151M-5G`).
 
 | Item | Default / Behavior |
 |---|---|
-| **Web UI** | `http://192.168.1.1/` (LuCI on `br-lan`; cleartext HTTP by default, automatic HTTPS when a valid cert is installed) · USB-C OOB `169.254.9.1` (`usb0`) |
+| **Web UI** | `http://192.168.9.1/` (LuCI on `br-lan`; cleartext HTTP by default, automatic HTTPS when a valid cert is installed) · USB-C OOB `169.254.9.1` (`usb0`) |
+| **Default Wi-Fi** | `LG6151M-2.4G` (2.4 GHz) and `LG6151M-5G` (5 GHz), default passphrase `lg6151m1234` (WPA2/WPA3, enabled by default; change after first boot) |
 | **Root / LuCI password** | Forced setup on first boot ([ADR-0064](docs/adr/0064-v6-security-baseline.md)) |
-| **SSH** | `root@192.168.1.1`, key-only (no password auth) |
+| **SSH** | `root@192.168.9.1`, key-only (no password auth) |
 
 ## Quick start
 

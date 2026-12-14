@@ -258,22 +258,28 @@ class V6BaseFilesRuntimeTests(unittest.TestCase):
             r"set wireless\.radio0=wifi-device",
             r"set wireless\.radio0\.country='CN'",
             r"set wireless\.radio0\.htmode='EHT20'",
+            r"set wireless\.radio0\.disabled='0'",
             r"set wireless\.radio1=wifi-device",
             r"set wireless\.radio1\.country='CN'",
             r"set wireless\.radio1\.htmode='EHT80'",
+            r"set wireless\.radio1\.disabled='0'",
             r"set wireless\.default_radio0\.ssid='LG6151M-2\.4G'",
             r"set wireless\.default_radio0\.encryption='sae-mixed'",
+            r"set wireless\.default_radio0\.key='lg6151m1234'",
             r"set wireless\.default_radio0\.ieee80211w='1'",
-            r"set wireless\.default_radio0\.disabled='1'",
+            r"set wireless\.default_radio0\.disabled='0'",
             r"set wireless\.default_radio1\.ssid='LG6151M-5G'",
             r"set wireless\.default_radio1\.encryption='sae-mixed'",
+            r"set wireless\.default_radio1\.key='lg6151m1234'",
+            r"set wireless\.default_radio1\.ieee80211w='1'",
+            r"set wireless\.default_radio1\.disabled='0'",
             r"set wireless\.guest_radio0\.network='guest'",
             r"set wireless\.guest_radio0\.ssid='LG6151M-Guest'",
             r"set wireless\.guest_radio0\.isolate='1'",
             r"set wireless\.guest_radio0\.disabled='1'",
         ):
             self.assertRegex(fresh, pat)
-        self.assertNotRegex(fresh, r"wireless\.\w+\.key=")
+        self.assertNotRegex(fresh, r"wireless\.guest_radio0\.key=")
 
         post_log = self.tmp / "post_wifi_uci.log"
         uci_stub.write_text(
@@ -289,9 +295,11 @@ if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
         wireless.default_radio0.ssid) echo "MyHomeNet"; exit 0 ;;
         wireless.default_radio0.encryption) echo "sae"; exit 0 ;;
         wireless.default_radio0.disabled) echo "0"; exit 0 ;;
+        wireless.default_radio0.key) echo "UserKey123"; exit 0 ;;
         wireless.default_radio1.ssid) echo "OpenWrt"; exit 0 ;;
         wireless.default_radio1.encryption) echo "none"; exit 0 ;;
         wireless.default_radio1.disabled) echo "1"; exit 0 ;;
+        wireless.default_radio1.key) echo ""; exit 0 ;;
         wireless.guest_radio0) echo ""; exit 1 ;;
     esac
 fi
@@ -311,10 +319,53 @@ exit 0
         self.assertEqual(res_post.returncode, 0, res_post.stderr)
         post = post_log.read_text(encoding="utf-8")
         self.assertNotIn("wireless.default_radio0.ssid", post)
+        self.assertIn("set wireless.radio1.disabled='0'", post)
         self.assertIn("set wireless.default_radio1.ssid='LG6151M-5G'", post)
+        self.assertIn("set wireless.default_radio1.key='lg6151m1234'", post)
+        self.assertIn("set wireless.default_radio1.disabled='0'", post)
         self.assertIn("set wireless.guest_radio0.ssid='LG6151M-Guest'", post)
         self.assertIn("set wireless.radio0.country=CN", post)
         self.assertIn("set wireless.radio1.country=CN", post)
+
+        # Previous keyless V6 default (disabled=1, empty key) is upgraded;
+        # a user-disabled AP that has a key is preserved.
+        post_log2 = self.tmp / "post_wifi_uci2.log"
+        uci_stub.write_text(
+            f'''#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then
+    cat >> "{msys_path(post_log2)}"
+    exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+    case "$3" in
+        wireless.radio0|wireless.radio1) echo "wifi-device"; exit 0 ;;
+        wireless.radio0.country|wireless.radio1.country) echo "CN"; exit 0 ;;
+        wireless.default_radio0.ssid) echo "LG6151M-2.4G"; exit 0 ;;
+        wireless.default_radio0.encryption) echo "sae-mixed"; exit 0 ;;
+        wireless.default_radio0.disabled) echo "1"; exit 0 ;;
+        wireless.default_radio0.key) echo ""; exit 0 ;;
+        wireless.default_radio1.ssid) echo "LG6151M-5G"; exit 0 ;;
+        wireless.default_radio1.encryption) echo "sae-mixed"; exit 0 ;;
+        wireless.default_radio1.disabled) echo "1"; exit 0 ;;
+        wireless.default_radio1.key) echo "UserCustom99"; exit 0 ;;
+        wireless.guest_radio0) echo "wifi-iface"; exit 0 ;;
+    esac
+fi
+exit 0
+''',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        res_post2 = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1"},
+        )
+        self.assertEqual(res_post2.returncode, 0, res_post2.stderr)
+        post2 = post_log2.read_text(encoding="utf-8")
+        self.assertIn("set wireless.radio0.disabled='0'", post2)
+        self.assertIn("set wireless.default_radio0.key='lg6151m1234'", post2)
+        self.assertIn("set wireless.default_radio0.disabled='0'", post2)
+        self.assertNotIn("wireless.default_radio1", post2)
 
     def test_watchdog_policy_clamping_stop_and_defaults(self) -> None:
         sh_syn = subprocess.run([SH, "-n", msys_path(WATCHDOG_BIN)], capture_output=True, text=True, timeout=15)
