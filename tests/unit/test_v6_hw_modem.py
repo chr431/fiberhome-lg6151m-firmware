@@ -287,6 +287,39 @@ class V6HwModemTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr + mlog.read_text(encoding="utf-8"))
             self.assertIn("reusing active bearer wwan0 10.1.0.2/29", mlog.read_text(encoding="utf-8"))
 
+    @unittest.skipIf(SH is None, "no POSIX sh available")
+    def test_modem_init_command_has_valid_shell_syntax(self) -> None:
+        init_file = ROOT / "openwrt/feed/lg6151m-modem/files/lg6151m_modem.init"
+        with tempfile.TemporaryDirectory(prefix="v6-modem-init-") as td:
+            tmp = Path(td)
+            args_file = tmp / "cmd_args.txt"
+            harness = tmp / "run_init.sh"
+            body = "\n".join(init_file.read_text(encoding="utf-8").splitlines()[1:])
+            harness.write_text(
+                "#!/bin/sh\n"
+                "set -eu\n"
+                "procd_open_instance() { :; }\n"
+                "procd_close_instance() { :; }\n"
+                "procd_set_param() {\n"
+                '  param=$1; shift\n'
+                '  if [ "$param" = "command" ]; then\n'
+                f'    printf "%s\\n" "$#" > "{msys_path(args_file)}"\n'
+                f'    printf "%s\\0" "$@" > "{msys_path(tmp / "cmd_argv.bin")}"\n'
+                "  fi\n"
+                "}\n"
+                + body
+                + "\nstart_service\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            res = subprocess.run([SH, msys_path(harness)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(args_file.read_text(encoding="utf-8").strip(), "3")
+            argv = [p.decode("utf-8") for p in (tmp / "cmd_argv.bin").read_bytes().split(b"\x00")[:-1]]
+            self.assertEqual(argv[:2], ["/bin/sh", "-c"])
+            chk = subprocess.run([SH, "-n", "-c", argv[2]], capture_output=True, text=True, timeout=10)
+            self.assertEqual(chk.returncode, 0, chk.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
