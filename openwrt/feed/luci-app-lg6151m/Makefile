@@ -3,6 +3,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=luci-app-lg6151m
 PKG_VERSION:=1.0.0
 PKG_RELEASE:=1
+PKG_LICENSE:=MIT
 PKG_BUILD_DEPENDS:=luci-base/host
 
 include $(INCLUDE_DIR)/package.mk

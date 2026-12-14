@@ -64,7 +64,7 @@ id	state	evidence	note
 62	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-2/DR-1): lg6151m_trial, lg6151m_boot_done, rollback to Slot A, and commit on Slot B all verified on hardware
 63	done	docs/adr/0064-v6-security-baseline.md	V6 verified 2026-12-14: DR-5 verified locked root:!::, PasswordAuth=off, RootPasswordAuth=off, first-boot setup gate, and key-only SSH
 64	done	docs/adr/0064-v6-security-baseline.md	V6 verified 2026-12-14 (X01/boot_audit): netstat -tulnp passes ADR-0064 allowlist (22/53/67/68/80/443/546/547) with zero :53 on usb0/wwan0/eth1
-65	partial	tools/build/v6_cve_view.py	V6 partial: sbom.py --v6-audit, v6_cve_view.py, and cvecheck.py --v6-view landed (PR #82/#83/#87); full PKG_LICENSE manifest population pending before beta
+65	done	tools/build/v6_licenses_manifest.py	V6 verified 2026-12-14 (X05): all 5 feed Makefiles carry PKG_LICENSE:=MIT; v6_licenses_manifest.py resolves 193/193 image packages; v6_build_fast.sh --audit passes --require-licenses and generates sbom-v6.spdx.json (203 packages) + v6-cve-view.tsv (193 packages)
 66	done	openwrt/feed/luci-app-lg6151m/root/usr/share/luci/menu.d/luci-app-lg6151m.json	V6 verified 2026-12-14: LuCI + Argon + 4 luci-app-lg6151m views verified serving on hardware port 80
 67	done	docs/adr/0064-v6-security-baseline.md	V6 verified 2026-12-14: DR-5 verified first-boot password gate & RPCD lockout (check-rpc rc=1), live HTTP 403 unauthenticated denial, 16-method ACL parity, and lg6151m-https forced-HTTPS HSTS 600
 68	na		ADR-0067 decision 6 (2026-12-12): V6 carries no general GUI plugin loader or uploader; LuCI apps and v3 uplink handlers are standard OpenWrt packages
