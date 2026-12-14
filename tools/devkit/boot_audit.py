@@ -352,8 +352,39 @@ V6_PROBE_CMD = (
     "printf '\\n===UBUS_SERVICES===\\n'; ubus call service list 2>/dev/null || echo '{}'; "
     "printf '\\n===LEDS===\\n'; ls -1 /sys/class/leds 2>/dev/null | wc -l; "
     "printf '\\n===WWAN0===\\n'; ip -4 addr show wwan0 2>/dev/null || true; "
-    "printf '\\n===LUCI===\\n'; (wget -qO- http://127.0.0.1/ >/dev/null 2>&1 || pidof uhttpd >/dev/null 2>&1) && echo LUCI_OK || echo LUCI_DOWN"
+    "printf '\\n===LUCI===\\n'; (wget -qO- http://127.0.0.1/ >/dev/null 2>&1 || pidof uhttpd >/dev/null 2>&1) && echo LUCI_OK || echo LUCI_DOWN; "
+    "printf '\\n===PORTS===\\n'; netstat -tulnp 2>/dev/null || true"
 )
+
+
+V6_ALLOWED_PORTS = {22, 53, 67, 68, 80, 443, 546, 547}
+
+
+def _check_v6_ports(ports_txt: str, wwan_txt: str) -> list[str]:
+    bad: list[str] = []
+    if not ports_txt.strip():
+        return bad
+    wwan_ip = ""
+    m_ip = re.search(r"inet\s+([0-9.]+)/", wwan_txt)
+    if m_ip:
+        wwan_ip = m_ip.group(1)
+    for line in ports_txt.splitlines():
+        s = line.strip()
+        if not s.startswith(("tcp", "udp")):
+            continue
+        cols = s.split()
+        if len(cols) < 4:
+            continue
+        local = cols[3]
+        port_s = local.rsplit(":", 1)[-1]
+        if not port_s.isdigit():
+            continue
+        port = int(port_s)
+        if port not in V6_ALLOWED_PORTS:
+            bad.append(f"unexpected:{local}")
+        elif port == 53 and (local.startswith("169.254.") or (wwan_ip and local.startswith(wwan_ip + ":"))):
+            bad.append(f"dns_exposed:{local}")
+    return sorted(set(bad))
 
 
 def _v6_sections(stdout: str) -> dict[str, str]:
@@ -438,6 +469,11 @@ def parse_v6_snapshot(stdout: str, expected_version: str, skip_rows=()):
         checks.append(("luci.http", "ok", luci_ok))
         if luci_ok != "ok":
             rows.append("luci.http=down (uhttpd unreachable)")
+    if "port.surface" not in skip and "PORTS" in sec:
+        bad_ports = _check_v6_ports(sec.get("PORTS", ""), wwan_txt)
+        checks.append(("port.surface", "ok", "ok" if not bad_ports else ",".join(bad_ports)))
+        if bad_ports:
+            rows.append("port.surface=exposed (%s)" % ",".join(bad_ports))
     return checks, rows, boot_id, slot
 
 

@@ -16,6 +16,11 @@ MDFS=${LG_MDFS:-/usr/sbin/lg6151m-mdfs}
 MDBOOT=${LG_MDBOOT:-/usr/sbin/lg6151m-mdboot}
 CMDLINE=${LG_CMDLINE:-/proc/cmdline}
 SYS_NET=${LG_SYS_NET:-/sys/class/net}
+PROC_MOUNTS=${LG_PROC_MOUNTS:-/proc/mounts}
+
+is_mounted() {
+	awk -v mp="$1" '$2 == mp { found=1; exit } END { exit !found }' "$PROC_MOUNTS" 2>/dev/null
+}
 
 export LG_RUN_DIR="$RUN_DIR"
 mkdir -p "$RUN_DIR" "$LOG_DIR" "${LOG%/*}" 2>/dev/null || true
@@ -55,7 +60,7 @@ trim_log "$LOG_DIR/lg6151m-rpcd.log"
 trim_log "$LOG_DIR/lg6151m-mdboot.log"
 
 if [ -z "${LG_SKIP_NVRAM_MOUNTS:-}" ]; then
-	mountpoint -q /mnt || mount -t tmpfs tmpfs /mnt 2>/dev/null
+	is_mounted /mnt || mount -t tmpfs tmpfs /mnt 2>/dev/null
 	mkdir -p /dev/block /mnt/vendor/nvcfg /mnt/vendor/nvdata /mnt/vendor/protect_f /mnt/vendor/protect_s 2>/dev/null
 
 	SLOT=a
@@ -76,25 +81,25 @@ if [ -z "${LG_SKIP_NVRAM_MOUNTS:-}" ]; then
 	ln -sfn "/dev/block/md1dsp_$SLOT" /dev/block/md1dsp 2>/dev/null
 	for pair in "nvcfg:nvcfg" "nvdata:nvdata" "protect1:protect_f" "protect2:protect_s"; do
 		dev=${pair%%:*}; mnt=${pair##*:}
-		mountpoint -q "/mnt/vendor/$mnt" || mount -n -t ext4 -o rw "/dev/block/$dev" "/mnt/vendor/$mnt" 2>/dev/null
+		is_mounted "/mnt/vendor/$mnt" || mount -n -t ext4 -o rw "/dev/block/$dev" "/mnt/vendor/$mnt" 2>/dev/null
 	done
 	for pair in "mcf1_$SLOT:mdota" "mcf2_$SLOT:mdota2"; do
 		dev=${pair%%:*}; mnt=${pair##*:}
 		mkdir -p "/mnt/vendor/$mnt" 2>/dev/null
-		mountpoint -q "/mnt/vendor/$mnt" || mount -n -t ext4 -o ro,noload "/dev/block/$dev" "/mnt/vendor/$mnt" 2>/dev/null
+		is_mounted "/mnt/vendor/$mnt" || mount -n -t ext4 -o ro,noload "/dev/block/$dev" "/mnt/vendor/$mnt" 2>/dev/null
 	done
 
 	MD_SQ=${LG_MD_SQ:-/data/v6/firmware/vendor-md.sq}
 	MD_OVERRIDE=${LG_MD_OVERRIDE:-/data/v6/etc/md}
 	MD_DIR=${LG_MD_DIR:-/vendor/etc/md}
 	mkdir -p "$MD_DIR" 2>/dev/null
-	if [ -d "$MD_OVERRIDE/apncfg" ] && ! mountpoint -q "$MD_DIR" 2>/dev/null; then
+	if [ -d "$MD_OVERRIDE/apncfg" ] && ! is_mounted "$MD_DIR"; then
 		mount -n -o bind "$MD_OVERRIDE" "$MD_DIR" 2>/dev/null || true
-	elif [ -f "$MD_SQ" ] && ! mountpoint -q "$MD_DIR" 2>/dev/null; then
+	elif [ -f "$MD_SQ" ] && ! is_mounted "$MD_DIR"; then
 		mount -n -t squashfs -o ro,loop "$MD_SQ" "$MD_DIR" 2>/dev/null || true
 	fi
 
-	views=$(grep -c /mnt/vendor /proc/mounts 2>/dev/null || echo 0)
+	views=$(grep -c /mnt/vendor "$PROC_MOUNTS" 2>/dev/null || echo 0)
 	[ "${views:-0}" -ge 4 ] || { say "FAIL vendor NVRAM views not mounted ($views < 4)"; exit 2; }
 fi
 
@@ -163,6 +168,7 @@ dial() {
 
 PLAN=$(dial "$APN")
 RC=$?
+NO_APN=0
 if [ "$RC" != 0 ] && [ "$AUTO" = 1 ]; then
 	GUESS=$(at 'AT+CGDCONT?' | tr -d '\r' \
 		| sed -n 's/^+CGDCONT: [0-9][0-9]*,"[^"]*","\([^"]*\)".*/\1/p' \
@@ -172,16 +178,56 @@ if [ "$RC" != 0 ] && [ "$AUTO" = 1 ]; then
 		PLAN=$(dial "$APN")
 		RC=$?
 	else
-		say "FAIL no apn available; set apn in $CONF"
-		exit 1
+		NO_APN=1
 	fi
+fi
+BEARER_STATE="$RUN_DIR/bearer.state"
+
+read_bearer_state() {
+	local key=$1
+	sed -n "s/^$key=//p" "$BEARER_STATE" 2>/dev/null | head -n 1 | tr -d '\r'
+}
+
+if [ "$RC" != 0 ] && [ -f "$BEARER_STATE" ] && [ -d "$SYS_NET/wwan0" ]; then
+	RE_ADDR=$(read_bearer_state ADDR)
+	RE_PREFIX=$(read_bearer_state PREFIX)
+	RE_GW=$(read_bearer_state GW)
+	RE_MTU=$(read_bearer_state MTU)
+	RE_DNS1=$(read_bearer_state DNS1)
+	RE_DNS2=$(read_bearer_state DNS2)
+	[ -n "$RE_MTU" ] || RE_MTU=1500
+	if [ -n "$RE_ADDR" ] && [ -n "$RE_PREFIX" ]; then
+		CGP=$(at 'AT+CGPADDR' | tr -d '\r')
+		CUR_IP=$(ip -4 -o addr show dev wwan0 2>/dev/null | awk '{print $4}' | head -n 1)
+		case "$CGP" in
+			*"$RE_ADDR"*) REUSE=1 ;;
+			*)
+				case "$CUR_IP" in
+					"$RE_ADDR/"*) REUSE=1 ;;
+					*) REUSE=0 ;;
+				esac
+				;;
+		esac
+		if [ "$REUSE" = 1 ]; then
+			ip link set wwan0 mtu "$RE_MTU" up 2>/dev/null || true
+			say "reusing active bearer wwan0 $RE_ADDR/$RE_PREFIX gw=$RE_GW mtu=$RE_MTU dns=$RE_DNS1"
+			touch "$KEEP_MARKER" 2>/dev/null || true
+			say "== done"
+			exit 0
+		fi
+	fi
+fi
+
+if [ "$NO_APN" = 1 ]; then
+	say "FAIL no apn available; set apn in $CONF"
+	exit 1
 fi
 say "dial rc=$RC"
 [ "$RC" = 0 ] || { say "FAIL dial failed"; exit 3; }
 
 get_field() { printf '%s\n' "$PLAN" | sed -n "s/^dial\.$1=//p" | head -n 1 | tr -d '\r'; }
 IF=$(get_field ifname); ADDR=$(get_field v4_addr); PREFIX=$(get_field v4_prefix)
-GW=$(get_field v4_gw); MTU=$(get_field mtu); DNS1=$(get_field v4_dns1)
+GW=$(get_field v4_gw); MTU=$(get_field mtu); DNS1=$(get_field v4_dns1); DNS2=$(get_field v4_dns2)
 [ -n "$IF" ] && [ -n "$ADDR" ] || { say "FAIL dial answer has no interface"; exit 4; }
 [ -n "$MTU" ] || MTU=1500
 say "bearer $IF $ADDR/$PREFIX gw=$GW mtu=$MTU dns=$DNS1"
@@ -214,9 +260,21 @@ elif [ "$IF" != "wwan0" ]; then
 fi
 
 printf '%s %s\n' "$ORIG" "$IF" > "$MAP" 2>/dev/null || true
-ip route flush dev "$IF" 2>/dev/null || true
-ip addr flush dev "$IF" 2>/dev/null || true
-ip addr replace "$ADDR/$PREFIX" dev "$IF" 2>/dev/null || true
+cat > "$BEARER_STATE" <<EOF
+IF=$IF
+ORIG=$ORIG
+ADDR=$ADDR
+PREFIX=$PREFIX
+GW=$GW
+DNS1=$DNS1
+DNS2=$DNS2
+MTU=$MTU
+EOF
+if [ "${LG_NETIFD_MANAGED:-0}" != "1" ]; then
+	ip route flush dev "$IF" 2>/dev/null || true
+	ip addr flush dev "$IF" 2>/dev/null || true
+	ip addr replace "$ADDR/$PREFIX" dev "$IF" 2>/dev/null || true
+fi
 ip link set "$IF" mtu "$MTU" up 2>/dev/null || true
 
 touch "$KEEP_MARKER" 2>/dev/null || true

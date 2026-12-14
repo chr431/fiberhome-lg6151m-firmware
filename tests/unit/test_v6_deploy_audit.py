@@ -133,6 +133,31 @@ class V6DeployTests(unittest.TestCase):
             )
         )
 
+    def test_v6_port_surface_check_allows_baseline_and_refuses_exposed_ports(self):
+        good_ports = (
+            "===PORTS===\n"
+            "tcp        0      0 192.168.9.1:53          0.0.0.0:*               LISTEN      100/dnsmasq\n"
+            "tcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN      101/dropbear\n"
+            "tcp        0      0 0.0.0.0:80              0.0.0.0:*               LISTEN      102/uhttpd\n"
+            "udp        0      0 :::547                  :::*                                103/odhcpd\n"
+        )
+        checks, rows, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + good_ports, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertEqual(rows, [])
+        self.assertEqual(boot_audit.judge(checks), "ok")
+
+        bad_ports = (
+            "===PORTS===\n"
+            "tcp        0      0 169.254.9.1:53          0.0.0.0:*               LISTEN      100/dnsmasq\n"
+            "tcp        0      0 0.0.0.0:9999            0.0.0.0:*               LISTEN      999/rogue\n"
+        )
+        checks_bad, rows_bad, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + bad_ports, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertTrue(any("port.surface=exposed" in r for r in rows_bad), rows_bad)
+        self.assertIn(("port.surface", "ok", "dns_exposed:169.254.9.1:53,unexpected:0.0.0.0:9999"), checks_bad)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

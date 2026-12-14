@@ -186,6 +186,31 @@ class V6BaseFilesRuntimeTests(unittest.TestCase):
         self.assertIn('"mode":"lan_bridge"', r_bridge.stdout)
         self.assertIn('"bridged":true', r_bridge.stdout)
 
+    def test_uci_defaults_seeds_guest_isolation_and_dnsmasq_confinement(self) -> None:
+        stubs = self.tmp / "uci_stubs"
+        stubs.mkdir()
+        uci_log = self.tmp / "uci_batch.log"
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f'#!/bin/sh\nif [ "$1" = "-q" ] && [ "$2" = "batch" ]; then cat >> "{msys_path(uci_log)}"; fi\nexit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        res = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}"},
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        applied = uci_log.read_text(encoding="utf-8")
+        self.assertRegex(applied, r"set network\.br_guest\.name='br-guest'")
+        self.assertRegex(applied, r"set network\.guest\.ipaddr='192\.168\.10\.1'")
+        self.assertRegex(applied, r"set firewall\.zone_guest\.input='REJECT'")
+        self.assertRegex(applied, r"set firewall\.zone_guest\.forward='REJECT'")
+        self.assertRegex(applied, r"set firewall\.guest_wan\.dest='wan'")
+        self.assertRegex(applied, r"add_list dhcp\.@dnsmasq\[0\]\.interface='guest'")
+        self.assertRegex(applied, r"add_list dhcp\.@dnsmasq\[0\]\.notinterface='wwan0'")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

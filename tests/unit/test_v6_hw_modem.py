@@ -233,6 +233,58 @@ class V6HwModemTests(unittest.TestCase):
             self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
             self.assertEqual((leds / "red:5g" / "brightness").read_text(encoding="utf-8").strip(), "1")
 
+    @unittest.skipIf(SH is None, "no POSIX sh available")
+    def test_modem_up_reuses_active_bearer_and_has_no_mountpoint_call(self) -> None:
+        self.assertNotIn("mountpoint", MODEM_UP.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory(prefix="v6-bearer-reuse-") as td:
+            tmp = Path(td)
+            stubs = tmp / "stubs"
+            stubs.mkdir()
+            modemd_stub = stubs / "modemd"
+            modemd_stub.write_text(
+                "#!/bin/sh\n"
+                'case "$*" in\n'
+                '  *"--dial"*) exit 3 ;;\n'
+                '  *"AT+CGPADDR"*) echo "at.rsp=+CGPADDR: 1,10.1.0.2"; exit 0 ;;\n'
+                "esac\nexit 0\n",
+                encoding="utf-8", newline="\n",
+            )
+            modemd_stub.chmod(0o755)
+            ip_stub = stubs / "ip"
+            ip_stub.write_text('#!/bin/sh\necho "2: wwan0    inet 10.1.0.2/29 scope global wwan0"\n', encoding="utf-8", newline="\n")
+            ip_stub.chmod(0o755)
+
+            sys_net = tmp / "sys_net"
+            (sys_net / "wwan0").mkdir(parents=True)
+            run_dir = tmp / "run"
+            run_dir.mkdir()
+            (run_dir / "bearer.state").write_text(
+                "IF=wwan0\nORIG=ccmni2\nADDR=10.1.0.2\nPREFIX=29\nGW=10.1.0.1\nDNS1=10.99.88.77\nDNS2=\nMTU=1500\n",
+                encoding="utf-8", newline="\n",
+            )
+            log_dir = tmp / "logs"
+            mlog = log_dir / "modem-up.log"
+            conf = tmp / "modem.conf"
+            conf.write_text("apn=auto\nip_type=1\n", encoding="utf-8", newline="\n")
+
+            env = os.environ.copy()
+            env.update({
+                "PATH": f"{msys_path(stubs)}:{env.get('PATH', '/usr/bin:/bin')}",
+                "LG_RUN_DIR": msys_path(run_dir),
+                "LG_LOG_DIR": msys_path(log_dir),
+                "LG_MODEM_LOG": msys_path(mlog),
+                "LG_MODEM_CONF": msys_path(conf),
+                "LG_MODEMD": msys_path(modemd_stub),
+                "LG_SYS_NET": msys_path(sys_net),
+                "LG_SKIP_NVRAM_MOUNTS": "1",
+                "LG_SKIP_CCCI_BOOT": "1",
+                "LG_MODEM_SETTLE": "0",
+                "LG_NETIFD_MANAGED": "1",
+            })
+            res = subprocess.run([SH, msys_path(MODEM_UP)], env=env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(res.returncode, 0, res.stderr + mlog.read_text(encoding="utf-8"))
+            self.assertIn("reusing active bearer wwan0 10.1.0.2/29", mlog.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
