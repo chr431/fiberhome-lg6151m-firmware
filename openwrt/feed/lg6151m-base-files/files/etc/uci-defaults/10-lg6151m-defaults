@@ -23,6 +23,7 @@ if [ "${LG_POST_RESTORE:-0}" != "1" ]; then
 		set wireless.radio0.channel='1'
 		set wireless.radio0.htmode='EHT20'
 		set wireless.radio0.country='CN'
+		set wireless.radio0.disabled='0'
 		set wireless.radio1=wifi-device
 		set wireless.radio1.type='mac80211'
 		set wireless.radio1.path='11288000.pcie/pci0001:00/0001:00:00.0/0001:01:00.0'
@@ -31,22 +32,25 @@ if [ "${LG_POST_RESTORE:-0}" != "1" ]; then
 		set wireless.radio1.channel='36'
 		set wireless.radio1.htmode='EHT80'
 		set wireless.radio1.country='CN'
+		set wireless.radio1.disabled='0'
 		set wireless.default_radio0=wifi-iface
 		set wireless.default_radio0.device='radio0'
 		set wireless.default_radio0.network='lan'
 		set wireless.default_radio0.mode='ap'
 		set wireless.default_radio0.ssid='LG6151M-2.4G'
 		set wireless.default_radio0.encryption='sae-mixed'
+		set wireless.default_radio0.key='lg6151m1234'
 		set wireless.default_radio0.ieee80211w='1'
-		set wireless.default_radio0.disabled='1'
+		set wireless.default_radio0.disabled='0'
 		set wireless.default_radio1=wifi-iface
 		set wireless.default_radio1.device='radio1'
 		set wireless.default_radio1.network='lan'
 		set wireless.default_radio1.mode='ap'
 		set wireless.default_radio1.ssid='LG6151M-5G'
 		set wireless.default_radio1.encryption='sae-mixed'
+		set wireless.default_radio1.key='lg6151m1234'
 		set wireless.default_radio1.ieee80211w='1'
-		set wireless.default_radio1.disabled='1'
+		set wireless.default_radio1.disabled='0'
 		set wireless.guest_radio0=wifi-iface
 		set wireless.guest_radio0.device='radio0'
 		set wireless.guest_radio0.network='guest'
@@ -75,17 +79,24 @@ else
 			uci -q set "wireless.${_r}.country=CN"
 		fi
 	done
-	for _pair in "default_radio0:LG6151M-2.4G" "default_radio1:LG6151M-5G"; do
+	for _pair in "default_radio0:radio0:LG6151M-2.4G" "default_radio1:radio1:LG6151M-5G"; do
 		_iface=${_pair%%:*}
-		_target_ssid=${_pair#*:}
-		if [ "$(uci -q get "wireless.${_iface}.ssid")" = "OpenWrt" ] && \
-		   [ "$(uci -q get "wireless.${_iface}.encryption")" = "none" ] && \
-		   [ "$(uci -q get "wireless.${_iface}.disabled")" = "1" ]; then
+		_rest=${_pair#*:}
+		_dev=${_rest%%:*}
+		_target_ssid=${_rest#*:}
+		_cur_ssid=$(uci -q get "wireless.${_iface}.ssid")
+		_cur_enc=$(uci -q get "wireless.${_iface}.encryption")
+		_cur_dis=$(uci -q get "wireless.${_iface}.disabled")
+		_cur_key=$(uci -q get "wireless.${_iface}.key")
+		if { [ "$_cur_ssid" = "OpenWrt" ] && [ "$_cur_enc" = "none" ] && [ "$_cur_dis" = "1" ]; } || \
+		   { [ "$_cur_ssid" = "$_target_ssid" ] && [ "$_cur_dis" = "1" ] && [ -z "$_cur_key" ]; }; then
 			uci -q batch <<-EOF
+				set wireless.${_dev}.disabled='0'
 				set wireless.${_iface}.ssid='${_target_ssid}'
 				set wireless.${_iface}.encryption='sae-mixed'
+				set wireless.${_iface}.key='lg6151m1234'
 				set wireless.${_iface}.ieee80211w='1'
-				set wireless.${_iface}.disabled='1'
+				set wireless.${_iface}.disabled='0'
 			EOF
 		fi
 	done
