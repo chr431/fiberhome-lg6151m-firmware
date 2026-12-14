@@ -7,10 +7,26 @@ if grep -q '^root::' /etc/shadow 2>/dev/null; then
 		&& chmod 0600 /etc/shadow.tmp && mv /etc/shadow.tmp /etc/shadow
 fi
 
+if [ "${LG_POST_RESTORE:-0}" != "1" ]; then
+	uci -q batch <<-EOF
+		set system.@system[0].hostname='lg6151m'
+		set network.lan.ipaddr='192.168.9.1'
+		set network.lan.netmask='255.255.255.0'
+		commit system
+		commit network
+	EOF
+	if [ ! -f /etc/lg6151m/https.conf ]; then
+		uci -q batch <<-EOF
+			del uhttpd.main.listen_https
+			del uhttpd.defaults
+			set uhttpd.main.redirect_https='0'
+			set uhttpd.main.rfc1918_filter='1'
+			commit uhttpd
+		EOF
+	fi
+fi
+
 uci -q batch <<-EOF
-	set system.@system[0].hostname='lg6151m'
-	set network.lan.ipaddr='192.168.9.1'
-	set network.lan.netmask='255.255.255.0'
 	set network.lan.ip6assign='60'
 	set network.wan.metric='10'
 	set network.wan6.reqaddress='try'
@@ -34,9 +50,6 @@ uci -q batch <<-EOF
 	set dropbear.@dropbear[0].PasswordAuth='off'
 	set dropbear.@dropbear[0].RootPasswordAuth='off'
 
-	del uhttpd.main.listen_https
-	del uhttpd.defaults
-	set uhttpd.main.redirect_https='0'
 	set uhttpd.main.rfc1918_filter='1'
 
 	del_list firewall.@zone[1].device='wwan0'

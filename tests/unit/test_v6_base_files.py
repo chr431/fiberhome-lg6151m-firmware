@@ -211,6 +211,23 @@ class V6BaseFilesRuntimeTests(unittest.TestCase):
         self.assertRegex(applied, r"add_list dhcp\.@dnsmasq\[0\]\.interface='guest'")
         self.assertRegex(applied, r"add_list dhcp\.@dnsmasq\[0\]\.notinterface='wwan0'")
 
+        post_log = self.tmp / "uci_post_restore.log"
+        post_stub = stubs / "uci"
+        post_stub.write_text(
+            f'#!/bin/sh\nif [ "$1" = "-q" ] && [ "$2" = "batch" ]; then cat >> "{msys_path(post_log)}"; fi\nexit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        post_stub.chmod(0o755)
+        res_post = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1"},
+        )
+        self.assertEqual(res_post.returncode, 0, res_post.stderr)
+        post_applied = post_log.read_text(encoding="utf-8")
+        self.assertNotIn("network.lan.ipaddr", post_applied)
+        self.assertRegex(post_applied, r"set firewall\.zone_guest\.name='guest'")
+        self.assertRegex(post_applied, r"add_list dhcp\.@dnsmasq\[0\]\.notinterface='usb0'")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
