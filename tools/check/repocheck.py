@@ -216,7 +216,7 @@ def manifest_problem(version, root=None):
     return None
 
 
-def version_problem(version, release=False, generation="v5"):
+def version_problem(version, release=False, generation="v6"):
     """The version's shape, and - only under --release - its generation.
 
     The major is not judged in the default path. This repository carries two
@@ -376,7 +376,7 @@ def read_tsv_rows_text(text: str, header: tuple[str, ...]) -> list[list[str]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--release", action="store_true", help="also require a clean tree, matching tag, and a signed tag per release row")
-    ap.add_argument("--generation", choices=("v5", "v6"), default="v5", help="target generation for --release")
+    ap.add_argument("--generation", choices=("v5", "v6"), default="v6", help="target generation for --release")
     ap.add_argument("--tag-audit", action="store_true", help="print the per-release tag table (existence, annotation, signature, manifest) and exit")
     args = ap.parse_args()
     if args.tag_audit:

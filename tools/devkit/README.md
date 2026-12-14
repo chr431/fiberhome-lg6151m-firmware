@@ -101,13 +101,13 @@ archive.
 
 | tool | direction | purpose |
 |---|---|---|
-| `v5trip.py` | both | unified bidirectional round-trip & installer tool (`to-v5`, `to-stock`, `backup`, `restore-settings`, `verify`, `status`). Supports fresh pure-stock first install (auto RP0103 archive extraction, SSH pubkey staging, `vendor-md.sq` generation) as well as SSH V5 → stock return (`v5slot switch --uncommitted` fast path with `boot-hang=3` fallback, `--clean-v5-data` optional) and LK serial fallback |
+| `stocktrip.py` | both | bidirectional V6 OpenWrt <-> Stock RP0103 switcher (`to-v6`, `to-stock`, `backup`, `restore-settings`, `verify`, `status`) |
 | `stock_web.py` | stock → V5 | read-only host route discovery (`discover_hosts`) and HTTP probe distinguishing V5 vs RP0103 web UI |
 | `tripbackup.py` | both | the forced backup itself (`capture`, `verify`) and `restore-settings`, bound to one box |
 | `depot.py` | stock → V5 | the PC end of the HTTP depot: serves images, accepts digest-gated uploads; never connects out |
 | `rawshell.py` | library | slot maths, answers read off an echoing console, digests, network probes, the serial upload, the host twin of the four-fold gate |
 
-They reuse the layers above rather than the other way round: `v5trip.py` opens
+They reuse the layers above rather than the other way round: `stocktrip.py` opens
 the port through `lk_console`, stages files with `lk_write`, and writes
 partitions with `lk_flash`'s plan - in the raw shell it never writes a partition
 outside `lk_flash`, and over SSH the only writer of a slot pair is `v5slot`.

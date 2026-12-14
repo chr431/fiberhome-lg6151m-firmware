@@ -61,7 +61,6 @@ test_svc_probe	loop	-	2	-	Host tests for tools/test/svc_probe.py (the client-sid
 test_testlint	loop	-	2	-	testlint: a source-text pin, an absence pin, a clock assertion and a write are each refused
 test_toollint	loop	-	2	-	Host unit tests for tools/check/toollint.py.
 test_tripbackup	loop	-	6	-	The round-trip backup reproduces every partition byte for byte, fails closed on a digest mismatch, and a settings restore refuses another box (ADR-0051).
-test_v5trip	loop	sh	4	-	v5trip.py - unified Stock <-> V5 gates, bundle extraction, SSH key staging, trigger modes, clean factory restore, and simulated raw-shell hop 1 (ADR-0051).
 test_tree_modes	loop	git	2	-	-
 test_repocheck_tags	gate	-	2	docs	Charter 5.3 needs to see both signature shapes, and only one was read.
 test_release	gate	-	8	-	Charter 5.3 end to end in a throwaway repository: the manifest directory, the refusals, and a signed tag both halves of the gate accept.

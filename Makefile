@@ -151,7 +151,7 @@ sbom:
 	$(PYTHON) tools/build/sbom.py
 
 release-check:
-	$(PYTHON) tools/check/repocheck.py --release
+	$(PYTHON) tools/check/repocheck.py --release --generation v6
 
 # The whole flash loop as one command: pre-state, stage, lk_flash's trap, boot,
 # acceptance, evidence file. It holds the device lock, so do not run two.

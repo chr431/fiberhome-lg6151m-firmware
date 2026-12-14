@@ -1,7 +1,7 @@
 # Stock and V5: the round trip
 
 > **One unified tool, two directions, one rule.** [ADR-0051](../adr/0051-stock-v5-round-trip.md)
-> decides what each direction writes; this runbook is how [`v5trip.py`](../../tools/devkit/v5trip.py)
+> decides what each direction writes; this runbook is how `v5trip.py` (preserved on `release/5.0`; superseded on `main` by `stocktrip.py`)
 > is run. The rule is the forced backup: `v5trip.py` never writes a partition until it holds a verified
 > copy of every byte it is about to destroy, and refuses when the two ends
 > of a copy disagree. The vendor firmware itself is never in the repository -
