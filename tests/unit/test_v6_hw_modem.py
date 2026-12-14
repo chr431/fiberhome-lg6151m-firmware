@@ -298,6 +298,7 @@ class V6HwModemTests(unittest.TestCase):
             harness.write_text(
                 "#!/bin/sh\n"
                 "set -eu\n"
+                "mkdir() { :; }\n"
                 "procd_open_instance() { :; }\n"
                 "procd_close_instance() { :; }\n"
                 "procd_set_param() {\n"
