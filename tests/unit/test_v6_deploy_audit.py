@@ -192,6 +192,7 @@ class V6DeployTests(unittest.TestCase):
             "===PORTS===\n"
             "udp        0      0 :::40730                :::*                                4757/dnsmasq\n"
             "udp        0      0 0.0.0.0:51234           0.0.0.0:*                           200/odhcp6c\n"
+            "udp        0      0 :::40571                :::*                                4176/ntpd\n"
         )
         checks, rows, _b, _s = boot_audit.parse_v6_snapshot(
             CLEAN_PROBE + ok_ephem, "6.0.0-alpha.1.dev.1"
@@ -214,6 +215,21 @@ class V6DeployTests(unittest.TestCase):
         pending = CLEAN_PROBE.replace("inet 10.0.0.2/32 scope global wwan0", "")
         calls = [
             subprocess.CompletedProcess(["ssh"], 0, stdout=pending, stderr=""),
+            subprocess.CompletedProcess(["ssh"], 0, stdout=CLEAN_PROBE, stderr=""),
+        ]
+        with mock.patch.object(boot_audit, "ssh", side_effect=calls), \
+             mock.patch.object(boot_audit.time, "sleep") as slp:
+            res = boot_audit.audit_v6("6.0.0-alpha.1.dev.1", io.StringIO(), settle_s=30.0, poll_s=1.0)
+        self.assertEqual(res["verdict"], "ok")
+        self.assertEqual(slp.call_count, 1)
+
+    def test_audit_v6_retries_procd_starting_within_settle_window(self):
+        starting = CLEAN_PROBE.replace(
+            '{"lg6151m_fan": {"instances": {"instance1": {"running": true}}}, "lg6151m_modemd": {"instances": {"instance1": {"running": true}}}}',
+            '{"lg6151m_fan": {"instances": {"instance1": {"running": true}}}, "lg6151m_modem": {"instances": {"modem_watch": {"running": false}}}}',
+        )
+        calls = [
+            subprocess.CompletedProcess(["ssh"], 0, stdout=starting, stderr=""),
             subprocess.CompletedProcess(["ssh"], 0, stdout=CLEAN_PROBE, stderr=""),
         ]
         with mock.patch.object(boot_audit, "ssh", side_effect=calls), \

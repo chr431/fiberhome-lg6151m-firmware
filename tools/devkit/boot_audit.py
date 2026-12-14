@@ -358,7 +358,7 @@ V6_PROBE_CMD = (
 
 
 V6_ALLOWED_PORTS = {22, 53, 67, 68, 80, 443, 546, 547}
-V6_EPHEMERAL_UDP_PROGS = ("/dnsmasq", "/odhcp6c", "/udhcpc")
+V6_EPHEMERAL_UDP_PROGS = ("/dnsmasq", "/odhcp6c", "/udhcpc", "/ntpd")
 
 
 def _check_v6_ports(ports_txt: str, wwan_txt: str) -> list[str]:
@@ -497,7 +497,8 @@ def audit_v6(expected_version, log, *, rootfs=None, boot=None, bar="down",
         p = ssh(V6_PROBE_CMD, log, 30, host=host) if host else ssh(V6_PROBE_CMD, log, 30)
         checks, rows, boot_id, slot = parse_v6_snapshot(p.stdout, expected_version, skip)
         prelim_verdict = judge(checks, severe=v6_severe)
-        if bar == "identity" or prelim_verdict != "plane-pending" or (time.time() - started) >= settle_s:
+        hard_fail = any(n in ("release.version", "upgrade.status") and w != g for n, w, g in checks)
+        if bar == "identity" or prelim_verdict == "ok" or hard_fail or (time.time() - started) >= settle_s:
             break
         time.sleep(poll_s)
 
