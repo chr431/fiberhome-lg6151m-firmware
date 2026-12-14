@@ -268,6 +268,9 @@ sync_kcfg() {
     local kcfg="$OWRT_DIR/target/linux/mediatek/mt6990/config-6.18"
     merge_fragment_fail_closed "$kcfg" "$REPO_ROOT/openwrt/target/config-6.18-lg6151m.fragment"
     merge_fragment_fail_closed "$kcfg" "$REPO_ROOT/openwrt/target/config-6.18-hardening.fragment"
+    if [ -f "$OWRT_DIR/.config" ] && grep -q '^CONFIG_DEBUG_VM=y$' "$REPO_ROOT/openwrt/target/config-6.18-hardening.fragment"; then
+        sed -i 's/^# CONFIG_KERNEL_DEBUG_VM is not set$/CONFIG_KERNEL_DEBUG_VM=y/' "$OWRT_DIR/.config"
+    fi
 }
 
 run_image_audit() {

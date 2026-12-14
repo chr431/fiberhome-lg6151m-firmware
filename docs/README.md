@@ -187,6 +187,7 @@ Start here:
 
 - [2026-11-18: the health plane read a status client as a second daemon](incidents/2026-11-18-health-process-identity.md)
 - [2026-12-02: uncommanded reboot on alpha.41 from SLUB corruption during dpmaif TX release](incidents/2026-12-02-dpmaif-tx-slub-panic.md)
+- [2026-12-15: uncommanded reboot on V6 Slot B from SLUB folio-theft panic](incidents/2026-12-15-v6-slub-folio-theft-panic.md)
 - [Incidents](incidents/README.md)
 
 ### Releases
