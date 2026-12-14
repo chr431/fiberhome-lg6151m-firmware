@@ -1,0 +1,42 @@
+# Record explicit NTP sync / unsync state transitions for V6 time policy.
+# Sourced by OpenWrt hotplug-call; must not carry a shebang.
+
+LG_TIME_STATE="${LG_TIME_STATE:-/run/lg6151m/time.state}"
+LG_LOGGER_BIN="${LG_LOGGER_BIN:-logger}"
+
+_write_time_state() {
+	local synced=$1 state=$2 action=$3
+	local dir tmp epoch utc
+	dir=$(dirname "$LG_TIME_STATE")
+	mkdir -p "$dir"
+	tmp="${LG_TIME_STATE}.tmp.$$"
+	epoch=$(date +%s 2>/dev/null || echo 0)
+	utc=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")
+	{
+		printf 'synced=%s\n' "$synced"
+		printf 'state=%s\n' "$state"
+		printf 'action=%s\n' "$action"
+		printf 'stratum=%s\n' "${stratum:-}"
+		printf 'offset=%s\n' "${offset:-}"
+		printf 'poll_interval=%s\n' "${poll_interval:-}"
+		printf 'epoch=%s\n' "$epoch"
+		printf 'utc=%s\n' "$utc"
+	} > "$tmp" && mv "$tmp" "$LG_TIME_STATE"
+}
+
+case "${ACTION:-}" in
+	step|stratum)
+		_write_time_state 1 synced "$ACTION"
+		"$LG_LOGGER_BIN" -t lg6151m-time \
+			"time synced (action=${ACTION} stratum=${stratum:-} offset=${offset:-})" \
+			>/dev/null 2>&1 || true
+		;;
+	unsync)
+		stratum=""
+		offset=""
+		poll_interval=""
+		_write_time_state 0 unsync unsync
+		"$LG_LOGGER_BIN" -t lg6151m-time "time unsynced (no NTP peer reachable)" \
+			>/dev/null 2>&1 || true
+		;;
+esac

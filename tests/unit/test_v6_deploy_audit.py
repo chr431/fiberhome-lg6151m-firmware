@@ -287,6 +287,52 @@ class V6DeployTests(unittest.TestCase):
         self.assertEqual(rows_skip, [])
         self.assertEqual(boot_audit.judge(checks_skip), "ok")
 
+    def test_v6_time_ntp_check(self):
+        ok_time = (
+            "===TIME===\n"
+            "synced=1\n"
+            "state=synced\n"
+            "ntpd_running=1\n"
+            "ntp_enabled=1\n"
+            "enable_server=0\n"
+        )
+        checks, rows, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + ok_time, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertEqual(rows, [])
+        self.assertIn(("time.ntp", "ok", "ok"), checks)
+        self.assertEqual(boot_audit.judge(checks), "ok")
+
+        down_time = (
+            "===TIME===\n"
+            "synced=0\n"
+            "state=unsync\n"
+            "ntpd_running=0\n"
+            "enable_server=0\n"
+        )
+        checks_down, rows_down, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + down_time, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertIn("time.ntp=ntpd_down", rows_down)
+        self.assertEqual(boot_audit.judge(checks_down, severe=("time.ntp",)), "failed")
+
+        srv_time = (
+            "===TIME===\n"
+            "synced=1\n"
+            "state=synced\n"
+            "ntpd_running=1\n"
+            "enable_server=1\n"
+        )
+        _c, rows_srv, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + srv_time, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertIn("time.ntp=server_exposed", rows_srv)
+
+        _cs, rows_skip, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + down_time, "6.0.0-alpha.1.dev.1", skip_rows=("time.ntp",)
+        )
+        self.assertEqual(rows_skip, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

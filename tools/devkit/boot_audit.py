@@ -355,7 +355,8 @@ V6_PROBE_CMD = (
     "printf '\\n===LUCI===\\n'; (wget -qO- http://127.0.0.1/ >/dev/null 2>&1 || pidof uhttpd >/dev/null 2>&1) && echo LUCI_OK || echo LUCI_DOWN; "
     "printf '\\n===PORTS===\\n'; netstat -tulnp 2>/dev/null || true; "
     "printf '\\n===WATCHDOG===\\n'; for f in identity state timeout; do printf '%s=%s\\n' \"$f\" \"$(cat /sys/class/watchdog/watchdog0/$f 2>/dev/null || true)\"; done; ubus call system watchdog 2>/dev/null || echo '{}'; "
-    "printf '\\n===HWMON===\\n'; cat /run/lg6151m/lg6151m-hwmon.state 2>/dev/null || true"
+    "printf '\\n===HWMON===\\n'; cat /run/lg6151m/lg6151m-hwmon.state 2>/dev/null || true; "
+    "printf '\\n===TIME===\\n'; lg6151m-time status 2>/dev/null || true"
 )
 
 
@@ -527,6 +528,26 @@ def parse_v6_snapshot(stdout: str, expected_version: str, skip_rows=()):
         checks.append(("hw.thermal", "ok", therm_val))
         if not therm_ok:
             rows.append("hw.thermal=%s" % therm_val)
+    if "time.ntp" not in skip and "TIME" in sec and sec.get("TIME", "").strip():
+        time_kv = {}
+        for ln in sec.get("TIME", "").splitlines():
+            if "=" in ln:
+                k, v = ln.split("=", 1)
+                time_kv[k.strip()] = v.strip()
+        ntpd_running = time_kv.get("ntpd_running", "")
+        enable_server = time_kv.get("enable_server", "")
+        t_state = time_kv.get("state", "")
+        if ntpd_running != "1":
+            time_val = "ntpd_down"
+        elif enable_server != "0":
+            time_val = "server_exposed"
+        elif t_state not in ("synced", "unsync"):
+            time_val = "invalid_state(%s)" % (t_state or "?")
+        else:
+            time_val = "ok"
+        checks.append(("time.ntp", "ok", time_val))
+        if time_val != "ok":
+            rows.append("time.ntp=%s" % time_val)
     return checks, rows, boot_id, slot
 
 

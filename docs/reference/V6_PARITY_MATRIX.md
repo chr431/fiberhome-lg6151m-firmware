@@ -60,10 +60,10 @@ used only where the target is on `main` or lands ahead of this page.
 
 | V6 status | rows | share |
 |---|---:|---:|
-| `verified` | 54 | 72.0% |
+| `verified` | 56 | 74.7% |
 | `present-unverified` | 0 | 0.0% |
-| `partial` | 6 | 8.0% |
-| `open` | 11 | 14.7% |
+| `partial` | 5 | 6.7% |
+| `open` | 10 | 13.3% |
 | `not-carried` | 4 | 5.3% |
 | **total** | **75** | **100%** |
 
@@ -130,7 +130,7 @@ used only where the target is on `main` or lands ahead of this page.
 | 57 | USB: ADB | nice | 0.2 | U02/X03b | defconfig + build assertion | verified | V6 verified 2026-12-14: single field profile excludes ADB and v6_build_fast.sh refuses adbd | `docs/adr/0065-v6-kernel-profile.md` | V5 deferred this row (`na`, not excluded); V6's prod-absent half is enforced mechanically and the dev-only half is not built |
 | 58 | HW: LED/fan | should | 0.5 | H01 | lg6151m-hw | verified | V6 verified 2026-12-13 (boot_audit --v6): lg6151m-hw services (fan, hwmon, 8 LEDs, /dev/input/event0 keyd) verified on hardware | `docs/reference/V6_PARITY_MATRIX.md` | the 5G signal LED script reads `modem-up.log`; a `lg6151m_keyd` init exists in the package files but is not installed by the Makefile |
 | 59 | HW: thermal/watchdog | must | 1 | H02 | lg6151m-hw + lg6151m-watchdog (`procd`) | verified | V6 verified 2026-12-14 (H02): lg6151m-watchdog UCI policy + procd feeder (`12007000.watchdog` mtk-wdt, 30s/5s) + deliberate-hang reset & recovery + lg6151m-hwmon (13 zones) verified on hardware (boot_audit --v6 9/9 ok) | `openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-watchdog` | watchdog telemetry exposed via `luci.lg6151m thermal_fan` and LuCI System page |
-| 60 | Time: NTP/unsync | should | 0.5 | T01 | OpenWrt time service (not selected) | open | no NTP client or time policy is selected or seeded | - | V5's `v5time` no-fake-date policy is not carried; the base's `sysntpd` is not in the defconfig |
+| 60 | Time: NTP/unsync | should | 0.5 | T01 | sysntpd + `lg6151m-time` | verified | V6 verified 2026-12-14 (T01): sysntpd client-only policy (enable_server=0), explicit boot unsync state, and hotplug sync/unsync recovery verified on hardware (boot_audit --v6 10/10 ok) | `openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-time` | `30-lg6151m-time` hotplug updates `/run/lg6151m/time.state`; `boot_audit --v6` checks `time.ntp` |
 | 61 | Update: signed A/B | must | 1 | G04 | lg6151m-slot + build | verified | V6 verified 2026-12-13 (DR-2/DR-1): usign-signed sysupgrade bundle verified, applied to Slot B, and committed with floor update | `docs/reference/V6_PARITY_MATRIX.md` | the snapshot README calls the chain device-verified; no tracked document records that verification, and the build signs with a lab key held under `_local/` |
 | 62 | Update: recovery verify | must | 1 | G04 | lg6151m-slot (`lg6151m_trial`, `lg6151m_boot_done`) | verified | V6 verified 2026-12-13 (DR-2/DR-1): lg6151m_trial, lg6151m_boot_done, rollback to Slot A, and commit on Slot B all verified on hardware | `docs/reference/V6_PARITY_MATRIX.md` | the LK and Preloader fallback nets are board-level and unchanged; no V6 drill record |
 | 63 | Security: SSH key-only | must | 1 | X02 | dropbear + uci-defaults | verified | V6 verified 2026-12-14: DR-5 verified locked root:!::, PasswordAuth=off, RootPasswordAuth=off, first-boot setup gate, and key-only SSH | `docs/adr/0064-v6-security-baseline.md` | the seeding path is a V5 interop surface kept on purpose; the V6 access ruling's first-boot root password (ADR-0064 planned) is not implemented, so a fresh box has no key and no password path |
