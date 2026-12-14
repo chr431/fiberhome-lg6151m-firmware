@@ -576,6 +576,7 @@ def deploy_v6(args, log_unused=None):
                 boot=args.boot or None,
                 bar=args.bar,
                 deadline_s=args.deadline,
+                settle_s=getattr(args, "settle_s", 45.0),
                 skip_rows=skip,
                 host=host,
             )

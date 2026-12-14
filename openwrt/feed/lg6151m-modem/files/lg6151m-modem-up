@@ -172,7 +172,7 @@ NO_APN=0
 if [ "$RC" != 0 ] && [ "$AUTO" = 1 ]; then
 	GUESS=$(at 'AT+CGDCONT?' | tr -d '\r' \
 		| sed -n 's/^+CGDCONT: [0-9][0-9]*,"[^"]*","\([^"]*\)".*/\1/p' \
-		| grep -v '^$' | head -n 1)
+		| grep -Eiv '^(|ims)$' | head -n 1)
 	if [ -n "$GUESS" ]; then
 		APN=$GUESS
 		PLAN=$(dial "$APN")
@@ -197,17 +197,19 @@ if [ "$RC" != 0 ] && [ -f "$BEARER_STATE" ] && [ -d "$SYS_NET/wwan0" ]; then
 	RE_DNS2=$(read_bearer_state DNS2)
 	[ -n "$RE_MTU" ] || RE_MTU=1500
 	if [ -n "$RE_ADDR" ] && [ -n "$RE_PREFIX" ]; then
-		CGP=$(at 'AT+CGPADDR' | tr -d '\r')
-		CUR_IP=$(ip -4 -o addr show dev wwan0 2>/dev/null | awk '{print $4}' | head -n 1)
-		case "$CGP" in
-			*"$RE_ADDR"*) REUSE=1 ;;
-			*)
-				case "$CUR_IP" in
-					"$RE_ADDR/"*) REUSE=1 ;;
-					*) REUSE=0 ;;
-				esac
-				;;
-		esac
+		REUSE=0
+		for cid in 2 1 3 4; do
+			CGP=$(at "AT+CGPADDR=$cid" | tr -d '\r')
+			case "$CGP" in
+				*"$RE_ADDR"*) REUSE=1; break ;;
+			esac
+		done
+		if [ "$REUSE" != 1 ]; then
+			CUR_IP=$(ip -4 -o addr show dev wwan0 2>/dev/null | awk '{print $4}' | head -n 1)
+			case "$CUR_IP" in
+				"$RE_ADDR/"*) REUSE=1 ;;
+			esac
+		fi
 		if [ "$REUSE" = 1 ]; then
 			ip link set wwan0 mtu "$RE_MTU" up 2>/dev/null || true
 			say "reusing active bearer wwan0 $RE_ADDR/$RE_PREFIX gw=$RE_GW mtu=$RE_MTU dns=$RE_DNS1"
