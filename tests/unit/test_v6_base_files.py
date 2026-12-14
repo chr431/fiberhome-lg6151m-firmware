@@ -21,6 +21,7 @@ USB_APPLY_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-usb-apply"
 WATCHDOG_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-watchdog"
 TIME_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-time"
 TIME_HOTPLUG = BASE_FILES / "etc" / "hotplug.d" / "ntp" / "30-lg6151m-time"
+WANPROBE_BIN = BASE_FILES / "usr" / "sbin" / "lg6151m-wanprobe"
 SH = shutil.which("sh")
 OPENSSL = shutil.which("openssl")
 
@@ -499,6 +500,137 @@ exit 0
         self.assertIn("ntpd_running=1\n", r_st.stdout)
         self.assertIn("enable_server=0\n", r_st.stdout)
         self.assertIn("rtc_present=0\n", r_st.stdout)
+
+    def test_wanprobe_blackhole_demote_and_recover(self) -> None:
+        stubs = self.tmp / "wp_stubs"
+        stubs.mkdir()
+        wp_mode = self.tmp / "wp_mode.env"
+        ip_log = self.tmp / "wp_ip.log"
+
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            """#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+  case "$3" in
+    lg6151m.wanprobe.enabled) printf '1' ;;
+    lg6151m.wanprobe.primary_iface) printf 'wan' ;;
+    lg6151m.wanprobe.backup_iface) printf 'wwan' ;;
+    lg6151m.wanprobe.target) printf 'gateway' ;;
+    lg6151m.wanprobe.interval) printf '5' ;;
+    lg6151m.wanprobe.timeout) printf '2' ;;
+    lg6151m.wanprobe.fail_threshold) printf '3' ;;
+    lg6151m.wanprobe.recover_threshold) printf '2' ;;
+    lg6151m.wanprobe.demote_metric) printf '250' ;;
+    network.wan.metric) printf '10' ;;
+  esac
+  exit 0
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+
+        ubus_stub = stubs / "ubus"
+        ubus_stub.write_text(
+            f"""#!/bin/sh
+. "{msys_path(wp_mode)}"
+if [ "$2" = "network.interface.wan" ]; then
+  if [ "$WAN_UP" = "1" ]; then
+    printf 'WAN|1|eth1|192.0.2.1\\n'
+  else
+    printf 'WAN|0|eth1|\\n'
+  fi
+elif [ "$2" = "network.interface.wwan" ]; then
+  printf 'WWAN|1|wwan0|10.0.0.1\\n'
+fi
+""",
+            encoding="utf-8", newline="\n",
+        )
+        ubus_stub.chmod(0o755)
+
+        jf_stub = stubs / "jsonfilter"
+        jf_stub.write_text(
+            """#!/bin/sh
+line=$(cat)
+tag=${line%%|*}
+rest=${line#*|}
+up=${rest%%|*}
+rest=${rest#*|}
+dev=${rest%%|*}
+gw=${rest#*|}
+case "$2" in
+  "@.up") [ "$up" = "1" ] && printf 'true' || printf 'false' ;;
+  "@.l3_device"|"@.device") printf '%s' "$dev" ;;
+  *) printf '%s' "$gw" ;;
+esac
+""",
+            encoding="utf-8", newline="\n",
+        )
+        jf_stub.chmod(0o755)
+
+        ip_stub = stubs / "ip"
+        ip_stub.write_text(
+            f'#!/bin/sh\necho "$*" >> "{msys_path(ip_log)}"\nexit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        ip_stub.chmod(0o755)
+
+        ping_stub = stubs / "ping"
+        ping_stub.write_text(
+            f'#!/bin/sh\n. "{msys_path(wp_mode)}"\n[ "$PING_OK" = "1" ] && exit 0 || exit 1\n',
+            encoding="utf-8", newline="\n",
+        )
+        ping_stub.chmod(0o755)
+
+        logger_stub = stubs / "logger"
+        logger_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        logger_stub.chmod(0o755)
+
+        wp_state = self.tmp / "wanprobe.state"
+        wp_env = {
+            "LG_UCI_BIN": msys_path(uci_stub),
+            "LG_UBUS_BIN": msys_path(ubus_stub),
+            "LG_JSONFILTER_BIN": msys_path(jf_stub),
+            "LG_IP_BIN": msys_path(ip_stub),
+            "LG_PING_BIN": msys_path(ping_stub),
+            "LG_LOGGER_BIN": msys_path(logger_stub),
+            "LG_WANPROBE_STATE": msys_path(wp_state),
+        }
+
+        # 1. wan down + wwan up -> primary_state=down, active_uplink=wwan, no ip calls
+        wp_mode.write_text("WAN_UP=0\nPING_OK=0\n", encoding="utf-8", newline="\n")
+        r = self._run_sh(WANPROBE_BIN, "once", env_extra=wp_env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        st = wp_state.read_text(encoding="utf-8")
+        self.assertIn("primary_state=down\n", st)
+        self.assertIn("active_uplink=wwan\n", st)
+        self.assertFalse(ip_log.exists())
+
+        # 2. wan up + 3 failed pings -> demoted to metric 250, active_uplink=wwan
+        wp_mode.write_text("WAN_UP=1\nPING_OK=0\n", encoding="utf-8", newline="\n")
+        for _ in range(2):
+            self._run_sh(WANPROBE_BIN, "once", env_extra=wp_env)
+            self.assertIn("primary_state=healthy\n", wp_state.read_text(encoding="utf-8"))
+        self._run_sh(WANPROBE_BIN, "once", env_extra=wp_env)
+        st_dem = wp_state.read_text(encoding="utf-8")
+        self.assertIn("primary_state=demoted\n", st_dem)
+        self.assertIn("active_uplink=wwan\n", st_dem)
+        ip_txt = ip_log.read_text(encoding="utf-8")
+        self.assertIn("route replace default via 192.0.2.1 dev eth1 metric 250", ip_txt)
+        self.assertIn("route del default via 192.0.2.1 dev eth1 metric 10", ip_txt)
+
+        # 3. While demoted, 2 passing pings -> recovers metric 10, active_uplink=wan
+        wp_mode.write_text("WAN_UP=1\nPING_OK=1\n", encoding="utf-8", newline="\n")
+        self._run_sh(WANPROBE_BIN, "once", env_extra=wp_env)
+        self.assertIn("primary_state=demoted\n", wp_state.read_text(encoding="utf-8"))
+        self._run_sh(WANPROBE_BIN, "once", env_extra=wp_env)
+        st_rec = wp_state.read_text(encoding="utf-8")
+        self.assertIn("primary_state=healthy\n", st_rec)
+        self.assertIn("active_uplink=wan\n", st_rec)
+        ip_txt2 = ip_log.read_text(encoding="utf-8")
+        self.assertIn("route replace default via 192.0.2.1 dev eth1 metric 10", ip_txt2)
+        self.assertIn("route del default via 192.0.2.1 dev eth1 metric 250", ip_txt2)
 
 
 if __name__ == "__main__":

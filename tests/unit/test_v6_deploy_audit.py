@@ -333,6 +333,34 @@ class V6DeployTests(unittest.TestCase):
         )
         self.assertEqual(rows_skip, [])
 
+    def test_v6_wanprobe_check(self):
+        ok_wp = (
+            "===WANPROBE===\n"
+            "primary_state=down\n"
+            "active_uplink=wwan\n"
+        )
+        checks, rows, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + ok_wp, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertEqual(rows, [])
+        self.assertIn(("net.wanprobe", "ok", "ok"), checks)
+        self.assertEqual(boot_audit.judge(checks), "ok")
+
+        bad_wp = (
+            "===WANPROBE===\n"
+            "primary_state=bogus\n"
+            "active_uplink=wwan\n"
+        )
+        _cb, rows_bad, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + bad_wp, "6.0.0-alpha.1.dev.1"
+        )
+        self.assertIn("net.wanprobe=invalid_state(bogus)", rows_bad)
+
+        _cs, rows_skip, _b, _s = boot_audit.parse_v6_snapshot(
+            CLEAN_PROBE + bad_wp, "6.0.0-alpha.1.dev.1", skip_rows=("net.wanprobe",)
+        )
+        self.assertEqual(rows_skip, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -60,9 +60,9 @@ used only where the target is on `main` or lands ahead of this page.
 
 | V6 status | rows | share |
 |---|---:|---:|
-| `verified` | 56 | 74.7% |
+| `verified` | 57 | 76.0% |
 | `present-unverified` | 0 | 0.0% |
-| `partial` | 5 | 6.7% |
+| `partial` | 4 | 5.3% |
 | `open` | 10 | 13.3% |
 | `not-carried` | 4 | 5.3% |
 | **total** | **75** | **100%** |
@@ -98,7 +98,7 @@ used only where the target is on `main` or lands ahead of this page.
 | 25 | Net: port mapping/DMZ | should | 0.5 | N02 | fw4 redirects (LuCI firewall app) | verified | V6 verified 2026-12-14 (N02): fw4 redirect drill creates dnat ip to 192.168.9.100:8080 in dstnat_wan and cleans up cleanly on hardware | `lg6151m-v6.defconfig` (`luci-app-firewall`, `firewall4`) | V5's portmap model (ADR-0035) is not carried; fw4 redirect verified live |
 | 26 | Net: IPv6 RA/DHCPv6/ULA | must | 1 | N04 | odhcpd-ipv6only + dnsmasq | verified | V6 verified 2026-12-14 (N04): ULA fd94:88dd:5678::/48 (/60 br-lan, /64 br-guest), odhcpd RA/DHCPv6 server (:547), and stateful+SLAAC lan/guest pools verified on hardware | `10-lg6151m-defaults`, `lg6151m-v6.defconfig` (`odhcpd-ipv6only=y`, `dnsmasq-full=y`) | V5's `v5netd` v6 model is not carried; OpenWrt odhcpd + ULA verified live |
 | 27 | Net: IPv6 PD | nice | 0.2 | N04 | odhcp6c + odhcpd-ipv6only | verified | V6 verified 2026-12-14 (N04): odhcp6c PD client on wan6 (eth1, reqprefix=auto) + odhcpd delegation verified running on hardware (:546/:547) | `10-lg6151m-defaults`, `lg6151m-v6.defconfig` (`odhcp6c=y`) | V5 left PD as a stretch goal; V6 odhcp6c + odhcpd PD verified running |
-| 28 | Net: multi-WAN failover | must | 1 | N03 | netifd route metrics | partial | V6 partial (N03 hardware-verified): netifd wan metric 10 vs wwan metric 20 preference & link-down failover verified on hardware; active gateway blackhole probing remains open | `10-lg6151m-defaults` (`network.wan.metric`, `network.wwan.metric`) | V5's fwmark arbiter with a first-hop probe (ADR-0020/ADR-0021) is not carried; a carriered-but-dead wire is not demoted |
+| 28 | Net: multi-WAN failover | must | 1 | N03 | netifd + `lg6151m-wanprobe` | verified | V6 verified 2026-12-14 (N03): netifd wan metric 10 vs wwan metric 20 + lg6151m-wanprobe active gateway blackhole probing (3-fail demote metric 250 -> wwan0, 2-pass recover metric 10) verified on hardware (boot_audit --v6 11/11 ok) | `openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-wanprobe` | `lg6151m_wanprobe` procd daemon (`START=96`); `boot_audit --v6` checks `net.wanprobe` |
 | 29 | Net: guest isolation | must | 1 | N05 | netifd/fw4 (`10-lg6151m-defaults`) | verified | V6 verified 2026-12-14 (N05): br-guest 192.168.10.1/24, dhcp.guest, and fw4 input_guest/forward_guest (wan-only forwarding, lan/usb rejected) verified on hardware | `10-lg6151m-defaults` (`network.guest`, `dhcp.guest`, `firewall.zone_guest`) | Guest wireless BSS remains tracked under row 41; guest L3/firewall isolation is live |
 | 30 | Net: wired LAN | must | 1 | N01 | netifd (`03_lg6151m_network`) | verified | V6 verified 2026-12-14 (N01): 02_network maps eth0 to br-lan (192.168.9.1/24) and eth1 to wan on hardware | `openwrt/feed/lg6151m-base-files/files/etc/board.d/02_network` (`ucidef_set_interfaces_lan_wan "eth0" "eth1"`) | the board has two MACs and no switch, the same fact V5 records |
 | 31 | Net: 24h reliability | must | 1 | N06 | devkit (no V6 soak path) | open | a 24 h campaign needs an image that ships and a V6 harness | - | V5's R3 contract (checklist row 31) is the acceptance; the V6 devkit has no deploy or soak path yet |
