@@ -228,6 +228,89 @@ class V6BaseFilesRuntimeTests(unittest.TestCase):
         self.assertRegex(post_applied, r"set firewall\.zone_guest\.name='guest'")
         self.assertRegex(post_applied, r"add_list dhcp\.@dnsmasq\[0\]\.notinterface='usb0'")
 
+    def test_uci_defaults_seeds_wifi_baseline_and_preserves_custom_on_restore(self) -> None:
+        defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        sh_syn = subprocess.run([SH, "-n", msys_path(defaults_script)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(sh_syn.returncode, 0, sh_syn.stderr)
+
+        stubs = self.tmp / "wifi_uci_stubs"
+        stubs.mkdir()
+        fresh_log = self.tmp / "fresh_uci.log"
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f'#!/bin/sh\nif [ "$1" = "-q" ] && [ "$2" = "batch" ]; then cat >> "{msys_path(fresh_log)}"; fi\nexit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+
+        res_fresh = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}"},
+        )
+        self.assertEqual(res_fresh.returncode, 0, res_fresh.stderr)
+        fresh = fresh_log.read_text(encoding="utf-8")
+        for pat in (
+            r"set wireless\.radio0=wifi-device",
+            r"set wireless\.radio0\.country='CN'",
+            r"set wireless\.radio0\.htmode='EHT20'",
+            r"set wireless\.radio1=wifi-device",
+            r"set wireless\.radio1\.country='CN'",
+            r"set wireless\.radio1\.htmode='EHT80'",
+            r"set wireless\.default_radio0\.ssid='LG6151M-2\.4G'",
+            r"set wireless\.default_radio0\.encryption='sae-mixed'",
+            r"set wireless\.default_radio0\.ieee80211w='1'",
+            r"set wireless\.default_radio0\.disabled='1'",
+            r"set wireless\.default_radio1\.ssid='LG6151M-5G'",
+            r"set wireless\.default_radio1\.encryption='sae-mixed'",
+            r"set wireless\.guest_radio0\.network='guest'",
+            r"set wireless\.guest_radio0\.ssid='LG6151M-Guest'",
+            r"set wireless\.guest_radio0\.isolate='1'",
+            r"set wireless\.guest_radio0\.disabled='1'",
+        ):
+            self.assertRegex(fresh, pat)
+        self.assertNotRegex(fresh, r"wireless\.\w+\.key=")
+
+        post_log = self.tmp / "post_wifi_uci.log"
+        uci_stub.write_text(
+            f'''#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then
+    cat >> "{msys_path(post_log)}"
+    exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+    case "$3" in
+        wireless.radio0|wireless.radio1) echo "wifi-device"; exit 0 ;;
+        wireless.radio0.country|wireless.radio1.country) echo ""; exit 0 ;;
+        wireless.default_radio0.ssid) echo "MyHomeNet"; exit 0 ;;
+        wireless.default_radio0.encryption) echo "sae"; exit 0 ;;
+        wireless.default_radio0.disabled) echo "0"; exit 0 ;;
+        wireless.default_radio1.ssid) echo "OpenWrt"; exit 0 ;;
+        wireless.default_radio1.encryption) echo "none"; exit 0 ;;
+        wireless.default_radio1.disabled) echo "1"; exit 0 ;;
+        wireless.guest_radio0) echo ""; exit 1 ;;
+    esac
+fi
+if [ "$1" = "-q" ] && [ "$2" = "set" ]; then
+    echo "set $3" >> "{msys_path(post_log)}"
+    exit 0
+fi
+exit 0
+''',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        res_post = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1"},
+        )
+        self.assertEqual(res_post.returncode, 0, res_post.stderr)
+        post = post_log.read_text(encoding="utf-8")
+        self.assertNotIn("wireless.default_radio0.ssid", post)
+        self.assertIn("set wireless.default_radio1.ssid='LG6151M-5G'", post)
+        self.assertIn("set wireless.guest_radio0.ssid='LG6151M-Guest'", post)
+        self.assertIn("set wireless.radio0.country=CN", post)
+        self.assertIn("set wireless.radio1.country=CN", post)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
