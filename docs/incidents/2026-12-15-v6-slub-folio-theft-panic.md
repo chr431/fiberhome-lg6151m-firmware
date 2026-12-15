@@ -45,6 +45,7 @@ This panic shares the exact mechanism proven in [2026-12-02: uncommanded reboot 
 1. Added [0022-mm-swap-guard-stray-folio-put-on-slab-folio.patch](../../patches/kernel/0022-mm-swap-guard-stray-folio-put-on-slab-folio.patch) (`WARN_ONCE` + `dump_page` + `folio_ref_inc` + early return in `__folio_put()` when `folio_test_slab(folio)` is true), registered in [series.map](../../openwrt/kernel/series.map).
 2. Enabled `CONFIG_DEBUG_VM=y` in [config-6.18-hardening.fragment](../../openwrt/target/config-6.18-hardening.fragment) so `check_pages_enabled` is active on boot.
 3. Added [0023-mm-page_alloc-guard-stray-free-on-slab-folio.patch](../../patches/kernel/0023-mm-page_alloc-guard-stray-free-on-slab-folio.patch) (registered as `998a` in [series.map](../../openwrt/kernel/series.map)) to guard `folio_test_slab(folio)` inside `__free_pages_prepare()` before `page->page_type = UINT_MAX` (Crash #6 addendum below).
+4. Enabled `CONFIG_SLUB_DEBUG=y` and `CONFIG_SLUB_DEBUG_ON=y` (`SLAB_CONSISTENCY_CHECKS | SLAB_RED_ZONE | SLAB_POISON | SLAB_STORE_USER`) in [config-6.18-hardening.fragment](../../openwrt/target/config-6.18-hardening.fragment) and synced them in [v6_build_fast.sh](../../openwrt/scripts/v6_build_fast.sh) so the next corruption captures exact `Allocated in ...` and `Freed in ...` stack traces (Crash #7 addendum below).
 
 ## Crash #6 Addendum (2026-12-15T03:20Z, `t=34656s`)
 
@@ -54,7 +55,14 @@ This panic shares the exact mechanism proven in [2026-12-02: uncommanded reboot 
   2. In `6.18.44`, `struct slab` stores `slab_cache` at `lru.next` rather than `page->mapping` (which is `NULL` on active per-CPU slabs), and `__free_pages_prepare()` (`mm/page_alloc.c`) clears `page->page_type = UINT_MAX` **before** calling `free_page_is_bad(page)`, letting a live SLUB slab pass `CONFIG_DEBUG_VM=y` silently.
 - Pulled `/sys/fs/pstore/{console-ramoops-0,dmesg-ramoops-0,dmesg-ramoops-1}` with SHA-256 verification `(local workstation capture)` and added `0023` to intercept 100% of buddy-free paths before `page_type` is cleared.
 
+## Crash #7 Addendum (2026-12-15T13:46Z, `t=35361s`)
+
+- Running the `0022` + `0023` + `CONFIG_DEBUG_VM=y` diagnostic kernel on Slot A, the box hit a third panic at `t=35361.829s` (~9.82 h uptime; `Comm: lg6151m-led`, `kernfs_fop_open -> __kmalloc_cache_noprof+0x138/0x280`), tainted `G O` with **zero** `0022`/`0023` warnings and **zero** `Bad page state` reports — ruling out stray `free_pages()` on a live slab folio for this crash.
+- Register forensics: `x21=0x48` (72 B request), `x0=0x30` (freelist offset 48 B, `kmalloc-96`), `x2=0xab8caf915fd0090a` (`s->random`), `x8=0x9b0a7780df2ff6f5`, faulting on `x8 + 0x30 = 0x000a7780df2ff725`. Decoding `swab64(x8 ^ x2)` yields `0xffffff8011d88630` (`0xffffff8011d88600 + 0x30`), a valid kernel linear-map address, proving that the freelist pointer at `+0x30` of already-freed `kmalloc-96` object `0xffffff8011d88600` was overwritten with `0x0000000000000000` (Use-After-Free, Out-of-Bounds write, or DMA zero-overwrite).
+- Pulled `/sys/fs/pstore/{console-ramoops-0,dmesg-ramoops-0,dmesg-ramoops-1}` with SHA-256 verification `(local workstation capture)` and enabled `CONFIG_SLUB_DEBUG=y` + `CONFIG_SLUB_DEBUG_ON=y` (`SLAB_CONSISTENCY_CHECKS | SLAB_RED_ZONE | SLAB_POISON | SLAB_STORE_USER`) to capture the exact `Allocated in ...` and `Freed in ...` stack traces on any recurrence.
+
 ## Evidence
 
 - `(local workstation capture)`: `console-ramoops-0`, `dmesg-ramoops-0`, `dmesg-ramoops-1`, `SHA256SUMS` (pulled 2026-12-15 from Slot B `pstore`).
 - `(local workstation capture)`: Crash #6 `console-ramoops-0`, `dmesg-ramoops-0`, `dmesg-ramoops-1`, `SHA256SUMS` (pulled 2026-12-15 from Slot B `pstore`, `t=34656s`).
+- `(local workstation capture)`: Crash #7 `console-ramoops-0`, `dmesg-ramoops-0`, `dmesg-ramoops-1`, `SHA256SUMS` (pulled 2026-12-15 from Slot A `pstore`, `t=35361s`).
