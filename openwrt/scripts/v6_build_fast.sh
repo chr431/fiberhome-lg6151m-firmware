@@ -271,6 +271,23 @@ sync_kcfg() {
     if [ -f "$OWRT_DIR/.config" ] && grep -q '^CONFIG_DEBUG_VM=y$' "$REPO_ROOT/openwrt/target/config-6.18-hardening.fragment"; then
         sed -i 's/^# CONFIG_KERNEL_DEBUG_VM is not set$/CONFIG_KERNEL_DEBUG_VM=y/' "$OWRT_DIR/.config"
     fi
+    if [ -f "$OWRT_DIR/.config" ] && grep -q '^CONFIG_SLUB_DEBUG=y$' "$REPO_ROOT/openwrt/target/config-6.18-hardening.fragment"; then
+        if grep -q '^# CONFIG_KERNEL_SLUB_DEBUG is not set$' "$OWRT_DIR/.config"; then
+            sed -i 's/^# CONFIG_KERNEL_SLUB_DEBUG is not set$/CONFIG_KERNEL_SLUB_DEBUG=y/' "$OWRT_DIR/.config"
+        elif ! grep -q '^CONFIG_KERNEL_SLUB_DEBUG=y$' "$OWRT_DIR/.config"; then
+            echo 'CONFIG_KERNEL_SLUB_DEBUG=y' >> "$OWRT_DIR/.config"
+        fi
+        if ! grep -q '^CONFIG_KERNEL_STACKDEPOT_MAX_FRAMES=' "$OWRT_DIR/.config"; then
+            echo 'CONFIG_KERNEL_STACKDEPOT_MAX_FRAMES=64' >> "$OWRT_DIR/.config"
+        fi
+    fi
+    if [ -f "$OWRT_DIR/.config" ] && grep -q '^CONFIG_SLUB_DEBUG_ON=y$' "$REPO_ROOT/openwrt/target/config-6.18-hardening.fragment"; then
+        if grep -q '^# CONFIG_KERNEL_SLUB_DEBUG_ON is not set$' "$OWRT_DIR/.config"; then
+            sed -i 's/^# CONFIG_KERNEL_SLUB_DEBUG_ON is not set$/CONFIG_KERNEL_SLUB_DEBUG_ON=y/' "$OWRT_DIR/.config"
+        elif ! grep -q '^CONFIG_KERNEL_SLUB_DEBUG_ON=y$' "$OWRT_DIR/.config"; then
+            echo 'CONFIG_KERNEL_SLUB_DEBUG_ON=y' >> "$OWRT_DIR/.config"
+        fi
+    fi
 }
 
 run_image_audit() {
