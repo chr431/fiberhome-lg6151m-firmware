@@ -1,0 +1,41 @@
+From: FiberHome LG6151M V6 Maintainers <maintainers@local>
+Date: Tue, 15 Dec 2026 11:52:00 +0800
+Subject: [PATCH] mm/page_alloc: guard stray buddy free on live slab folio
+
+Crash #6 (2026-12-15T03:20Z, t=34656s) proved that page_frag_free()
+(mm/page_frag_cache.c) calls free_frozen_pages() directly without
+passing through __folio_put() (0022), and that in Linux 6.18
+__free_pages_prepare() wipes page->page_type = UINT_MAX before
+free_page_is_bad(page) while slab->slab_cache overlays lru.next
+rather than page->mapping (NULL on active per-CPU slabs), allowing
+active SLUB slabs to slip past CONFIG_DEBUG_VM=y silently.
+
+Guard folio_test_slab(folio) in __free_pages_prepare() before
+page->page_type is cleared so every buddy-free entry point
+(page_frag_free, skb_free_frag, free_frozen_pages, __folio_put)
+captures the offending caller stack on first occurrence and refuses
+to hand the live slab folio back to the buddy allocator.
+
+Signed-off-by: FiberHome LG6151M V6 Maintainers <maintainers@local>
+---
+ mm/page_alloc.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 111111111111..222222222222 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -1423,6 +1423,13 @@ __always_inline bool __free_pages_prepare(struct page *page,
+ 		mod_mthp_stat(order, MTHP_STAT_NR_ANON, -1);
+ 		folio->mapping = NULL;
+ 	}
++	if (unlikely(folio_test_slab(folio))) {
++		WARN_ONCE(1, "stray __free_pages_prepare() on live slab folio pfn=0x%lx order=%u\n",
++			  page_to_pfn(page), order);
++		dump_page(page, "stray __free_pages_prepare on live slab folio");
++		folio_ref_inc(folio);
++		return false;
++	}
+ 	if (unlikely(page_has_type(page)))
+ 		/* Reset the page_type (which overlays _mapcount) */
+ 		page->page_type = UINT_MAX;

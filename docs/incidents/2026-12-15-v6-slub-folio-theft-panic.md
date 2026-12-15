@@ -44,7 +44,17 @@ This panic shares the exact mechanism proven in [2026-12-02: uncommanded reboot 
 
 1. Added [0022-mm-swap-guard-stray-folio-put-on-slab-folio.patch](../../patches/kernel/0022-mm-swap-guard-stray-folio-put-on-slab-folio.patch) (`WARN_ONCE` + `dump_page` + `folio_ref_inc` + early return in `__folio_put()` when `folio_test_slab(folio)` is true), registered in [series.map](../../openwrt/kernel/series.map).
 2. Enabled `CONFIG_DEBUG_VM=y` in [config-6.18-hardening.fragment](../../openwrt/target/config-6.18-hardening.fragment) so `check_pages_enabled` is active on boot.
+3. Added [0023-mm-page_alloc-guard-stray-free-on-slab-folio.patch](../../patches/kernel/0023-mm-page_alloc-guard-stray-free-on-slab-folio.patch) (registered as `998a` in [series.map](../../openwrt/kernel/series.map)) to guard `folio_test_slab(folio)` inside `__free_pages_prepare()` before `page->page_type = UINT_MAX` (Crash #6 addendum below).
+
+## Crash #6 Addendum (2026-12-15T03:20Z, `t=34656s`)
+
+- Running the `0022` + `CONFIG_DEBUG_VM=y` diagnostic kernel on Slot B with active 5 GHz Wi-Fi (`phy0.1-ap0`) and `wwan0` traffic, the box hit a second panic at `t=34656.117s` (`lg6151m-wanprob` pid 30844, `copy_process+0x958 -> __vmalloc_node_noprof -> find_vm_area() == NULL -> memcg_charge_kernel_stack(NULL)` at offset `0x2c`), tainted `G O` with **no** `0022` `[W]` warning and **no** `DEBUG_VM` `[B]` `Bad page state`.
+- Source audit of `6.18.44` revealed why both probes missed it:
+  1. `page_frag_free()` (`mm/page_frag_cache.c`) calls `free_frozen_pages()` directly without going through `__folio_put()` (`0022`), narrowing the primary suspect to `page_frag_free()` / `skb_free_frag()` / `free_frozen_pages()` callers.
+  2. In `6.18.44`, `struct slab` stores `slab_cache` at `lru.next` rather than `page->mapping` (which is `NULL` on active per-CPU slabs), and `__free_pages_prepare()` (`mm/page_alloc.c`) clears `page->page_type = UINT_MAX` **before** calling `free_page_is_bad(page)`, letting a live SLUB slab pass `CONFIG_DEBUG_VM=y` silently.
+- Pulled `/sys/fs/pstore/{console-ramoops-0,dmesg-ramoops-0,dmesg-ramoops-1}` with SHA-256 verification `(local workstation capture)` and added `0023` to intercept 100% of buddy-free paths before `page_type` is cleared.
 
 ## Evidence
 
 - `(local workstation capture)`: `console-ramoops-0`, `dmesg-ramoops-0`, `dmesg-ramoops-1`, `SHA256SUMS` (pulled 2026-12-15 from Slot B `pstore`).
+- `(local workstation capture)`: Crash #6 `console-ramoops-0`, `dmesg-ramoops-0`, `dmesg-ramoops-1`, `SHA256SUMS` (pulled 2026-12-15 from Slot B `pstore`, `t=34656s`).
