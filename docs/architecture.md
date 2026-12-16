@@ -58,9 +58,12 @@ L0  firmware     LK, modem md1img/md1dsp, WiFi firmware/EEPROM, coprocessor (B0)
 ## 4. Kernel, DTS, and security baseline
 
 - **Kernel profile ([ADR-0065](adr/0065-v6-kernel-profile.md))**: Single `field`
-  profile merging `openwrt/target/config-6.18-lg6151m.fragment` and carried
-  hardening (`openwrt/target/config-6.18-hardening.fragment`) fail-closed during
-  `v6_prepare_tree.sh`.
+  profile synthesized from three non-overlapping fragments
+  (`openwrt/target/config-6.18-mt6990.fragment`,
+  `openwrt/target/config-6.18-lg6151m.fragment`, and
+  `openwrt/target/config-6.18-hardening.fragment`) by
+  `tools/build/v6_kernel_config.py`, bridged into `.config`, and audited
+  against the built `.config` via `v6_image_audit.py --kernel-profile`.
 - **Kernel patches and DTS**: Declared once in `openwrt/kernel/series.map` and
   `board/lg6151m/mt6990-fiberhome-lg6151m.dts` +
   `openwrt/kernel/dts/v6-overlay.patch` (no duplicate copies under

@@ -44,6 +44,7 @@ SIGN_KEY="${SIGN_KEY:-$REPO_ROOT/_local/keys/v5-update/update.key}"
 PUB_KEY="${PUB_KEY:-$REPO_ROOT/openwrt/feed/lg6151m-slot/files/etc/lg6151m/keys/update.pub}"
 USIGN_BIN="${USIGN_BIN:-$OWRT_DIR/staging_dir/host/bin/usign}"
 OUT_TAR=""
+DIAG_FRAGMENTS=()
 
 KBUILD_REL="build_dir/target-aarch64_cortex-a55+neon-vfpv4_musl/linux-mediatek_mt6990"
 KSRC_DIR="$OWRT_DIR/$KBUILD_REL/linux-6.18.44"
@@ -69,6 +70,11 @@ while [ $# -gt 0 ]; do
             shift
             [ $# -gt 0 ] || { echo "error: --out requires a path" >&2; exit 1; }
             OUT_TAR="$1"
+            ;;
+        --diag-fragment)
+            shift
+            [ $# -gt 0 ] || { echo "error: --diag-fragment requires a path" >&2; exit 1; }
+            DIAG_FRAGMENTS+=("$1")
             ;;
         --rootfs) MODE="rootfs" ;;
         --dtb) MODE="dtb" ;;
@@ -215,79 +221,32 @@ sync_dts() {
     fi
 }
 
-merge_fragment_fail_closed() {
-    local target_cfg="$1"
-    local frag="$2"
-    [ -f "$target_cfg" ] || { echo "error: missing kernel config $target_cfg" >&2; exit 1; }
-    [ -f "$frag" ] || { echo "error: missing fragment $frag" >&2; exit 1; }
-    python3 - "$target_cfg" "$frag" <<'PY'
-import re, sys
-
-target_path, src_path = sys.argv[1], sys.argv[2]
-SYM_RE = re.compile(r"^(?:(CONFIG_[A-Za-z0-9_]+)=(.*)|#\s*(CONFIG_[A-Za-z0-9_]+)\s+is not set)\s*$")
-
-def parse(path):
-    syms, lines = {}, []
-    with open(path, encoding="utf-8") as f:
-        for lineno, raw in enumerate(f, 1):
-            ln = raw.rstrip("\r\n")
-            lines.append(ln)
-            m = SYM_RE.match(ln)
-            if not m:
-                continue
-            sym = m.group(1) or m.group(3)
-            val = m.group(2) if m.group(1) else "__NOT_SET__"
-            if sym in syms and syms[sym] != val:
-                sys.stderr.write(f"{path}:{lineno}: conflicting definition for {sym}\n")
-                sys.exit(1)
-            syms[sym] = val
-    return syms, lines
-
-target_syms, _ = parse(target_path)
-src_syms, src_lines = parse(src_path)
-to_append = []
-for sym, val in src_syms.items():
-    if sym in target_syms:
-        if target_syms[sym] != val:
-            sys.stderr.write(f"config conflict on {sym}: target has {target_syms[sym]!r}, fragment has {val!r}\n")
-            sys.exit(1)
-    else:
-        for ln in src_lines:
-            m = SYM_RE.match(ln)
-            if m and (m.group(1) or m.group(3)) == sym:
-                to_append.append(ln)
-                break
-if to_append:
-    with open(target_path, "a", encoding="utf-8", newline="\n") as f:
-        for ln in to_append:
-            f.write(ln + "\n")
-PY
+sync_kcfg() {
+    local args=(--kconfig-only --dest "$OWRT_DIR") df
+    if [ "${#DIAG_FRAGMENTS[@]}" -gt 0 ]; then
+        for df in "${DIAG_FRAGMENTS[@]}"; do
+            args+=(--diag-fragment "$df")
+        done
+    fi
+    bash "$REPO_ROOT/openwrt/scripts/v6_prepare_tree.sh" "${args[@]}"
 }
 
-sync_kcfg() {
-    local kcfg="$OWRT_DIR/target/linux/mediatek/mt6990/config-6.18"
-    merge_fragment_fail_closed "$kcfg" "$REPO_ROOT/openwrt/target/config-6.18-lg6151m.fragment"
-    merge_fragment_fail_closed "$kcfg" "$REPO_ROOT/openwrt/target/config-6.18-hardening.fragment"
-    if [ -f "$OWRT_DIR/.config" ] && grep -q '^CONFIG_DEBUG_VM=y$' "$REPO_ROOT/openwrt/target/config-6.18-hardening.fragment"; then
-        sed -i 's/^# CONFIG_KERNEL_DEBUG_VM is not set$/CONFIG_KERNEL_DEBUG_VM=y/' "$OWRT_DIR/.config"
+verify_kernel_profile() {
+    local kcfg_path="${1:-$KSRC_DIR/.config}"
+    local args=(
+        --kernel-profile
+        --kernel-config-file "$kcfg_path"
+        --fragments
+        "$REPO_ROOT/openwrt/target/config-6.18-mt6990.fragment"
+        "$REPO_ROOT/openwrt/target/config-6.18-lg6151m.fragment"
+        "$REPO_ROOT/openwrt/target/config-6.18-hardening.fragment"
+    ) df
+    if [ "${#DIAG_FRAGMENTS[@]}" -gt 0 ]; then
+        for df in "${DIAG_FRAGMENTS[@]}"; do
+            args+=(--diag-fragment "$df")
+        done
     fi
-    if [ -f "$OWRT_DIR/.config" ] && grep -q '^CONFIG_SLUB_DEBUG=y$' "$REPO_ROOT/openwrt/target/config-6.18-hardening.fragment"; then
-        if grep -q '^# CONFIG_KERNEL_SLUB_DEBUG is not set$' "$OWRT_DIR/.config"; then
-            sed -i 's/^# CONFIG_KERNEL_SLUB_DEBUG is not set$/CONFIG_KERNEL_SLUB_DEBUG=y/' "$OWRT_DIR/.config"
-        elif ! grep -q '^CONFIG_KERNEL_SLUB_DEBUG=y$' "$OWRT_DIR/.config"; then
-            echo 'CONFIG_KERNEL_SLUB_DEBUG=y' >> "$OWRT_DIR/.config"
-        fi
-        if ! grep -q '^CONFIG_KERNEL_STACKDEPOT_MAX_FRAMES=' "$OWRT_DIR/.config"; then
-            echo 'CONFIG_KERNEL_STACKDEPOT_MAX_FRAMES=64' >> "$OWRT_DIR/.config"
-        fi
-    fi
-    if [ -f "$OWRT_DIR/.config" ] && grep -q '^CONFIG_SLUB_DEBUG_ON=y$' "$REPO_ROOT/openwrt/target/config-6.18-hardening.fragment"; then
-        if grep -q '^# CONFIG_KERNEL_SLUB_DEBUG_ON is not set$' "$OWRT_DIR/.config"; then
-            sed -i 's/^# CONFIG_KERNEL_SLUB_DEBUG_ON is not set$/CONFIG_KERNEL_SLUB_DEBUG_ON=y/' "$OWRT_DIR/.config"
-        elif ! grep -q '^CONFIG_KERNEL_SLUB_DEBUG_ON=y$' "$OWRT_DIR/.config"; then
-            echo 'CONFIG_KERNEL_SLUB_DEBUG_ON=y' >> "$OWRT_DIR/.config"
-        fi
-    fi
+    python3 "$REPO_ROOT/tools/build/v6_image_audit.py" "${args[@]}"
 }
 
 run_image_audit() {
@@ -334,6 +293,7 @@ run_image_audit() {
     [ -n "$krel_built" ] && audit_args+=(--kernel-release "$krel_built")
 
     python3 "$REPO_ROOT/tools/build/v6_image_audit.py" "${audit_args[@]}"
+    [ -n "$kcfg_built" ] && verify_kernel_profile "$kcfg_built"
     python3 "$REPO_ROOT/tools/build/sbom.py" --v6-audit "$audit_json" --out "$sbom_json"
     python3 "$REPO_ROOT/tools/build/v6_cve_view.py" --audit "$audit_json" --out "$cve_tsv"
     python3 "$REPO_ROOT/tools/build/v6_cve_view.py" --audit "$audit_json" --out "$cve_tsv" --check
@@ -396,6 +356,7 @@ case "$MODE" in
         sync_kcfg
         install_series
         make target/linux/compile -j"$JOBS" LG_REPO_ROOT="$REPO_ROOT"
+        verify_kernel_profile
         pack_and_sign_boot
         ;;
     all)
@@ -415,6 +376,7 @@ case "$MODE" in
             package/feeds/lg6151m/luci-app-lg6151m/compile \
             package/install target/install -j"$JOBS" LG_REPO_ROOT="$REPO_ROOT" LG_V6_VERSION="$LG_V6_VERSION"
         pack_and_sign_boot
+        verify_kernel_profile
         stage_rootfs
         pack_sysupgrade
         run_image_audit

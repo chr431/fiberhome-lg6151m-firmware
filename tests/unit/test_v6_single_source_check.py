@@ -102,6 +102,26 @@ class V6SingleSourceCheckTests(unittest.TestCase):
         (root / "openwrt" / "target" / "copy.sh").write_bytes(
             (root / "openwrt" / "target" / "source.sh").read_bytes())
         self.refused(root, "byte-identical to openwrt/target/copy.sh: one fact, one place")
+        # a static subtarget config-6.18 under openwrt/target is forbidden (must be synthesized)
+        root = self.venue()
+        (root / "openwrt" / "target" / "config-6.18").write_text("CONFIG_FOO=y\n", encoding="utf-8")
+        self.refused(root, "static subtarget config-6.18 is forbidden")
+        # defconfig must not declare CONFIG_KERNEL_* symbols (ADR-0065)
+        root = self.venue()
+        (root / "openwrt" / "configs").mkdir(parents=True)
+        (root / "openwrt" / "configs" / "lg6151m-v6.defconfig").write_text(
+            "CONFIG_TARGET_mediatek=y\nCONFIG_KERNEL_SLUB_DEBUG=y\n", encoding="utf-8")
+        self.refused(root, "CONFIG_KERNEL_SLUB_DEBUG belongs in kernel fragments")
+        # overlapping kernel fragments must be refused
+        dup_reg = (
+            REGISTRY
+            + "target/linux/mediatek/mt6990/config-6.18\tmerge-config-fail-closed\tfile:openwrt/target/a.frag\ta\n"
+            + "target/linux/mediatek/mt6990/config-6.18\tmerge-config-fail-closed\tfile:openwrt/target/b.frag\tb\n"
+        )
+        root = self.venue(registry=dup_reg)
+        (root / "openwrt" / "target" / "a.frag").write_text("CONFIG_FOO=y\n", encoding="utf-8")
+        (root / "openwrt" / "target" / "b.frag").write_text("CONFIG_FOO=y\n", encoding="utf-8")
+        self.refused(root, "duplicate kernel symbol CONFIG_FOO")
 
     def test_rule_b_refuses_a_source_that_does_not_exist(self) -> None:
         registry = REGISTRY.replace("file:openwrt/target/source.sh",

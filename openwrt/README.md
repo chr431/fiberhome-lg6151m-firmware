@@ -17,7 +17,10 @@
 | The board kernel patches | [`patches/kernel/`](../patches/kernel/) |
 | The kernel series the tree receives, and where each patch goes | [`kernel/series.map`](kernel/series.map) |
 | The sysupgrade platform hooks | [`target/base-files/lib/upgrade/platform.sh`](target/base-files/lib/upgrade/platform.sh) |
-| The kernel config fragment | [`target/config-6.18-lg6151m.fragment`](target/config-6.18-lg6151m.fragment) |
+| The SoC & platform kernel config fragment | [`target/config-6.18-mt6990.fragment`](target/config-6.18-mt6990.fragment) |
+| The board peripheral kernel config fragment | [`target/config-6.18-lg6151m.fragment`](target/config-6.18-lg6151m.fragment) |
+| The field hardening kernel config fragment | [`target/config-6.18-hardening.fragment`](target/config-6.18-hardening.fragment) |
+| Kernel config synthesizer & `.config` bridge | [`tools/build/v6_kernel_config.py`](../tools/build/v6_kernel_config.py) |
 | The device definition block | [`target/mt6990/image-mt6990.mk`](target/mt6990/image-mt6990.mk) |
 | The build seed | [`configs/lg6151m-v6.defconfig`](configs/lg6151m-v6.defconfig) |
 | The pinned LuCI theme | the `luci-theme-argon-3.2.1` row of [`sources.lock`](../sources.lock) |
@@ -44,6 +47,9 @@ bash openwrt/scripts/v6_prepare_tree.sh --plan
 # Fetch, verify, unpack into a new directory, apply every registry row,
 # generate feeds.conf, install the feeds and run make defconfig.
 bash openwrt/scripts/v6_prepare_tree.sh --from-zero --dest <dir>
+
+# Synthesize target kernel config and bridge CONFIG_KERNEL_* in an existing tree.
+bash openwrt/scripts/v6_prepare_tree.sh --kconfig-only --dest <dir>
 
 # Recompute everything --from-zero derived and refuse a difference.
 bash openwrt/scripts/v6_prepare_tree.sh --verify --dest <dir>

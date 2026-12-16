@@ -80,7 +80,7 @@ test_v6_single_source_check	loop	-	2	-	tools/check/v6_single_source_check.py - a
 test_no_v5_identifiers	loop	-	2	-	tools/check/no_v5_identifiers.py - a v5-named file in any managed path (openwrt/, patches/, board/, tools/, tests/, .github/, Makefile) or a v5_ identifier in platform src/ is refused, and a build generation like dev5 is not.
 test_v6_boundary_check	loop	-	2	-	tools/check/v6_boundary_check.py - V5/V6 service-plane coupling in platform src/, sed/outside-whitelist reads in feed Makefiles, and a spelled checkout name or workstation path in openwrt/ are refused, and platform daemons link under -DLG_SINK_V6.
 test_v6_upgrade	loop	sh	10	-	lg6151m-slot and lg6151m-upgrade (ADR-0061): bundle verify/apply refusals, commit, status, and post-commit rollback.
-test_v6_kernel_profile	nightly	-	2	-	tools/build/v6_image_audit.py --kernel-profile - a built kernel .config that departs from the V6 fragments is refused by name, a symbol the kernel does not define is satisfied vacuously, and the two tracked fragments never contradict each other (ADR-0065).
+test_v6_kernel_profile	loop	-	2	-	tools/build/v6_image_audit.py --kernel-profile - a built kernel .config that departs from the V6 fragments is refused by name, a symbol the kernel does not define is satisfied vacuously, and the three tracked fragments never overlap (ADR-0065).
 test_v6_toolchain_identity	loop	-	2	-	tools/build/v6_toolchain_identity.py - the identity is read from the prepared tree (info.mk and the cross ld), --write records it, --check refuses a tree that drifted from the lock, and an unbuilt or ambiguous tree is refused (ADR-0066 decision 2).
 test_v6_slot_gate	loop	sh	6	-	lg6151m-slot two-generation rootfs gate, lg6151m-boot-done, lg6151m-trial monotonic deadline, and 81_lg6151m_overlay per-slot isolation (ADR-0061).
 test_v6_restore	loop	sh	4	-	lg6151m-restore (ADR-0061 decision 9 & 13): valid restore normalization & one-shot marker, and refusals for traversal, absolute path, symlink, hardlink, device node, outside boundary, >16 MiB cap, wrong hash, and wrong slot/version.
@@ -95,3 +95,4 @@ test_v6_deploy_audit	loop	-	2	-	Host tests for V6 boot_audit and deploy (PR-7.1)
 test_v6_cve_view	loop	-	2	-	Host tests for tools/build/v6_cve_view.py and cvecheck.py --v6-view.
 test_v6_feed_bump	loop	-	2	-	Host tests for tools/build/v6_feed_bump.py --report and --offline-fixture.
 test_v6_licenses_manifest	loop	-	2	-	Host tests for tools/build/v6_licenses_manifest.py (feed PKG_LICENSE, packageinfo inheritance, ABI suffix, and --strict).
+test_v6_kernel_config	loop	-	2	-	Host tests for tools/build/v6_kernel_config.py (zero-overlap synthesis, --diag-fragment overrides, OpenWrt CONFIG_KERNEL_* sync, and fail-closed verify).
