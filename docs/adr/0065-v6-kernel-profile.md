@@ -2,6 +2,22 @@
 
 Status: **accepted 2026-12-12**
 
+Amended 2026-12-16: single-source-of-truth kernel config synthesis (`tools/build/v6_kernel_config.py`).
+All V6 kernel switches are now owned exclusively by three non-overlapping fragments
+(`openwrt/target/config-6.18-mt6990.fragment`, `openwrt/target/config-6.18-lg6151m.fragment`,
+`openwrt/target/config-6.18-hardening.fragment`), removing the monolithic static
+subtarget config and removing all `CONFIG_KERNEL_*` declarations from
+`openwrt/configs/lg6151m-v6.defconfig`. `v6_prepare_tree.sh` and `v6_build_fast.sh`
+both synthesize `mt6990/config-6.18` deterministically, bridge any symbol controlled by
+OpenWrt's `Config-*.in` into `.config` fail-closed (preventing silent overrides such as
+`CONFIG_ARM64_MTE` under KASAN or `DEVMEM`/`DEVTMPFS`/`PERF_EVENTS`/`PAGE_POOL_STATS`),
+and enforce `v6_image_audit.py --kernel-profile` across all three fragments on every kernel build.
+Adjudicated symbols: enabled Cortex-A55 r2p0 errata (`1024718`, `1530923`, `2441007`);
+removed Cortex-A53-only errata (`819472`, `824069`, `826319`, `827319`, `843419`), dead/forced
+symbols, `DMATEST`, `PCI_DEBUG`, temporary SLUB/VM debug flags (`DEBUG_VM`, `SLUB_DEBUG_ON`),
+and `CMDLINE_OVERRIDE` (`is not set`); set `DEVMEM` off explicitly; retained `ARM64_MTE`
+and `SLUB_DEBUG` in the field profile (`--diag-fragment` isolates temporary diagnostics).
+
 Amended 2026-12-13: the profile is measured against a real build.
 `build_dir/.../linux-6.18.44/.config` from the 2026-12-11 18:32 kernel build
 carries 69 of the 75 fragment symbols; the six it does not set are exactly the

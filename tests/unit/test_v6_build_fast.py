@@ -109,7 +109,8 @@ class V6BuildFastTests(unittest.TestCase):
     def test_uses_single_source_dts_and_fail_closed_hardening(self) -> None:
         txt = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("--dts-only", txt)  # lgt: text-ok the board DT is composed by the prepare script, not copied here
-        self.assertIn("config-6.18-hardening.fragment", txt)  # lgt: text-ok hardening fragment gate contract in fast build script
+        self.assertIn("--kconfig-only", txt)  # lgt: text-ok kernel config synthesis and CONFIG_KERNEL_* sync delegated to v6_prepare_tree.sh
+        self.assertIn("--kernel-profile", txt)  # lgt: text-ok mandatory post-compile kernel profile verification gate
         self.assertIn("v6_image_audit.py", txt)  # lgt: text-ok mandatory post-build image audit hook
         self.assertIn("LG_REPO_ROOT", txt)  # lgt: text-ok repo root override env var contract
 

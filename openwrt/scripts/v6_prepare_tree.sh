@@ -6,6 +6,7 @@
 #   v6_prepare_tree.sh --plan [--dest <dir>] [--archive <tarball>] [--feed <dir>]
 #   v6_prepare_tree.sh --series-only --dest <dir>
 #   v6_prepare_tree.sh --dts-only --dest <dir>
+#   v6_prepare_tree.sh --kconfig-only --dest <dir> [--diag-fragment <file>] [--no-defconfig]
 #
 # --from-zero refuses a destination that already exists. The base tree is
 # obtained from the pin in sources.lock, verified, unpacked, stripped of the
@@ -38,6 +39,10 @@ WORK=""
 DEST_CREATED=0
 OK=0
 ALLOW_DRVFS=0
+DIAG_FRAGMENTS=()
+NO_DEFCONFIG=0
+KCFG_APPLIED=0
+KCFG_VERIFIED=0
 
 usage() {
     sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
@@ -86,6 +91,9 @@ while [ "$#" -gt 0 ]; do
         --plan) MODE=plan; shift ;;
         --series-only) MODE=series; shift ;;
         --dts-only) MODE=dts; shift ;;
+        --kconfig-only) MODE=kconfig; shift ;;
+        --diag-fragment) need_value "$1" "$#"; DIAG_FRAGMENTS+=("$2"); shift 2 ;;
+        --no-defconfig) NO_DEFCONFIG=1; shift ;;
         --dest) need_value "$1" "$#"; DEST=$2; shift 2 ;;
         --archive) need_value "$1" "$#"; ARCHIVE=$2; shift 2 ;;
         --feed) need_value "$1" "$#"; FEED=$2; shift 2 ;;
@@ -270,6 +278,68 @@ file_source() {
     esac
 }
 
+kconfig_tool() {
+    local tool="$ROOT/tools/build/v6_kernel_config.py"
+    [ -f "$tool" ] || tool="$REPO_ROOT/tools/build/v6_kernel_config.py"
+    [ -f "$tool" ] || fail "missing tools/build/v6_kernel_config.py"
+    printf '%s' "$tool"
+}
+
+collect_kconfig_args() {
+    local path kind source reason src
+    KCFG_FRAGS=()
+    while IFS=$'\t' read -r path kind source reason; do
+        [ -n "$path" ] || continue
+        [ "$kind" = "merge-config-fail-closed" ] || continue
+        src=$(file_source "$source")
+        [ -f "$src" ] || fail "kconfig fragment does not exist: $src"
+        KCFG_FRAGS+=("$src")
+    done < <(overlay_rows)
+    [ "${#KCFG_FRAGS[@]}" -gt 0 ] || fail "overlay.tsv declares no merge-config-fail-closed fragment"
+}
+
+apply_kconfig() {
+    local dest=$1 tool out args=() df
+    tool=$(kconfig_tool)
+    collect_kconfig_args
+    out="$dest/target/linux/mediatek/mt6990/config-6.18"
+    args=(synthesize --fragments "${KCFG_FRAGS[@]}" --out "$out")
+    if [ "${#DIAG_FRAGMENTS[@]}" -gt 0 ]; then
+        for df in "${DIAG_FRAGMENTS[@]}"; do
+            args+=(--diag-fragment "$df")
+        done
+    fi
+    python3 "$tool" "${args[@]}" || fail "fail-closed kconfig synthesis failed"
+}
+
+sync_kernel_config() {
+    local dest=$1 tool args=() df
+    [ -f "$dest/.config" ] || fail "missing $dest/.config for sync-kernel-config"
+    tool=$(kconfig_tool)
+    collect_kconfig_args
+    args=(sync-openwrt --dest "$dest" --fragments "${KCFG_FRAGS[@]}")
+    if [ "${#DIAG_FRAGMENTS[@]}" -gt 0 ]; then
+        for df in "${DIAG_FRAGMENTS[@]}"; do
+            args+=(--diag-fragment "$df")
+        done
+    fi
+    [ "$NO_DEFCONFIG" = 1 ] && args+=(--no-defconfig)
+    python3 "$tool" "${args[@]}" || fail "OpenWrt CONFIG_KERNEL_* synchronization failed"
+}
+
+verify_kconfig() {
+    local dest=$1 tool args=() df
+    tool=$(kconfig_tool)
+    collect_kconfig_args
+    args=(verify --dest "$dest" --fragments "${KCFG_FRAGS[@]}")
+    if [ "${#DIAG_FRAGMENTS[@]}" -gt 0 ]; then
+        for df in "${DIAG_FRAGMENTS[@]}"; do
+            args+=(--diag-fragment "$df")
+        done
+    fi
+    python3 "$tool" "${args[@]}" || fail "fail-closed kconfig verification failed"
+}
+
 check_pax() {
     local archive=$1
     if ! python3 - "$archive" "$BASE_REF" <<'PY'
@@ -376,58 +446,10 @@ apply_row() {
             sed 's#drivers/net/wireless/mediatek/mt76/##g' "$src" > "$dest/$path"
             ;;
         merge-config-fail-closed)
-            src=$(file_source "$source")
-            [ -f "$src" ] || fail "source does not exist: $src"
-            target=$dest/$path
-            [ -f "$target" ] || fail "merge target does not exist: $target"
-            python3 - "$target" "$src" "apply" <<'PY' || fail "fail-closed config merge refused $path"
-import re, sys
-
-target_path, src_path, mode = sys.argv[1], sys.argv[2], sys.argv[3]
-SYM_RE = re.compile(r"^(?:(CONFIG_[A-Za-z0-9_]+)=(.*)|#\s*(CONFIG_[A-Za-z0-9_]+)\s+is not set)\s*$")
-
-def parse(path):
-    syms = {}
-    lines = []
-    with open(path, encoding="utf-8") as f:
-        for lineno, raw in enumerate(f, 1):
-            ln = raw.rstrip("\r\n")
-            lines.append(ln)
-            m = SYM_RE.match(ln)
-            if not m:
-                continue
-            sym = m.group(1) or m.group(3)
-            val = m.group(2) if m.group(1) else "__NOT_SET__"
-            if sym in syms and syms[sym] != val:
-                sys.stderr.write(f"{path}:{lineno}: conflicting definition for {sym}: {syms[sym]} vs {val}\n")
-                sys.exit(1)
-            syms[sym] = val
-    return syms, lines
-
-target_syms, _ = parse(target_path)
-src_syms, src_lines = parse(src_path)
-
-to_append = []
-for sym, val in src_syms.items():
-    if sym in target_syms:
-        if target_syms[sym] != val:
-            sys.stderr.write(f"config conflict on {sym}: target has {target_syms[sym]!r}, fragment has {val!r}\n")
-            sys.exit(1)
-    else:
-        for ln in src_lines:
-            m = SYM_RE.match(ln)
-            if m and (m.group(1) or m.group(3)) == sym:
-                to_append.append(ln)
-                break
-
-if mode == "apply" and to_append:
-    with open(target_path, "a", encoding="utf-8", newline="\n") as f:
-        for ln in to_append:
-            f.write(ln + "\n")
-elif mode == "verify" and to_append:
-    sys.stderr.write(f"{target_path} is missing {len(to_append)} symbol(s) from {src_path}: {to_append[0]}\n")
-    sys.exit(1)
-PY
+            if [ "$KCFG_APPLIED" = 0 ]; then
+                apply_kconfig "$dest"
+                KCFG_APPLIED=1
+            fi
             ;;
         append-block-if-absent)
             src=$(file_source "$source")
@@ -477,6 +499,10 @@ PY
         defconfig)
             ( cd "$dest" && make defconfig )
             ;;
+        sync-kernel-config)
+            [ "$source" = "derived:kernel-config-sync" ] || fail "sync-kernel-config row has unexpected source: $source"
+            sync_kernel_config "$dest"
+            ;;
         *)
             fail "unknown overlay kind: $kind"
             ;;
@@ -510,7 +536,6 @@ verify_row() {
             [ -d "$src" ] || fail "source directory does not exist: $src"
             while IFS= read -r -d '' f; do
                 rel=${f#"$src/"}
-                [ "$path/$rel" = "target/linux/mediatek/mt6990/config-6.18" ] && continue
                 cmp -s "$f" "$dest/$path/$rel" || fail "$path/$rel does not equal $source/$rel"
             done < <(find "$src" -type f -print0)
             ;;
@@ -525,49 +550,10 @@ verify_row() {
             cmp -s "$expected" "$dest/$path" || fail "$path does not equal the rewritten $source"
             ;;
         merge-config-fail-closed)
-            src=$(file_source "$source")
-            target=$dest/$path
-            [ -f "$target" ] || fail "$path is missing"
-            python3 - "$target" "$src" "verify" <<'PY' || fail "$path failed fail-closed config verify"
-import re, sys
-
-target_path, src_path, mode = sys.argv[1], sys.argv[2], sys.argv[3]
-SYM_RE = re.compile(r"^(?:(CONFIG_[A-Za-z0-9_]+)=(.*)|#\s*(CONFIG_[A-Za-z0-9_]+)\s+is not set)\s*$")
-
-def parse(path):
-    syms = {}
-    lines = []
-    with open(path, encoding="utf-8") as f:
-        for lineno, raw in enumerate(f, 1):
-            ln = raw.rstrip("\r\n")
-            lines.append(ln)
-            m = SYM_RE.match(ln)
-            if not m:
-                continue
-            sym = m.group(1) or m.group(3)
-            val = m.group(2) if m.group(1) else "__NOT_SET__"
-            if sym in syms and syms[sym] != val:
-                sys.stderr.write(f"{path}:{lineno}: conflicting definition for {sym}: {syms[sym]} vs {val}\n")
-                sys.exit(1)
-            syms[sym] = val
-    return syms, lines
-
-target_syms, _ = parse(target_path)
-src_syms, src_lines = parse(src_path)
-
-missing = []
-for sym, val in src_syms.items():
-    if sym in target_syms:
-        if target_syms[sym] != val:
-            sys.stderr.write(f"config conflict on {sym}: target has {target_syms[sym]!r}, fragment has {val!r}\n")
-            sys.exit(1)
-    else:
-        missing.append(sym)
-
-if missing:
-    sys.stderr.write(f"{target_path} is missing symbol(s): {', '.join(missing[:5])}\n")
-    sys.exit(1)
-PY
+            if [ "$KCFG_VERIFIED" = 0 ]; then
+                verify_kconfig "$dest"
+                KCFG_VERIFIED=1
+            fi
             ;;
         append-block-if-absent)
             src=$(file_source "$source")
@@ -620,6 +606,10 @@ PY
             ;;
         defconfig)
             [ -f "$dest/$path" ] || fail "$path is missing"
+            ;;
+        sync-kernel-config)
+            [ "$source" = "derived:kernel-config-sync" ] || fail "sync-kernel-config row has unexpected source: $source"
+            verify_kconfig "$dest"
             ;;
         *)
             fail "unknown overlay kind: $kind"
@@ -736,6 +726,20 @@ series_only() {
     say "the kernel series is installed in $DEST; nothing else was touched"
 }
 
+kconfig_only() {
+    [ -n "$DEST" ] || fail "--kconfig-only needs --dest <dir>"
+    DEST=$(realpath -m -- "$DEST")
+    refuse_slow_fs "$DEST"
+    [ -d "$DEST" ] || fail "destination does not exist: $DEST"
+    WORK=$(mktemp -d)
+    apply_kconfig "$DEST"
+    if [ -f "$DEST/.config" ]; then
+        sync_kernel_config "$DEST"
+    fi
+    OK=1
+    say "the kernel config and CONFIG_KERNEL_* bridge are synthesized in $DEST"
+}
+
 plan() {
     local path kind source reason name url commit
     say "plan: base tree $BASE_ROW $BASE_REF -> $DEST"
@@ -772,5 +776,6 @@ case "$MODE" in
     plan) plan ;;
     series) series_only ;;
     dts) dts_only ;;
+    kconfig) kconfig_only ;;
     *) fail "unknown mode: $MODE" ;;
 esac

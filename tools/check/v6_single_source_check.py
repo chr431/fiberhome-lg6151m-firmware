@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 import sys
 from pathlib import Path
 
@@ -52,8 +53,14 @@ DERIVED = {
     "feeds-conf",
     "feeds-from-lock",
     "defconfig-from-seed",
+    "kernel-config-sync",
     "prune-empty",
 }
+DEFCONFIG = Path("openwrt") / "configs" / "lg6151m-v6.defconfig"
+DEFCONFIG_KERNEL_RE = re.compile(r"^(?:#\s*)?(CONFIG_KERNEL_[A-Za-z0-9_]+)\b")
+KCONFIG_SYM_RE = re.compile(
+    r"^(?:(CONFIG_[A-Za-z0-9_]+)=(.*)|#\s*(CONFIG_[A-Za-z0-9_]+)\s+is not set)\s*$"
+)
 
 
 class Refusal(RuntimeError):
@@ -177,10 +184,55 @@ def check_target(root: Path, named: set[str], errors: list[str]) -> list[str]:
     for name in files:
         if name == REGISTRY.as_posix():
             continue
+        if name.rsplit("/", 1)[-1] == "config-6.18":
+            errors.append("%s: static subtarget config-6.18 is forbidden; synthesize from fragments (ADR-0065)" % name)
         if name not in named:
             errors.append("%s: this file has no row in %s naming it as a source"
                           % (name, REGISTRY.as_posix()))
     return files
+
+
+def check_kernel_config_ssot(root: Path, errors: list[str]) -> None:
+    """Enforce zero defconfig CONFIG_KERNEL_* leakage and zero duplicate fragment symbols."""
+    defcfg = root / DEFCONFIG
+    if defcfg.is_file():
+        for lineno, raw in enumerate(defcfg.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            m = DEFCONFIG_KERNEL_RE.match(raw.strip())
+            if m:
+                errors.append(
+                    "%s:%d: %s belongs in kernel fragments, not defconfig (ADR-0065)"
+                    % (DEFCONFIG.as_posix(), lineno, m.group(1))
+                )
+    try:
+        rows = data_rows(root, REGISTRY, HEADER)
+    except Refusal:
+        return
+    seen: dict[str, str] = {}
+    for _number, cells in rows:
+        if len(cells) != len(HEADER):
+            continue
+        _path, kind, source, _reason = cells
+        if kind != "merge-config-fail-closed" or not source.startswith("file:"):
+            continue
+        rel = source[5:]
+        frag = root / rel
+        if not frag.is_file():
+            continue
+        for lineno, raw in enumerate(frag.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            ln = raw.strip()
+            if not ln or (ln.startswith("#") and "is not set" not in ln):
+                continue
+            m = KCONFIG_SYM_RE.match(ln)
+            if not m:
+                continue
+            sym = m.group(1) or m.group(3)
+            if sym in seen:
+                errors.append(
+                    "%s:%d: duplicate kernel symbol %s (already claimed by %s)"
+                    % (rel, lineno, sym, seen[sym])
+                )
+            else:
+                seen[sym] = rel
 
 
 def authority_files(root: Path) -> list[str]:
@@ -299,6 +351,7 @@ def check(root: Path) -> int:
     named, rows = check_registry(root, errors)
     files = check_target(root, named, errors)
     series = check_series(root, errors)
+    check_kernel_config_ssot(root, errors)
     check_duplicates(root, errors)
     check_version(root, errors)
     if errors:

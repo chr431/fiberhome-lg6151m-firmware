@@ -207,37 +207,50 @@ def parse_manifest(path: Path) -> list[dict]:
 
 
 PROFILE_FRAGMENTS = (
+    "openwrt/target/config-6.18-mt6990.fragment",
     "openwrt/target/config-6.18-lg6151m.fragment",
     "openwrt/target/config-6.18-hardening.fragment",
 )
 
 
-def kernel_profile_lines(config: Path, fragments: list[Path]) -> list[str]:
+def kernel_profile_lines(
+    config: Path,
+    fragments: list[Path],
+    diag_fragments: list[Path] | None = None,
+) -> list[str]:
     """Every place a built kernel config departs from the V6 profile fragments.
 
     A fragment line that says "is not set" for a symbol this kernel does not
     define is satisfied - the intent holds vacuously - but a fragment that sets a
     value the built config lacks, or sets it differently, is a deviation.
+    Optional diagnostic override fragments replace base expectations explicitly.
     """
     built = parse_kernel_config(config)
     lines: list[str] = []
-    claimed: dict[str, tuple[str, str]] = {}
+    expected: dict[str, tuple[str, str]] = {}
     for path in fragments:
         for symbol, value in parse_kernel_config(path).items():
-            if symbol in claimed:
-                first, first_value = claimed[symbol]
+            if symbol in expected:
+                first, first_value = expected[symbol]
                 if first_value != value:
                     lines.append(f"{symbol}: {path.name} says {value}, {first} says {first_value}")
+                else:
+                    lines.append(f"{symbol}: defined in both {first} and {path.name}")
                 continue
-            claimed[symbol] = (path.name, value)
-            actual = built.get(symbol)
-            if actual is None:
-                if value != "n":
-                    lines.append(
-                        f"{symbol}: {path.name} sets {value}, the built .config has no such symbol")
-                continue
-            if actual != value:
-                lines.append(f"{symbol}: {path.name} sets {value}, the built .config has {actual}")
+            expected[symbol] = (path.name, value)
+    for path in diag_fragments or []:
+        for symbol, value in parse_kernel_config(path).items():
+            expected[symbol] = (path.name, value)
+    for symbol, (owner, value) in expected.items():
+        actual = built.get(symbol)
+        if actual is None:
+            if value != "n":
+                lines.append(
+                    f"{symbol}: {owner} sets {value}, the built .config has no such symbol"
+                )
+            continue
+        if actual != value:
+            lines.append(f"{symbol}: {owner} sets {value}, the built .config has {actual}")
     return lines
 
 
@@ -995,7 +1008,9 @@ def parse_args(argv=None) -> argparse.Namespace:
     ap.add_argument("--licenses-dir", help="licence manifests (default: <image-dir>/licenses)")
     ap.add_argument("--fragments", nargs="*",
                     help="the profile fragments --kernel-profile judges against "
-                         "(default: openwrt/target/config-6.18-{lg6151m,hardening}.fragment)")
+                         "(default: openwrt/target/config-6.18-{mt6990,lg6151m,hardening}.fragment)")
+    ap.add_argument("--diag-fragment", action="append", default=[],
+                    help="optional diagnostic override fragment for --kernel-profile")
     ap.add_argument("--out", default="out/v6-image-audit.json",
                     help="output JSON (default: out/v6-image-audit.json)")
     ap.add_argument("--require-licenses", action="store_true",
@@ -1020,16 +1035,17 @@ def run(args) -> int:
     if args.kernel_profile:
         config = Path(args.kernel_config_file) if args.kernel_config_file else Path("kernel.config")
         fragments = [Path(p) for p in (args.fragments or PROFILE_FRAGMENTS)]
-        for path in [config, *fragments]:
+        diag_fragments = [Path(p) for p in args.diag_fragment]
+        for path in [config, *fragments, *diag_fragments]:
             if not path.is_file():
                 raise AuditError(f"missing {path}")
-        lines = kernel_profile_lines(config, fragments)
+        lines = kernel_profile_lines(config, fragments, diag_fragments)
         for line in lines:
             print(line)
-        symbols = {symbol for path in fragments for symbol in parse_kernel_config(path)}
+        symbols = {symbol for path in [*fragments, *diag_fragments] for symbol in parse_kernel_config(path)}
         print("v6_image_audit: %s (%d fragment symbol(s) over %d file(s))"
               % ("kernel profile OK" if not lines else "kernel profile FAIL",
-                 len(symbols), len(fragments)))
+                 len(symbols), len(fragments) + len(diag_fragments)))
         return 1 if lines else 0
     if args.compare:
         first = load_document(Path(args.compare[0]))

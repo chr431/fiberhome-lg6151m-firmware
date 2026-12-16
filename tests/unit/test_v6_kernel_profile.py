@@ -79,10 +79,13 @@ class V6KernelProfileTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout)
 
     def test_the_tracked_fragments_do_not_contradict_each_other(self) -> None:
-        """Two fragments, one profile: a symbol may appear once, or twice with
-        the same value, but never with two values (ADR-0065)."""
-        seen: dict[str, str] = {}
-        for name in ("config-6.18-lg6151m.fragment", "config-6.18-hardening.fragment"):
+        """Three fragments, one profile: zero overlaps and zero conflicts (ADR-0065)."""
+        seen: dict[str, tuple[str, str]] = {}
+        for name in (
+            "config-6.18-mt6990.fragment",
+            "config-6.18-lg6151m.fragment",
+            "config-6.18-hardening.fragment",
+        ):
             path = ROOT / "openwrt" / "target" / name
             self.assertTrue(path.is_file(), name)
             for line in path.read_text(encoding="utf-8").splitlines():
@@ -93,9 +96,9 @@ class V6KernelProfileTests(unittest.TestCase):
                 if "is not set" in line:
                     symbol, value = line.split("is not set")[0].lstrip("# ").strip(), "n"
                 if symbol in seen:
-                    self.assertEqual(seen[symbol], value, symbol)
-                seen[symbol] = value
-        self.assertGreater(len(seen), 50, "the profile looks empty")
+                    self.fail(f"duplicate kernel symbol {symbol}: {seen[symbol]} vs ({name}, {value})")
+                seen[symbol] = (name, value)
+        self.assertGreater(len(seen), 600, "the profile looks incomplete")
 
 
 if __name__ == "__main__":
