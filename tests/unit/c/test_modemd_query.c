@@ -286,6 +286,23 @@ static void test_default_route(void)
     ok(modem_default_route_is(NULL, "eth1") == 0, "null text is no route");
 #undef ROUTE_HEADER
 }
+
+static void test_cgpaddr_has_ip(void)
+{
+    static const char v4[] = "+CGPADDR: 2,\"10.5.92.89\",\"\"\r\nOK\r\n";
+    static const char v6[] = "+CGPADDR: 1,\"0.0.0.0.0.0.0.0.24.241.158.126.6.235.10.183\",\"\"\r\nOK\r\n";
+
+    ok(modem_cgpaddr_has_ip(v4, "10.5.92.89") == 1, "cgpaddr exact v4 match");
+    ok(modem_cgpaddr_has_ip(v4, "10.5.92.8") == 0, "cgpaddr prefix does not match");
+    ok(modem_cgpaddr_has_ip(v4, "0.5.92.89") == 0, "cgpaddr suffix does not match");
+    ok(modem_cgpaddr_has_ip(v6, "0.0.0.0.0.0.0.0.24.241.158.126.6.235.10.183") == 1,
+       "cgpaddr v6 token match");
+    ok(modem_cgpaddr_has_ip("+CME ERROR: 0\r\n", "10.5.92.89") == 0, "cgpaddr cme error");
+    ok(modem_cgpaddr_has_ip(NULL, "10.5.92.89") == 0, "cgpaddr null text");
+    ok(modem_cgpaddr_has_ip(v4, NULL) == 0, "cgpaddr null ip");
+    ok(modem_cgpaddr_has_ip(v4, "") == 0, "cgpaddr empty ip");
+}
+
 int main(void)
 {
     test_cells_decode();
@@ -294,6 +311,7 @@ int main(void)
     test_band_query();
     test_at_parsers();
     test_default_route();
+    test_cgpaddr_has_ip();
     printf("modemd_query host tests: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

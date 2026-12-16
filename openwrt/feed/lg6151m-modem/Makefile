@@ -73,6 +73,7 @@ define Package/lg6151m-modem/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/lg6151m-rpcd $(1)/usr/sbin/lg6151m-rpcd
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/lg6151m-mdfs $(1)/usr/sbin/lg6151m-mdfs
 	$(INSTALL_BIN) ./files/lg6151m-modem-up $(1)/usr/sbin/lg6151m-modem-up
+	$(INSTALL_BIN) ./files/lg6151m-modem-redial $(1)/usr/sbin/lg6151m-modem-redial
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/lg6151m_modem.init $(1)/etc/init.d/lg6151m_modem
 	$(INSTALL_DIR) $(1)/lib/netifd/proto

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Supervised redial hook invoked by lg6151m-modemd --keep on SIM/registration
+# return or stale bearer. Uses ubus network.interface.wwan directly (avoiding
+# `ifup`'s full `network reload`, which bounces Wi-Fi and triggers double-dial).
+set -u
+RUN_DIR=${LG_RUN_DIR:-/run/lg6151m}
+rm -f "$RUN_DIR/modem.keep" "$RUN_DIR/bearer.state" 2>/dev/null || true
+if command -v ubus >/dev/null 2>&1; then
+	ubus call network.interface.wwan down >/dev/null 2>&1 || true
+	exec ubus call network.interface.wwan up
+fi
+ifdown wwan >/dev/null 2>&1 || true
+exec ifup wwan

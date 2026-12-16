@@ -100,4 +100,8 @@ enum modem_sim {
 int modem_parse_cpin(const char *text);
 const char *modem_sim_name(int sim);
 
+/* 1 when AT+CGPADDR response text carries <ip> as a whole address token
+ * (bounded by start/quote/comma/whitespace), 0 otherwise. */
+int modem_cgpaddr_has_ip(const char *text, const char *ip);
+
 #endif /* MODEMD_QUERY_H */
