@@ -353,3 +353,31 @@ int modem_default_route_is(const char *text, const char *ifname)
     return other < 0 || mine <= other;
 }
 
+static int cgpaddr_delim(char c)
+{
+    return c == '\0' || c == '"' || c == ',' || c == ' ' || c == '\t' ||
+           c == '\r' || c == '\n';
+}
+
+int modem_cgpaddr_has_ip(const char *text, const char *ip)
+{
+    size_t iplen;
+    const char *p;
+
+    if (text == NULL || ip == NULL || ip[0] == '\0') {
+        return 0;
+    }
+    iplen = strlen(ip);
+    p = text;
+    while ((p = strstr(p, ip)) != NULL) {
+        int left_ok = (p == text) || cgpaddr_delim(p[-1]);
+        int right_ok = cgpaddr_delim(p[iplen]);
+
+        if (left_ok && right_ok) {
+            return 1;
+        }
+        p += 1;
+    }
+    return 0;
+}
+

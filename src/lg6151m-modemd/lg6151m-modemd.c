@@ -28,9 +28,11 @@
 #include "lg_sink.h"
 #include "lg_util.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
+#include <netinet/in.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -220,6 +222,38 @@ static int ccmni_has_addr(const char *name)
         if (ifa->ifa_addr->sa_family == AF_INET || ifa->ifa_addr->sa_family == AF_INET6) {
             found = 1;
             break;
+        }
+    }
+    freeifaddrs(list);
+    return found;
+}
+
+static int ccmni_ipv4_addr(const char *name, char *out, size_t outsz)
+{
+    struct ifaddrs *list = NULL;
+    struct ifaddrs *ifa;
+    int found = 0;
+
+    if (out == NULL || outsz == 0) {
+        return 0;
+    }
+    out[0] = '\0';
+    if (name == NULL || name[0] == '\0' || getifaddrs(&list) != 0) {
+        return 0;
+    }
+    for (ifa = list; ifa != NULL; ifa = ifa->ifa_next) {
+        if (ifa->ifa_addr == NULL || ifa->ifa_name == NULL) {
+            continue;
+        }
+        if (strcmp(ifa->ifa_name, name) != 0) {
+            continue;
+        }
+        if (ifa->ifa_addr->sa_family == AF_INET) {
+            const struct sockaddr_in *sin = (const struct sockaddr_in *)ifa->ifa_addr;
+            if (inet_ntop(AF_INET, &sin->sin_addr, out, (socklen_t)outsz) != NULL) {
+                found = 1;
+                break;
+            }
         }
     }
     freeifaddrs(list);
@@ -641,6 +675,30 @@ static void bearer_addr_fallback(struct modem_snapshot *s)
         (void)snprintf(s->ccmni, sizeof s->ccmni, "%.*s", (int)sizeof(s->ccmni) - 1, only);
         s->data_if_up = 1;
     }
+}
+
+static int modem_bearer_matches_ipv4(struct mipc_chan *chan, const char *ip)
+{
+    static const int cids[] = { 2, 1, 3, 4 };
+    int answered = 0;
+
+    if (chan == NULL || ip == NULL || ip[0] == '\0') {
+        return -1;
+    }
+    for (size_t i = 0; i < sizeof(cids) / sizeof(cids[0]); i++) {
+        char cmd[32];
+        char text[256];
+
+        (void)snprintf(cmd, sizeof cmd, "AT+CGPADDR=%d", cids[i]);
+        if (at_query(chan, cmd, text, sizeof text) != 0) {
+            continue;
+        }
+        answered = 1;
+        if (modem_cgpaddr_has_ip(text, ip)) {
+            return 1;
+        }
+    }
+    return answered ? 0 : -1;
 }
 
 static void bearer_counters_read(const struct config *cfg, struct modem_snapshot *s)
@@ -2551,7 +2609,7 @@ int main(int argc, char **argv)
                         (unsigned long long)st.st_mtim.tv_nsec / 1000000ULL;
                     if (mt != marker_mtime) {
                         marker_mtime = mt;
-                        redial.busy_until_ms = lg_mono_ms() + 15000ULL;
+                        redial.busy_until_ms = lg_mono_ms() + 8000ULL;
                         redial.reg_was_real = 0;
                         redial.reg_lost = 0;
                         redial.reg_since_ms = 0;
@@ -2583,22 +2641,35 @@ int main(int argc, char **argv)
                 }
             }
             bearer_counters_read(&cfg, &snap);
-            if (cfg.keep && !cfg.no_redial && allow_mipc && snap.md1 == MODEM_MD1_READY) {
+            if (cfg.keep && allow_mipc && snap.md1 == MODEM_MD1_READY) {
                 int reg_now = (snap.reg_status == MODEM_REG_HOME ||
                                snap.reg_status == MODEM_REG_ROAMING);
                 int sim_ready = snap.sim == MODEM_SIM_READY ? 1
                               : (snap.sim == MODEM_SIM_UNKNOWN ? -1 : 0);
                 int bearer_up = snap.ccmni[0] != '\0' && ccmni_has_addr(snap.ccmni);
                 enum lg_redial_trigger why = LG_RT_NONE;
-                enum lg_redial_decision d =
-                    lg_redial_want(&redial, lg_mono_ms(), reg_now, sim_ready, bearer_up,
-                                   cfg.redial_max,
-                                   (unsigned long long)cfg.redial_window_s * 1000ULL, 8000ULL,
-                                   60000ULL, 150000ULL, &why);
-                if (d == LG_REDIAL_DIAL) {
-                    spawn_redial(&cfg, &snap, &chan, why, redial.attempts);
+                enum lg_redial_decision d;
+
+                if (snap.chan_open && sim_ready == 1 && reg_now && bearer_up) {
+                    char cur_v4[INET_ADDRSTRLEN];
+
+                    if (ccmni_ipv4_addr(snap.ccmni, cur_v4, sizeof cur_v4) &&
+                        modem_bearer_matches_ipv4(&chan, cur_v4) == 0) {
+                        bearer_up = 0;
+                        snap.data_if_up = 0;
+                    }
+                }
+                if (!cfg.no_redial) {
+                    d = lg_redial_want(&redial, lg_mono_ms(), reg_now, sim_ready, bearer_up,
+                                       cfg.redial_max,
+                                       (unsigned long long)cfg.redial_window_s * 1000ULL, 2000ULL,
+                                       10000ULL, 30000ULL, &why);
+                    if (d == LG_REDIAL_DIAL) {
+                        spawn_redial(&cfg, &snap, &chan, why, redial.attempts);
+                    }
                 }
             }
+            snapshot_state(&snap, &cfg, &chan);
             log_state(&cfg, &snap, prev);
             publish(&cfg, &snap);
         }

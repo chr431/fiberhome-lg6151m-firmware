@@ -41,9 +41,10 @@ at() {
 KEEP_MARKER="$RUN_DIR/modem.keep"
 rm -f "$KEEP_MARKER" 2>/dev/null || true
 trap 'touch "${KEEP_MARKER:-/run/lg6151m/modem.keep}" 2>/dev/null || true' EXIT
-[ "${LG_MODEM_SETTLE:-1}" != "0" ] && sleep 1
+MD1_INIT=$(md1)
+[ "${LG_MODEM_SETTLE:-1}" != "0" ] && [ "$MD1_INIT" != "4" ] && sleep 1
 
-say "== start, md1=$(md1)"
+say "== start, md1=$MD1_INIT"
 
 LOG_MAX=${LG_LOG_MAX:-8388608}
 LOG_KEEP=${LG_LOG_KEEP:-1048576}
@@ -117,7 +118,7 @@ start_daemon() {
 if [ -z "${LG_SKIP_CCCI_BOOT:-}" ]; then
 	start_daemon lg6151m-rpcd "$RPCD" || exit 2
 	start_daemon lg6151m-mdfs "$MDFS" --serve || exit 2
-	sleep 1
+	[ "$MD1_INIT" != "4" ] && sleep 1
 
 	md1_now=$(md1)
 	if [ -x "$NVRAM" ]; then
@@ -145,8 +146,10 @@ if [ -z "${LG_SKIP_CCCI_BOOT:-}" ]; then
 	done
 	[ "$(md1)" = "4" ] || { say "FAIL modem stuck at md1=$(md1)"; exit 2; }
 
-	at "AT+CFUN=1" >/dev/null 2>&1 || true
-	sleep 2
+	if [ "$MD1_INIT" != "4" ]; then
+		at "AT+CFUN=1" >/dev/null 2>&1 || true
+		sleep 2
+	fi
 	say "csq=$(at 'AT+CSQ' | head -n 1)"
 fi
 

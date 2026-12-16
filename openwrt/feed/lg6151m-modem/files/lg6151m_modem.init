@@ -18,4 +18,12 @@ start_service() {
 	'
 	procd_set_param respawn 3600 5 5
 	procd_close_instance
+
+	procd_open_instance modemd_keep
+	procd_set_param command /usr/sbin/lg6151m-modemd \
+		--keep --state-dir /run/lg6151m --interval-ms 2000 \
+		--redial-cmd /usr/sbin/lg6151m-modem-redial
+	procd_set_param env LG_RUN_DIR=/run/lg6151m
+	procd_set_param respawn 3600 5 5
+	procd_close_instance
 }

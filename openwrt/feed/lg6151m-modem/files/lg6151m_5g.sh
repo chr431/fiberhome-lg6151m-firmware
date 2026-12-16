@@ -23,7 +23,7 @@ proto_lg6151m_5g_setup() {
 	local init_log="${LG_MODEM_INIT_LOG:-/data/v6/logs/modem-init.log}"
 	local run_dir="${LG_RUN_DIR:-/run/lg6151m}"
 	local retries="${LG_DIAL_RETRIES:-6}"
-	local sleep_s="${LG_DIAL_RETRY_SLEEP:-10}"
+	local sleep_s="${LG_DIAL_RETRY_SLEEP:-3}"
 
 	json_get_vars apn metric
 	[ -n "$metric" ] || metric=20

@@ -319,20 +319,22 @@ class V6HwModemTests(unittest.TestCase):
         init_file = ROOT / "openwrt/feed/lg6151m-modem/files/lg6151m_modem.init"
         with tempfile.TemporaryDirectory(prefix="v6-modem-init-") as td:
             tmp = Path(td)
-            args_file = tmp / "cmd_args.txt"
+            count_file = tmp / "cmd_count.txt"
             harness = tmp / "run_init.sh"
             body = "\n".join(init_file.read_text(encoding="utf-8").splitlines()[1:])
             harness.write_text(
                 "#!/bin/sh\n"
                 "set -eu\n"
                 "mkdir() { :; }\n"
-                "procd_open_instance() { :; }\n"
+                "n=0\n"
+                "procd_open_instance() { cur_inst=$1; }\n"
                 "procd_close_instance() { :; }\n"
                 "procd_set_param() {\n"
                 '  param=$1; shift\n'
                 '  if [ "$param" = "command" ]; then\n'
-                f'    printf "%s\\n" "$#" > "{msys_path(args_file)}"\n'
-                f'    printf "%s\\0" "$@" > "{msys_path(tmp / "cmd_argv.bin")}"\n'
+                "    n=$((n + 1))\n"
+                f'    printf "%s\\n" "$n" > "{msys_path(count_file)}"\n'
+                f'    printf "%s\\0" "$@" > "{msys_path(tmp)}/cmd_${{cur_inst}}.bin"\n'
                 "  fi\n"
                 "}\n"
                 + body
@@ -342,11 +344,92 @@ class V6HwModemTests(unittest.TestCase):
             )
             res = subprocess.run([SH, msys_path(harness)], capture_output=True, text=True, timeout=10)
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(args_file.read_text(encoding="utf-8").strip(), "3")
-            argv = [p.decode("utf-8") for p in (tmp / "cmd_argv.bin").read_bytes().split(b"\x00")[:-1]]
-            self.assertEqual(argv[:2], ["/bin/sh", "-c"])
-            chk = subprocess.run([SH, "-n", "-c", argv[2]], capture_output=True, text=True, timeout=10)
+            self.assertEqual(count_file.read_text(encoding="utf-8").strip(), "2")
+            watch_argv = [p.decode("utf-8") for p in (tmp / "cmd_modem_watch.bin").read_bytes().split(b"\x00")[:-1]]
+            self.assertEqual(watch_argv[:2], ["/bin/sh", "-c"])
+            chk = subprocess.run([SH, "-n", "-c", watch_argv[2]], capture_output=True, text=True, timeout=10)
             self.assertEqual(chk.returncode, 0, chk.stderr)
+            keep_argv = [p.decode("utf-8") for p in (tmp / "cmd_modemd_keep.bin").read_bytes().split(b"\x00")[:-1]]
+            self.assertEqual(keep_argv[0], "/usr/sbin/lg6151m-modemd")
+            self.assertIn("--keep", keep_argv)
+            self.assertIn("/usr/sbin/lg6151m-modem-redial", keep_argv)
+
+    @unittest.skipIf(SH is None, "no POSIX sh available")
+    def test_led_uses_live_modem_state_over_stale_wwan0_flags(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="v6-led-state-") as td:
+            tmp = Path(td)
+            sys_net = tmp / "sys_net"
+            (sys_net / "wwan0").mkdir(parents=True)
+            (sys_net / "wwan0" / "flags").write_text("0x1\n", encoding="utf-8")
+            leds = tmp / "leds"
+            for name in ("green:5g", "amber:5g", "red:5g", "green:wan"):
+                (leds / name).mkdir(parents=True)
+                (leds / name / "brightness").write_text("0\n", encoding="utf-8")
+            (leds / "green:wan" / "trigger").write_text("[none] netdev\n", encoding="utf-8")
+            mlog = tmp / "modem-up.log"
+            mlog.write_text("12:00:00 csq=+CSQ: 25,99\n", encoding="utf-8")
+            mstate = tmp / "lg6151m-modemd.state"
+            wp_state = tmp / "wanprobe.state"
+            wp_state.write_text("enabled=1\nprimary_state=down\nprimary_up=0\n", encoding="utf-8")
+            led_env = os.environ.copy()
+            led_env.update({
+                "LG_LED_SYSFS": msys_path(leds),
+                "LG_SYS_NET": msys_path(sys_net),
+                "LG_MODEM_LOG": msys_path(mlog),
+                "LG_MODEM_STATE": msys_path(mstate),
+                "LG_WANPROBE_STATE": msys_path(wp_state),
+                "LG_LED_ONCE": "1",
+            })
+
+            for label, content, want in (
+                ("sim_absent", "modem.sim=absent\nmodem.reg=none\nmodem.registered=0\nmodem.data_if_up=1\nmodem.rssi=25\n", ("0", "0", "1")),
+                ("sim_locked", "modem.sim=locked\nmodem.reg=none\nmodem.registered=0\nmodem.data_if_up=1\nmodem.rssi=25\n", ("0", "0", "1")),
+                ("stale_bearer", "modem.sim=ready\nmodem.reg=home\nmodem.registered=1\nmodem.data_if_up=0\nmodem.rssi=25\n", ("0", "0", "1")),
+                ("unregistered", "modem.sim=ready\nmodem.reg=searching\nmodem.registered=0\nmodem.data_if_up=1\nmodem.rssi=25\n", ("0", "0", "1")),
+                ("healthy_green", "modem.sim=ready\nmodem.reg=home\nmodem.registered=1\nmodem.data_if_up=1\nmodem.rssi=22\n", ("1", "0", "0")),
+                ("healthy_amber", "modem.sim=ready\nmodem.reg=home\nmodem.registered=1\nmodem.data_if_up=1\nmodem.rssi=10\n", ("0", "1", "0")),
+                ("healthy_red_weak", "modem.sim=ready\nmodem.reg=home\nmodem.registered=1\nmodem.data_if_up=1\nmodem.rssi=5\n", ("0", "0", "1")),
+            ):
+                with self.subTest(label):
+                    mstate.write_text(content, encoding="utf-8", newline="\n")
+                    res = subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    got = (
+                        (leds / "green:5g" / "brightness").read_text(encoding="utf-8").strip(),
+                        (leds / "amber:5g" / "brightness").read_text(encoding="utf-8").strip(),
+                        (leds / "red:5g" / "brightness").read_text(encoding="utf-8").strip(),
+                    )
+                    self.assertEqual(got, want)
+
+    @unittest.skipIf(SH is None, "no POSIX sh available")
+    def test_modem_redial_clears_stale_state_and_cycles_wwan(self) -> None:
+        redial_script = MODEM_FEED / "lg6151m-modem-redial"
+        with tempfile.TemporaryDirectory(prefix="v6-modem-redial-") as td:
+            tmp = Path(td)
+            stubs = tmp / "stubs"
+            stubs.mkdir()
+            calls = tmp / "calls.log"
+            for cmd in ("ubus", "ifdown", "ifup"):
+                p = stubs / cmd
+                p.write_text(f'#!/bin/sh\nprintf "{cmd} %s\\n" "$*" >> "{msys_path(calls)}"\n', encoding="utf-8", newline="\n")
+                p.chmod(0o755)
+            run_dir = tmp / "run"
+            run_dir.mkdir()
+            (run_dir / "modem.keep").write_text("", encoding="utf-8")
+            (run_dir / "bearer.state").write_text("ADDR=10.1.1.2\n", encoding="utf-8")
+            env = os.environ.copy()
+            env.update({
+                "PATH": f"{msys_path(stubs)}:{env.get('PATH', '/usr/bin:/bin')}",
+                "LG_RUN_DIR": msys_path(run_dir),
+            })
+            res = subprocess.run([SH, msys_path(redial_script)], env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse((run_dir / "modem.keep").exists())
+            self.assertFalse((run_dir / "bearer.state").exists())
+            self.assertEqual(
+                calls.read_text(encoding="utf-8").splitlines(),
+                ["ubus call network.interface.wwan down", "ubus call network.interface.wwan up"],
+            )
 
 
 if __name__ == "__main__":

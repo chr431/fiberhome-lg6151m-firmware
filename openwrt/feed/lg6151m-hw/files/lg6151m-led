@@ -5,8 +5,9 @@ set -u
 LED_SYSFS=${LG_LED_SYSFS:-/sys/class/leds}
 SYS_NET=${LG_SYS_NET:-/sys/class/net}
 MODEM_LOG=${LG_MODEM_LOG:-/data/v6/logs/modem-up.log}
+MODEM_STATE=${LG_MODEM_STATE:-/run/lg6151m/lg6151m-modemd.state}
 WANPROBE_STATE=${LG_WANPROBE_STATE:-/run/lg6151m/wanprobe.state}
-POLL_S=${LG_LED_POLL_S:-5}
+POLL_S=${LG_LED_POLL_S:-2}
 ONCE=${LG_LED_ONCE:-0}
 
 set_led() {
@@ -42,17 +43,44 @@ step_wan_led() {
 }
 
 step_once() {
-	local up=0 flags=0 csq=""
+	local up=0 online=0 flags=0 csq=""
+	local m_sim="" m_reg="" m_registered="" m_rssi="" m_data_up="" k v
 	if [ -d "$SYS_NET/wwan0" ]; then
 		flags=$(cat "$SYS_NET/wwan0/flags" 2>/dev/null || echo 0)
 		[ $((flags & 1)) -eq 1 ] && up=1
 	fi
+	online=$up
 
-	if [ -r "$MODEM_LOG" ]; then
+	if [ -r "$MODEM_STATE" ]; then
+		while IFS='=' read -r k v; do
+			case "$k" in
+				modem.sim) m_sim="$v" ;;
+				modem.reg) m_reg="$v" ;;
+				modem.registered) m_registered="$v" ;;
+				modem.rssi) m_rssi="$v" ;;
+				modem.data_if_up) m_data_up="$v" ;;
+			esac
+		done < "$MODEM_STATE"
+		case "$m_sim" in
+			absent|locked) online=0 ;;
+		esac
+		[ "$m_data_up" = "0" ] && online=0
+		[ "$m_registered" = "0" ] && online=0
+		case "$m_reg" in
+			none|searching|denied) online=0 ;;
+		esac
+		case "$m_rssi" in
+			''|-*) ;;
+			*[!0-9]*) ;;
+			*) csq="$m_rssi" ;;
+		esac
+	fi
+
+	if [ -z "$csq" ] && [ -r "$MODEM_LOG" ]; then
 		csq=$(sed -n 's/.*csq=+CSQ: *\([0-9]*\).*/\1/p' "$MODEM_LOG" 2>/dev/null | tail -n 1)
 	fi
 
-	if [ "$up" -eq 0 ]; then
+	if [ "$online" -eq 0 ]; then
 		set_led "green:5g" 0
 		set_led "amber:5g" 0
 		set_led "red:5g" 1
