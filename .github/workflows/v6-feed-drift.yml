@@ -22,7 +22,7 @@ jobs:
       - name: Report V6 feed drift
         run: python3 tools/build/v6_feed_bump.py --report --json out/v6-feed-drift.json
       - name: Upload drift report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: v6-feed-drift-report
           path: out/v6-feed-drift.json
