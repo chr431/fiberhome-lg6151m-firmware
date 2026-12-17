@@ -137,6 +137,8 @@ Start here:
 - [Investigations](investigations/README.md)
 - [LAN clients could not reach each other: the firewall was handed every bridged frame](investigations/lan-clients-cannot-talk.md)
 - [LAN/ETH TX stall and modem downlink stall (recovered in g21; the TX stall's lost completion is still sought - 0018 to 0020)](investigations/eth-tx-and-modem-dl-stalls.md)
+- [Low-DRAM (`0x80000000..0x8001ffff`) SLUB corruption hardware isolation](investigations/2026-12-17-low-dram-slub-corruption-isolation.md)
+- [SoC/Modem/FE root cause of `0x80000000..0x80017fff` (`5a 0a 50 5a`) corruption](investigations/2026-12-17-soc-modem-low-dram-root-cause.md)
 - [mipc_wan_cli: what the vendor client actually does](investigations/mipc-wan-cli-behavior.md)
 - [One fact, one verdict: the 2026-11-18 flap and the false red](investigations/health-verdict-flap.md)
 - [P1.2 wired LAN: the AN8855 DSA nodes missing from the LG6151M DTS](investigations/dsa-an8855.md)
