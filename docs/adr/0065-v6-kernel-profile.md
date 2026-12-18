@@ -18,6 +18,15 @@ symbols, `DMATEST`, `PCI_DEBUG`, temporary SLUB/VM debug flags (`DEBUG_VM`, `SLU
 and `CMDLINE_OVERRIDE` (`is not set`); set `DEVMEM` off explicitly; retained `ARM64_MTE`
 and `SLUB_DEBUG` in the field profile (`--diag-fragment` isolates temporary diagnostics).
 
+Amended 2026-12-18: removed `CONFIG_ARM64_MTE=y` from `openwrt/target/config-6.18-hardening.fragment`
+(OpenWrt's `config/Config-kernel.in` defines `KERNEL_ARM64_MTE` as promptless `def_bool n`
+selected only under `KERNEL_KASAN_HW_TAGS`, so `make defconfig` always forced
+`# CONFIG_KERNEL_ARM64_MTE is not set`, and MT6990 Cortex-A55 is ARMv8.2-A without ARMv8.5 MTE).
+Added a fail-closed stale-diagnostic guard in `tools/build/v6_kernel_config.py` so leftover
+`CONFIG_KERNEL_KASAN=y`, `CONFIG_KERNEL_DEBUG_VM=y`, `CONFIG_KERNEL_SLUB_DEBUG_ON=y`, or
+`CONFIG_KERNEL_DMA_API_DEBUG=y` in OpenWrt `.config` are refused unless explicitly requested via
+`--diag-fragment`.
+
 Amended 2026-12-13: the profile is measured against a real build.
 `build_dir/.../linux-6.18.44/.config` from the 2026-12-11 18:32 kernel build
 carries 69 of the 75 fragment symbols; the six it does not set are exactly the
@@ -111,7 +120,7 @@ Measured on 2026-12-12 against the pinned `openwrt-mt6990` tree
 ## Consequences
 
 - V6 carries V5's `field` hardening posture (including `STACKPROTECTOR_STRONG`,
-  `ARM64_MTE`, `INIT_ON_ALLOC_DEFAULT_ON`, and `BUG_ON_DATA_CORRUPTION`) with
+  `INIT_ON_ALLOC_DEFAULT_ON`, and `BUG_ON_DATA_CORRUPTION`) with
   no `dev`/`prod` kernel split.
 - Any future conflict in `mt6990/config-6.18` fails at tree-preparation time
   instead of silently taking the last line.

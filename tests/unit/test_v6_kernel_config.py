@@ -132,6 +132,46 @@ class V6KernelConfigTests(unittest.TestCase):
             self.assertNotEqual(r_bad_tgt.returncode, 0)
             self.assertIn("does not match synthesized fragments", r_bad_tgt.stderr)
 
+    def test_verify_refuses_stale_diag_flags_in_openwrt_dotconfig(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td)
+            frag = dest / "base.fragment"
+            diag = dest / "diag.fragment"
+            target_cfg = dest / "target" / "linux" / "mediatek" / "mt6990" / "config-6.18"
+            dotcfg = dest / ".config"
+
+            frag.write_text("CONFIG_SLUB_DEBUG=y\n", encoding="utf-8")
+            diag.write_text("CONFIG_KASAN=y\nCONFIG_SLUB_DEBUG_ON=y\n", encoding="utf-8")
+            self.assertEqual(
+                self.run_tool("synthesize", "--fragments", str(frag), "--out", str(target_cfg)).returncode,
+                0,
+            )
+
+            # Leftover KASAN / SLUB_DEBUG_ON in OpenWrt .config must fail closed when --diag-fragment is omitted.
+            dotcfg.write_text("CONFIG_KERNEL_KASAN=y\nCONFIG_KERNEL_SLUB_DEBUG_ON=y\n", encoding="utf-8")
+            r_stale = self.run_tool("verify", "--dest", str(dest), "--fragments", str(frag))
+            self.assertNotEqual(r_stale.returncode, 0)
+            self.assertIn("stale diagnostic flag CONFIG_KERNEL_KASAN='y'", r_stale.stderr)
+            self.assertIn("stale diagnostic flag CONFIG_KERNEL_SLUB_DEBUG_ON='y'", r_stale.stderr)
+
+            # Passing matching --diag-fragment authorizes those symbols cleanly.
+            self.assertEqual(
+                self.run_tool(
+                    "synthesize",
+                    "--fragments", str(frag),
+                    "--diag-fragment", str(diag),
+                    "--out", str(target_cfg),
+                ).returncode,
+                0,
+            )
+            r_ok = self.run_tool(
+                "verify",
+                "--dest", str(dest),
+                "--fragments", str(frag),
+                "--diag-fragment", str(diag),
+            )
+            self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
