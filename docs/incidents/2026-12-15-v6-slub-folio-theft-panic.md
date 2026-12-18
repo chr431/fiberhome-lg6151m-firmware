@@ -42,9 +42,9 @@ This panic shares the exact mechanism proven in [2026-12-02: uncommanded reboot 
 
 ## Prevention
 
-1. Added [0022-mm-swap-guard-stray-folio-put-on-slab-folio.patch](../../patches/kernel/0022-mm-swap-guard-stray-folio-put-on-slab-folio.patch) (`WARN_ONCE` + `dump_page` + `folio_ref_inc` + early return in `__folio_put()` when `folio_test_slab(folio)` is true), registered in [series.map](../../openwrt/kernel/series.map).
+1. Added `patches/kernel/0022-mm-swap-guard-stray-folio-put-on-slab-folio.patch` (historical diagnostic guard, later retired after PPE0/PPE1 root fix `0022-net-ethernet-mtk_soc_eth-mt6990-quiesce-ppe.patch` landed) (`WARN_ONCE` + `dump_page` + `folio_ref_inc` + early return in `__folio_put()` when `folio_test_slab(folio)` is true), registered in [series.map](../../openwrt/kernel/series.map).
 2. Enabled `CONFIG_DEBUG_VM=y` in [config-6.18-hardening.fragment](../../openwrt/target/config-6.18-hardening.fragment) so `check_pages_enabled` is active on boot.
-3. Added [0023-mm-page_alloc-guard-stray-free-on-slab-folio.patch](../../patches/kernel/0023-mm-page_alloc-guard-stray-free-on-slab-folio.patch) (registered as `998a` in [series.map](../../openwrt/kernel/series.map)) to guard `folio_test_slab(folio)` inside `__free_pages_prepare()` before `page->page_type = UINT_MAX` (Crash #6 addendum below).
+3. Added `patches/kernel/0023-mm-page_alloc-guard-stray-free-on-slab-folio.patch` (historical diagnostic guard registered as `998a`, later retired after PPE0/PPE1 root fix landed) to guard `folio_test_slab(folio)` inside `__free_pages_prepare()` before `page->page_type = UINT_MAX` (Crash #6 addendum below).
 4. Enabled `CONFIG_SLUB_DEBUG=y` and `CONFIG_SLUB_DEBUG_ON=y` (`SLAB_CONSISTENCY_CHECKS | SLAB_RED_ZONE | SLAB_POISON | SLAB_STORE_USER`) in [config-6.18-hardening.fragment](../../openwrt/target/config-6.18-hardening.fragment) and synced them in [v6_build_fast.sh](../../openwrt/scripts/v6_build_fast.sh) so the next corruption captures exact `Allocated in ...` and `Freed in ...` stack traces (Crash #7 addendum below).
 
 ## Crash #6 Addendum (2026-12-15T03:20Z, `t=34656s`)
