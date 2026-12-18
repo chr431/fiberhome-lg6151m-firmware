@@ -47,3 +47,11 @@ The `0x80000000..0x80017fff` (`5a 0a 50 5a`) corruption has an exact, software-e
 
 1. Land the `PPE0`/`PPE1` quiesce fix (also clearing `PPE2` if present / `MTK_PPE_CACHE_CTL` for completeness) into the MT6990 patch series (`972-net-ethernet-mediatek-add-mt6990-support.patch` or a follow-up `972e-*` patch) when ready to target `main`.
 2. Revisit the separate Lineage B high-PA freepointer corruptions (`#7`–`#9` in [low-DRAM isolation](2026-12-17-low-dram-slub-corruption-isolation.md)) only if they recur outside `0x80000000..0x80017fff`.
+
+## Addendum (`dev.13` 7h44m soak -> `PPE1` `MD_TOAP_BYP` preservation)
+
+- A 7 h 44 m live soak on `6.0.0-alpha.1.dev.13` (with both `PPE0` and `PPE1` zeroed) ran with **zero panics or reboots** (stable `boot_id`, zero new `pstore` entries), confirming that shutting off the unconfigured PPE path stops the low-DRAM crash trigger under real uptime.
+- However, zeroing `PPE1` completely caused `wwan0` to stop receiving downlink packets (`TX = 12,413`, `RX = 0`; `[ccci1/dpmaif] MT6990 DL q0: pit rd/wr/rel=0/0/0`): `MEDMCU` MDMA TX descriptors route through `FPORT = 4` (`PSE_PPE1_PORT`), which requires `PPE1` enabled (`MTK_PPE_GLO_CFG_EN`) with `MTK_PPE_MD_TOAP_BYP_CRSN0..2` (`0x0e`) to forward cellular RX frames to the AP.
+- Final root fix (`dev.14` / updated patch `0024`):
+  - Disable `PPE0` completely (`GLO_CFG = 0, FLOW_CFG = 0, TB_CFG = 0`) and point its `TB_BASE` at a zeroed 128 KiB coherent dummy FOE buffer.
+  - Keep `PPE1` enabled solely in Modem-to-AP bypass mode (`MTK_PPE_MD_TOAP_BYP_CRSN0..2`, `MTK_PPE_GLO_CFG_EN | IP4_L4_CS_DROP | IP4_CS_DROP | FLOW_DROP_UPDATE`) while zeroing `MTK_PPE_TB_CFG` and pointing `PPE1`'s `MTK_PPE_TB_BASE` at the 128 KiB dummy FOE buffer instead of `0x0` (`0x80000000`).
