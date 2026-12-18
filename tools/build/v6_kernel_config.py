@@ -28,6 +28,12 @@ SYM_RE = re.compile(
     r"^(?:(CONFIG_[A-Za-z0-9_]+)=(.*)|#\s*(CONFIG_[A-Za-z0-9_]+)\s+is not set)\s*$"
 )
 OPENWRT_KERNEL_CFG_RE = re.compile(r"^\s*(?:menu)?config\s+(KERNEL_[A-Za-z0-9_]+)\b", re.M)
+STALE_DIAG_KERNEL_SYMS = (
+    "CONFIG_KERNEL_KASAN",
+    "CONFIG_KERNEL_DEBUG_VM",
+    "CONFIG_KERNEL_SLUB_DEBUG_ON",
+    "CONFIG_KERNEL_DMA_API_DEBUG",
+)
 
 
 class KernelConfigError(RuntimeError):
@@ -227,6 +233,12 @@ def verify_openwrt_dotconfig(merged: dict[str, str], dotconfig: Path) -> list[st
         if strong != "y":
             errors.append(
                 f"{dotconfig}: expected CONFIG_KERNEL_STACKPROTECTOR_STRONG='y' for CONFIG_STACKPROTECTOR_STRONG=y, got {strong!r}"
+            )
+    for kcfg_sym in STALE_DIAG_KERNEL_SYMS:
+        linux_sym = "CONFIG_" + kcfg_sym[len("CONFIG_KERNEL_") :]
+        if actual.get(kcfg_sym) == "y" and merged.get(linux_sym) != "y":
+            errors.append(
+                f"{dotconfig}: stale diagnostic flag {kcfg_sym}='y' is set without --diag-fragment ({linux_sym}); reset .config from openwrt/configs/lg6151m-v6.defconfig"
             )
     return errors
 
