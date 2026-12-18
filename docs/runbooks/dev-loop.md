@@ -6,7 +6,9 @@ This runbook owns the **iteration ladder** - which changes are proved on the
 host, which on the running box without a new image, which through the update
 chain, and which need the drill - with the **cost of each rung**, because the
 round's time is spent there. It also owns the rule that decides when an image is
-built at all. Rung 2's recipe is below; the chain's own operator flow is
+built at all, plus the rules for mid-development bug interruptions, temporary
+diagnostic kernel switches, and where investigation artifacts land. Rung 2's
+recipe is below; the chain's own operator flow is
 [update.md](update.md); the drill is [drill.md](drill.md), and since
 2026-11-20 it is an exemption rather than the loop.
 
@@ -128,6 +130,67 @@ is init's `::respawn` line - kill it and init rebuilds the whole set.
   [kernel-build-governance.md](../reference/kernel-build-governance.md) section 4.6.
 - **Evidence as usual**: `_local/evidence/<date>-devloop-<topic>/`, with the
   candidate's hash and the facts that judged it.
+
+## Mid-development bug investigations, diagnostic switches, and evidence
+
+### Diagnostic switches ([ADR-0065](../adr/0065-v6-kernel-profile.md) single field profile)
+
+- **Always-on low-overhead "black box" switches in `main`**: `CONFIG_PSTORE_RAM=y`
+  (`ramoops`), `CONFIG_SLUB_DEBUG=y` (mechanism compiled in without default-on
+  overhead; never `SLUB_DEBUG_ON`), `CONFIG_BUG_ON_DATA_CORRUPTION=y`,
+  `CONFIG_STACKPROTECTOR_STRONG=y`, `CONFIG_FORTIFY_SOURCE=y`, and
+  `CONFIG_DEBUG_INFO=y` (symbols kept in host `vmlinux` for `addr2line`, not
+  shipped in the firmware image).
+- **Heavy diagnostic switches never land in `main`**: `CONFIG_KASAN=y`,
+  `CONFIG_SLUB_DEBUG_ON=y`, `CONFIG_DEBUG_VM=y`, `CONFIG_DMA_API_DEBUG=y`,
+  `CONFIG_PAGE_OWNER=y`, and one-off probe modules (`diag_probe.ko`,
+  `soc_probe.ko`) must **never** be committed to `main` or added to
+  `openwrt/target/config-6.18-*.fragment`. Apply them strictly via
+  `openwrt/scripts/v6_build_fast.sh --diag-fragment <_local/work/...>`.
+- **Temporary diagnostic kernel guard patches carry an exit criterion**:
+  temporary instrumentation patches (such as `mm/` guards) must declare an
+  explicit removal criterion (for example, a clean soak window after the
+  root-cause fix lands) so they do not linger permanently in `patches/kernel/`.
+
+### Handling a mid-feature bug interruption
+
+1. **Freeze the feature branch; branch the bug fix in an isolated worktree.**
+   Keep the in-progress feature worktree untouched and create a separate
+   `git worktree` under `_local/work/wt-<topic>` from `origin/main` on
+   `fix/<topic>` (create the worktree from WSL when running WSL `make check`,
+   since Windows-created worktree `.git` paths break WSL `git log`).
+2. **Isolate probes and device tests.** Place temporary scripts,
+   `--diag-fragment` files, and probe sources under
+   `_local/work/<YYYY-MM-DD>-<topic>/`. Keep Slot A on committed stable `main`
+   and flash diagnostic builds to the inactive slot via
+   `deploy.py --no-commit` (trial); revert to Slot A when done and commit only
+   after the root-cause fix is verified.
+3. **Reset OpenWrt `.config` after any diagnostic build.** After using
+   `--diag-fragment` or editing `$OWRT_DIR/.config`, restore `$OWRT_DIR/.config`
+   from `openwrt/configs/lg6151m-v6.defconfig` before returning to normal builds.
+   `tools/build/v6_kernel_config.py` (`STALE_DIAG_KERNEL_SYMS`) enforces this
+   fail-closed by refusing leftover `CONFIG_KERNEL_KASAN=y`,
+   `CONFIG_KERNEL_DEBUG_VM=y`, `CONFIG_KERNEL_SLUB_DEBUG_ON=y`, or
+   `CONFIG_KERNEL_DMA_API_DEBUG=y` when `--diag-fragment` is omitted; if
+   vermagic changed, rebuild affected kernel packages (`mac80211`, `mt76`).
+4. **Number kernel patches in merge order; one concern per PR.**
+   `test_kernel_patches` enforces contiguous `patches/kernel/0001..00NN`
+   numbering with no gaps. When multiple kernel fix PRs are in flight, rebase
+   the later PR onto `main` and renumber after the earlier PR merges.
+5. **Run the CI-equivalent gate locally before pushing.** Run
+   `python3 tools/check/docindex.py --write` whenever adding or renaming docs,
+   and run `LG_BUDGET=report LEAK_REQUIRE_TERMS=1 make check` in WSL before
+   opening or updating a PR.
+
+### Where investigation documents, evidence, and conclusions live
+
+| Artifact | Location | Tracked | Closure rule |
+|---|---|---|---|
+| Raw captures, `ramoops`, register dumps, one-off probe sources | `_local/evidence/<YYYY-MM-DD>-<topic>/` | No | Cite only as `(local workstation capture)` in public docs; never link `_local/`. |
+| Temporary build scripts, `--diag-fragment` files, interruption worktrees | `_local/work/<YYYY-MM-DD>-<topic>/` or `_local/work/wt-<topic>/` | No | Delete on closure so the workspace stays clean. |
+| Technical investigation reports (isolation matrix, register evidence, root cause) | `docs/investigations/<YYYY-MM-DD>-<topic>.md` | Yes | Distill once the root cause is locked, register with `docindex.py --write`, and treat as immutable once closed. |
+| SEV1/SEV2 incident records (timeline, impact, prevention items) | `docs/incidents/<YYYY-MM-DD>-<topic>.md` | Yes | Append recurrences of the same root cause as an addendum instead of opening a duplicate page; prevention items must link to landed code or gates to close ([incidents/README.md](../incidents/README.md)). |
+| Final conclusions and regression prevention | `patches/kernel/`, `src/`, `tools/check/`, `docs/adr/`, or `docs/runbooks/` | Yes | Land root-cause conclusions as code comments, formal patches/tests, and CI/config guards rather than leaving them only in an investigation doc. |
 
 ## Abort conditions
 
