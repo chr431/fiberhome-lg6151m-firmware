@@ -14,7 +14,52 @@ urldecode() {
 	printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')"
 }
 
-err=""
+init_lang="en"
+case "${HTTP_ACCEPT_LANGUAGE:-}" in
+	*zh*|*ZH*) init_lang="zh" ;;
+esac
+
+# Create a real LuCI ubus session + CSRF token so the user lands directly inside LuCI.
+# Password is passed through env (never argv or shell interpolation).
+create_luci_session() {
+	[ -z "${LG_SHADOW:-}" ] || return 1
+	command -v ucode >/dev/null 2>&1 || return 1
+	LG_AUTOLOGIN_PW="$1" ucode -e '
+		import { connect } from "ubus";
+		import { cursor } from "uci";
+		import { open } from "fs";
+		let pw = getenv("LG_AUTOLOGIN_PW");
+		if (!pw) exit(1);
+		let ubus = connect();
+		if (!ubus) exit(1);
+		let cfg = cursor();
+		let timeout = cfg.get("luci", "sauth", "sessiontime");
+		let login = ubus.call("session", "login", {
+			username: "root",
+			password: pw,
+			timeout: timeout ? +timeout : null
+		});
+		let sid = login?.ubus_rpc_session;
+		if (type(sid) != "string" || !length(sid)) exit(1);
+		let ur = open("/dev/urandom", "r");
+		let raw = ur ? ur.read(16) : null;
+		if (ur) ur.close();
+		let tok = "";
+		if (raw && length(raw) == 16) {
+			for (let i = 0; i < 16; i++)
+				tok += sprintf("%02x", ord(raw, i));
+		} else {
+			tok = sprintf("%016x%016x", time(), +sid);
+		}
+		ubus.call("session", "set", {
+			ubus_rpc_session: sid,
+			values: { token: tok }
+		});
+		print(sid);
+	' 2>/dev/null
+}
+
+err_code=""
 if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then
 	body=$(head -c "${CONTENT_LENGTH:-0}" 2>/dev/null || true)
 	p1=""
@@ -27,36 +72,583 @@ if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then
 		case "$k" in
 			pw1|password) p1=$(urldecode "$v") ;;
 			pw2|confirm) p2=$(urldecode "$v") ;;
+			lang)
+				case "$(urldecode "$v")" in
+					zh) init_lang="zh" ;;
+					en) init_lang="en" ;;
+				esac
+				;;
 		esac
 	done
 	IFS=$old_ifs
-	if "$AUTH_BIN" set-password "$p1" "$p2" >/dev/null 2>&1; then
-		printf 'Status: 302 Found\r\nLocation: /cgi-bin/luci\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><body>Password set. Redirecting to <a href="/cgi-bin/luci">LuCI</a>.</body></html>\n'
+	if LG_DEFER_UHTTPD_RELOAD=1 "$AUTH_BIN" set-password "$p1" "$p2" >/dev/null 2>&1; then
+		cookie_hdr=""
+		auto_logged="0"
+		sid=$(create_luci_session "$p1" || true)
+		if [ -n "$sid" ]; then
+			auto_logged="1"
+			if [ "${HTTPS:-}" = "on" ]; then
+				cookie_hdr="Set-Cookie: sysauth_https=${sid}; path=/cgi-bin/luci; SameSite=strict; HttpOnly; secure\r\n"
+			else
+				cookie_hdr="Set-Cookie: sysauth_http=${sid}; path=/cgi-bin/luci; SameSite=strict; HttpOnly\r\n"
+			fi
+		fi
+		unset p1 p2
+		# Schedule uhttpd reload after this CGI response finishes so uhttpd does not
+		# terminate its own active POST handler before sending Set-Cookie.
+		if [ -z "${LG_SHADOW:-}" ] && [ -x /etc/init.d/uhttpd ]; then
+			(sleep 1; /etc/init.d/uhttpd reload >/dev/null 2>&1) </dev/null >/dev/null 2>&1 &
+		fi
+		printf 'Status: 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n%b\r\n' "$cookie_hdr"
+		cat <<'DONE_HEAD'
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="2;url=/cgi-bin/luci">
+<title>LG6151M Setup Complete</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--border:#e2e8f0;--fg:#0f172a;--muted:#64748b;--accent:#4f46e5;--ok:#10b981}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1120;--card:#111827;--border:#1f2937;--fg:#f1f5f9;--muted:#94a3b8;--accent:#6366f1;--ok:#34d399}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg)}
+.card{width:100%;max-width:420px;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:32px 28px;text-align:center;box-shadow:0 16px 40px -20px rgba(15,23,42,.25)}
+.icon{width:52px;height:52px;margin:0 auto 16px;border-radius:999px;background:rgba(16,185,129,.14);color:var(--ok);display:flex;align-items:center;justify-content:center}
+h1{margin:0 0 8px;font-size:1.25rem;font-weight:700}
+p{margin:0 0 20px;font-size:.9rem;color:var(--muted);line-height:1.55}
+a.btn{display:inline-flex;align-items:center;justify-content:center;padding:10px 22px;border-radius:10px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600;font-size:.9rem}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="icon" aria-hidden="true">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+  </div>
+  <h1 id="t">Setup Complete</h1>
+  <p id="d">Redirecting to the LuCI management dashboard…</p>
+  <a id="b" class="btn" href="/cgi-bin/luci">Enter Dashboard</a>
+</main>
+DONE_HEAD
+		printf '<script>var L="%s",A=%s;\n' "$init_lang" "$auto_logged"
+		cat <<'DONE_JS'
+if(L==="zh"){
+  document.documentElement.lang="zh-CN";
+  document.getElementById("t").textContent="密码已设置，管理后台已解锁";
+  document.getElementById("d").textContent=A?"正在自动登录并进入设备总览…":"正在跳转到登录界面…";
+  document.getElementById("b").textContent=A?"立即进入后台":"前往登录";
+}
+setTimeout(function(){location.replace("/cgi-bin/luci");},1500);
+</script>
+</body>
+</html>
+DONE_JS
 		exit 0
 	fi
-	err="Password must be at least 8 characters and match confirmation."
+	err_code="invalid"
 fi
 
-notice=""
-if [ "${HTTPS:-}" != "on" ]; then
-	notice='<div class="notice"><strong>HTTP cleartext notice:</strong> the password crosses the LAN unencrypted; plain HTTP is the default plane and HTTPS is opt-in.</div>'
+is_http="1"
+if [ "${HTTPS:-}" = "on" ]; then
+	is_http="0"
 fi
 
 printf 'Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n\r\n'
-cat <<EOF
-<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><title>LG6151M Initial Password Setup</title></head>
+printf '<!DOCTYPE html>\n<html lang="%s">\n' "$([ "$init_lang" = "zh" ] && printf 'zh-CN' || printf 'en')"
+cat <<'HTML_HEAD'
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LG6151M Initial Password Setup</title>
+<style>
+:root{
+  --bg:#f4f6fb;
+  --bg-glow:rgba(79,70,229,.10);
+  --card:#ffffff;
+  --border:#e2e8f0;
+  --input-bg:#f8fafc;
+  --fg:#0f172a;
+  --muted:#64748b;
+  --accent:#4f46e5;
+  --accent-hover:#4338ca;
+  --accent-fg:#ffffff;
+  --warn-bg:rgba(245,158,11,.10);
+  --warn-border:rgba(245,158,11,.35);
+  --warn-fg:#b45309;
+  --err-bg:rgba(239,68,68,.10);
+  --err-border:rgba(239,68,68,.35);
+  --err-fg:#b91c1c;
+  --ok:#10b981;
+  --mid:#f59e0b;
+  --weak:#ef4444;
+  --shadow:0 20px 50px -24px rgba(15,23,42,.22);
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#090d16;
+    --bg-glow:rgba(99,102,241,.16);
+    --card:#111827;
+    --border:#1f2937;
+    --input-bg:#0b1220;
+    --fg:#f1f5f9;
+    --muted:#94a3b8;
+    --accent:#6366f1;
+    --accent-hover:#4f46e5;
+    --warn-bg:rgba(245,158,11,.12);
+    --warn-border:rgba(245,158,11,.35);
+    --warn-fg:#fbbf24;
+    --err-bg:rgba(239,68,68,.12);
+    --err-border:rgba(239,68,68,.35);
+    --err-fg:#f87171;
+    --ok:#34d399;
+    --shadow:0 24px 60px -24px rgba(0,0,0,.65);
+  }
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  min-height:100vh;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  padding:24px 16px;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+  background:radial-gradient(800px 420px at 50% -6%,var(--bg-glow),transparent 70%),var(--bg);
+  color:var(--fg);
+  -webkit-font-smoothing:antialiased;
+}
+.card{
+  width:100%;
+  max-width:440px;
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:20px;
+  padding:28px 26px 24px;
+  box-shadow:var(--shadow);
+}
+.top-row{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+}
+.brand{
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+.logo{
+  width:42px;
+  height:42px;
+  border-radius:12px;
+  background:linear-gradient(135deg,#4f46e5,#06b6d4);
+  color:#fff;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-weight:800;
+  font-size:.95rem;
+  letter-spacing:-.02em;
+  flex-shrink:0;
+}
+.brand-title{
+  margin:0;
+  font-size:1.15rem;
+  font-weight:700;
+  line-height:1.25;
+}
+.brand-sub{
+  margin:2px 0 0;
+  font-size:.82rem;
+  color:var(--muted);
+}
+.lang-btn{
+  padding:5px 10px;
+  border-radius:999px;
+  border:1px solid var(--border);
+  background:var(--input-bg);
+  color:var(--muted);
+  font-size:.76rem;
+  font-weight:600;
+  cursor:pointer;
+  flex-shrink:0;
+}
+.lang-btn:hover{color:var(--fg);border-color:var(--accent)}
+.divider{
+  border:0;
+  border-top:1px solid var(--border);
+  margin:18px 0;
+}
+.intro{
+  margin:0 0 16px;
+  font-size:.88rem;
+  color:var(--muted);
+  line-height:1.55;
+}
+.intro code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.84em;
+  padding:1px 6px;
+  border-radius:6px;
+  background:var(--input-bg);
+  border:1px solid var(--border);
+  color:var(--fg);
+}
+.notice,.err-box{
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  padding:11px 13px;
+  border-radius:12px;
+  font-size:.81rem;
+  line-height:1.5;
+  margin-bottom:16px;
+}
+.notice{
+  background:var(--warn-bg);
+  border:1px solid var(--warn-border);
+  color:var(--warn-fg);
+}
+.err-box{
+  background:var(--err-bg);
+  border:1px solid var(--err-border);
+  color:var(--err-fg);
+}
+.notice svg,.err-box svg{flex-shrink:0;margin-top:2px}
+.field{margin-bottom:14px}
+.field label{
+  display:block;
+  margin-bottom:6px;
+  font-size:.84rem;
+  font-weight:600;
+  color:var(--fg);
+}
+.input-wrap{position:relative}
+.input-wrap input{
+  width:100%;
+  padding:11px 42px 11px 13px;
+  border-radius:11px;
+  border:1px solid var(--border);
+  background:var(--input-bg);
+  color:var(--fg);
+  font-size:.94rem;
+  outline:none;
+  transition:border-color .15s,box-shadow .15s;
+}
+.input-wrap input:focus{
+  border-color:var(--accent);
+  box-shadow:0 0 0 3px rgba(99,102,241,.2);
+}
+.eye-btn{
+  position:absolute;
+  top:50%;
+  right:8px;
+  transform:translateY(-50%);
+  width:30px;
+  height:30px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--muted);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+}
+.eye-btn:hover{color:var(--fg);background:rgba(128,128,128,.12)}
+.meter{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin-top:7px;
+}
+.meter-bar{
+  flex:1;
+  height:4px;
+  border-radius:999px;
+  background:var(--border);
+  overflow:hidden;
+}
+.meter-fill{
+  height:100%;
+  width:0;
+  border-radius:999px;
+  background:var(--weak);
+  transition:width .2s ease,background-color .2s ease;
+}
+.meter-txt{
+  font-size:.75rem;
+  color:var(--muted);
+  min-width:44px;
+  text-align:right;
+}
+.rules{
+  list-style:none;
+  margin:4px 0 18px;
+  padding:0;
+  display:grid;
+  gap:6px;
+  font-size:.8rem;
+  color:var(--muted);
+}
+.rules li{
+  display:flex;
+  align-items:center;
+  gap:7px;
+}
+.rules li .dot{
+  width:14px;
+  height:14px;
+  border-radius:999px;
+  border:1.5px solid var(--border);
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  font-size:10px;
+  flex-shrink:0;
+}
+.rules li.ok{color:var(--ok)}
+.rules li.ok .dot{
+  border-color:var(--ok);
+  background:rgba(16,185,129,.15);
+}
+.submit-btn{
+  width:100%;
+  padding:12px 16px;
+  border:0;
+  border-radius:12px;
+  background:var(--accent);
+  color:var(--accent-fg);
+  font-size:.94rem;
+  font-weight:600;
+  cursor:pointer;
+  transition:background-color .15s,opacity .15s;
+}
+.submit-btn:hover:not(:disabled){background:var(--accent-hover)}
+.submit-btn:disabled{opacity:.55;cursor:not-allowed}
+.foot-note{
+  margin-top:16px;
+  padding-top:14px;
+  border-top:1px solid var(--border);
+  font-size:.77rem;
+  color:var(--muted);
+  line-height:1.5;
+  text-align:center;
+}
+</style>
+</head>
 <body>
-<h1>LG6151M First-Boot Setup</h1>
-<p>Set a management password for <code>root</code> (min 8 characters) before accessing LuCI or RPC. SSH stays key-only.</p>
-$notice
-$([ -n "$err" ] && printf '<p style="color:red">%s</p>\n' "$err")
-<form method="post" action="/cgi-bin/lg6151m-firstboot">
-  <label for="pw1">New password</label> <input id="pw1" type="password" name="pw1" minlength="8" required><br>
-  <label for="pw2">Confirm password</label> <input id="pw2" type="password" name="pw2" minlength="8" required><br>
-  <button type="submit">Set Password</button>
-</form>
+<main class="card">
+  <div class="top-row">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">5G</div>
+      <div>
+        <h1 class="brand-title" id="heading">LG6151M First-Boot Setup</h1>
+        <p class="brand-sub" id="subheading">Initial administrator password</p>
+      </div>
+    </div>
+    <button type="button" class="lang-btn" id="langToggle" aria-label="Switch language">中文</button>
+  </div>
+  <hr class="divider">
+  <p class="intro" id="intro">Set a management password for <code>root</code> (min 8 characters) before accessing LuCI or RPC. SSH stays key-only.</p>
+HTML_HEAD
+
+if [ "$is_http" = "1" ]; then
+	cat <<'NOTICE_HTML'
+  <div class="notice" role="note">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+    <div id="noticeText"><strong>HTTP cleartext notice:</strong> the password crosses the LAN unencrypted; plain HTTP is the default plane and HTTPS is opt-in.</div>
+  </div>
+NOTICE_HTML
+fi
+
+if [ -n "$err_code" ]; then
+	cat <<'ERR_HTML'
+  <div class="err-box" role="alert">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+    <span id="errText">Password must be at least 8 characters and match confirmation.</span>
+  </div>
+ERR_HTML
+fi
+
+printf '  <form method="post" action="/cgi-bin/lg6151m-firstboot" id="setupForm" autocomplete="off">\n'
+printf '    <input type="hidden" name="lang" id="langInput" value="%s">\n' "$init_lang"
+cat <<'FORM_HTML'
+    <div class="field">
+      <label for="pw1" id="lblPw1">New password</label>
+      <div class="input-wrap">
+        <input id="pw1" type="password" name="pw1" minlength="8" autocomplete="new-password" required autofocus>
+        <button type="button" class="eye-btn" data-target="pw1" aria-label="Show password">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+      <div class="meter">
+        <div class="meter-bar"><div class="meter-fill" id="meterFill"></div></div>
+        <span class="meter-txt" id="meterTxt"></span>
+      </div>
+    </div>
+    <div class="field">
+      <label for="pw2" id="lblPw2">Confirm password</label>
+      <div class="input-wrap">
+        <input id="pw2" type="password" name="pw2" minlength="8" autocomplete="new-password" required>
+        <button type="button" class="eye-btn" data-target="pw2" aria-label="Show password">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+    </div>
+    <ul class="rules">
+      <li id="rLen"><span class="dot"></span><span id="rLenTxt">At least 8 characters</span></li>
+      <li id="rMatch"><span class="dot"></span><span id="rMatchTxt">Passwords match</span></li>
+    </ul>
+    <button type="submit" class="submit-btn" id="submitBtn" disabled>Set Password &amp; Enter</button>
+  </form>
+  <div class="foot-note" id="footNote">SSH remains key-only (PasswordAuth=off). You will be signed in to LuCI automatically after saving.</div>
+</main>
+FORM_HTML
+
+printf '<script>var CUR_LANG="%s";\n' "$init_lang"
+cat <<'PAGE_JS'
+(function(){
+  var I18N = {
+    en: {
+      htmlLang: "en",
+      toggle: "中文",
+      heading: "LG6151M First-Boot Setup",
+      subheading: "Initial administrator password",
+      intro: 'Set a management password for <code>root</code> (min 8 characters) before accessing LuCI or RPC. SSH stays key-only.',
+      notice: '<strong>HTTP cleartext notice:</strong> the password crosses the LAN unencrypted; plain HTTP is the default plane and HTTPS is opt-in.',
+      err: "Password must be at least 8 characters and match confirmation.",
+      pw1: "New password",
+      pw2: "Confirm password",
+      rLen: "At least 8 characters",
+      rMatch: "Passwords match",
+      submit: "Set Password & Enter",
+      saving: "Saving…",
+      foot: "SSH remains key-only (PasswordAuth=off). You will be signed in to LuCI automatically after saving.",
+      weak: "Weak",
+      mid: "Fair",
+      strong: "Strong"
+    },
+    zh: {
+      htmlLang: "zh-CN",
+      toggle: "English",
+      heading: "LG6151M 首次启动设置",
+      subheading: "设置管理员登录密码",
+      intro: '在进入 LuCI 管理后台之前，请先为 <code>root</code> 设置管理密码（至少 8 位）。SSH 仍保持仅密钥登录。',
+      notice: '<strong>HTTP 明文提示：</strong>当前为局域网默认 HTTP 明文连接（unencrypted），密码将以明文传输；如需加密可在后台按需启用 HTTPS。',
+      err: "密码长度至少需要 8 位，且两次输入必须一致。",
+      pw1: "新密码",
+      pw2: "确认新密码",
+      rLen: "长度至少 8 位字符",
+      rMatch: "两次输入密码一致",
+      submit: "设置密码并进入后台",
+      saving: "正在保存…",
+      foot: "SSH 保持仅密钥登录（PasswordAuth=off），保存后将自动登录进入管理后台。",
+      weak: "较弱",
+      mid: "中等",
+      strong: "较强"
+    }
+  };
+
+  var pw1 = document.getElementById("pw1");
+  var pw2 = document.getElementById("pw2");
+  var rLen = document.getElementById("rLen");
+  var rMatch = document.getElementById("rMatch");
+  var meterFill = document.getElementById("meterFill");
+  var meterTxt = document.getElementById("meterTxt");
+  var submitBtn = document.getElementById("submitBtn");
+  var form = document.getElementById("setupForm");
+  var langInput = document.getElementById("langInput");
+  var langBtn = document.getElementById("langToggle");
+
+  function scorePassword(v) {
+    if (!v) return 0;
+    var s = 0;
+    if (v.length >= 8) s += 1;
+    if (v.length >= 12) s += 1;
+    if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s += 1;
+    if (/\d/.test(v)) s += 1;
+    if (/[^A-Za-z0-9]/.test(v)) s += 1;
+    return s;
+  }
+
+  function updateValidation() {
+    var t = I18N[CUR_LANG];
+    var v1 = pw1.value;
+    var v2 = pw2.value;
+    var lenOk = v1.length >= 8;
+    var matchOk = v1.length > 0 && v1 === v2;
+
+    rLen.className = lenOk ? "ok" : "";
+    rLen.firstChild.textContent = lenOk ? "✓" : "";
+    rMatch.className = matchOk ? "ok" : "";
+    rMatch.firstChild.textContent = matchOk ? "✓" : "";
+    submitBtn.disabled = !(lenOk && matchOk);
+
+    var sc = scorePassword(v1);
+    if (!v1) {
+      meterFill.style.width = "0%";
+      meterTxt.textContent = "";
+    } else if (sc <= 2) {
+      meterFill.style.width = "33%";
+      meterFill.style.background = "var(--weak)";
+      meterTxt.textContent = t.weak;
+    } else if (sc <= 3) {
+      meterFill.style.width = "66%";
+      meterFill.style.background = "var(--mid)";
+      meterTxt.textContent = t.mid;
+    } else {
+      meterFill.style.width = "100%";
+      meterFill.style.background = "var(--ok)";
+      meterTxt.textContent = t.strong;
+    }
+  }
+
+  function applyLang(code) {
+    CUR_LANG = code === "zh" ? "zh" : "en";
+    var t = I18N[CUR_LANG];
+    document.documentElement.lang = t.htmlLang;
+    langInput.value = CUR_LANG;
+    langBtn.textContent = t.toggle;
+    document.getElementById("heading").textContent = t.heading;
+    document.getElementById("subheading").textContent = t.subheading;
+    document.getElementById("intro").innerHTML = t.intro;
+    var nEl = document.getElementById("noticeText");
+    if (nEl) nEl.innerHTML = t.notice;
+    var eEl = document.getElementById("errText");
+    if (eEl) eEl.textContent = t.err;
+    document.getElementById("lblPw1").textContent = t.pw1;
+    document.getElementById("lblPw2").textContent = t.pw2;
+    document.getElementById("rLenTxt").textContent = t.rLen;
+    document.getElementById("rMatchTxt").textContent = t.rMatch;
+    submitBtn.textContent = t.submit;
+    document.getElementById("footNote").textContent = t.foot;
+    updateValidation();
+  }
+
+  langBtn.addEventListener("click", function() {
+    applyLang(CUR_LANG === "zh" ? "en" : "zh");
+  });
+
+  document.querySelectorAll(".eye-btn").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      var input = document.getElementById(btn.getAttribute("data-target"));
+      if (!input) return;
+      input.type = input.type === "password" ? "text" : "password";
+    });
+  });
+
+  pw1.addEventListener("input", updateValidation);
+  pw2.addEventListener("input", updateValidation);
+  form.addEventListener("submit", function() {
+    submitBtn.disabled = true;
+    submitBtn.textContent = I18N[CUR_LANG].saving;
+  });
+
+  applyLang(CUR_LANG);
+})();
+</script>
 </body>
 </html>
-EOF
+PAGE_JS

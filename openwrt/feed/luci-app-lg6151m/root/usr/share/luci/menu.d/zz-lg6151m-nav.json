@@ -1,0 +1,329 @@
+{
+	"admin/status": {
+		"title": "Overview",
+		"order": 10,
+		"action": {
+			"type": "firstchild",
+			"preferred": "device",
+			"recurse": true
+		}
+	},
+	"admin/status/device": {
+		"title": "Device Overview",
+		"order": 10,
+		"action": {
+			"type": "alias",
+			"path": "admin/lg6151m/overview"
+		},
+		"depends": {
+			"acl": [ "luci-app-lg6151m" ]
+		}
+	},
+	"admin/status/overview": {
+		"title": "System Details",
+		"order": 20,
+		"action": {
+			"type": "template",
+			"path": "admin_status/index"
+		},
+		"depends": {
+			"acl": [ "luci-mod-status-index" ]
+		}
+	},
+	"admin/status/realtime": {
+		"title": "Realtime Graphs",
+		"order": 30,
+		"action": {
+			"type": "alias",
+			"path": "admin/status/realtime/load"
+		},
+		"depends": {
+			"acl": [ "luci-mod-status-realtime" ]
+		}
+	},
+	"admin/status/channel_analysis": {
+		"title": "Channel Analysis",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "status/channel_analysis"
+		},
+		"depends": {
+			"acl": [ "luci-mod-status-channel_analysis" ],
+			"uci": { "wireless": { "@wifi-device": true } }
+		}
+	},
+	"admin/status/logs": {
+		"title": "System Log",
+		"order": 50,
+		"action": {
+			"type": "alias",
+			"path": "admin/status/logs/syslog"
+		},
+		"depends": {
+			"acl": [ "luci-mod-status-logs" ]
+		}
+	},
+	"admin/status/routesj": {
+		"title": "Routing",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "status/routesj"
+		},
+		"depends": {
+			"acl": [ "luci-mod-status-routes-json" ],
+			"fs": [
+				{ "/usr/libexec/ip-tiny": "executable" },
+				{ "/usr/libexec/ip-full": "executable" }
+			]
+		}
+	},
+	"admin/status/nftables": {
+		"title": "Firewall Status",
+		"order": 70,
+		"action": {
+			"type": "view",
+			"path": "status/nftables"
+		},
+		"depends": {
+			"acl": [ "luci-mod-status-firewall" ],
+			"fs": { "/usr/sbin/nft": "executable" }
+		}
+	},
+	"admin/status/processes": {
+		"title": "Processes",
+		"order": 80,
+		"action": {
+			"type": "view",
+			"path": "status/processes"
+		},
+		"depends": {
+			"acl": [ "luci-mod-status-processes" ]
+		}
+	},
+
+	"admin/network": {
+		"title": "Network",
+		"order": 20,
+		"action": {
+			"type": "firstchild",
+			"recurse": true
+		}
+	},
+	"admin/network/uplink": {
+		"title": "Uplink & Egress",
+		"order": 5,
+		"action": {
+			"type": "alias",
+			"path": "admin/lg6151m/uplink"
+		},
+		"depends": {
+			"acl": [ "luci-app-lg6151m" ]
+		}
+	},
+	"admin/network/network": {
+		"title": "Interfaces",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "network/interfaces"
+		},
+		"depends": {
+			"acl": [ "luci-mod-network-config" ]
+		}
+	},
+	"admin/network/wireless": {
+		"title": "Wireless",
+		"order": 15,
+		"action": {
+			"type": "view",
+			"path": "network/wireless"
+		},
+		"depends": {
+			"acl": [ "luci-mod-network-config" ],
+			"uci": { "wireless": { "@wifi-device": true } }
+		}
+	},
+	"admin/network/dhcp": {
+		"title": "DHCP",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "network/dhcp"
+		},
+		"depends": {
+			"acl": [ "luci-mod-network-dhcp" ],
+			"fs": [
+				{ "/usr/sbin/odhcpd": "executable" },
+				{ "/usr/sbin/dnsmasq": "executable" }
+			],
+			"uci": { "dhcp": true }
+		}
+	},
+	"admin/network/dns": {
+		"title": "DNS",
+		"order": 25,
+		"action": {
+			"type": "view",
+			"path": "network/dns"
+		},
+		"depends": {
+			"acl": [ "luci-mod-network-dns" ],
+			"fs": { "/usr/sbin/dnsmasq": "executable" },
+			"uci": { "dhcp": true }
+		}
+	},
+	"admin/network/routes": {
+		"title": "Routing",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "network/routes"
+		},
+		"depends": {
+			"acl": [ "luci-mod-network-config" ]
+		}
+	},
+	"admin/network/firewall": {
+		"title": "Firewall",
+		"order": 40,
+		"action": {
+			"type": "alias",
+			"path": "admin/network/firewall/zones"
+		},
+		"depends": {
+			"acl": [ "luci-app-firewall" ],
+			"fs": { "/sbin/fw3": "executable" },
+			"uci": { "firewall": true }
+		}
+	},
+	"admin/network/diagnostics": {
+		"title": "Diagnostics",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "network/diagnostics"
+		},
+		"depends": {
+			"acl": [ "luci-mod-network-diagnostics" ]
+		}
+	},
+
+	"admin/system": {
+		"title": "System",
+		"order": 40,
+		"action": {
+			"type": "firstchild",
+			"preferred": "system",
+			"recurse": true
+		}
+	},
+	"admin/system/system": {
+		"title": "General Settings",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "system/system"
+		},
+		"depends": {
+			"acl": [ "luci-mod-system-config" ]
+		}
+	},
+	"admin/system/admin": {
+		"title": "Administration",
+		"order": 20,
+		"action": {
+			"type": "firstchild"
+		}
+	},
+	"admin/system/hardware": {
+		"title": "Slot & Hardware",
+		"order": 30,
+		"action": {
+			"type": "alias",
+			"path": "admin/lg6151m/system"
+		},
+		"depends": {
+			"acl": [ "luci-app-lg6151m" ]
+		}
+	},
+	"admin/system/leds": {
+		"title": "LED Configuration",
+		"order": 35,
+		"action": {
+			"type": "view",
+			"path": "system/leds"
+		},
+		"depends": {
+			"acl": [ "luci-mod-system-config" ],
+			"fs": { "/sys/class/leds": "directory" }
+		}
+	},
+	"admin/system/flash": {
+		"title": "Backup / Flash Firmware",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "system/flash"
+		},
+		"depends": {
+			"acl": [ "luci-mod-system-flash" ]
+		}
+	},
+	"admin/system/reboot": {
+		"title": "Reboot",
+		"order": 45,
+		"action": {
+			"type": "view",
+			"path": "system/reboot"
+		},
+		"depends": {
+			"acl": [ "luci-mod-system-reboot" ]
+		}
+	},
+	"admin/system/package-manager": {
+		"title": "Software",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "package-manager"
+		},
+		"depends": {
+			"acl": [ "luci-app-package-manager" ]
+		}
+	},
+	"admin/system/plugins": {
+		"title": "Plugins",
+		"order": 55,
+		"action": {
+			"type": "view",
+			"path": "system/plugins"
+		},
+		"depends": {
+			"acl": [ "luci-mod-system-plugins" ]
+		}
+	},
+	"admin/system/startup": {
+		"title": "Startup",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "system/startup"
+		},
+		"depends": {
+			"acl": [ "luci-mod-system-init" ]
+		}
+	},
+	"admin/system/crontab": {
+		"title": "Scheduled Tasks",
+		"order": 65,
+		"action": {
+			"type": "view",
+			"path": "system/crontab"
+		},
+		"depends": {
+			"acl": [ "luci-mod-system-cron" ]
+		}
+	}
+}

@@ -15,7 +15,7 @@ redistributed). V6 images carry per-package OpenWrt licence manifests and
 | Component | Version / ref | Licence | Source |
 |---|---|---|---|
 | openwrt-upstream (V6 base) | 8ecfbbe0 (commit) | GPL-2.0 | https://github.com/openwrt/openwrt |
-| luci-theme-argon-3.2.1 (V6 LuCI) | v3.2.1 | Apache-2.0 AND MIT | https://github.com/jerrykuku/luci-theme-argon |
+| luci-theme-aurora-1e0488f3 (V6 LuCI) | 1.4.4 (1e0488f3) | Apache-2.0 | https://github.com/eamonxg/luci-theme-aurora |
 | linux-6.18.44 | 6.18.44 | GPL-2.0 | https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.44.tar.xz |
 | lineage-apn-2842825e | 2842825e (commit) | Apache-2.0 | https://github.com/LineageOS/android_vendor_apn |
 | mbpi-20261111 | 20261111 | CC0-1.0 | https://gitlab.gnome.org/GNOME/mobile-broadband-provider-info |
@@ -26,7 +26,7 @@ redistributed). V6 images carry per-package OpenWrt licence manifests and
 
 - linux-6.18.44: Copyright (C) 1991-2026 Linus Torvalds and contributors.
 - openwrt-upstream: Copyright (C) OpenWrt.org contributors (see upstream archive and OpenWrt feed manifests).
-- luci-theme-argon-3.2.1: Copyright (C) jerrykuku and contributors.
+- luci-theme-aurora-1e0488f3: Copyright (C) 2025 eamonxg and contributors.
 
 ## Licence texts in this repository
 

@@ -237,6 +237,7 @@ uci -q batch <<-EOF
 	set dhcp.guest.ra_slaac='1'
 
 	set luci_plugins.global=global
+	set luci_plugins.global.enabled='1'
 	set luci_plugins.global.auth_login_enabled='1'
 	set luci_plugins.00000000000000000000000000006151=plugin
 	set luci_plugins.00000000000000000000000000006151.enabled='1'
@@ -333,6 +334,37 @@ if [ -z "$(uci -q get lg6151m.wanprobe)" ]; then
 		set lg6151m.wanprobe.demote_metric='250'
 		commit lg6151m
 	EOF
+fi
+
+# Ensure uhttpd handles concurrent LuCI/ubus requests smoothly (avoid default max_requests=3 queueing).
+if [ "$(uci -q get uhttpd.main.max_requests || true)" != "16" ]; then
+	uci -q set uhttpd.main.max_requests='16'
+	uci -q commit uhttpd
+fi
+
+# Ensure active LuCI theme points to an installed theme (e.g. post-restore after Argon -> Aurora).
+if [ -d /www/luci-static/aurora ]; then
+	_cur_media=$(uci -q get luci.main.mediaurlbase || true)
+	if [ -z "$_cur_media" ] || [ "$_cur_media" = "/luci-static/argon" ] || [ ! -d "/www${_cur_media}" ]; then
+		uci -q batch <<-EOF
+			set luci.themes.Aurora='/luci-static/aurora'
+			set luci.main.mediaurlbase='/luci-static/aurora'
+			delete luci.themes.Argon
+			commit luci
+		EOF
+	fi
+fi
+
+# Bump apk package DB mtime deterministically so LuCI pkgs_update_time busts browser JS cache after OTA
+# even when early boot runs before NTP sync (Sep 2026 SOURCE_DATE_EPOCH=1788941999).
+if [ -f /lib/apk/db/installed ]; then
+	_now=$(date +%s 2>/dev/null || echo 0)
+	if [ "$_now" -gt 1790000000 ]; then
+		touch /lib/apk/db/installed 2>/dev/null || true
+	else
+		_off=$(cat /usr/share/luci/menu.d/zz-lg6151m-nav.json /www/luci-static/resources/view/lg6151m/overview.js 2>/dev/null | cksum | awk '{print ($1 % 86400) + 1}')
+		touch -d "@$((1788942000 + ${_off:-1}))" /lib/apk/db/installed 2>/dev/null || touch /lib/apk/db/installed 2>/dev/null || true
+	fi
 fi
 
 exit 0

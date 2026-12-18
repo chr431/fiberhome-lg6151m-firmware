@@ -42,6 +42,7 @@ uhttpd_gate_on() {
 		set uhttpd.main.error_page='/cgi-bin/lg6151m-firstboot'
 		commit uhttpd
 	EOF
+	[ "${LG_DEFER_UHTTPD_RELOAD:-0}" = "1" ] && return 0
 	/etc/init.d/uhttpd reload >/dev/null 2>&1 || true
 }
 
@@ -55,6 +56,7 @@ uhttpd_gate_off() {
 		del uhttpd.main.error_page
 		commit uhttpd
 	EOF
+	[ "${LG_DEFER_UHTTPD_RELOAD:-0}" = "1" ] && return 0
 	/etc/init.d/uhttpd reload >/dev/null 2>&1 || true
 }
 

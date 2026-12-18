@@ -178,9 +178,19 @@ case "${1:-}" in
 					[ $((flags & 1)) -eq 1 ] && up=1
 					ip4=$(ip -4 -o addr show dev wwan0 2>/dev/null | awk '{print $4}' | head -n1)
 				fi
-				if [ -r "$MODEM_LOG" ]; then
-					gw=$(sed -n 's/.* gw=\([0-9.]*\).*/\1/p' "$MODEM_LOG" 2>/dev/null | tail -n1)
-					csq=$(sed -n 's/.*csq=+CSQ: *\([0-9, ]*\).*/\1/p' "$MODEM_LOG" 2>/dev/null | tr -d '\r' | tail -n1)
+				if [ -r "$RUN_DIR/bearer.state" ]; then
+					gw=$(sed -n 's/^GW=//p' "$RUN_DIR/bearer.state" 2>/dev/null | head -n1 | tr -d '\r')
+				fi
+				if [ -r "$RUN_DIR/lg6151m-modemd.state" ]; then
+					rssi=$(sed -n 's/^modem\.rssi=//p' "$RUN_DIR/lg6151m-modemd.state" 2>/dev/null | head -n1 | tr -d '\r')
+					case "$rssi" in ''|*[!0-9]*) ;; *) csq="$rssi,99" ;; esac
+				fi
+				if [ -z "$gw" ] || [ -z "$csq" ]; then
+					if [ -r "$MODEM_LOG" ]; then
+						tail_log=$(tail -n 120 "$MODEM_LOG" 2>/dev/null || true)
+						[ -z "$gw" ] && gw=$(printf '%s\n' "$tail_log" | sed -n 's/.* gw=\([0-9.]*\).*/\1/p' | tail -n1)
+						[ -z "$csq" ] && csq=$(printf '%s\n' "$tail_log" | sed -n 's/.*csq=+CSQ: *\([0-9, ]*\).*/\1/p' | tr -d '\r' | tail -n1)
+					fi
 				fi
 				printf '{"md1_state":"%s","wwan0_up":%d,"wwan0_ip4":"%s","wwan0_gw":"%s","csq":"%s"}\n' \
 					"$(json_escape "$md1")" "$up" "$(json_escape "$ip4")" "$(json_escape "$gw")" "$(json_escape "$csq")"

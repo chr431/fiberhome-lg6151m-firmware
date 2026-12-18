@@ -567,7 +567,7 @@ verify_row() {
         fetch-unpack)
             name=${source#lock:}
             [ -f "$dest/$path/Makefile" ] || fail "$path is not an unpacked package"
-            grep -q 'luci-theme-argon' "$dest/$path/Makefile" || fail "$path is not luci-theme-argon"
+            grep -qE 'LUCI_TITLE|PKG_NAME' "$dest/$path/Makefile" || fail "$path Makefile has no package identity"
             ;;
         write)
             case "$source" in

@@ -23,7 +23,7 @@
 | Kernel config synthesizer & `.config` bridge | [`tools/build/v6_kernel_config.py`](../tools/build/v6_kernel_config.py) |
 | The device definition block | [`target/mt6990/image-mt6990.mk`](target/mt6990/image-mt6990.mk) |
 | The build seed | [`configs/lg6151m-v6.defconfig`](configs/lg6151m-v6.defconfig) |
-| The pinned LuCI theme | the `luci-theme-argon-3.2.1` row of [`sources.lock`](../sources.lock) |
+| The pinned LuCI theme | the `luci-theme-aurora-1e0488f3` row of [`sources.lock`](../sources.lock) |
 
 `openwrt/VERSION` and `openwrt/target/dts/` are not tracked: the first is a
 generated value, and the second was a copy of the board DT this repository

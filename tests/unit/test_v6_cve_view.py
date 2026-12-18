@@ -23,7 +23,7 @@ def _sample_audit(path: Path) -> None:
                 "entries": [
                     {"name": "busybox", "version": "1.37.0-r1", "licenses": ["GPL-2.0-only"]},
                     {"name": "lg6151m-slot", "version": "1.0.0-r1", "licenses": ["GPL-2.0-only"]},
-                    {"name": "luci-theme-argon", "version": "3.2.1-r1", "licenses": ["Apache-2.0", "MIT"]},
+                    {"name": "luci-theme-aurora", "version": "1.4.4-r20261209", "licenses": ["Apache-2.0"]},
                 ]
             }
         },
@@ -49,7 +49,7 @@ class V6CveViewTests(unittest.TestCase):
             self.assertEqual(len(lines), 4)
             self.assertIn("busybox\t1.37.0-r1\tGPL-2.0-only\topenwrt-upstream", lines[1])
             self.assertIn("lg6151m-slot\t1.0.0-r1\tGPL-2.0-only\trepo-feed", lines[2])
-            self.assertIn("luci-theme-argon\t3.2.1-r1\tApache-2.0, MIT\tluci-theme-argon-3.2.1", lines[3])
+            self.assertIn("luci-theme-aurora\t1.4.4-r20261209\tApache-2.0\tluci-theme-aurora-1e0488f3", lines[3])
 
             chk = subprocess.run(
                 [sys.executable, str(TOOL), "--audit", str(audit), "--out", str(out), "--check"],

@@ -15,8 +15,8 @@ COLUMNS = ("package", "version", "licenses", "source_pin")
 
 
 def _source_pin(name: str) -> str:
-    if name == "luci-theme-argon" or name.startswith("luci-theme-argon-"):
-        return "luci-theme-argon-3.2.1"
+    if name == "luci-theme-aurora" or name.startswith("luci-theme-aurora-"):
+        return "luci-theme-aurora-1e0488f3"
     if name.startswith("lg6151m") or name.startswith("luci-app-lg6151m") or name == "luci.lg6151m":
         return "repo-feed"
     return "openwrt-upstream"

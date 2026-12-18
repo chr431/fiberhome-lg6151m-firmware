@@ -1,11 +1,11 @@
-# Project state - the dated snapshot (2026-12-18)
+# Project state - the dated snapshot (2026-12-19)
 
 > This is the public baseline snapshot complementing [AGENTS.md](../../AGENTS.md)
 > section 3. [checklist-state.tsv](checklist-state.tsv) owns what is done (on a
 > disagreement the checklist wins), and [VERSIONS.tsv](../../VERSIONS.tsv) records
 > public release artifacts starting at `5.0.0-beta.1`.
 
-- **V6 alpha.1 checkpoint on `main` (`6.0.0-alpha.1`, 2026-12-18).** `main` builds
+- **V6 alpha.2 checkpoint on `main` (`6.0.0-alpha.2`, 2026-12-19; GUI: Aurora theme, 4-domain menu, uplink egress selector, first-boot auto-login; alpha.1 below it).** `main` builds
   V6 only ([ADR-0060](../adr/0060-v6-openwrt-base-and-platform-split.md),
   [ADR-0063](../adr/0063-generation-model-by-reference.md)):
   - **OpenWrt Base & Build Chain:** Pinned OpenWrt base tree and feeds
