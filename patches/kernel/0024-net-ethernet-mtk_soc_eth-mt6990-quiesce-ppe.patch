@@ -1,0 +1,99 @@
+From: FiberHome LG6151M V6 Maintainers <maintainers@local>
+Subject: [PATCH] net: ethernet: mtk_soc_eth: disable MT6990 PPE0 and run PPE1 MD_TOAP_BYP on safe FOE table
+
+On MT6990, both PPE0 (0x2200) and PPE1 (0x2600) power on enabled
+(MTK_PPE_GLO_CFG = 0x20d) with MTK_PPE_FLOW_CFG = 0x0e (MD_TOAP_BYP_CRSN0..2),
+MTK_PPE_TB_CFG = 0x16f000 (1024 x 96 B FOE entries, SCAN_MODE=2), and
+MTK_PPE_TB_BASE = 0x0 (AP low DRAM PA 0x80000000..0x80017fff in EMI domain d2).
+
+Because mt6990_data sets offload_version = 0, ppe_num = 0, and omits
+MTK_RSTCTRL_PPE1 from MT6990_CAPS, mtk_eth_soc never resets or assigns a FOE
+table to PPE0/PPE1. Meanwhile, MEDMCU MDMA initializes TX descriptors with
+FPORT = 4 (PSE_PPE1_PORT): cellular traffic drives PPE FOE aging/updates
+against 0x80000000..0x80017fff and zeroes bits [19:12] of any word matching
+UNBIND state (turning 0x5a5a5a5a SLUB redzone/poison into 0x5a500a5a and
+corrupting live slab freelists).
+
+Disabling PPE1 completely stops 5G wwan0 downlink RX (0 RX packets because
+MEDMCU FPORT=4 frames are dropped in PPE1 when EN/MD_TOAP_BYP are cleared).
+Instead, when MTK_SOC_MT6990 runs with offload_version == 0:
+- allocate one zeroed 128 KiB coherent dummy FOE table in mtk_hw_init(),
+- completely disable PPE0 and point its TB_BASE at the dummy FOE buffer, and
+- keep PPE1 enabled solely in Modem-to-AP bypass mode (MD_TOAP_BYP_CRSN0..2)
+  with MTK_PPE_TB_CFG = 0 and MTK_PPE_TB_BASE pointed at the dummy FOE buffer.
+
+Signed-off-by: FiberHome LG6151M V6 Maintainers <maintainers@local>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 42 +++++++++++++++++++++++++++++
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h |  2 ++
+ 2 files changed, 44 insertions(+)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -1471,6 +1471,8 @@ struct mtk_eth {
+ 	struct metadata_dst		*dsa_meta[MTK_MAX_DSA_PORTS];
+ 
+ 	struct mtk_ppe			*ppe[3];
++	void				*ppe_dummy_foe;
++	dma_addr_t			ppe_dummy_foe_phys;
+ 	struct rhashtable		flow_table;
+ 
+ 	struct bpf_prog			__rcu *prog;
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -37,6 +37,7 @@
+ 
+ #include "mtk_eth_soc.h"
+ #include "mtk_wed.h"
++#include "mtk_ppe_regs.h"
+ 
+ static int mtk_msg_level = -1;
+ module_param_named(msg_level, mtk_msg_level, int, 0);
+@@ -5452,6 +5453,47 @@ static int mtk_hw_init(struct mtk_eth *e
+ 
+ 		/* Exact CONFIG_MEDIATEK_NETSYS_V2 MT6990 SDK value. */
+ 		mtk_w32(eth, 0x04000404, MTK_CDMW0_THRES);
++
++		if (!eth->soc->offload_version) {
++			u32 ppe_base = reg_map->ppe_base;
++
++			if (!eth->ppe_dummy_foe) {
++				eth->ppe_dummy_foe = dmam_alloc_coherent(
++					eth->dma_dev, 0x20000,
++					&eth->ppe_dummy_foe_phys, GFP_KERNEL);
++				if (!eth->ppe_dummy_foe)
++					return -ENOMEM;
++			}
++
++			/* Disable PPE0 completely and redirect its TB_BASE. */
++			mtk_w32(eth, 0, ppe_base + MTK_PPE_GLO_CFG);
++			mtk_w32(eth, 0, ppe_base + MTK_PPE_FLOW_CFG);
++			mtk_w32(eth, 0, ppe_base + MTK_PPE_TB_CFG);
++			mtk_w32(eth, eth->ppe_dummy_foe_phys,
++				ppe_base + MTK_PPE_TB_BASE);
++
++			/* Keep PPE1 enabled in Modem-to-AP bypass mode so
++			 * MEDMCU MDMA downlink (FPORT=4, PSE_PPE1_PORT) still
++			 * reaches wwan0, while redirecting TB_BASE away from
++			 * low DRAM 0x80000000..0x80017fff and stopping FOE
++			 * table scan/aging (TB_CFG=0).
++			 */
++			mtk_w32(eth, eth->ppe_dummy_foe_phys,
++				ppe_base + 0x400 + MTK_PPE_TB_BASE);
++			mtk_w32(eth, 0, ppe_base + 0x400 + MTK_PPE_TB_CFG);
++			mtk_w32(eth, MTK_PPE_MD_TOAP_BYP_CRSN0 |
++				     MTK_PPE_MD_TOAP_BYP_CRSN1 |
++				     MTK_PPE_MD_TOAP_BYP_CRSN2,
++				ppe_base + 0x400 + MTK_PPE_FLOW_CFG);
++			mtk_w32(eth, MTK_PPE_GLO_CFG_EN |
++				     MTK_PPE_GLO_CFG_IP4_L4_CS_DROP |
++				     MTK_PPE_GLO_CFG_IP4_CS_DROP |
++				     MTK_PPE_GLO_CFG_FLOW_DROP_UPDATE,
++				ppe_base + 0x400 + MTK_PPE_GLO_CFG);
++			dev_info(eth->dev,
++				 "MT6990 PPE0 disabled, PPE1 MD_TOAP_BYP active (dummy FOE %pad)\n",
++				 &eth->ppe_dummy_foe_phys);
++		}
+ 	} else {
+ 		mtk_w32(eth, mtk_tx_done_mask(eth), reg_map->pdma.int_grp);
+ 		mtk_w32(eth, eth->soc->rx.irq_done_mask,
