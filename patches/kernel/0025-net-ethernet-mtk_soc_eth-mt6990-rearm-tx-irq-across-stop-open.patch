@@ -1,0 +1,120 @@
+From: FiberHome LG6151M V6 Maintainers <maintainers@local>
+Subject: [PATCH] net: ethernet: mtk_soc_eth: rearm MT6990 TX GIC IRQ across mtk_stop/mtk_open
+
+On MT6990, mtk_handle_irq_tx() and mtk_tx_timeout() call
+disable_irq_nosync(eth->irq[MTK_MT6990_FE_IRQ_TX]) when scheduling
+eth->tx_napi, and mtk_napi_tx() only calls enable_irq() when
+napi_complete_done() returns true.
+
+If mtk_pending_work() -> mtk_stop() calls napi_disable(&eth->tx_napi)
+while tx_napi is scheduled or running, napi_complete_done() sees
+NAPI_STATE_DISABLE and returns false, skipping enable_irq().  The GIC
+TX IRQ line remains masked (depth == 1) across mtk_open(), so every
+subsequent TX sets TX_DONE_INT in hardware without delivering an IRQ,
+trapping eth0/eth1 in an infinite 9-second NETDEV WATCHDOG reset loop.
+
+Track the disabled state via MTK_TX_IRQ_DISABLED in eth->state using
+mtk_mt6990_tx_irq_{disable,enable}(), clear latched TX IRQ status and
+re-enable the GIC IRQ on mtk_stop(), and ensure it is enabled in
+mtk_open().
+
+Signed-off-by: FiberHome LG6151M V6 Maintainers <maintainers@local>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 37 ++++++++++++++++++---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h |  3 +-
+ 2 files changed, 35 insertions(+), 5 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -916,7 +916,8 @@
+ enum mtk_dev_state {
+ 	MTK_HW_INIT,
+ 	MTK_RESETTING,
+-	MTK_TX_RECLAIMING
++	MTK_TX_RECLAIMING,
++	MTK_TX_IRQ_DISABLED
+ };
+ 
+ /* PSE Port Definition */
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -3103,6 +3103,20 @@ static u32 mtk_tx_done_mask(struct mtk_e
+ 	return MTK_TX_DONE_INT;
+ }
+ 
++static inline void mtk_mt6990_tx_irq_disable(struct mtk_eth *eth)
++{
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) &&
++	    !test_and_set_bit(MTK_TX_IRQ_DISABLED, &eth->state))
++		disable_irq_nosync(eth->irq[MTK_MT6990_FE_IRQ_TX]);
++}
++
++static inline void mtk_mt6990_tx_irq_enable(struct mtk_eth *eth)
++{
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) &&
++	    test_and_clear_bit(MTK_TX_IRQ_DISABLED, &eth->state))
++		enable_irq(eth->irq[MTK_MT6990_FE_IRQ_TX]);
++}
++
+ static int mtk_napi_tx(struct napi_struct *napi, int budget)
+ {
+ 	struct mtk_eth *eth = container_of(napi, struct mtk_eth, tx_napi);
+@@ -3130,8 +3144,7 @@ static int mtk_napi_tx(struct napi_struc
+ 
+ 	if (napi_complete_done(napi, tx_done)) {
+ 		mtk_tx_irq_enable(eth, tx_done_mask);
+-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990))
+-			enable_irq(eth->irq[MTK_MT6990_FE_IRQ_TX]);
++		mtk_mt6990_tx_irq_enable(eth);
+ 	}
+ 
+ 	return tx_done;
+@@ -4372,7 +4385,7 @@ static void mtk_tx_timeout(struct net_de
+ 		 */
+ 		if (!mtk_hw_reset_check(eth) && (ctx != dtx || crx != drx)) {
+ 			if (napi_schedule_prep(&eth->tx_napi)) {
+-				disable_irq_nosync(eth->irq[MTK_MT6990_FE_IRQ_TX]);
++				mtk_mt6990_tx_irq_disable(eth);
+ 				mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
+ 				__napi_schedule(&eth->tx_napi);
+ 				return;
+@@ -4390,7 +4403,7 @@ static void mtk_tx_timeout(struct net_de
+ 			 */
+ 			set_bit(MTK_TX_RECLAIMING, &eth->state);
+ 			if (napi_schedule_prep(&eth->tx_napi)) {
+-				disable_irq_nosync(eth->irq[MTK_MT6990_FE_IRQ_TX]);
++				mtk_mt6990_tx_irq_disable(eth);
+ 				mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
+ 				__napi_schedule(&eth->tx_napi);
+ 			}
+@@ -4503,8 +4516,7 @@ static irqreturn_t mtk_handle_irq_tx(int
+ 
+ 	eth->tx_events++;
+ 	if (likely(napi_schedule_prep(&eth->tx_napi))) {
+-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990))
+-			disable_irq_nosync(irq);
++		mtk_mt6990_tx_irq_disable(eth);
+ 		mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
+ 		__napi_schedule(&eth->tx_napi);
+ 	}
+@@ -4796,6 +4808,7 @@ static int mtk_open(struct net_device *d
+ 		napi_enable(&eth->tx_napi);
+ 		napi_enable(&eth->rx_napi);
+ 		mtk_tx_irq_enable(eth, mtk_tx_done_mask(eth));
++		mtk_mt6990_tx_irq_enable(eth);
+ 		mtk_rx_irq_enable(eth, soc->rx.irq_done_mask);
+ 		refcount_set(&eth->dma_refcnt, 1);
+ 	} else {
+@@ -4892,6 +4905,12 @@ static int mtk_stop(struct net_device *d
+ 		mtk_stop_dma(eth, eth->soc->reg_map->qdma.glo_cfg);
+ 	mtk_stop_dma(eth, eth->soc->reg_map->pdma.glo_cfg);
+ 
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
++		mtk_w32(eth, mtk_tx_done_mask(eth) | MTK_TX_DONE_INT0,
++			eth->soc->reg_map->tx_irq_status);
++		mtk_mt6990_tx_irq_enable(eth);
++	}
++
+ 	mtk_dma_free(eth);
+ 
+ 	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
