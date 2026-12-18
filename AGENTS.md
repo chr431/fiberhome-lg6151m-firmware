@@ -95,6 +95,7 @@ owns a local workstation's device slot state.
 
 Short branch (`feat/`, `fix/`, `docs/`, `chore/`, `release/`), pull request, no
 direct commits to `main`. One concern per PR.
+Mid-feature bug interruptions, diagnostic switches, and evidence placement: [dev-loop.md](docs/runbooks/dev-loop.md).
 
 **Four test tiers.** `python3 tools/test/lgt.py` is the loop - it finds the
 proving venue by itself, so run it from any shell; `make check` is the gate,
