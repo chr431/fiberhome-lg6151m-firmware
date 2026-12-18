@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.2] - 2026-12-19
+
+- **V6 alpha.2 checkpoint (`6.0.0-alpha.2`)**: GUI usability milestone, consolidating `alpha.2.dev.1`-`dev.7` (detail below), proved on hardware (Slot A, 12/12 deploy checks, user click-through accepted).
+  - **Theme**: `luci-theme-aurora` replaces `luci-theme-argon` (Mega Menu, `Cmd/Ctrl+K` palette, light/dark).
+  - **Navigation**: four top-level domains (Overview / Network / 5G Modem / System) via a single `menu.d` override; the `Quick Settings` portal is removed.
+  - **Uplink & Egress Policy**: wired-first, cellular-first, wired-only, cellular-only selector; `modem_status` RPC 1.23 s -> 0.08 s.
+  - **First boot**: bilingual Aurora-matched password setup with automatic login, redirect guard and localized amber cleartext notice (ADR-0064 baseline unchanged, 16-method ACL).
+
+## [6.0.0-alpha.2.dev.7] - 2026-12-19
+
+- **GUI Step 3c (Fix First-Boot Auto-Login Dropped by `uhttpd reload`)**:
+  - Added `LG_DEFER_UHTTPD_RELOAD=1` to `lg6151m-firstboot-auth` so `lg6151m-firstboot` finishes sending `200 OK` + `Set-Cookie: sysauth_http`/`sysauth_https` before reloading `uhttpd` in a detached subshell (`sleep 1; /etc/init.d/uhttpd reload`). Previously, synchronous reload terminated the active CGI POST handler before `Set-Cookie` reached the browser.
+  - Raised the post-setup redirect delay from `700 ms` to `1500 ms` (meta-refresh `2 s`) so the browser lands on LuCI cleanly right after reload.
+
+## [6.0.0-alpha.2.dev.6] - 2026-12-19
+
+- **GUI Step 3b (First-Boot Redirect Guard & Localized Amber Login Notice)**:
+  - Redirected direct `/cgi-bin/luci/` visits to `/cgi-bin/lg6151m-firstboot` in `00000000000000000000000000006151.uc` whenever `/etc/lg6151m/firstboot.pending` exists (preventing cached `/index.html` or bookmarked `/cgi-bin/luci/` URLs from showing a dead locked login form).
+  - Localized the HTTP cleartext login notice and invalid-password message for `zh-CN` / `en`, and styled the initial GET notice as an amber warning (light/dark aware) while keeping failed POST alerts red.
+
+## [6.0.0-alpha.2.dev.5] - 2026-12-19
+
+- **GUI Step 3 (First-Boot Setup UI & Login Cleartext Notice Fix)**:
+  - Redesigned `lg6151m-firstboot` with a self-contained Aurora-matched responsive UI (auto light/dark mode, bilingual EN/zh-Hans toggle defaulting from `Accept-Language`, show/hide password toggle, live length/match checklist and strength meter, loading state) while preserving the `uhttpd` pre-login gate and HTTP cleartext notice (ADR-0064).
+  - Added automatic `ubus` session + CSRF token login (`Set-Cookie: sysauth_http`/`sysauth_https` with `secure` gated on HTTPS) so users enter LuCI directly after setting the initial password without logging in twice.
+  - Enabled `luci_plugins.global.enabled='1'` in `10-lg6151m-defaults` and switched `00000000000000000000000000006151.uc` to return a single clean warning `message` (eliminating `authplugins.uc`'s bogus `Additional verification required` fallback and preserving invalid-password feedback on POST).
+  - Updated `V6_PARITY_MATRIX.md` and `checklist-state.tsv` row 66 from Argon to Aurora.
+
+## [6.0.0-alpha.2.dev.4] - 2026-12-19
+
+- **GUI Navigation (Plan A — 4 Clear Functional Top Menus)**:
+  - Added `menu.d/zz-lg6151m-nav.json` overriding labels/ordering without modifying upstream LuCI packages: **Overview** (`admin/status`, defaulting to **Device Overview** via alias), **Network** (`admin/network`, hosting **Uplink & Egress** via alias), **5G Modem** (`admin/lg6151m`, hosting only **5G RF & Lock** and **SMS**), and **System** (`admin/system`, renaming `system/system` to **General Settings** and hosting **Slot & Hardware** via alias).
+  - Kept all original routes alive for bookmarks, internal aliases, and Aurora compatibility patches (`admin-network-network.css`, `admin-status-logs.js`), while hiding duplicate child entries from `luci-app-lg6151m.json` by omitting their `title`.
+  - Updated `overview.js` and `15_lg6151m.js` links to point at the canonical menu alias paths (`admin/status/device`, `admin/network/uplink`, `admin/system/hardware`), and made the pre-NTP `/lib/apk/db/installed` cache-bust mtime bump deterministic.
+
+## [6.0.0-alpha.2.dev.3] - 2026-12-19
+
+- **GUI Step 2b (Dedicated Uplink Menu & LuCI Cache Busting)**:
+  - Promoted **Uplink & Egress** (`admin/lg6151m/uplink`) to its own `menu.d` node backed by `lg6151m/uplink.js` and shared `lg6151m/egress.js` helper, making it directly browsable in Aurora Mega Menu and searchable via `Cmd/Ctrl+K`.
+  - Fixed cross-OTA browser JS/CSS skew by matching `lg6151m.css` to `L.env.resource_version` and bumping `/lib/apk/db/installed` mtime on first boot when RTC is valid so LuCI's `pkgs_update_time` busts stale JS caches.
+
+## [6.0.0-alpha.2.dev.2] - 2026-12-19
+
+- **GUI Step 2 (Performance, Egress Control & Portal Cleanup)**:
+  - Optimized `luci.lg6151m modem_status` to read `/run/lg6151m/bearer.state` and `lg6151m-modemd.state` (falling back to tailing the last 120 log lines), cutting RPC latency from ~1.23 s to sub-100 ms; raised `uhttpd.main.max_requests` from 3 to 16.
+  - Added **Uplink & Egress Policy** selector (Wired WAN First w/ Failover, 5G Cellular First, Wired WAN Only, 5G Cellular Only) to `overview.js` and `defaultroute` support to `lg6151m_5g.sh`.
+  - Removed the redundant 10-card `Quick Settings` portal from `overview.js` and simplified `15_lg6151m.js` footer links (Aurora Mega Menu + `Cmd/Ctrl+K` own global navigation; standard OpenWrt menu paths left intact).
+
+## [6.0.0-alpha.2.dev.1] - 2026-12-18
+
+- **GUI Theme**: replaced `luci-theme-argon` with `luci-theme-aurora` (`1.4.4`, commit `1e0488f3e521`) featuring Mega Menu navigation, `Cmd/Ctrl+K` command palette, light/dark switcher, and auth-plugin `sysauth.ut` compatibility; added automatic `luci.main.mediaurlbase` migration on upgrade restore.
+
 ## [6.0.0-alpha.1] - 2026-12-18
 
 - **V6 alpha.1 checkpoint (`6.0.0-alpha.1`)**: functional parity complete across all `must` requirements (`61/75` rows done, `0` functional `must` rows open; 7 long-run/measurement `must` rows scheduled for beta).

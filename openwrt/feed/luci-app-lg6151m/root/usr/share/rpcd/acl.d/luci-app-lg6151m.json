@@ -1,8 +1,17 @@
 {
 	"luci-app-lg6151m": {
-		"description": "Grant read/action access to LG6151M slot, thermal/fan, 5G RF/lock, and SMS RPCD",
+		"description": "Grant read/action access to LG6151M slot, thermal/fan, 5G RF/lock, egress policy, and SMS RPCD",
 		"read": {
+			"uci": [
+				"lg6151m",
+				"network"
+			],
+			"file": {
+				"/run/lg6151m/wanprobe.state": [ "read" ]
+			},
 			"ubus": {
+				"network.interface.wan": [ "status" ],
+				"network.interface.wwan": [ "status" ],
 				"luci.lg6151m": [
 					"slot_status",
 					"thermal_fan",
@@ -16,6 +25,10 @@
 			}
 		},
 		"write": {
+			"uci": [
+				"lg6151m",
+				"network"
+			],
 			"ubus": {
 				"luci.lg6151m": [
 					"slot_commit",

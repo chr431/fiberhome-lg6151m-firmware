@@ -10,8 +10,7 @@ CONFIG_TARGET_mediatek_mt6990_DEVICE_fiberhome_lg6151m=y
 # Core OpenWrt + LuCI
 CONFIG_PACKAGE_luci=y
 CONFIG_PACKAGE_luci-base=y
-CONFIG_PACKAGE_luci-theme-argon=y
-CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y
+CONFIG_PACKAGE_luci-theme-aurora=y
 CONFIG_PACKAGE_luci-app-firewall=y
 CONFIG_PACKAGE_luci-app-package-manager=y
 CONFIG_LUCI_LANG_zh_Hans=y

@@ -83,10 +83,7 @@ return baseclass.extend({
 				])
 			]),
 			E('div', { 'style': 'margin-top:8px;display:flex;gap:8px;flex-wrap:wrap' }, [
-				E('a', { 'class': 'cbi-button cbi-button-action', 'href': L.url('admin/lg6151m/overview') }, _('Open 5G Gateway Dashboard')),
-				E('a', { 'class': 'cbi-button cbi-button-neutral', 'href': L.url('admin/lg6151m/modem') }, _('5G RF & Lock')),
-				E('a', { 'class': 'cbi-button cbi-button-neutral', 'href': L.url('admin/lg6151m/sms') }, _('SMS')),
-				E('a', { 'class': 'cbi-button cbi-button-neutral', 'href': L.url('admin/network/wireless') }, _('Wi-Fi Settings'))
+				E('a', { 'class': 'cbi-button cbi-button-action', 'href': L.url('admin/status/device') }, _('Open 5G Gateway Dashboard'))
 			])
 		]);
 	}

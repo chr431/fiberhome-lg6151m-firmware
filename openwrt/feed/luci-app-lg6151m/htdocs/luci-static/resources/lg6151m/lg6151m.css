@@ -4,41 +4,31 @@
 	font-weight: 600;
 }
 
-.lg-quick-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-	gap: 10px;
+.lg-egress-card {
 	margin-bottom: 1.25rem;
 }
 
-.lg-quick-link {
+.lg-egress-controls {
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px solid rgba(128, 128, 128, 0.16);
 	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	padding: 12px 14px;
-	border-radius: 10px;
-	border: 1px solid rgba(128, 128, 128, 0.24);
-	background: rgba(128, 128, 128, 0.06);
-	color: inherit;
-	text-decoration: none;
-	transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
 }
 
-.lg-quick-link:hover {
-	transform: translateY(-1px);
-	border-color: rgba(94, 114, 228, 0.75);
-	background: rgba(94, 114, 228, 0.10);
-	text-decoration: none;
-}
-
-.lg-quick-name {
+.lg-egress-label {
 	font-weight: 600;
-	font-size: 0.95rem;
+	font-size: 0.9rem;
 }
 
-.lg-quick-desc {
-	font-size: 0.78rem;
-	opacity: 0.75;
+.lg-egress-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
 }
 
 .lg-grid {

@@ -16,7 +16,7 @@ target/linux/mediatek/mt6990/base-files/lib/upgrade/platform.sh	replace	file:ope
 target/linux/mediatek/mt6990/config-6.18	merge-config-fail-closed	file:openwrt/target/config-6.18-mt6990.fragment	MT6990 SoC, Cortex-A55 errata, and platform kernel symbols synthesized fail-closed (ADR-0065)
 target/linux/mediatek/mt6990/config-6.18	merge-config-fail-closed	file:openwrt/target/config-6.18-lg6151m.fragment	the board's SPMI, LED, USB, MTU3 and Type-C symbols are merged fail-closed into the target config (ADR-0065)
 target/linux/mediatek/mt6990/config-6.18	merge-config-fail-closed	file:openwrt/target/config-6.18-hardening.fragment	V5 field hardening decisions migrated to V6 and merged fail-closed (ADR-0065)
-package/luci-theme-argon	fetch-unpack	lock:luci-theme-argon-3.2.1	the pinned theme tarball is fetched, its sha256 checked, and unpacked into package/ with the top directory stripped
+package/luci-theme-aurora	fetch-unpack	lock:luci-theme-aurora-1e0488f3	the pinned theme tarball is fetched, its sha256 checked, and unpacked into package/ with the top directory stripped
 version	write	derived:version-from-pin	r1- plus the first ten characters of the pinned base commit
 feeds.conf	write	derived:feeds-conf	one src-git line per openwrt/feeds.lock row, each carrying the pinned commit as ^<commit>, plus the optional src-link local feed
 feeds/	feeds-install	derived:feeds-from-lock	update every feed and install the luci feed, the named packages from the packages feed, and the optional lg6151m feed

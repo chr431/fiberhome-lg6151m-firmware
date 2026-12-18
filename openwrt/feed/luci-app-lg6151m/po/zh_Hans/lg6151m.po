@@ -10,7 +10,22 @@ msgid "LG6151M 5G Gateway"
 msgstr "LG6151M 5G 网关"
 
 msgid "Overview"
+msgstr "总览"
+
+msgid "Device Overview"
 msgstr "设备总览"
+
+msgid "System Details"
+msgstr "系统状态详情"
+
+msgid "Firewall Status"
+msgstr "防火墙状态"
+
+msgid "5G Modem"
+msgstr "5G 基带"
+
+msgid "General Settings"
+msgstr "常规设置"
 
 msgid "5G RF & Lock"
 msgstr "5G 射频与锁频"
@@ -500,3 +515,72 @@ msgstr "刷新收件箱"
 
 msgid "unknown error"
 msgstr "未知错误"
+
+msgid "Uplink & Egress Policy"
+msgstr "上行出口策略"
+
+msgid "Internet Traffic Routing (Wired vs 5G)"
+msgstr "上网流量出口选择（有线 vs 5G）"
+
+msgid "Preferred Egress Mode"
+msgstr "首选出口模式"
+
+msgid "Wired WAN First (Auto-failover to 5G)"
+msgstr "有线优先（断网自动切换 5G）"
+
+msgid "5G Cellular First (Wired WAN Backup)"
+msgstr "5G 蜂窝优先（有线作备用）"
+
+msgid "Wired WAN Only"
+msgstr "仅使用有线网口 (WAN)"
+
+msgid "5G Cellular Only"
+msgstr "仅使用 5G 蜂窝 (WWAN)"
+
+msgid "Apply Egress Policy"
+msgstr "应用出口策略"
+
+msgid "Uplink egress policy applied."
+msgstr "上行出口策略已应用。"
+
+msgid "Failed to apply egress policy: "
+msgstr "应用出口策略失败："
+
+msgid "Active Traffic Path"
+msgstr "当前默认出口"
+
+msgid "Wired WAN (eth1)"
+msgstr "有线网口 (eth1)"
+
+msgid "5G Cellular (wwan0)"
+msgstr "5G 蜂窝 (wwan0)"
+
+msgid "No Active Uplink"
+msgstr "无可用外网出口"
+
+msgid "Failover Probe"
+msgstr "有线故障探测"
+
+msgid "Disabled (metric-only)"
+msgstr "已关闭（仅按跃点优先）"
+
+msgid "Healthy (wired WAN reachable)"
+msgstr "正常（有线网关可达）"
+
+msgid "Failover active (wired WAN demoted to 5G)"
+msgstr "已切换备用（有线不可达，降权至 5G）"
+
+msgid "Standby / Wired WAN unreachable"
+msgstr "待命 / 有线未连接或不可达"
+
+msgid "Up"
+msgstr "已连接"
+
+msgid "metric "
+msgstr "跃点 "
+
+msgid "no default route"
+msgstr "无默认路由"
+
+msgid "Uplink & Egress"
+msgstr "上行出口策略"

@@ -379,7 +379,7 @@ image inventories are checked by `tools/build/v6_image_audit.py`.
      `v6_cve_view.py`); full OpenWrt `PKG_LICENSE` / `licenses.manifest`
      population is a pre-beta release-cut requirement.
    - Added V6 upstream source pins in `sources.lock` and `NOTICE`:
-     `openwrt-upstream` (`GPL-2.0`) and `luci-theme-argon-3.2.1` (`Apache-2.0 AND MIT`).
+     `openwrt-upstream` (`GPL-2.0`) and `luci-theme-aurora-1e0488f3` (`Apache-2.0`).
 2. **`vendor-sign-tool` boundary**:
    - `lg6851f_sign_tool/` remains local-only (`NOASSERTION`, proprietary MediaTek
      signing tool and test keys), never committed to git and never included in

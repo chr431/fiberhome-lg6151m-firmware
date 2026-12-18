@@ -102,7 +102,7 @@ Start here:
 - [Key custody: what must survive, and how it is rebuilt](reference/key-custody.md)
 - [Legal and License Review (P0.6b)](reference/legal-review.md)
 - [MT6361 regulator map (recovered) and the modem RF rails](reference/mt6361-regulator.md)
-- [Project state - the dated snapshot (2026-12-18)](reference/project-state.md)
+- [Project state - the dated snapshot (2026-12-19)](reference/project-state.md)
 - [Release signing: the key, the manifest, and how a user verifies a download](reference/release-signing.md)
 - [Reproducible full-image releases and minimal device dependencies: engineering design](reference/reproducible-full-image-release-design.md)
 - [Source-built modem readiness and data-call codec](reference/source-built-modem-readiness-codec.md)
