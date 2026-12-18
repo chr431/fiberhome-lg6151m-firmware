@@ -27,6 +27,7 @@ endef
 define Package/lg6151m-slot/install
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-slot $(1)/usr/sbin/lg6151m-slot
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-reset $(1)/usr/sbin/lg6151m-reset
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-upgrade $(1)/usr/sbin/lg6151m-upgrade
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-boot-done $(1)/usr/sbin/lg6151m-boot-done
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-trial $(1)/usr/sbin/lg6151m-trial

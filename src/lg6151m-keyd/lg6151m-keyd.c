@@ -209,6 +209,15 @@ static void boot_led_set(const char *channel, int on)
  * red (5g-fair + 4g-bad) for RESET, green (5g-good + 4g-good) for WPS. */
 static int boot_check_key(int code, unsigned long long hold_ms)
 {
+#ifdef LG_SINK_V6
+    static const char *const panel_chs[] = {
+        "green:5g", "amber:5g", "red:5g",
+        "green:4g", "amber:4g", "red:4g",
+        "green:wifi", "green:wan"
+    };
+    const char *c0 = (code == KEY_WPS_BUTTON) ? "green:5g" : "red:5g";
+    const char *c1 = (code == KEY_WPS_BUTTON) ? "green:4g" : "red:4g";
+#else
     static const char *const panel_chs[] = {
         LG_LED_SYSFS_5G_GREEN, LG_LED_SYSFS_5G_AMBER, LG_LED_SYSFS_5G_RED,
         LG_LED_SYSFS_4G_GREEN, LG_LED_SYSFS_4G_AMBER, LG_LED_SYSFS_4G_RED,
@@ -216,6 +225,7 @@ static int boot_check_key(int code, unsigned long long hold_ms)
     };
     const char *c0 = (code == KEY_WPS_BUTTON) ? LG_LED_SYSFS_5G_GREEN : LG_LED_SYSFS_5G_RED;
     const char *c1 = (code == KEY_WPS_BUTTON) ? LG_LED_SYSFS_4G_GREEN : LG_LED_SYSFS_4G_RED;
+#endif
     char candidate[64];
     int fd = -1;
     unsigned long long start_ms;

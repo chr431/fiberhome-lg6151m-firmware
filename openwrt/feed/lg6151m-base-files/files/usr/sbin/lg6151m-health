@@ -54,7 +54,7 @@ eval_all() {
 
 	# 1. service.procd_lg6151m (instance-exact judgment: running=true, pid>0, cmd[0])
 	local down_svcs="" ok_cnt=0 s res st
-	for s in lg6151m_fan lg6151m_hwmon lg6151m_modem lg6151m_wanprobe; do
+	for s in lg6151m_fan lg6151m_hwmon lg6151m_keyd lg6151m_modem lg6151m_wanprobe; do
 		res=$(check_procd_service "$s")
 		st=${res%%|*}
 		if [ "$st" = "ok" ]; then
@@ -165,10 +165,21 @@ eval_all() {
 			;;
 	esac
 
+	# 10. hw.keys
+	KEY_STUCK=$(kv_get "$RUN_DIR/lg6151m-keyd.state" "key.stuck")
+	PWR_STATE=$(kv_get "$RUN_DIR/lg6151m-keyd.state" "power.state")
+	if [ "$KEY_STUCK" = "1" ] || [ "$PWR_STATE" = "stuck" ]; then
+		V_KEYS="down"
+		D_KEYS="key.stuck=${KEY_STUCK:-0},power.state=${PWR_STATE:-unknown}"
+	else
+		V_KEYS="ok"
+		D_KEYS="key.stuck=${KEY_STUCK:-0},power.state=${PWR_STATE:-absent}"
+	fi
+
 	CNT_OK=0
 	CNT_DEG=0
 	CNT_DOWN=0
-	for v in "$V_PROCD_LG" "$V_SYSNTPD" "$V_UHTTPD" "$V_WDT" "$V_THERM" "$V_LEDS" "$V_TIME" "$V_WWAN" "$V_WANP"; do
+	for v in "$V_PROCD_LG" "$V_SYSNTPD" "$V_UHTTPD" "$V_WDT" "$V_THERM" "$V_LEDS" "$V_TIME" "$V_WWAN" "$V_WANP" "$V_KEYS"; do
 		case "$v" in
 			ok) CNT_OK=$((CNT_OK + 1)) ;;
 			degraded) CNT_DEG=$((CNT_DEG + 1)) ;;
@@ -196,7 +207,8 @@ render_health_json() {
 	printf '"hw.leds":{"value":"%s","detail":"%s"},' "$V_LEDS" "$(json_escape "$D_LEDS")"
 	printf '"time.ntp":{"value":"%s","detail":"%s"},' "$V_TIME" "$(json_escape "$D_TIME")"
 	printf '"net.wwan":{"value":"%s","detail":"%s"},' "$V_WWAN" "$(json_escape "$D_WWAN")"
-	printf '"net.wanprobe":{"value":"%s","detail":"%s"}' "$V_WANP" "$(json_escape "$D_WANP")"
+	printf '"net.wanprobe":{"value":"%s","detail":"%s"},' "$V_WANP" "$(json_escape "$D_WANP")"
+	printf '"hw.keys":{"value":"%s","detail":"%s"}' "$V_KEYS" "$(json_escape "$D_KEYS")"
 	printf '}}\n'
 }
 
@@ -225,6 +237,7 @@ cmd_status() {
 	printf 'time.ntp=%s (%s)\n' "$V_TIME" "$D_TIME"
 	printf 'net.wwan=%s (%s)\n' "$V_WWAN" "$D_WWAN"
 	printf 'net.wanprobe=%s (%s)\n' "$V_WANP" "$D_WANP"
+	printf 'hw.keys=%s (%s)\n' "$V_KEYS" "$D_KEYS"
 	[ "$OVERALL" = "down" ] && return 1
 	return 0
 }

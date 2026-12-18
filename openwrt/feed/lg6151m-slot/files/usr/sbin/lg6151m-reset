@@ -1,0 +1,142 @@
+#!/bin/sh
+# lg6151m-reset - Stage, inspect, or cancel a V6 per-slot factory reset (ADR-0043 + ADR-0061 D8).
+#
+# Wipes ONLY the active slot's OverlayFS upper/work directories on the next boot
+# (via 81_lg6151m_overlay before fopivot), preserving /data/v6/update,
+# /data/v6/logs, the peer slot's overlay, /mnt/vendor, and bootctrl.
+set -u
+
+CMDLINE=${LG_CMDLINE:-/proc/cmdline}
+DATA_MNT=${LG_DATA_MNT:-/data}
+UPD=${LG_UPDATE_DIR:-$DATA_MNT/v6/update}
+
+log() { printf 'lg6151m-reset: %s\n' "$*" >&2; }
+die() { log "REFUSED: $*"; exit 1; }
+
+usage() {
+	cat >&2 <<'EOF'
+usage: lg6151m-reset <command> [options]
+  plan
+  status
+  request [--yes] [--by <source>]
+  cancel
+EOF
+}
+
+active_slot() {
+	case " $(cat "$CMDLINE" 2>/dev/null) " in
+		*" bootslot=a "*) echo a ;;
+		*" bootslot=b "*) echo b ;;
+		*) return 1 ;;
+	esac
+}
+
+peer_of() {
+	case "$1" in
+		a) echo b ;;
+		b) echo a ;;
+		*) return 1 ;;
+	esac
+}
+
+marker_path() {
+	printf '%s/v6/reset-pending.%s\n' "$DATA_MNT" "$1"
+}
+
+cmd_plan() {
+	local slot peer ovl marker
+	slot=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+	peer=$(peer_of "$slot")
+	ovl="$DATA_MNT/v6/overlay/$slot"
+	marker=$(marker_path "$slot")
+	printf 'active_slot=%s\n' "$slot"
+	printf 'marker=%s\n' "$marker"
+	printf 'remove=%s/upper\n' "$ovl"
+	printf 'remove=%s/work\n' "$ovl"
+	printf 'preserve=%s\n' "$UPD"
+	printf 'preserve=%s/v6/logs\n' "$DATA_MNT"
+	printf 'preserve=%s/v6/overlay/%s\n' "$DATA_MNT" "$peer"
+	printf 'preserve=/mnt/vendor\n'
+	printf 'preserve=bootctrl\n'
+}
+
+cmd_status() {
+	local slot marker
+	slot=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+	marker=$(marker_path "$slot")
+	printf 'active_slot=%s\n' "$slot"
+	if [ -f "$marker" ]; then
+		printf 'pending=yes\n'
+		cat "$marker"
+	else
+		printf 'pending=no\n'
+	fi
+}
+
+cmd_cancel() {
+	local slot marker
+	slot=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+	marker=$(marker_path "$slot")
+	if [ -f "$marker" ]; then
+		rm -f "$marker" || die "failed to remove $marker"
+		sync
+		printf 'cancelled slot=%s\n' "$slot"
+	else
+		printf 'not_pending slot=%s\n' "$slot"
+	fi
+}
+
+cmd_request() {
+	local yes=0 by="cli" slot marker tmp epoch
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--yes) yes=1 ;;
+			--by)
+				[ $# -ge 2 ] || die "--by requires a source"
+				by=$2
+				shift
+				;;
+			*) die "unknown request option: $1" ;;
+		esac
+		shift
+	done
+
+	slot=$(active_slot) || die "cannot determine active slot from $CMDLINE"
+	if [ -f "$UPD/pending" ]; then
+		die "update job is pending"
+	fi
+	if [ -f "$UPD/trial" ]; then
+		die "update trial is active"
+	fi
+
+	marker=$(marker_path "$slot")
+	if [ "$yes" != "1" ]; then
+		printf 'dry-run: would stage reset marker %s (slot=%s by=%s); pass --yes to stage\n' "$marker" "$slot" "$by"
+		return 0
+	fi
+
+	mkdir -p "${marker%/*}" 2>/dev/null || die "cannot mkdir ${marker%/*}"
+	epoch=$(date +%s 2>/dev/null || echo 0)
+	tmp="${marker}.tmp.$$"
+	{
+		printf 'slot=%s\n' "$slot"
+		printf 'by=%s\n' "$by"
+		printf 'requested=%s\n' "$epoch"
+	} > "$tmp" || { rm -f "$tmp" 2>/dev/null || true; die "failed to write $tmp"; }
+	sync
+	mv "$tmp" "$marker" || { rm -f "$tmp" 2>/dev/null || true; die "failed to stage $marker"; }
+	sync
+	printf 'staged slot=%s by=%s marker=%s\n' "$slot" "$by" "$marker"
+}
+
+[ $# -ge 1 ] || { usage; exit 2; }
+CMD=$1
+shift
+case "$CMD" in
+	plan) cmd_plan "$@" ;;
+	status) cmd_status "$@" ;;
+	request) cmd_request "$@" ;;
+	cancel) cmd_cancel "$@" ;;
+	-h|--help|help) usage; exit 0 ;;
+	*) usage; die "unknown command: $CMD" ;;
+esac

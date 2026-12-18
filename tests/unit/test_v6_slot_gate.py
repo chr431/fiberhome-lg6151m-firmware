@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FEED_SLOT = ROOT / "openwrt" / "feed" / "lg6151m-slot" / "files"
 SLOT_BIN = FEED_SLOT / "usr" / "sbin" / "lg6151m-slot"
+RESET_BIN = FEED_SLOT / "usr" / "sbin" / "lg6151m-reset"
 UPGRADE_BIN = FEED_SLOT / "usr" / "sbin" / "lg6151m-upgrade"
 BOOT_DONE_BIN = FEED_SLOT / "usr" / "sbin" / "lg6151m-boot-done"
 TRIAL_BIN = FEED_SLOT / "usr" / "sbin" / "lg6151m-trial"
@@ -285,6 +286,105 @@ class V6SlotGateTests(unittest.TestCase):
                 self.assertNotIn("ramoverlay", ev)
                 self.assertTrue((data_root / "v6" / "overlay" / slot / "upper").is_dir())
                 self.assertTrue((data_root / "v6" / "overlay" / slot / "work").is_dir())
+
+    def test_reset_tool_plan_request_refusals_and_cancel(self) -> None:
+        data_root = self.tmp / "reset-data"
+        upd_dir = data_root / "v6" / "update"
+        upd_dir.mkdir(parents=True)
+        cmdline = self.tmp / "reset-cmdline"
+        cmdline.write_text("console=ttyS0 bootslot=b root=/dev/mmcblk0p39\n", encoding="utf-8", newline="\n")
+        env = {"LG_CMDLINE": msys_path(cmdline), "LG_DATA_MNT": msys_path(data_root), "LG_UPDATE_DIR": msys_path(upd_dir)}
+
+        r_plan = self._run(RESET_BIN, "plan", **env)
+        self.assertEqual(r_plan.returncode, 0, r_plan.stderr)
+        self.assertIn("active_slot=b", r_plan.stdout)
+        self.assertIn("/v6/overlay/b/upper", r_plan.stdout)
+        self.assertIn("preserve=/mnt/vendor", r_plan.stdout)
+
+        r_dry = self._run(RESET_BIN, "request", "--by", "key", **env)
+        self.assertEqual(r_dry.returncode, 0)
+        marker = data_root / "v6" / "reset-pending.b"
+        self.assertFalse(marker.exists())
+
+        (upd_dir / "pending").write_text("mode=ab-apply\n", encoding="utf-8")
+        r_pend = self._run(RESET_BIN, "request", "--yes", "--by", "key", **env)
+        self.assertNotEqual(r_pend.returncode, 0)
+        self.assertIn("update job is pending", r_pend.stderr)
+        (upd_dir / "pending").unlink()
+
+        (upd_dir / "trial").write_text("slot=b\n", encoding="utf-8")
+        r_trial = self._run(RESET_BIN, "request", "--yes", "--by", "key", **env)
+        self.assertNotEqual(r_trial.returncode, 0)
+        self.assertIn("update trial is active", r_trial.stderr)
+        (upd_dir / "trial").unlink()
+
+        r_req = self._run(RESET_BIN, "request", "--yes", "--by", "key", **env)
+        self.assertEqual(r_req.returncode, 0, r_req.stderr)
+        self.assertTrue(marker.is_file())
+        self.assertIn("by=key", marker.read_text(encoding="utf-8"))
+
+        r_st = self._run(RESET_BIN, "status", **env)
+        self.assertEqual(r_st.returncode, 0)
+        self.assertIn("pending=yes", r_st.stdout)
+
+        r_can = self._run(RESET_BIN, "cancel", **env)
+        self.assertEqual(r_can.returncode, 0)
+        self.assertFalse(marker.exists())
+
+    def test_preinit_overlay_boot_check_and_marker_reset(self) -> None:
+        data_root = self.tmp / "pre-data"
+        ovl_mnt = self.tmp / "pre-ovl"
+        p46 = self.tmp / "pre-p46"
+        p46.write_bytes(b"\0")
+        mount_stub = self.stubs / "pre-mount"
+        mount_stub.write_text('#!/bin/sh\nexit 0\n', encoding="utf-8", newline="\n")
+        mount_stub.chmod(0o755)
+        reboot_stub = self.stubs / "pre-reboot"
+        reboot_stub.write_text('#!/bin/sh\nprintf "reboot %s\\n" "$*" >> "$LG_TEST_PRE_LOG"\nexit 0\n', encoding="utf-8", newline="\n")
+        reboot_stub.chmod(0o755)
+        keyd_stub = self.stubs / "pre-keyd"
+        slot_stub = self.stubs / "pre-slot"
+        slot_stub.write_text('#!/bin/sh\nprintf "slot %s\\n" "$*" >> "$LG_TEST_PRE_LOG"\nexit 0\n', encoding="utf-8", newline="\n")
+        slot_stub.chmod(0o755)
+
+        cmdline = self.tmp / "pre-cmdline"
+        cmdline.write_text("console=ttyS0 bootslot=a root=/dev/mmcblk0p26\n", encoding="utf-8", newline="\n")
+        (data_root / "v6" / "overlay" / "a" / "upper" / "etc").mkdir(parents=True)
+        (data_root / "v6" / "overlay" / "a" / "upper" / "etc" / "custom").write_text("old", encoding="utf-8")
+        (data_root / "v6" / "overlay" / "b" / "upper").mkdir(parents=True)
+        (data_root / "v6" / "overlay" / "b" / "upper" / "keep").write_text("peer", encoding="utf-8")
+        (data_root / "v6" / "update").mkdir(parents=True)
+        (data_root / "v6" / "update" / "state").write_text("floor=6.0.0-alpha.1\n", encoding="utf-8")
+
+        # 1. --boot-check returns 10 (RESET 5s at boot): wipes slot a upper, preserves update and slot b
+        keyd_stub.write_text("#!/bin/sh\nexit 10\n", encoding="utf-8", newline="\n")
+        keyd_stub.chmod(0o755)
+        log = self.tmp / "pre.log"
+        script = (
+            f"INITRAMFS=''\nLG_CMDLINE='{msys_path(cmdline)}'\nLG_DATA_DEV='{msys_path(p46)}'\n"
+            f"LG_DATA_MNT='{msys_path(data_root)}'\nLG_MOUNTS='{msys_path(self.mounts)}'\n"
+            f"LG_OVL_DIR='{msys_path(ovl_mnt)}'\nLG_MOUNT_BIN='{msys_path(mount_stub)}'\n"
+            f"LG_KEYD_BIN='{msys_path(keyd_stub)}'\nLG_SLOT_BIN='{msys_path(slot_stub)}'\n"
+            f"LG_REBOOT_BIN='{msys_path(reboot_stub)}'\nLG_RUN_DIR='{msys_path(self.run_dir)}'\n"
+            f"LG_TEST_PRE_LOG='{msys_path(log)}'\nexport LG_TEST_PRE_LOG\n"
+            f"boot_run_hook() {{ :; }}\nfopivot() {{ :; }}\nramoverlay() {{ :; }}\n"
+            f". '{msys_path(OVERLAY_HOOK)}'\ndo_mount_root\n"
+        )
+        res = subprocess.run([SH, "-c", script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse((data_root / "v6" / "overlay" / "a" / "upper" / "etc" / "custom").exists())
+        self.assertFalse((data_root / "v6" / "reset-pending.a").exists())
+        self.assertTrue((data_root / "v6" / "overlay" / "b" / "upper" / "keep").is_file())
+        self.assertTrue((data_root / "v6" / "update" / "state").is_file())
+        self.assertIn("reset done slot=a by=boot-key", (data_root / "v6" / "logs" / "reset.log").read_text(encoding="utf-8"))
+
+        # 2. --boot-check returns 11 (WPS 5s at boot): calls slot switch b --force-physical and reboots
+        keyd_stub.write_text("#!/bin/sh\nexit 11\n", encoding="utf-8", newline="\n")
+        res2 = subprocess.run([SH, "-c", script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(res2.returncode, 0, res2.stderr)
+        ev = log.read_text(encoding="utf-8")
+        self.assertIn("slot switch b --force-physical", ev)
+        self.assertIn("reboot -f", ev)
 
 
 if __name__ == "__main__":

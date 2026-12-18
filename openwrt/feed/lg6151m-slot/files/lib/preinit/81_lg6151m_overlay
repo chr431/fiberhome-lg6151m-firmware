@@ -21,7 +21,11 @@ lg6151m_mount_per_slot_overlay() {
 	local ovl_mnt="${LG_OVL_DIR:-/overlay}"
 	local mount_bin="${LG_MOUNT_BIN:-/bin/mount}"
 	local e2fsck_bin="${LG_E2FSCK_BIN:-/usr/sbin/e2fsck}"
-	local slot ovl
+	local keyd_bin="${LG_KEYD_BIN:-/usr/sbin/lg6151m-keyd}"
+	local slot_bin="${LG_SLOT_BIN:-/usr/sbin/lg6151m-slot}"
+	local reboot_bin="${LG_REBOOT_BIN:-/sbin/reboot}"
+	local run_dir="${LG_RUN_DIR:-/run/lg6151m}"
+	local slot ovl reset_marker bc_rc peer reset_by tmp_marker
 
 	slot=$(lg6151m_active_slot) || {
 		echo "lg6151m_overlay: no bootslot=a|b on cmdline; falling back to ramoverlay" >&2
@@ -53,7 +57,51 @@ lg6151m_mount_per_slot_overlay() {
 	fi
 
 	ovl="$data_mnt/v6/overlay/$slot"
-	mkdir -p "$data_mnt/v6/logs" "$data_mnt/v6/update" "$ovl/upper" "$ovl/work" "$ovl_mnt" || {
+	mkdir -p "$data_mnt/v6/logs" "$data_mnt/v6/update" || {
+		ramoverlay
+		return 0
+	}
+
+	if [ -x "$keyd_bin" ]; then
+		bc_rc=0
+		"$keyd_bin" --boot-check >/dev/null 2>&1 || bc_rc=$?
+		if [ "$bc_rc" = "10" ]; then
+			reset_marker="$data_mnt/v6/reset-pending.$slot"
+			tmp_marker="${reset_marker}.tmp.$$"
+			printf 'slot=%s\nby=boot-key\n' "$slot" > "$tmp_marker" 2>/dev/null && sync && mv "$tmp_marker" "$reset_marker" 2>/dev/null && sync || true
+		elif [ "$bc_rc" = "11" ]; then
+			case "$slot" in
+				a) peer=b ;;
+				b) peer=a ;;
+				*) peer="" ;;
+			esac
+			if [ -n "$peer" ] && [ -x "$slot_bin" ]; then
+				mkdir -p "$run_dir" 2>/dev/null || true
+				if "$slot_bin" switch "$peer" --force-physical >/dev/null 2>&1; then
+					printf 'slot switch slot=%s->%s by=boot-wps\n' "$slot" "$peer" >> "$data_mnt/v6/logs/reset.log" 2>/dev/null || true
+					sync
+					"$reboot_bin" -f >/dev/null 2>&1 || true
+					return 0
+				else
+					echo "lg6151m_overlay: boot-wps switch to slot $peer refused; continuing boot" >&2
+				fi
+			fi
+		fi
+	fi
+
+	reset_marker="$data_mnt/v6/reset-pending.$slot"
+	if [ -f "$reset_marker" ]; then
+		reset_by=$(sed -n 's/^by=//p' "$reset_marker" 2>/dev/null | head -n1)
+		rm -rf "$ovl/upper" "$ovl/work"
+		mkdir -p "$ovl/upper" "$ovl/work"
+		printf 'reset done slot=%s by=%s\n' "$slot" "${reset_by:-unknown}" >> "$data_mnt/v6/logs/reset.log" 2>/dev/null || true
+		echo "lg6151m_overlay: reset done slot=$slot by=${reset_by:-unknown}" >&2
+		sync
+		rm -f "$reset_marker"
+		sync
+	fi
+
+	mkdir -p "$ovl/upper" "$ovl/work" "$ovl_mnt" || {
 		ramoverlay
 		return 0
 	}
