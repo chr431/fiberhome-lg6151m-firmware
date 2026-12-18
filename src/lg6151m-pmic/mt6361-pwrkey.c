@@ -65,16 +65,15 @@ static void mt6361_pwrkey_poll(struct input_dev *idev)
 
 static void mt6361_pwrkey_close(struct input_dev *idev)
 {
-	/* a reader went away: the next one must not inherit a stale key */
+	/* a reader went away: the next one must not inherit a stale key;
+	 * input_close_device() already holds idev->mutex. */
 	struct mt6361_pwrkey *pk = input_get_drvdata(idev);
 
-	mutex_lock(&idev->mutex);
 	if (test_bit(KEY_POWER, idev->key)) {
 		input_report_key(idev, KEY_POWER, false);
 		input_sync(idev);
 	}
 	pk->last = 0xff;
-	mutex_unlock(&idev->mutex);
 }
 
 static int mt6361_pwrkey_probe(struct spmi_device *sdev)

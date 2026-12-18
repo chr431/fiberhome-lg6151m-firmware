@@ -41,8 +41,16 @@ class V6HwModemTests(unittest.TestCase):
                 f"-I{ROOT / 'src' / 'lg6151m-mdboot'}",
                 f"-I{ROOT / 'src' / 'lg6151m-rpcd'}",
                 f"-I{ROOT / 'src' / 'lg6151m-mdfs'}",
+                f"-I{ROOT / 'src' / 'lg6151m-keyd'}",
+                f"-I{ROOT / 'src' / 'lg6151m-led'}",
             ]
             targets = {
+                "lg6151m-keyd": [
+                    str(ROOT / "src" / "common" / "lg_sink_v6.c"),
+                    str(ROOT / "src" / "common" / "lg_util.c"),
+                    str(ROOT / "src" / "lg6151m-keyd" / "key_core.c"),
+                    str(ROOT / "src" / "lg6151m-keyd" / "lg6151m-keyd.c"),
+                ],
                 "lg6151m-modemd": [
                     str(ROOT / "src" / "common" / "lg_sink_v6.c"),
                     str(ROOT / "src" / "common" / "lg_util.c"),
@@ -259,6 +267,64 @@ class V6HwModemTests(unittest.TestCase):
             (sys_net / "wwan0" / "flags").write_text("0x0\n", encoding="utf-8")
             self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
             self.assertEqual((leds / "red:5g" / "brightness").read_text(encoding="utf-8").strip(), "1")
+
+            # key.panel overrides: hold:2 (blink 1 -> red, blink 0 -> off), armed, ack, refused, idle restore
+            for ch in ("green:4g", "amber:4g", "red:4g", "green:wifi"):
+                (leds / ch).mkdir(parents=True, exist_ok=True)
+                (leds / ch / "brightness").write_text("0\n", encoding="utf-8")
+            (leds / "green:wifi" / "trigger").write_text("none [netdev] timer\n", encoding="utf-8")
+            (leds / "green:wifi" / "device_name").write_text("", encoding="utf-8")
+            keyd_state = tmp / "keyd.state"
+            led_env["LG_KEYD_STATE"] = msys_path(keyd_state)
+
+            keyd_state.write_text("key.panel=hold:2\n", encoding="utf-8")
+            led_env["LG_LED_BLINK"] = "1"
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            self.assertEqual((leds / "red:4g" / "brightness").read_text(encoding="utf-8").strip(), "1")
+            self.assertEqual((leds / "red:5g" / "brightness").read_text(encoding="utf-8").strip(), "1")
+
+            led_env["LG_LED_BLINK"] = "0"
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            self.assertEqual((leds / "red:4g" / "brightness").read_text(encoding="utf-8").strip(), "0")
+            self.assertEqual((leds / "red:5g" / "brightness").read_text(encoding="utf-8").strip(), "0")
+
+            keyd_state.write_text("key.panel=ack\n", encoding="utf-8")
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            self.assertEqual((leds / "green:wifi" / "brightness").read_text(encoding="utf-8").strip(), "1")
+
+            keyd_state.write_text("key.panel=refused\n", encoding="utf-8")
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            self.assertEqual((leds / "amber:4g" / "brightness").read_text(encoding="utf-8").strip(), "1")
+            self.assertEqual((leds / "amber:5g" / "brightness").read_text(encoding="utf-8").strip(), "1")
+
+            keyd_state.write_text("key.panel=idle\n", encoding="utf-8")
+            del led_env["LG_LED_BLINK"]
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            self.assertEqual((leds / "red:5g" / "brightness").read_text(encoding="utf-8").strip(), "1")
+
+            # hold:0 turns red on immediately without waiting 2-4 s when no timer trigger exists
+            keyd_state.write_text("key.panel=hold:0\n", encoding="utf-8")
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            self.assertEqual((leds / "red:4g" / "brightness").read_text(encoding="utf-8").strip(), "1")
+            self.assertEqual((leds / "red:5g" / "brightness").read_text(encoding="utf-8").strip(), "1")
+
+            # When kernel timer trigger is available, hold:0 arms 250/250ms timer blink and armed resets trigger to none
+            for rch in ("red:4g", "red:5g"):
+                (leds / rch / "trigger").write_text("[none] timer\n", encoding="utf-8")
+                (leds / rch / "delay_on").write_text("500\n", encoding="utf-8")
+                (leds / rch / "delay_off").write_text("500\n", encoding="utf-8")
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            for rch in ("red:4g", "red:5g"):
+                self.assertEqual((leds / rch / "trigger").read_text(encoding="utf-8").strip(), "timer")
+                self.assertEqual((leds / rch / "delay_on").read_text(encoding="utf-8").strip(), "250")
+                self.assertEqual((leds / rch / "delay_off").read_text(encoding="utf-8").strip(), "250")
+                (leds / rch / "trigger").write_text("none [timer]\n", encoding="utf-8")
+
+            keyd_state.write_text("key.panel=armed\n", encoding="utf-8")
+            self.assertEqual(subprocess.run([SH, msys_path(LED_BIN)], env=led_env, capture_output=True, text=True, timeout=10).returncode, 0)
+            for rch in ("red:4g", "red:5g"):
+                self.assertEqual((leds / rch / "trigger").read_text(encoding="utf-8").strip(), "none")
+                self.assertEqual((leds / rch / "brightness").read_text(encoding="utf-8").strip(), "1")
 
     @unittest.skipIf(SH is None, "no POSIX sh available")
     def test_modem_up_reuses_active_bearer_and_has_no_mountpoint_call(self) -> None:

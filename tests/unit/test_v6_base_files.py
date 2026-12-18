@@ -733,6 +733,7 @@ case "$line" in
     case "$expr" in
       "@['lg6151m_fan']"*) echo "FAN_OK" ;;
       "@['lg6151m_hwmon']"*) echo "HWMON_OK" ;;
+      "@['lg6151m_keyd']"*) echo "KEYD_OK" ;;
       "@['lg6151m_modem']"*) echo "MODEM_OK" ;;
       "@['lg6151m_wanprobe']"*) echo "WANP_OK" ;;
       "@['sysntpd']"*) echo "NTP_OK" ;;
@@ -743,6 +744,7 @@ case "$line" in
     case "$expr" in
       "@['lg6151m_fan']"*) ;;
       "@['lg6151m_hwmon']"*) echo "HWMON_OK" ;;
+      "@['lg6151m_keyd']"*) echo "KEYD_OK" ;;
       "@['lg6151m_modem']"*) echo "MODEM_OK" ;;
       "@['lg6151m_wanprobe']"*) echo "WANP_OK" ;;
       "@['sysntpd']"*) echo "NTP_OK" ;;
@@ -819,6 +821,18 @@ esac
         doc_state = json.loads(r_state.stdout)
         self.assertEqual(doc_state["schema"], "lg6151m.state.v1")
         self.assertEqual(doc_state["bus"], "ubus")
+
+        # 5. Stuck key -> hw.keys=down + overall=down
+        hl_mode.write_text("SVC_MODE=ok\nTIME_STATE=synced\n", encoding="utf-8", newline="\n")
+        (hl_run / "lg6151m-keyd.state").write_text("key.stuck=1\npower.state=idle\n", encoding="utf-8", newline="\n")
+        r_stuck = self._run_sh(HEALTH_BIN, "json", env_extra=hl_env)
+        doc_stuck = json.loads(r_stuck.stdout)
+        self.assertEqual(doc_stuck["overall"], "down")
+        self.assertEqual(doc_stuck["checks"]["hw.keys"]["value"], "down")
+        (hl_run / "lg6151m-keyd.state").write_text("key.stuck=0\npower.state=stuck\n", encoding="utf-8", newline="\n")
+        doc_pstuck = json.loads(self._run_sh(HEALTH_BIN, "json", env_extra=hl_env).stdout)
+        self.assertEqual(doc_pstuck["overall"], "down")
+        self.assertEqual(doc_pstuck["checks"]["hw.keys"]["value"], "down")
 
 
 if __name__ == "__main__":

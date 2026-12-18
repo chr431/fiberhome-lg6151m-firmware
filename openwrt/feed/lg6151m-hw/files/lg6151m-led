@@ -7,8 +7,12 @@ SYS_NET=${LG_SYS_NET:-/sys/class/net}
 MODEM_LOG=${LG_MODEM_LOG:-/data/v6/logs/modem-up.log}
 MODEM_STATE=${LG_MODEM_STATE:-/run/lg6151m/lg6151m-modemd.state}
 WANPROBE_STATE=${LG_WANPROBE_STATE:-/run/lg6151m/wanprobe.state}
-POLL_S=${LG_LED_POLL_S:-2}
+KEYD_STATE=${LG_KEYD_STATE:-/run/lg6151m/lg6151m-keyd.state}
+POLL_S=${LG_LED_POLL_S:-1}
+KEY_POLL_S=${LG_LED_KEY_POLL_S:-0.25}
 ONCE=${LG_LED_ONCE:-0}
+BLINK=${LG_LED_BLINK:-1}
+KEY_OWNED=0
 
 set_led() {
 	local name="$1" val="$2"
@@ -21,6 +25,104 @@ set_led_trigger() {
 	local p="$LED_SYSFS/$name/trigger"
 	[ -w "$p" ] || return 0
 	grep -q "\[$trig\]" "$p" 2>/dev/null || printf '%s\n' "$trig" > "$p" 2>/dev/null || true
+}
+
+set_led_timer() {
+	local name="$1" on_ms="$2" off_ms="$3"
+	local dir="$LED_SYSFS/$name"
+	set_led_trigger "$name" "timer"
+	[ -w "$dir/delay_on" ] && printf '%s\n' "$on_ms" > "$dir/delay_on" 2>/dev/null || true
+	[ -w "$dir/delay_off" ] && printf '%s\n' "$off_ms" > "$dir/delay_off" 2>/dev/null || true
+}
+
+restore_wifi_netdev() {
+	local f
+	set_led_trigger "green:wifi" "netdev"
+	[ -w "$LED_SYSFS/green:wifi/device_name" ] && printf 'br-lan\n' > "$LED_SYSFS/green:wifi/device_name" 2>/dev/null || true
+	for f in link tx rx; do
+		[ -w "$LED_SYSFS/green:wifi/$f" ] && printf '1\n' > "$LED_SYSFS/green:wifi/$f" 2>/dev/null || true
+	done
+}
+
+clear_non_red_leds() {
+	local ch
+	for ch in green:5g amber:5g green:4g amber:4g green:wan green:wifi; do
+		set_led "$ch" 0
+	done
+}
+
+clear_all_leds() {
+	clear_non_red_leds
+	set_led "red:5g" 0
+	set_led "red:4g" 0
+}
+
+step_key_panel() {
+	local panel="$1" n
+	KEY_OWNED=1
+	set_led_trigger "green:wifi" "none"
+	set_led_trigger "green:5g" "none"
+	set_led_trigger "green:wan" "none"
+	case "$panel" in
+		hold:*)
+			n=${panel#hold:}
+			case "$n" in
+				''|*[!0-9]*)
+					set_led_trigger "red:4g" "none"
+					set_led_trigger "red:5g" "none"
+					clear_all_leds
+					;;
+				*)
+					if [ -z "${LG_LED_BLINK:-}" ] && [ -w "$LED_SYSFS/red:4g/trigger" ] && grep -q 'timer' "$LED_SYSFS/red:4g/trigger" 2>/dev/null; then
+						clear_non_red_leds
+						set_led_timer "red:4g" 250 250
+						set_led_timer "red:5g" 250 250
+					else
+						set_led_trigger "red:4g" "none"
+						set_led_trigger "red:5g" "none"
+						clear_all_leds
+						if [ "$n" -ge 0 ] && [ "$BLINK" = "1" ]; then
+							set_led "red:4g" 1
+							set_led "red:5g" 1
+						fi
+					fi
+					;;
+			esac
+			;;
+		armed|stuck)
+			set_led_trigger "red:4g" "none"
+			set_led_trigger "red:5g" "none"
+			clear_all_leds
+			set_led "red:4g" 1
+			set_led "red:5g" 1
+			;;
+		ack)
+			set_led_trigger "red:4g" "none"
+			set_led_trigger "red:5g" "none"
+			clear_all_leds
+			set_led "green:wifi" 1
+			;;
+		refused)
+			set_led_trigger "red:4g" "none"
+			set_led_trigger "red:5g" "none"
+			clear_all_leds
+			if [ "$BLINK" = "1" ]; then
+				set_led "red:4g" 1
+				set_led "red:5g" 1
+			else
+				set_led "amber:4g" 1
+				set_led "amber:5g" 1
+			fi
+			;;
+		*)
+			set_led_trigger "red:4g" "none"
+			set_led_trigger "red:5g" "none"
+			clear_all_leds
+			;;
+	esac
+	if [ -z "${LG_LED_BLINK:-}" ]; then
+		BLINK=$((1 - BLINK))
+	fi
 }
 
 step_wan_led() {
@@ -44,7 +146,28 @@ step_wan_led() {
 
 step_once() {
 	local up=0 online=0 flags=0 csq=""
-	local m_sim="" m_reg="" m_registered="" m_rssi="" m_data_up="" k v
+	local m_sim="" m_reg="" m_registered="" m_rssi="" m_data_up="" k_panel="" k v
+
+	if [ -r "$KEYD_STATE" ]; then
+		while IFS='=' read -r k v; do
+			case "$k" in
+				key.panel) k_panel="$v" ;;
+			esac
+		done < "$KEYD_STATE"
+	fi
+	if [ -n "$k_panel" ] && [ "$k_panel" != "idle" ]; then
+		step_key_panel "$k_panel"
+		return 0
+	fi
+	if [ "$KEY_OWNED" = "1" ]; then
+		restore_wifi_netdev
+		set_led_trigger "red:4g" "none"
+		set_led_trigger "red:5g" "none"
+		set_led "red:4g" 0
+		set_led "amber:4g" 0
+		set_led "green:4g" 0
+		KEY_OWNED=0
+	fi
 	if [ -d "$SYS_NET/wwan0" ]; then
 		flags=$(cat "$SYS_NET/wwan0/flags" 2>/dev/null || echo 0)
 		[ $((flags & 1)) -eq 1 ] && up=1
@@ -109,5 +232,9 @@ step_once() {
 while :; do
 	step_once
 	[ "$ONCE" = "1" ] && break
-	sleep "$POLL_S"
+	if [ "$KEY_OWNED" = "1" ]; then
+		sleep "$KEY_POLL_S" 2>/dev/null || sleep 1
+	else
+		sleep "$POLL_S"
+	fi
 done

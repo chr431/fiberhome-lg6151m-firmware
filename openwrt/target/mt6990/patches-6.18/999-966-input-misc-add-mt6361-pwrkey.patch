@@ -1,0 +1,27 @@
+From: LG6151M Platform <noreply@lg6151m.local>
+Subject: input: misc: add MT6361 polled PWRKEY driver
+
+Add Kconfig and Makefile entries for the read-only MT6361 SPMI polled
+power key driver (ADR-0044), whose source lives in files-6.18.
+
+--- a/drivers/input/misc/Kconfig
++++ b/drivers/input/misc/Kconfig
+@@ -948,4 +948,11 @@ config INPUT_STPMIC1_ONKEY
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called stpmic1_onkey.
+ 
++config INPUT_MT6361_PWRKEY
++	tristate "MediaTek MT6361 polled PWRKEY"
++	depends on SPMI && INPUT
++	help
++	  Say Y or M to enable the read-only polled power key driver for
++	  the MediaTek MT6361 PMIC over SPMI.
++
+ endif
+--- a/drivers/input/misc/Makefile
++++ b/drivers/input/misc/Makefile
+@@ -91,3 +91,4 @@ obj-$(CONFIG_INPUT_WM831X_ON)		+= wm831x-on.o
+ obj-$(CONFIG_INPUT_XEN_KBDDEV_FRONTEND)	+= xen-kbdfront.o
+ obj-$(CONFIG_INPUT_YEALINK)		+= yealink.o
+ obj-$(CONFIG_INPUT_IDEAPAD_SLIDEBAR)	+= ideapad_slidebar.o
++obj-$(CONFIG_INPUT_MT6361_PWRKEY)	+= mt6361-pwrkey.o
