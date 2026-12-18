@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.1] - 2026-12-18
+
+- **V6 alpha.1 checkpoint (`6.0.0-alpha.1`)**: functional parity complete across all `must` requirements (`61/75` rows done, `0` functional `must` rows open; 7 long-run/measurement `must` rows scheduled for beta).
+- **Platform & Services**:
+  - OpenWrt-native `ubus` state bus and `lg6151m-health` plane (`lg6151m.health.v1`, `lg6151m.state.v1`) with exact-instance `procd` supervision judgment.
+  - `lg6151m-watchdog` (`mtk-wdt`), `lg6151m-time` (client-only `sysntpd` with explicit unsync state), `lg6151m-wanprobe` (multi-WAN active gateway blackhole probing), and MT6361 power key + per-slot `lg6151m-reset` with LED hold feedback (`hw.keys`).
+  - Default-on dual-band Wi-Fi 7 (`LG6151M-2.4G` / `LG6151M-5G`, WPA2/WPA3-SAE, factory `fh_data` EEPROM) and clean SIM hot-swap redial with live 5G signal LED telemetry.
+- **Security & Supply Chain**:
+  - Key-only SSH, first-boot root password gate, 16-method `luci.lg6151m` RPCD ACL parity, opt-in forced HTTPS (`HSTS max-age=600`), and modem-supplied DNS only.
+  - Full `licenses.manifest`, SPDX SBOM (`sbom-v6.spdx.json`), and `v6-cve-view.tsv` audit integration in `v6_build_fast.sh --audit`.
+- **Kernel & Hardware Stability**:
+  - Single-source-of-truth kernel config fragments (`tools/build/v6_kernel_config.py`) with Cortex-A55 errata (`1024718`, `1530923`, `2441007`) and fail-closed stale diagnostic flag guard.
+  - Fixed MT6990 Frame Engine unconfigured PPE0/PPE1 low-DRAM (`0x80000000..0x80017fff`) corruption by disabling PPE0 and confining PPE1 to `MD_TOAP_BYP` on a safe dummy FOE table (`0022`).
+  - Fixed MT6990 TX GIC IRQ masking across `mtk_stop()`/`mtk_open()` (`0023`), eliminating the 9-second `NETDEV WATCHDOG` reset loop.
+  - Retired the temporary SLUB `folio_put()`/`__free_pages_prepare()` diagnostic guards (`0022`/`0023`) following the PPE0/PPE1 root-cause fix.
+
 ## [6.0.0-alpha.1.dev.1] - 2026-12-13
 
 - **`main` now builds V6, and only V6** ([ADR-0060](docs/adr/0060-v6-openwrt-base-and-platform-split.md),
