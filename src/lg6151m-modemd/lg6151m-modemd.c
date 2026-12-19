@@ -1,7 +1,7 @@
-/* lg6151m-modemd - V5 modem control-plane daemon skeleton.
+/* lg6151m-modemd - V6 modem control-plane daemon.
  *
  * Original code, MIT. Scope: CCCI/ccmni discovery, MIPC port session, modem
- * state machine, v5state facts and v5logd lines.
+ * state machine, platform state facts and structured log lines.
  *
  * Deliberately absent: credentials, SMS, and the vendor data-call CLI. Those
  * stay out of V5 code until the M5 gap list in
@@ -712,7 +712,7 @@ static void bearer_counters_read(const struct config *cfg, struct modem_snapshot
     /* The dial renames the bearer netdev (ccmni1 -> wwan0, wan.map's whole
      * reason to exist), so probe_ccmni's ccmni*-named address scan reads a
      * dead name and reports a live bearer as data_if_up=0 - measured
-     * 2026-11-17, when it kept v5timed's route gate closed for minutes
+     * 2026-11-17, when it kept the timer's route gate closed for minutes
      * after a healthy dial. Re-ask the address question on the mapped
      * name. */
     if (!s->data_if_up && ccmni_has_addr(s->ccmni)) {
@@ -1192,27 +1192,36 @@ static int doc_cmd(int argc, char **argv)
             }
             reattach = 1;
         }
-        /* The locks are exclusive: a cell lock first takes the band mask back
-         * to every band, a band lock first clears the cell lock. That is the
-         * vendor's own sequence, and what makes the last write stick. */
+        /* The locks are exclusive when present: a cell lock first takes the
+         * band mask back to every band, a band lock first clears the cell
+         * lock. An absent lock object means leave that lock as the modem has
+         * it (modemdoc.h): changing only network_mode must not silently unlock
+         * the operator's band or cell lock. */
         {
             struct modem_doc unlocked;
             struct modem_doc cleared;
 
             modem_doc_defaults(&unlocked);   /* empty lists = every band */
             memset(&cleared, 0, sizeof(cleared));   /* cell_enabled 0 = unlock */
-            if (d.cell_enabled) {
+            if (d.have_cell_lock && d.cell_enabled) {
                 if (band_set(&chan, &unlocked) != 0) {
                     rc = 3;
                 }
                 if (celllock_set(&chan, &d) != 0) {
                     rc = 3;
                 }
-            } else {
+            } else if (d.have_band_lock && d.band_enabled) {
                 if (celllock_set(&chan, &cleared) != 0) {
                     rc = 3;
                 }
                 if (band_set(&chan, &d) != 0) {
+                    rc = 3;
+                }
+            } else {
+                if (d.have_cell_lock && celllock_set(&chan, &cleared) != 0) {
+                    rc = 3;
+                }
+                if (d.have_band_lock && band_set(&chan, &unlocked) != 0) {
                     rc = 3;
                 }
             }
@@ -1256,10 +1265,10 @@ static int reattach_cmd(void)
      * carry the old address and the keep producer only re-dials a bearer that
      * has none - so the bring-up runs here, where the reset is known.
      * Measured 2026-11-20: a CFUN cycle from the cellular page left a stale
-     * 10.22.157.18/30 whose gateway answered nothing until lg6151m-modem-up.sh was
+     * 10.22.157.18/30 whose gateway answered nothing until lg6151m-modem-up was
      * run by hand, and bearer.path read down for it. */
     sleep(10);
-    execl("/usr/sbin/lg6151m-modem-up.sh", "lg6151m-modem-up.sh", (char *)NULL);
+    execl("/usr/sbin/lg6151m-modem-up", "lg6151m-modem-up", (char *)NULL);
     return 0;
 }
 
@@ -2354,7 +2363,7 @@ static int parse_args(int argc, char **argv, struct config *cfg)
     cfg->wait_ms = 5000;
     cfg->mipc_type = MIPC_TYPE_DEFAULT;
     cfg->txid = -1;
-    cfg->redial_cmd = "/usr/sbin/lg6151m-modem-up.sh";
+    cfg->redial_cmd = "/usr/sbin/lg6151m-modem-up";
     cfg->redial_max = 6;
     cfg->redial_window_s = 3600;
 
@@ -2582,7 +2591,7 @@ int main(int argc, char **argv)
             }
             if (cfg.keep) {
                 /* No MIPC while the boot chain owns the channel: the marker
-                 * is lg6151m-modem-up.sh saying "the route is in, the channel is
+                 * is lg6151m-modem-up saying "the route is in, the channel is
                  * yours". A re-run removes it and the keep loop stands down
                  * until the new dial finishes. */
                 allow_mipc = cfg.marker[0] != '\0' && access(cfg.marker, F_OK) == 0;

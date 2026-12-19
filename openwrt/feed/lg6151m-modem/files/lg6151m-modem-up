@@ -2,7 +2,7 @@
 # lg6151m-modem-up - OpenWrt V6 native 5G CCCI bootstrap and MIPC data-call bring-up.
 # Runs the V6-built platform daemons (lg6151m-rpcd, lg6151m-mdfs, lg6151m-modem-nvram,
 # lg6151m-mdboot, lg6151m-modemd --state-dir /run/lg6151m) and leaves route/DNS policy
-# to netifd (lg6151m_5g.sh) with zero V5 paths and zero hardcoded public DNS.
+# to netifd (lg6151m_5g.sh) with zero legacy paths and zero hardcoded public DNS.
 set -u
 
 RUN_DIR=${LG_RUN_DIR:-/run/lg6151m}

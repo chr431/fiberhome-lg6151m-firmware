@@ -1,4 +1,4 @@
-/* modemdoc - the cellular control document (v5.modem.v1) and its vocabulary.
+/* modemdoc - the cellular control document (lg6151m.modem.v1) and its vocabulary.
  *
  * Pure logic: parsing, validation and the wire encodings the AT/MIPC layer
  * sends. No I/O, so the host tests exercise the same decisions the daemon
@@ -54,6 +54,8 @@ struct modem_doc {
     enum modem_net_mode net_mode;
     int have_nr_mode;
     enum modem_nr_mode nr_mode;
+    int have_band_lock;            /* the document contained band_lock */
+    int have_cell_lock;            /* the document contained cell_lock */
     int band_enabled;
     char lte[MODEM_DOC_BANDS_MAX];   /* "1,3" ; empty = every band */
     char nr[MODEM_DOC_BANDS_MAX];

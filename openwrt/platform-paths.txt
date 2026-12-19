@@ -2,7 +2,6 @@
 # Single source of truth for what V6 consumes from the platform layer.
 src/common
 src/libmipc
-src/lg6151m-modem
 src/lg6151m-modemd
 src/lg6151m-mdboot
 src/lg6151m-mdfs

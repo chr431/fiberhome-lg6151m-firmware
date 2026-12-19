@@ -256,6 +256,47 @@ static void test_resolve(void)
     ok(fs_path_resolve("no-drive", out, sizeof out) == -1, "no drive refused");
     ok(fs_path_resolve(NULL, out, sizeof out) == -1, "null path refused");
     ok(fs_path_resolve("Z:/NVRAM", out, 8) == -1, "short buffer refused");
+
+    /* The host sees a resolved path, so a traversal component must die here. */
+    ok(fs_path_resolve("Z:/../../outside", out, sizeof out) == -1,
+       "parent components cannot climb out of a root");
+    ok(fs_path_resolve("Z:\\NVRAM\\..\\..\\outside", out, sizeof out) == -1,
+       "backslash parent components are refused too");
+    ok(fs_path_resolve("Z:./NVRAM", out, sizeof out) == -1,
+       "a drive-relative path is not absolute");
+    ok(fs_path_resolve("Z:/NVRAM/./NVD_DATA", out, sizeof out) == -1,
+       "a dot component is not normalised into a different path");
+    ok(fs_path_resolve("Z:/NVRAM/../NVD_DATA", out, sizeof out) == -1,
+       "traversal in the middle is refused as well");
+    ok(fs_path_resolve_any("Z:/../../outside", out, sizeof out, NULL) == -1,
+       "the fallback root search refuses the same path");
+    ok(fs_path_resolve("Z:/NVRAM/nv..", out, sizeof out) == 0,
+       "two dots inside a filename are an ordinary name");
+    ok(fs_path_resolve("Z:/NVRAM//NVD_DATA", out, sizeof out) == 0 &&
+           strcmp(out, "/mnt/vendor/nvdata/md/NVRAM/NVD_DATA") == 0,
+       "a repeated separator still resolves inside the root");
+}
+
+static void test_hostile_packet_length(void)
+{
+    uint8_t req[64] = {0};
+    uint8_t reply[4096];
+    struct fs_server srv;
+    struct fs_msg_view v;
+    size_t rlen;
+
+    fs_server_init(&srv);
+    lg_ccci_wr32(req + 16, 0x1010u);       /* get-attributes, one path packet */
+    lg_ccci_wr32(req + 20, 1u);
+    lg_ccci_wr32(req + 24, 0xFFFFFFFDu);   /* padding used to wrap to zero */
+    rlen = fs_serve(&srv, req, 32u, reply, sizeof reply);
+    ok(rlen != 0 && fs_msg_parse(reply, (size_t)rlen, &v) == 0 &&
+           lg_ccci_rd32(reply + FS_MSG_HDR + 12) == 0xFFFFFFEDu,
+       "a length whose padding wraps is refused before its bytes are read");
+    lg_ccci_wr32(req + 24, 0xFFFFFFFFu);
+    rlen = fs_serve(&srv, req, 32u, reply, sizeof reply);
+    ok(rlen != 0 && lg_ccci_rd32(reply + FS_MSG_HDR + 12) == 0xFFFFFFEDu,
+       "0xffffffff is a refused packet length, not an empty packet");
 }
 
 /* Build one request frame: header, op id, packet count, then the packets. */
@@ -1223,7 +1264,7 @@ static void test_composite_steps(void)
     const uint8_t *pk[3];
     uint32_t ln[3];
     const char *modem = "Z:/NVRAM/NVD_DATA/LD6G_004";
-    static char dir[] = "/tmp/v5cp-XXXXXX";
+    static char dir[] = "/tmp/lgmdfs-cp-XXXXXX";
     char record[600];
     size_t i;
     size_t rlen;
@@ -1304,6 +1345,45 @@ static void test_composite_steps(void)
     ok(reply[FS_MSG_HDR + 12] == 0x35,
        "and the answer carries 0x35: the vendor clears the 0x80 bit");
 
+    /* The same write steps with a seek far beyond EOF are a hole request.
+     * They must not allocate a sparse gigabyte record through this path. */
+    {
+        const char *hole_name = "Z:/NVRAM/NVD_DATA/LD6G_HOLE";
+        uint8_t hname[96];
+        uint8_t dat[4] = { 'h', 'o', 'l', 'e' };
+        char hpath[600];
+        struct stat st;
+        size_t j;
+
+        for (j = 0; j < strlen(hole_name); j++) {
+            hname[2u * j] = (uint8_t)hole_name[j];
+            hname[2u * j + 1u] = 0;
+        }
+        snprintf(hpath, sizeof hpath,
+                 "%s/mnt/vendor/nvdata/md/NVRAM/NVD_DATA/LD6G_HOLE", dir);
+        unlink(hpath);
+        memset(par, 0, sizeof par);
+        lg_ccci_wr32(par, 0x25);             /* open + seek + write */
+        lg_ccci_wr32(par + 12, 0x700);
+        lg_ccci_wr32(par + 16, 0x40000000u); /* one GiB past a zero-byte file */
+        lg_ccci_wr32(par + 20, 0);
+        lg_ccci_wr32(par + 28, sizeof dat);
+        lg_ccci_wr32(par + 32, 0xFFFFFFFFu);
+        pk[0] = hname; ln[0] = (uint32_t)(2 * strlen(hole_name));
+        pk[1] = par;   ln[1] = sizeof par;
+        pk[2] = dat;   ln[2] = sizeof dat;
+        rlen = fs_serve(&srv, req, req_frame(req, 0x1024, 0x1024, pk, ln, 3),
+                        reply, sizeof reply);
+        ok(rlen != 0 && fs_msg_parse(reply, rlen, &v) == 0 &&
+               v.op_id == 0xFFFF1024u,
+           "a composite write past EOF is refused, not left unanswered");
+        ok(stat(hpath, &st) == 0 && st.st_size == 0,
+           "the composite path leaves no sparse hole in NVRAM");
+        ok(lg_ccci_rd32(reply + FS_MSG_HDR + 16) == 0xFFFFFFFDu,
+           "the hole refusal is the seek code, with a zero written count");
+        unlink(hpath);
+    }
+
     /* The write above is the measured one: the record exists, so the request's
      * own open step runs and the daemon answers the steps that ran. Where no
      * root holds the path the same request is refused instead, and the refusal
@@ -1329,7 +1409,7 @@ static void test_cmpt_stream(void)
     struct stream_capture cap;
     struct fs_server srv;
     const char *modem = "Z:\\NVRAM\\NVD_DATA\\MC04_010";
-    static char dir[] = "/tmp/v5cs-XXXXXX";
+    static char dir[] = "/tmp/lgmdfs-cs-XXXXXX";
     char path[600];
     uint8_t name[64];
     uint8_t par[44];
@@ -1414,7 +1494,7 @@ static void test_cmpt_missing(void)
     static uint8_t reply[4096];
     struct fs_server srv;
     const char *modem = "Z:\\NVRAM\\NVD_DATA\\MC04_010";
-    static char dir[] = "/tmp/v5cm-XXXXXX";
+    static char dir[] = "/tmp/lgmdfs-cm-XXXXXX";
     char record[600];
     uint8_t name[64];
     uint8_t par[44];
@@ -1683,7 +1763,7 @@ static void br_read(const char *path, uint8_t *buf, size_t cap, size_t *got)
 
 static void test_binregion(void)
 {
-    char dir[] = "/tmp/v5br-XXXXXX";
+    char dir[] = "/tmp/lgmdfs-br-XXXXXX";
     /* The lookup compares the map's absolute path against what the daemon
      * resolves, so the record lives under the Z: root, with the bench prefix
      * in front of it (fs_path_resolve with --roots). */
@@ -1777,7 +1857,7 @@ static void test_binregion(void)
 
     /* a path the map does not name */
     wrote = -1;
-    ok(fs_binregion_restore("/tmp/v5br-not-in-the-map", why, sizeof why,
+    ok(fs_binregion_restore("/tmp/lgmdfs-br-not-in-the-map", why, sizeof why,
                             &wrote) == -2,
        "a path the region does not name is refused");
     ok(wrote == 0, "and nothing is written");
@@ -1858,7 +1938,7 @@ static void test_binregion(void)
            "a restore that happened answers the vendor's 0");
 
         /* the same request with no bin region under that root */
-        fs_binregion_set_dir("/tmp/v5br-no-such-region");
+        fs_binregion_set_dir("/tmp/lgmdfs-br-no-such-region");
         rlen = fs_serve(&srv, req, req_frame(req, 0x1021, 0x1021, pk, ln, 1),
                         reply, sizeof reply);
         ok(rlen != 0 && fs_msg_parse(reply, rlen, &v) == 0 &&
@@ -1970,7 +2050,7 @@ static void mv_dirs(const char *dir)
 
 static void test_move_flags(void)
 {
-    char dir[] = "/tmp/v5mv-XXXXXX";
+    char dir[] = "/tmp/lgmdfs-mv-XXXXXX";
     static uint8_t req[4096];
     static uint8_t reply[8192];
     struct fs_server srv;
@@ -2122,7 +2202,7 @@ static int hn_close(struct fs_server *srv, uint32_t handle, uint8_t *req,
 
 static void test_handle_numbering(void)
     {
-    char dir[] = "/tmp/v5hn-XXXXXX";
+    char dir[] = "/tmp/lgmdfs-hn-XXXXXX";
     static uint8_t req[4096];
     static uint8_t reply[8192];
     struct fs_server srv;
@@ -2196,7 +2276,7 @@ static void test_handle_numbering(void)
  * its file must land whatever the table holds. */
 static void test_table_full_keeps_writing(void)
 {
-    char dir[] = "/tmp/v5tf-XXXXXX";
+    char dir[] = "/tmp/lgmdfs-tf-XXXXXX";
     static uint8_t req[4096];
     static uint8_t reply[8192];
     struct fs_server srv;
@@ -2564,7 +2644,7 @@ static void test_find_listing(void)
 {
     static const uint8_t body[1078];
     static const char leaf[] = "/mnt/vendor/mdota2/misc_data/cacerts/tls";
-    char dir[] = "/tmp/v5find-XXXXXX";
+    char dir[] = "/tmp/lgmdfs-find-XXXXXX";
     char path[1024];
     static uint8_t req[4096];
     static uint8_t reply[8192];
@@ -2748,7 +2828,7 @@ static void test_find_listing(void)
  * nobody to answer. */
 static void test_shutdown_op(void)
 {
-    char dir[] = "/tmp/v5sdo-XXXXXX";
+    char dir[] = "/tmp/lgmdfs-sdo-XXXXXX";
     static uint8_t req[4096];
     static uint8_t reply[8192];
     struct fs_server srv;
@@ -2819,7 +2899,7 @@ static void test_shutdown_op(void)
  * whole reason the sign matters. */
 static void test_seek_arms(void)
 {
-    char dir[] = "/tmp/v5seek-XXXXXX";
+    char dir[] = "/tmp/lgmdfs-seek-XXXXXX";
     static uint8_t req[4096];
     static uint8_t reply[8192];
     static uint8_t data[2000];
@@ -2905,7 +2985,7 @@ static void test_seek_arms(void)
  * test_write_first_part_clipped). */
 static void test_write_answers_its_own_count(void)
 {
-    char dir[] = "/tmp/v5wrt-XXXXXX";
+    char dir[] = "/tmp/lgmdfs-wrt-XXXXXX";
     static uint8_t req[4096];
     static uint8_t reply[8192];
     struct fs_server srv;
@@ -3015,6 +3095,7 @@ int main(void)
     test_packet_reply();
     test_reply_tag();
     test_resolve();
+    test_hostile_packet_length();
     test_serve_dispatch();
     test_open_echo();
     test_wakeup_answer();
@@ -3045,6 +3126,6 @@ int main(void)
     test_seek_arms();
     test_write_answers_its_own_count();
     test_every_served_op_is_named();
-    printf("test_v5mdfs: %d checks, %d failures\n", checks, failures);
+    printf("test_lg6151m_mdfs: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

@@ -46,6 +46,16 @@ static void test_modes(void)
     CHECK(modem_doc_parse("{}", &d) == 0);
     CHECK(d.have_net_mode == 0 && d.have_nr_mode == 0);
     CHECK(d.band_enabled == 0 && d.cell_enabled == 0);
+    CHECK(d.have_band_lock == 0 && d.have_cell_lock == 0);
+    CHECK(modem_doc_parse("{\"network_mode\":\"4g_only\"}", &d) == 0);
+    CHECK(d.have_net_mode == 1 && d.have_band_lock == 0 && d.have_cell_lock == 0);
+
+    /* Presence is distinct from enabled: an explicit unlock is an action, an
+     * absent object leaves the modem's current lock alone. */
+    CHECK(modem_doc_parse("{\"band_lock\":{\"enabled\":false},"
+                          "\"cell_lock\":{\"enabled\":false}}", &d) == 0);
+    CHECK(d.have_band_lock == 1 && d.have_cell_lock == 1);
+    CHECK(d.band_enabled == 0 && d.cell_enabled == 0);
 
     CHECK(modem_doc_parse("{\"network_mode\":\"5g4g\"}", &d) != 0);
     CHECK(strstr(d.err, "network_mode") != NULL);

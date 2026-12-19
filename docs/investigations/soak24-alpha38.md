@@ -197,7 +197,7 @@ broadcast - and only `10.67.227.249/30` did not. **With the wire up, two dials
 in three left the cellular fallback with nothing to promote.**
 
 Fixed in the bring-up's own gateway pick
-([`v5modem-up.sh`](../../src/lg6151m-modem/lg6151m-modem-up.sh), section 6): a candidate
+([`v5modem-up.sh`](../../openwrt/feed/lg6151m-modem/files/lg6151m-modem-up), section 6): a candidate
 counts only if the kernel took its route *and* `wwan0` itself carries the
 probe (`ping -I "$IF"`); a refusal is said, and the next candidate is
 installed at once. The unit test runs the block with a stub under which every

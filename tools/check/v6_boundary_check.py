@@ -4,10 +4,8 @@
 Checks four invariants:
 1. openwrt/interop-surface.tsv exists, has the five-column header, and every row
    is non-empty.
-2. Platform sources under openwrt/platform-paths.txt (excluding the two explicit
-   transitional V5-only shims src/common/lg_sink_v5.c and
-   src/lg6151m-modem/lg6151m-modem-up.sh while main carries V5) must not probe
-   the V6 service plane (netifd, procd, uci, /data/v6) or depend on V5
+2. Platform sources under openwrt/platform-paths.txt must not probe the V6
+   service plane (netifd, procd, uci, /data/v6) or depend on V5
    service-plane symbols/paths (v5state, v5logd, v5super, v5cfg, v5ctl, v5netd,
    v5nft, v5webd, /run/v5, /data/v5, /etc/v5, /usr/sbin/v5*, v5reset).
 3. Any feed Makefile under openwrt/feed/ (when present) must not rewrite scripts
@@ -30,15 +28,10 @@ PLATFORM_PATHS = Path("openwrt") / "platform-paths.txt"
 INTEROP_TSV = Path("openwrt") / "interop-surface.tsv"
 INTEROP_HEADER = ("item", "v5_string", "reader", "reason", "absent_behaviour")
 
-# Transitional V5-only shim that leaves main with V5 userspace (ADR-0063).
-TRANSITIONAL_V5_FILES = {
-    "src/lg6151m-modem/lg6151m-modem-up.sh",
-}
-
 FORBIDDEN_V6_PROBE_RE = re.compile(
     r"(?<![A-Za-z0-9_])(?:/data/v6|/etc/init\.d/|/lib/netifd/|procd|netifd|uci_)(?![A-Za-z0-9_])"
 )
-FORBIDDEN_V5_PLANE_RE = re.compile(
+FORBIDDEN_LEGACY_PLANE_RE = re.compile(
     r"(?<![A-Za-z0-9_])(?:"
     r"v5state|v5logd|v5super|v5cfg|v5ctl|v5netd|v5nft|v5webd|v5reset"
     r"|/run/v5|/data/v5|/etc/v5|/usr/sbin/v5"
@@ -155,8 +148,6 @@ def check_platform_sources(root: Path, platform: list[str]) -> list[str]:
             if p.is_file()
         )
     for rel in files:
-        if rel in TRANSITIONAL_V5_FILES:
-            continue
         p = root / rel
         if not p.is_file() or p.suffix not in {".c", ".h", ".sh"}:
             continue
@@ -168,7 +159,7 @@ def check_platform_sources(root: Path, platform: list[str]) -> list[str]:
             m6 = FORBIDDEN_V6_PROBE_RE.search(line)
             if m6:
                 findings.append(f"{rel}:{lineno}: runtime V6 service-plane probe '{m6.group(0)}'")
-            m5 = FORBIDDEN_V5_PLANE_RE.search(line)
+            m5 = FORBIDDEN_LEGACY_PLANE_RE.search(line)
             if m5:
                 findings.append(f"{rel}:{lineno}: V5 service-plane coupling '{m5.group(0)}'")
     return findings

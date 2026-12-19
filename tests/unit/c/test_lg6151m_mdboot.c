@@ -333,6 +333,6 @@ int main(void)
         printf("%d/%d checks failed\n", failures, checks);
         return 1;
     }
-    printf("test_v5mdboot: %d checks passed\n", checks);
+    printf("test_lg6151m_mdboot: %d checks passed\n", checks);
     return 0;
 }

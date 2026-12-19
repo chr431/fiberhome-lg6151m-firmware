@@ -275,6 +275,6 @@ int main(void)
     test_limits();
     test_names();
     test_ccci_frame();
-    printf("test_v5rpcd: %d checks, %d failures\n", checks, failures);
+    printf("test_lg6151m_rpcd: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

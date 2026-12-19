@@ -1,5 +1,5 @@
 /* Host unit tests for the hardware-surface cores: the LED policy
- * (v5led_core), the fan/thermal judgement (hwmon_core) and the SNTP
+ * (lg6151m-led_core), the fan/thermal judgement (hwmon_core) and the SNTP
  * decision (time_core). Every case is a scenario from the board: the panel
  * map and the V4 LED lessons, the tach-less second fan, and the fake-date
  * suppression the time service exists for. */

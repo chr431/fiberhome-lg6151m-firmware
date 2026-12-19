@@ -96,7 +96,7 @@ class V6BoundaryCheckTests(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0, shape)
                 self.assertIn(message, res.stderr)
 
-    def test_platform_daemons_link_with_v6_sink_without_v5_backend(self) -> None:
+    def test_platform_daemons_link_with_v6_sink_without_legacy_backend(self) -> None:
         """Prove lg6151m-fan/hwmon/led/keyd link cleanly under -DLG_SINK_V6 + lg_sink_v6.c."""
         cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
         if cc is None:

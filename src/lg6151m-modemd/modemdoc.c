@@ -169,6 +169,7 @@ int modem_doc_parse(const char *text, struct modem_doc *d)
 
     band = lg_json_obj_get(root, "band_lock");
     if (band != NULL && band->type == LG_JSON_OBJ) {
+        d->have_band_lock = 1;
         d->band_enabled = lg_json_get_bool(band, "enabled", 0);
         s = lg_json_get_str(band, "lte", "");
         if (bands_strict(s, 64, d->lte, sizeof(d->lte), d->err, sizeof(d->err)) != 0) {
@@ -190,6 +191,7 @@ int modem_doc_parse(const char *text, struct modem_doc *d)
 
     cell = lg_json_obj_get(root, "cell_lock");
     if (cell != NULL && cell->type == LG_JSON_OBJ) {
+        d->have_cell_lock = 1;
         d->cell_enabled = lg_json_get_bool(cell, "enabled", 0);
         v = lg_json_obj_get(cell, "cells");
         if (v != NULL) {
