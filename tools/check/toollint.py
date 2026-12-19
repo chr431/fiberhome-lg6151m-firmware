@@ -41,6 +41,8 @@ ISSUE_RE = re.compile(r"(?:^|[\s;])issue=([^\s;]+)", re.IGNORECASE)
 
 def is_shell_script(path: Path) -> bool:
     """A shell script: a .sh suffix, or a shebang that runs a shell."""
+    if not path.is_file():
+        return False
     if path.suffix == ".sh":
         return True
     try:

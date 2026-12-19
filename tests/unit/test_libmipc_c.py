@@ -15,7 +15,8 @@ class HostCBuildTest(CSuite):
         out = self.assert_suite(
             "tests/unit/c/run_libmipc_tests.sh",
             "libmipc host tests:", "modem_fsm host tests:", "modemd_query host tests:",
-            "test_modemdoc:", "test_v5rpcd:", "test_v5mdfs:", "test_v5mdboot:")
+            "test_modemdoc:", "test_lg6151m_rpcd:", "test_lg6151m_mdfs:",
+            "test_lg6151m_mdboot:")
         # The two daemons are built here as well, for the scenarios to drive.
         self.assertIn("lg6151m-rpcd host build:", out)
         self.assertIn("lg6151m-mdfs host build:", out)

@@ -123,11 +123,13 @@ static int read_fan(const char *root, long long *pwm, long long *rpm)
         if (snprintf(fan_path, sizeof(fan_path), "%s/%s/pwm1", root, de->d_name) >=
             (int)sizeof(fan_path)) {
             *pwm = -1;
+            closedir(d);
             return 0;
         }
         if (read_int_file(fan_path, pwm) != 0) {
             *pwm = -1;
         }
+        closedir(d);
         return 0;
     }
     closedir(d);

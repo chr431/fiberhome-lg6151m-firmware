@@ -43,6 +43,19 @@ static uint32_t rd32(const uint8_t *p)
     return lg_ccci_rd32(p);
 }
 
+/* A packet length rounded up to four bytes. Kept in 64 bits: the old 32-bit
+ * `(n + 3u) & ~3u` turned 0xfffffffd..0xffffffff into zero and let the walker
+ * hand a four-gigabyte span to callers that trusted the frame bound. */
+static int padded_len(uint32_t n, size_t *out)
+{
+    uint64_t padded = ((uint64_t)n + 3u) & ~(uint64_t)3u;
+
+    if (padded > (uint64_t)SIZE_MAX)
+        return -1;
+    *out = (size_t)padded;
+    return 0;
+}
+
 /* Walk the request's packet list: [(u32 len, bytes padded to 4)...]. */
 static int pkt_next(struct pkt_iter *it, const uint8_t **data, uint32_t *len)
 {
@@ -52,8 +65,8 @@ static int pkt_next(struct pkt_iter *it, const uint8_t **data, uint32_t *len)
     if (it->left < 4u)
         return -1;
     n = rd32(it->p);
-    padded = (n + 3u) & ~3u;
-    if (it->left < 4u + padded)
+    if (padded_len(n, &padded) != 0 || it->left < 4u ||
+        padded > it->left - 4u)
         return -1;
     *data = it->p + 4;
     *len = n;
@@ -188,6 +201,7 @@ static int handle_fd(struct fs_server *s, uint32_t handle)
             /* the number belongs to another file now: a handle that cannot
              * name its file is not a handle (2026-11-16, see fd_names_path) */
             SAY("mdfs.handle %u stale (%s): forgetting\n", handle, s->path[i]);
+            (void)close(s->fd[i]);
             s->fd[i] = -1;
             s->hval[i] = 0;
             return -1;
@@ -233,8 +247,10 @@ static uint32_t handle_by_path(struct fs_server *s, const char *path)
         if (fd_names_path(s->fd[i], path))
             return s->hval[i];
         SAY("mdfs.handle slot %d stale for %s: forgetting\n", i, path);
+        (void)close(s->fd[i]);
         s->fd[i] = -1;
         s->hval[i] = 0;
+        s->path[i][0] = '\0';
     }
     return 0;
 }
@@ -361,6 +377,10 @@ static uint32_t open_request(struct fs_server *s, struct pkt_iter *it,
                    (int)*word);
         } else {
             handle = handle_alloc(s, fd, path);
+            if (handle == 0) {
+                (void)close(fd);
+                fd = -1;
+            }
         }
         SAY("mdfs.open %s flags=0x%x -> handle=%u\n", path, flags, handle);
     }
@@ -574,7 +594,13 @@ static int packets_fit(const uint8_t *data, size_t len)
         off += 4u;
         if (pl > len - off)
             return 0;
-        off += (pl + 3u) & ~3u;
+        {
+            size_t padded;
+
+            if (padded_len(pl, &padded) != 0 || padded > len - off)
+                return 1; /* clipped by the frame edge, not malformed */
+            off += padded;
+        }
         if (off > len)
             return 1; /* clipped by the frame edge, not malformed */
     }
@@ -603,6 +629,45 @@ static uint32_t handle_for_path(struct fs_server *s, const char *path, int creat
  * boot asserted at its first trace write). It bounds the *distance past EOF*
  * instead: an append, however long the file, is always at EOF and allowed. */
 #define FS_HOLE_MAX (1024u * 1024u)
+
+/* Every byte write goes through here. The caller's current position is kept
+ * only when it is within FS_HOLE_MAX past EOF, so a sparse hole cannot consume
+ * the NVRAM volume. A short kernel write is continued, never reported as the
+ * whole payload. Returns 0 for a complete write, -2 when the position is
+ * refused before writing, and -1 on a write error (done holds any bytes that
+ * did reach the file). */
+static int write_checked(int fd, const uint8_t *bytes, size_t nbytes,
+                         off_t *pos_out, off_t *eof_out, ssize_t *done)
+{
+    off_t pos = lseek(fd, 0, SEEK_CUR);
+    off_t eof = pos < 0 ? -1 : lseek(fd, 0, SEEK_END);
+    size_t written = 0;
+
+    *pos_out = pos;
+    *eof_out = eof;
+    *done = 0;
+    if (pos < 0 || eof < 0 || lseek(fd, pos, SEEK_SET) < 0 ||
+        (uint64_t)pos > (uint64_t)eof + FS_HOLE_MAX)
+        return -2;
+    while (written < nbytes) {
+        ssize_t n = write(fd, bytes + written, nbytes - written);
+
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            *done = (ssize_t)written;
+            return -1;
+        }
+        if (n == 0) {
+            errno = EIO;
+            *done = (ssize_t)written;
+            return -1;
+        }
+        written += (size_t)n;
+    }
+    *done = (ssize_t)written;
+    return 0;
+}
 
 /* A request-only bit that the daemon never echoes back. Captured: the request
  * that writes 44 bytes to X:<sep>MTBT_000 carries map 0xb5 and the vendor's own
@@ -794,7 +859,10 @@ static size_t serve_write_loose(struct fs_server *s, const uint8_t *data,
         char path[FS_PATH_MAX];
         uint32_t name_len = len >= 8u ? rd32(data + 4) : 0u;
 
-        if (name_len != 0 && 8u + ((name_len + 3u) & ~3u) <= len &&
+        size_t name_padded = 0;
+
+        if (name_len != 0 && padded_len(name_len, &name_padded) == 0 &&
+            name_padded <= len - 8u &&
             name_of(data + 8u, name_len, modem, sizeof modem) == 0 &&
             (fs_path_resolve(modem, path, sizeof path) == 0 ||
              fs_path_resolve_any(modem, path, sizeof path, NULL) == 0)) {
@@ -850,21 +918,18 @@ static size_t serve_write_loose(struct fs_server *s, const uint8_t *data,
          * modem's own idea of the position is not visible on the wire (a part
          * that does not seek says nothing about where it belongs), so the only
          * way to see a drift is to print the position the daemon used. */
-        write_pos = lseek(fd, 0, SEEK_CUR);
-        write_eof = write_pos < 0 ? -1 : lseek(fd, 0, SEEK_END);
-        /* Refuse a write whose position is far past the end of the file: that
-         * is a hole, and a hole here costs the whole NVRAM volume. */
-        if (nbytes > 0u) {
-            if (write_pos < 0 || write_eof < 0 ||
-                lseek(fd, write_pos, SEEK_SET) < 0 ||
-                (uint64_t)write_pos > (uint64_t)write_eof + FS_HOLE_MAX) {
+        {
+            int wrc = write_checked(fd, bytes, nbytes, &write_pos, &write_eof, &n);
+
+            if (wrc == -2) {
                 SAY("mdfs.write-loose refuse pos=%lld eof=%lld len=%zu\n",
                     (long long)write_pos, (long long)write_eof, nbytes);
-                bytes = NULL;
-                nbytes = 0u;
+                n = 0;
+            } else if (wrc < 0) {
+                SAY("mdfs.write-loose error pos=%lld len=%zu wrote=%zd: %s\n",
+                    (long long)write_pos, nbytes, n, strerror(errno));
             }
         }
-        n = write(fd, bytes, nbytes);
         if (n > 0) {
             s->rec_written += (uint32_t)n;
             if (op_id == 0x1004u && s->plain_total != 0u &&
@@ -1801,8 +1866,10 @@ static uint32_t handle_for_path(struct fs_server *s, const char *path, int creat
                 return s->hval[i];
             }
             SAY("mdfs.handle slot %d stale for %s: reopening\n", i, path);
+            (void)close(s->fd[i]);
             s->fd[i] = -1;
             s->hval[i] = 0;
+            s->path[i][0] = '\0';
         }
     }
     fd = create ? open(path, O_RDWR | O_CREAT, 0666) : open(path, O_RDWR);
@@ -1826,11 +1893,17 @@ static uint32_t handle_for_path(struct fs_server *s, const char *path, int creat
                 kept++;
                 continue;
             }
+            (void)close(s->fd[i]);
             s->fd[i] = -1;
             s->hval[i] = 0;
+            s->path[i][0] = '\0';
         }
         SAY("mdfs.handle table freed, %d slots in use\n", kept);
         h = handle_alloc(s, fd, path);
+    }
+    if (h == 0) {
+        (void)close(fd);
+        *fd_out = -1;
     }
     return h;
 }
@@ -1924,15 +1997,18 @@ static size_t serve_cmpt_write(struct fs_server *s, struct pkt_iter it,
                                 FS_ERR_SEEK_FAIL);
         }
         if ((par.map & FS_CMPT_W_DATA) != 0) {
-            n = write(fd, a, la);
-            SAY("mdfs.cmptw %s offset=%u len=%u -> %zd (handle %u)\n", path,
-                par.offset, la, n, h);
-            if (n < 0) {
-                SAY("cmpt_Write, write fail\n");
+            off_t pos = -1, eof = -1;
+            int wrc = write_checked(fd, a, la, &pos, &eof, &n);
+
+            if (wrc != 0) {
+                SAY("cmpt_Write, write fail pos=%lld eof=%lld len=%u ret=%d\n",
+                    (long long)pos, (long long)eof, la, wrc);
                 handle_close(s, h, 1);
                 return cmptw_refuse(s, reply, cap, slot, par.map,
-                                    FS_ERR_DATA_FAIL);
+                                    wrc == -2 ? FS_ERR_SEEK_FAIL : FS_ERR_DATA_FAIL);
             }
+            SAY("mdfs.cmptw %s offset=%u len=%u -> %zd (handle %u)\n", path,
+                par.offset, la, n, h);
         }
         if ((par.map & FS_CMPT_CLOSE) != 0) {
             /* 0x31 and 0x35 close their file in the same request; 0x25 does not,
@@ -2082,9 +2158,11 @@ static size_t fs_stream_packets(struct fs_server *s, uint32_t op_id,
      * answered delivered a payload the modem could not parse. */
     lg_ccci_wr32(logical, count);
     for (idx = 0; idx < count; idx++) {
-        size_t padded = (out[idx].len + 3u) & ~3u;
+        size_t padded = 0;
 
-        if (len + 4u + padded > sizeof logical)
+        if (padded_len(out[idx].len, &padded) != 0 ||
+            len > sizeof logical - 4u ||
+            padded > sizeof logical - len - 4u)
             return 0;
         lg_ccci_wr32(logical + len, out[idx].len);
         len += 4u;

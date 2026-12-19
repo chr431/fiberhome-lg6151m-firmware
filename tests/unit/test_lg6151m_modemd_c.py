@@ -11,7 +11,7 @@ import unittest
 from _c_suite import CSuite
 
 
-class V5ModemdRedialTest(CSuite):
+class ModemdRedialTest(CSuite):
     def test_policy(self):
         self.assert_suite("tests/unit/c/run_lg6151m_modemd_tests.sh", "test_modem_keep: ")
 

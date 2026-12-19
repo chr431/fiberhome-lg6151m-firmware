@@ -64,6 +64,17 @@ int fs_msg_parse(const uint8_t *buf, size_t len, struct fs_msg_view *out)
     return 0;
 }
 
+/* Four-byte padding without wrapping a 32-bit length to zero. */
+static int pad4(uint32_t n, size_t *out)
+{
+    uint64_t padded = ((uint64_t)n + 3u) & ~(uint64_t)3u;
+
+    if (padded > (uint64_t)SIZE_MAX)
+        return -1;
+    *out = (size_t)padded;
+    return 0;
+}
+
 /* Request word 8 + 1, stamped into the header of every reply. The daemon is
  * single-threaded and answers one request at a time, so one word is enough. */
 static uint32_t reply_ack = 1u;
@@ -204,14 +215,44 @@ static size_t put_root(const char *root, char *out, size_t n, size_t cap)
     return n;
 }
 
+/* A modem path is a drive prefix and components beneath one of our roots.
+ * A component named `.` or `..` escapes that root when the host later calls
+ * open(2), so it is refused here before any syscall sees the joined path.
+ * Backslash is the modem's separator. `nv..` is an ordinary name, not `..`. */
+static int path_rest(const char *modem, const char **rest)
+{
+    const char *p;
+
+    if (modem == NULL || modem[0] == '\0' || modem[1] != ':')
+        return -1;
+    p = modem + 2;
+    if (*p != '\0' && *p != '/' && *p != '\\')
+        return -1;
+    while (*p != '\0') {
+        const char *start;
+        size_t len;
+
+        while (*p == '/' || *p == '\\')
+            p++;
+        start = p;
+        while (*p != '\0' && *p != '/' && *p != '\\')
+            p++;
+        len = (size_t)(p - start);
+        if ((len == 1u && start[0] == '.') ||
+            (len == 2u && start[0] == '.' && start[1] == '.'))
+            return -1;
+    }
+    *rest = modem + 2;
+    return 0;
+}
+
 int fs_path_resolve_any(const char *modem, char *out, size_t cap, int *root_idx)
 {
     size_t i;
     const char *rest;
 
-    if (modem == NULL || out == NULL || modem[0] == '\0')
+    if (out == NULL || cap == 0 || path_rest(modem, &rest) != 0)
         return -1;
-    rest = (modem[1] == ':') ? modem + 2 : modem;
     for (i = 0; i < fs_root_count(); i++) {
         size_t n;
         const char *p;
@@ -244,9 +285,7 @@ int fs_path_resolve(const char *modem, char *out, size_t cap)
     size_t n = 0;
     const char *rest;
 
-    if (modem == NULL || out == NULL || cap == 0)
-        return -1;
-    if (modem[0] == '\0' || modem[1] != ':')
+    if (out == NULL || cap == 0 || path_rest(modem, &rest) != 0)
         return -1;
     for (i = 0; i < sizeof fs_roots / sizeof fs_roots[0]; i++) {
         if (fs_roots[i].drive != modem[0])
@@ -255,7 +294,7 @@ int fs_path_resolve(const char *modem, char *out, size_t cap)
         if (n == 0)
             return -1;
         /* the remainder is the modem path after "X:" */
-        for (rest = modem + 2; *rest != '\0'; rest++) {
+        for (; *rest != '\0'; rest++) {
             char ch = *rest;
 
             if (ch == '\\')
@@ -289,7 +328,14 @@ size_t fs_reply_packets(uint8_t *buf, size_t cap, uint32_t slot, uint32_t op_id,
     for (i = 0; i < count; i++) {
         if (pkt[i].len != 0 && pkt[i].data == NULL)
             return 0;
-        off += 4u + ((pkt[i].len + 3u) & ~3u);
+        {
+            size_t padded;
+
+            if (pad4(pkt[i].len, &padded) != 0 || padded > SIZE_MAX - 4u ||
+                off > SIZE_MAX - 4u - padded)
+                return 0;
+            off += 4u + padded;
+        }
     }
     if (cap < FS_MSG_HDR + off)
         return 0;
@@ -302,9 +348,10 @@ size_t fs_reply_packets(uint8_t *buf, size_t cap, uint32_t slot, uint32_t op_id,
     lg_ccci_wr32(buf + 4, (uint32_t)(FS_MSG_HDR + off));
     off = 8;
     for (i = 0; i < count; i++) {
-        size_t padded = (pkt[i].len + 3u) & ~3u;
+        size_t padded = 0;
         uint8_t *dst = buf + FS_MSG_HDR + off;
 
+        (void)pad4(pkt[i].len, &padded);
         lg_ccci_wr32(dst, pkt[i].len);
         if (pkt[i].len != 0)
             memcpy(dst + 4, pkt[i].data, pkt[i].len);
