@@ -246,7 +246,7 @@ iteration count or the throttle.
 
 - **Rung 1, `make check`**: `test_cred`'s PBKDF2 vectors now pin the deployed
   OpenSSL path; the socket suite
-  ([webd_http_test.py:195-209](../../tests/unit/webd_http_test.py#L195-L209))
+  (`webd_http_test.py:195-209`; historical V5 test retired from main)
   writes records with Python's `hashlib` and the daemon verifies them, so the
   format and the algorithm are checked end to end. No test asserts a wall-clock
   number ([test-discipline](../reference/test-discipline.md)); the time is a

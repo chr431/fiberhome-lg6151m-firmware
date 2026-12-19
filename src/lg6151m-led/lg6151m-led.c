@@ -1,7 +1,7 @@
 /* lg6151m-led - the front panel as the health plane's first consumer (R2.4 LED).
  *
  * Every pass it reads the bus snapshot, computes absolute levels for the
- * eight panel channels (v5led_core owns the mapping), writes each brightness
+ * eight panel channels (lg6151m-led_core owns the mapping), writes each brightness
  * and reads it back - the absolute rewrite is the V4 lesson that
  * an edge-triggered LED manager went five hours without one write, and the
  * read-back is the proof the GPIO took it. Facts: led.bound (channels the

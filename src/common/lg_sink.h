@@ -1,13 +1,10 @@
 /* lg_sink.h - platform state and structured-log sink contract (ADR-0062).
  *
  * Original code, MIT. Platform daemons emit state facts and log lines through
- * this interface instead of naming V5 service-plane sockets or paths directly.
- * Two compile-time backends exist while main carries V5:
- *   - default (lg_sink_v5.c): routes to the V5 state/log Unix sockets and
- *     supplies V5 default paths when callers omit CLI overrides.
- *   - -DLG_SINK_V6 (lg_sink_v6.c): emits logs via syslog(3), writes atomic
+ * this interface instead of naming service-plane sockets or paths directly.
+ * The V6 backend (-DLG_SINK_V6, lg_sink_v6.c): emits logs via syslog(3), writes atomic
  *     state snapshots under the caller-supplied run directory, and fails closed
- *     if required run/data paths are omitted (no V5 path fallbacks).
+ *     if required run/data paths are omitted.
  */
 #ifndef LG_SINK_H
 #define LG_SINK_H

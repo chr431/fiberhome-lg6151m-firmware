@@ -110,7 +110,7 @@ archive.
 They reuse the layers above rather than the other way round: `stocktrip.py` opens
 the port through `lk_console`, stages files with `lk_write`, and writes
 partitions with `lk_flash`'s plan - in the raw shell it never writes a partition
-outside `lk_flash`, and over SSH the only writer of a slot pair is `v5slot`.
+outside `lk_flash`, and over SSH the only writer of a slot pair is `lg6151m-slot`.
 
 Both directions were walked on the box on 2026-12-03 (V5 → stock → V5), and
 three rules in the code were paid for that day:

@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 REGISTER = ROOT / "docs" / "reference" / "board-io-registry.md"
 DTS = ROOT / "board" / "lg6151m" / "mt6990-fiberhome-lg6151m.dts"
-V5LED = ROOT / "src" / "lg6151m-led" / "lg6151m-led.c"
+LED_SOURCE = ROOT / "src" / "lg6151m-led" / "lg6151m-led.c"
 NL = chr(10)
 
 # sha256 of "<id>|<name>|<position>" per row plus a trailing newline, in table
@@ -165,9 +165,9 @@ def c_array_strings(text, name):
     return re.findall(r'"([^"]+)"', re.sub(r"//[^\n]*", "", body))
 
 
-def v5led_channels():
+def led_channels():
     """The channel names in lg6151m-led's led_names[] initializer."""
-    return set(c_array_strings(read(V5LED), "led_names[LG_LED_COUNT]"))
+    return set(c_array_strings(read(LED_SOURCE), "led_names[LG_LED_COUNT]"))
 
 
 def shell_assign(text, name):
@@ -258,7 +258,7 @@ class CaseRegisterTest(unittest.TestCase):
             for ref in cited:
                 self.assertTrue((ROOT / ref).exists(), bare(r[1]) + ": " + ref + " does not exist")
 
-    def test_the_panel_channels_are_one_set_in_the_register_the_dt_and_v5led(self):
+    def test_the_panel_channels_are_one_set_in_the_register_the_dt_and_led_source(self):
         """One set of channel names: the front table, the board DT and lg6151m-led.
 
         The DT is the interface - the kernel's gpio-leds driver makes a
@@ -272,7 +272,7 @@ class CaseRegisterTest(unittest.TestCase):
         them as candidates for LED-PWR, and no measurement has tied one to it.
         """
         named = register_channels()
-        driven = v5led_channels()
+        driven = led_channels()
         self.assertEqual(named, driven, "the register and lg6151m-led disagree about the panel")
         leds = dt_leds()
         # Every LG6851F channel the DT declares is a lamp some row owns. The
@@ -367,7 +367,7 @@ class CaseRegisterTest(unittest.TestCase):
 
     # -- the absences: a "no function" row must stay true --------------
 
-    def test_wps_key_reader_is_v5keyd_boot_check_only(self):
+    def test_wps_key_reader_is_lg6151m_keyd_boot_check_only(self):
         cache = {}
         hits = scan(cache, ("src", "openwrt/feed"), ("KEY_WPS",))
         self.assertEqual(hits, ["src/lg6151m-keyd/lg6151m-keyd.c"],
@@ -425,7 +425,7 @@ class CaseRegisterTest(unittest.TestCase):
                          "the key driver must stay read-only: the mode registers are the PMIC's")
 
     def test_the_power_lamp_is_still_driven_by_nobody(self):
-        array = read(V5LED).split("led_names[LG_LED_COUNT]")[1].split("};")[0]
+        array = read(LED_SOURCE).split("led_names[LG_LED_COUNT]")[1].split("};")[0]
         self.assertNotIn("5g_evb_sim", array)
         self.assertIn("no identified channel", self.row("LED-PWR")[3])
 

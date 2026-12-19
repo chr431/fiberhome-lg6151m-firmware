@@ -353,7 +353,7 @@ class TripBackupTests(unittest.TestCase):
         self.assertIn("capture_bootctrl=", state)
         self.assertIn("od -An -tx1", state)
 
-    def test_state_records_the_v5_command_pair(self):
+    def test_state_records_the_legacy_command_pair(self):
         self.write_state(tools=["v5update", "v5slot"],
                          state_v5="2026-12-03T00:00:00Z\nLinux v5\npending=none\n")
         out = self.base / "state-v5"

@@ -354,7 +354,7 @@ void lg_hash_hex(int alg, const void *data, size_t len, char *out)
     to_hex(digest, lg_hash_len(alg), out);
 }
 
-void v5hmac_hex(int alg, const void *key, size_t key_len, const void *data, size_t len,
+void lg_hmac_hex(int alg, const void *key, size_t key_len, const void *data, size_t len,
                 char *out)
 {
     struct lg_hash inner, outer, c;

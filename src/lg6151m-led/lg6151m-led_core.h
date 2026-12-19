@@ -1,4 +1,4 @@
-/* v5led_core - the LED policy as pure functions.
+/* lg6151m-led_core - the LED policy as pure functions.
  *
  * The front panel has five lamps. The DT node gpio_leds carries eleven
  * channels: the four stock 5g_evb_* ones (only voice is on this case: the

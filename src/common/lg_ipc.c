@@ -1,4 +1,4 @@
-/* lg_ipc - line-oriented Unix socket helpers shared by V5 services. */
+/* lg_ipc - line-oriented Unix socket helpers shared by platform services. */
 #define _GNU_SOURCE
 #include "lg_ipc.h"
 #include "lg_json.h"
@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 /* One line is bounded at the producer so the sink never has to guess: the
- * v5.log.v1 payload cap is 1536 bytes of message, and the envelope around it
+ * lg6151m.log.v1 payload cap is 1536 bytes of message, and the envelope around it
  * stays under the sink's 4096-byte line buffer. */
 #define LG_LOG_PAYLOAD_CAP 1536U
 /* The spool is RAM (/run) and bounded per process: enough for a boot window
@@ -149,7 +149,7 @@ int lg_send_line(int fd, const char *line)
     }
     /* This helper appends the terminator, so an embedded '\n' (or '\r') is
      * not data, it is a second line smuggled into a one-line protocol -
-     * a NAME from v5ctl's argv becomes two supervisor commands that way.
+     * a NAME from a supervisor tool's argv becomes two commands that way.
      * Senders with genuine newlines escape them (lg_log_line already
      * does); a raw one here is a caller bug, and refusing it turns silent
      * protocol corruption into a failed send. */
@@ -375,7 +375,7 @@ static const char *log_level_value(const char *level)
     return "info";
 }
 
-/* Build one v5.log.v1 line. The message is cut on a UTF-8 boundary at the
+/* Build one lg6151m.log.v1 line. The message is cut on a UTF-8 boundary at the
  * declared cap; "truncated":true says so instead of dropping the whole line. */
 static int log_build(struct lg_buf *b, const char *src, const char *level, const char *msg)
 {
@@ -390,7 +390,7 @@ static int log_build(struct lg_buf *b, const char *src, const char *level, const
     memcpy(cut, text, keep);
     cut[keep] = '\0';
     lg_iso8601(stamp, sizeof(stamp));
-    rc = lg_buf_puts(b, "{\"schema\":\"v5.log.v1\",\"ts\":") != 0 ||
+    rc = lg_buf_puts(b, "{\"schema\":\"lg6151m.log.v1\",\"ts\":") != 0 ||
          lg_buf_put_json_string(b, stamp) != 0 ||
          lg_buf_puts(b, ",\"ts_ms\":") != 0 ||
          lg_buf_putf(b, "%llu", lg_now_ms()) != 0 ||
@@ -520,7 +520,7 @@ int lg_log_stream_open(const char *sock, int timeout_ms)
     if (fd < 0) {
         return -1;
     }
-    if (lg_send_line(fd, "V5 STREAM") != 0 ||
+    if (lg_send_line(fd, "LG STREAM") != 0 ||
         lg_recv_line(fd, reply, sizeof(reply), timeout_ms) != 0 ||
         strncmp(reply, "OK stream", 9) != 0) {
         (void)close(fd);

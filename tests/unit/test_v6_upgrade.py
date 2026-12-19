@@ -89,7 +89,7 @@ def populate_v6_tree(root: Path, *, has_release: bool = True, exec_procd: bool =
         (root / "etc" / "rc.d" / "S99zmtk_boot_done").write_text("#!/bin/sh\n", encoding="utf-8", newline="\n")
 
 
-def populate_v5_tree(root: Path, *, has_vendor: bool = False) -> None:
+def populate_legacy_tree(root: Path, *, has_vendor: bool = False) -> None:
     if root.exists():
         shutil.rmtree(root)
     (root / "etc" / "init.d").mkdir(parents=True)

@@ -50,7 +50,7 @@ struct modem_inputs {
 /* Map an md1 numeric state to a short stable name ("ready", "exception", ...). */
 const char *modem_md1_name(int md1_state);
 
-/* Stable lower-case state name used for v5state keys and logs. */
+/* Stable lower-case state name used for platform state keys and logs. */
 const char *modem_state_name(enum modem_state st);
 
 /* Stable name for a registration status. */

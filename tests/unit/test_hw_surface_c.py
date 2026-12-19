@@ -1,6 +1,6 @@
 """Host unit test for the hardware-surface cores: lg6151m-led's panel policy
 (the Reset key's picture of it included, ADR-0043), the key's own gesture
-(key_core), lg6151m-hwmon's fan/thermal judgement and v5timed's SNTP decision.
+(key_core), lg6151m-hwmon's fan/thermal judgement and the time service's SNTP decision.
 
 Runs tests/unit/c/run_hw_surface_tests.sh and requires zero failures from
 each C test. They hold the policy: which facts light which column, what the

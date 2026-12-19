@@ -36,7 +36,6 @@ test_governance	gate	-	2	docs	The two rules added after the 2026-11-16 doc-drift
 test_hw_surface_c	loop	cc	2	-	Host unit test for the hardware-surface cores: lg6151m-led's panel policy
 test_kernel_patches	loop	-	2	-	Every kernel patch is well formed and applies with plain -p1.
 test_keycheck	loop	-	2	-	tools/check/keycheck.py - the key-custody gate (ADR-0037, audit W12).
-test_lan_up	loop	-	2	-	Host-only checks for the device-side LAN bring-up script.
 test_leak_check	loop	-	8	-	The terms file is half the gate; losing it silently is not a mode, and CI's flag through the Makefile refuses the absence.
 test_libmipc_c	loop	cc	3	-	Host unit tests for the C MIPC/modem skeleton.
 test_lk_bootctrl	loop	-	2	docs	Checks bootctrl command builders and tracked flash-state.tsv digest rows.
@@ -77,7 +76,7 @@ test_v6_image_audit	loop	-	2	-	The V6 image audit: content-list digests stable a
 test_v6_pin_check	loop	-	2	-	tools/check/v6_pin_check.py - a feed without a full commit, a missing feed, or a base-tree URL without its commit is refused; a row no rule names is not judged.
 test_v6_prepare_tree	loop	-	2	-	openwrt/scripts/v6_prepare_tree.sh - --plan lists the pin, the registry, the kernel series and the feeds and writes nothing; --series-only installs the series into an existing tree and drops the consolidated copy; --dts-only composes the board DT with its overlay; --from-zero refuses an existing destination.
 test_v6_single_source_check	loop	-	2	-	tools/check/v6_single_source_check.py - a file under openwrt/target with no row, a row without a real source or reason, a patches/kernel patch the series map forgets or names twice, and a byte-identical second copy under openwrt/ are refused.
-test_no_v5_identifiers	loop	-	2	-	tools/check/no_v5_identifiers.py - a v5-named file in any managed path (openwrt/, patches/, board/, tools/, tests/, .github/, Makefile) or a v5_ identifier in platform src/ is refused, and a build generation like dev5 is not.
+test_no_v5_identifiers	loop	-	2	-	tools/check/no_v5_identifiers.py - legacy-generation names in managed paths and active host identifiers are refused; registered interop and build generations such as dev5 remain accepted.
 test_v6_boundary_check	loop	-	2	-	tools/check/v6_boundary_check.py - V5/V6 service-plane coupling in platform src/, sed/outside-whitelist reads in feed Makefiles, and a spelled checkout name or workstation path in openwrt/ are refused, and platform daemons link under -DLG_SINK_V6.
 test_v6_upgrade	loop	sh	10	-	lg6151m-slot and lg6151m-upgrade (ADR-0061): bundle verify/apply refusals, commit, status, and post-commit rollback.
 test_v6_kernel_profile	loop	-	2	-	tools/build/v6_image_audit.py --kernel-profile - a built kernel .config that departs from the V6 fragments is refused by name, a symbol the kernel does not define is satisfied vacuously, and the three tracked fragments never overlap (ADR-0065).

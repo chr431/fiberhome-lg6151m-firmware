@@ -65,7 +65,7 @@ class VersionShapeTests(unittest.TestCase):
         problem = repocheck.version_problem("6.0.0-alpha.3", release=True, generation="v5")
         self.assertIn("not a 5.x", problem)
 
-    def test_a_five_passes_v5_and_is_refused_for_v6_default(self):
+    def test_a_five_passes_legacy_and_is_refused_for_v6_default(self):
         self.assertIsNone(repocheck.version_problem("5.0.0"))
         self.assertIsNone(repocheck.version_problem("5.0.0", release=True, generation="v5"))
         problem = repocheck.version_problem("5.0.0", release=True)
