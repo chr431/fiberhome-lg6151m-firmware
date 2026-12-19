@@ -380,7 +380,14 @@ case "$MODE" in
         stage_rootfs
         pack_sysupgrade
         run_image_audit
-        if unsquashfs -l "$ROOTFS_OUT" | grep -iqE 'lg6851f|adbd|openclash'; then
+        # List first, then match: grep -q closes the pipe as soon as it finds
+        # one name, which can make unsquashfs die on SIGPIPE and turn the
+        # refusal into a silent pipeline pass. Match path components, not
+        # substrings: the Aurora theme legitimately ships an OpenClash CSS
+        # patch filename, which is not the OpenClash package.
+        rootfs_list="$STAGE_DIR/rootfs-v6.list"
+        unsquashfs -l "$ROOTFS_OUT" > "$rootfs_list"
+        if grep -iE '/(adbd|openclash)(/|$)|lg6851f' "$rootfs_list"; then
             echo "error: forbidden files found in rootfs" >&2
             exit 1
         fi
