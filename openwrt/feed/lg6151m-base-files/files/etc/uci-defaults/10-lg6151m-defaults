@@ -10,7 +10,19 @@ fi
 [ -d /etc/config ] && { [ -f /etc/config/wireless ] || touch /etc/config/wireless; }
 [ -d /etc/config ] && { [ -f /etc/config/lg6151m ] || touch /etc/config/lg6151m; }
 
+wifi_random_key() {
+	local k
+	k=$("${LG_OPENSSL:-openssl}" rand -hex 16 2>/dev/null) || k=""
+	[ ${#k} -eq 32 ] || k=""
+	case "$k" in
+		*[!0-9a-f]*) k="" ;;
+	esac
+	printf '%s' "$k"
+}
+
 if [ "${LG_POST_RESTORE:-0}" != "1" ]; then
+	_wifi_key0=$(wifi_random_key)
+	_wifi_key1=$(wifi_random_key)
 	uci -q batch <<-EOF
 		set system.@system[0].hostname='lg6151m'
 		set network.lan.ipaddr='192.168.9.1'
@@ -23,7 +35,7 @@ if [ "${LG_POST_RESTORE:-0}" != "1" ]; then
 		set wireless.radio0.channel='1'
 		set wireless.radio0.htmode='EHT20'
 		set wireless.radio0.country='CN'
-		set wireless.radio0.disabled='0'
+		set wireless.radio0.disabled='1'
 		set wireless.radio1=wifi-device
 		set wireless.radio1.type='mac80211'
 		set wireless.radio1.path='11288000.pcie/pci0001:00/0001:00:00.0/0001:01:00.0'
@@ -32,25 +44,25 @@ if [ "${LG_POST_RESTORE:-0}" != "1" ]; then
 		set wireless.radio1.channel='36'
 		set wireless.radio1.htmode='EHT80'
 		set wireless.radio1.country='CN'
-		set wireless.radio1.disabled='0'
+		set wireless.radio1.disabled='1'
 		set wireless.default_radio0=wifi-iface
 		set wireless.default_radio0.device='radio0'
 		set wireless.default_radio0.network='lan'
 		set wireless.default_radio0.mode='ap'
 		set wireless.default_radio0.ssid='LG6151M-2.4G'
 		set wireless.default_radio0.encryption='sae-mixed'
-		set wireless.default_radio0.key='lg6151m1234'
+		set wireless.default_radio0.key='${_wifi_key0}'
 		set wireless.default_radio0.ieee80211w='1'
-		set wireless.default_radio0.disabled='0'
+		set wireless.default_radio0.disabled='1'
 		set wireless.default_radio1=wifi-iface
 		set wireless.default_radio1.device='radio1'
 		set wireless.default_radio1.network='lan'
 		set wireless.default_radio1.mode='ap'
 		set wireless.default_radio1.ssid='LG6151M-5G'
 		set wireless.default_radio1.encryption='sae-mixed'
-		set wireless.default_radio1.key='lg6151m1234'
+		set wireless.default_radio1.key='${_wifi_key1}'
 		set wireless.default_radio1.ieee80211w='1'
-		set wireless.default_radio1.disabled='0'
+		set wireless.default_radio1.disabled='1'
 		set wireless.guest_radio0=wifi-iface
 		set wireless.guest_radio0.device='radio0'
 		set wireless.guest_radio0.network='guest'
@@ -64,6 +76,7 @@ if [ "${LG_POST_RESTORE:-0}" != "1" ]; then
 		commit network
 		commit wireless
 	EOF
+	unset _wifi_key0 _wifi_key1
 	if [ ! -f /etc/lg6151m/https.conf ]; then
 		uci -q batch <<-EOF
 			del uhttpd.main.listen_https
@@ -90,14 +103,17 @@ else
 		_cur_key=$(uci -q get "wireless.${_iface}.key")
 		if { [ "$_cur_ssid" = "OpenWrt" ] && [ "$_cur_enc" = "none" ] && [ "$_cur_dis" = "1" ]; } || \
 		   { [ "$_cur_ssid" = "$_target_ssid" ] && [ "$_cur_dis" = "1" ] && [ -z "$_cur_key" ]; }; then
+			_wifi_key=$(wifi_random_key)
+			[ -n "$_wifi_key" ] || continue
 			uci -q batch <<-EOF
 				set wireless.${_dev}.disabled='0'
 				set wireless.${_iface}.ssid='${_target_ssid}'
 				set wireless.${_iface}.encryption='sae-mixed'
-				set wireless.${_iface}.key='lg6151m1234'
+				set wireless.${_iface}.key='${_wifi_key}'
 				set wireless.${_iface}.ieee80211w='1'
 				set wireless.${_iface}.disabled='0'
 			EOF
+			unset _wifi_key
 		fi
 	done
 	if [ -z "$(uci -q get wireless.guest_radio0)" ]; then

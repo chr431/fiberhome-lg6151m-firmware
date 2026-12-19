@@ -72,6 +72,7 @@ compatibility surface.
 - [ADR-0066: the V6 base tree is a pin plus a declarative overlay, and "reproducible" means identical content, not identical bytes](adr/0066-base-tree-pin-and-declarative-overlay.md)
 - [ADR-0067: the V6 uplink authentication contract - a netifd protocol handler, version 3](adr/0067-v6-uplink-auth-contract.md)
 - [ADR-0068: V6 Lead rulings on stock round-trip, portal uplink permissions, and native OpenWrt scope](adr/0068-v6-lead-rulings-on-stock-return-portal-and-scope.md)
+- [ADR-0069: first-boot authority is wired-only; Wi-Fi opens with per-device PSKs](adr/0069-v6-firstboot-wifi-gate.md)
 
 ### Runbooks
 

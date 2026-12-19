@@ -41,6 +41,7 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_wifi_eeprom $(1)/etc/init.d/lg6151m_wifi_eeprom
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_usb $(1)/etc/init.d/lg6151m_usb
+	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_firstboot $(1)/etc/init.d/lg6151m_firstboot
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_https $(1)/etc/init.d/lg6151m_https
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_watchdog $(1)/etc/init.d/lg6151m_watchdog
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_time $(1)/etc/init.d/lg6151m_time

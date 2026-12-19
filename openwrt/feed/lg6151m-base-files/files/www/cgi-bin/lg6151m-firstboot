@@ -81,7 +81,7 @@ if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then
 		esac
 	done
 	IFS=$old_ifs
-	if LG_DEFER_UHTTPD_RELOAD=1 "$AUTH_BIN" set-password "$p1" "$p2" >/dev/null 2>&1; then
+	if printf '%s\n%s\n' "$p1" "$p2" | LG_DEFER_UHTTPD_RELOAD=1 "$AUTH_BIN" set-password >/dev/null 2>&1; then
 		cookie_hdr=""
 		auto_logged="0"
 		sid=$(create_luci_session "$p1" || true)
