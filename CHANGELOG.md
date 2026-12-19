@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **First-boot security (ADR-0069)**: Wi-Fi radios stay disabled until the root password is set over wired LAN; the first claim enables unique per-device 2.4/5 GHz PSKs, and upgrades rotate the retired fleet-wide passphrase without touching user-chosen keys. The first-boot helper accepts passwords only on stdin (OpenSSL uses `-stdin`), so secrets never appear in process argv.
+
 ## [6.0.0-alpha.2] - 2026-12-19
 
 - **V6 alpha.2 checkpoint (`6.0.0-alpha.2`)**: GUI usability milestone, consolidating `alpha.2.dev.1`-`dev.7` (detail below), proved on hardware (Slot A, 12/12 deploy checks, user click-through accepted).

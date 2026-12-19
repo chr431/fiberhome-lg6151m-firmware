@@ -64,6 +64,33 @@ class V6SecurityCheckTests(unittest.TestCase):
         self.assertNotEqual(res2.returncode, 0)
         self.assertIn("forced-HTTPS enabled without certificate and key", res2.stderr)
 
+        # The same gate also refuses a shared fixed Wi-Fi key and late init order.
+        defaults = self.feed / "lg6151m-base-files" / "files" / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        original = defaults.read_text(encoding="utf-8")
+        defaults.write_text(
+            original + "\nset wireless.default_radio0.key='" + ("Shared" + "Key1234") + "'\n",
+            encoding="utf-8", newline="\n",
+        )
+        res = self.run_gate()
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("hard-coded Wi-Fi passphrase", res.stderr)
+        defaults.write_text(original, encoding="utf-8", newline="\n")
+
+        firstboot_init = self.feed / "lg6151m-base-files" / "files" / "etc" / "init.d" / "lg6151m_firstboot"
+        original_init = firstboot_init.read_text(encoding="utf-8")
+        firstboot_init.write_text(
+            original_init.replace("START=10", "START=49", 1), encoding="utf-8", newline="\n"
+        )
+        late = self.run_gate()
+        self.assertNotEqual(late.returncode, 0)
+        self.assertIn("must start before S20network", late.stderr)
+
+        firstboot_init.write_text(original_init, encoding="utf-8", newline="\n")
+        firstboot_init.unlink()
+        res2 = self.run_gate()
+        self.assertNotEqual(res2.returncode, 0)
+        self.assertIn("missing early lg6151m_firstboot init", res2.stderr)
+
     def test_refuses_constant_secure_cookie_and_missing_cleartext_notice(self) -> None:
         js = self.feed / "luci-app-lg6151m" / "ucode" / "bad.uc"
         js.parent.mkdir(parents=True)

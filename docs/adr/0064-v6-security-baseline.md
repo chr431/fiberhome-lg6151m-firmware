@@ -2,6 +2,11 @@
 
 Status: **accepted 2026-12-12**
 
+> Amended by [ADR-0069](0069-v6-firstboot-wifi-gate.md): the first-boot
+> authority boundary is the wired LAN, radios stay off before a root
+> credential, and the first claim enables unique per-device Wi-Fi keys.
+> Password input is stdin-only and never enters argv.
+
 > Amended by [ADR-0068](0068-v6-lead-rulings-on-stock-return-portal-and-scope.md):
 > confirms HSTS `max-age` at `600` seconds in decision 3.
 

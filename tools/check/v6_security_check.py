@@ -130,6 +130,13 @@ def check_baked_shadow_and_defaults(feed_dir: Path, root: Path) -> list[str]:
             text = defaults.read_text(encoding="utf-8", errors="replace")
             if "PasswordAuth='off'" not in text or "RootPasswordAuth='off'" not in text:
                 findings.append("10-lg6151m-defaults: dropbear must set PasswordAuth='off' and RootPasswordAuth='off'")
+            for radio in ("radio0", "radio1"):
+                if f"set wireless.{radio}.disabled='1'" not in text:
+                    findings.append(f"10-lg6151m-defaults: {radio} must be disabled before first-boot claim")
+            for match in re.finditer(r"set wireless\.[A-Za-z0-9_]+\.key='([^']*)'", text):
+                value = match.group(1)
+                if value and "$" not in value:
+                    findings.append("10-lg6151m-defaults: hard-coded Wi-Fi passphrase (use a per-device random key)")
             if "del uhttpd.main.listen_https" not in text or "uhttpd.main.redirect_https='0'" not in text:
                 findings.append("10-lg6151m-defaults: default uhttpd must disable listen_https and redirect_https='0'")
             if "firewall.zone_usb" not in text or "firewall.allow_usb_ssh" not in text:
@@ -138,6 +145,15 @@ def check_baked_shadow_and_defaults(feed_dir: Path, root: Path) -> list[str]:
                 findings.append("10-lg6151m-defaults: USB OOB zone must not admit HTTP/HTTPS/DNS (ADR-0064 decision 5)")
             if re.search(r"firewall\..*wan.*(?:dest_port).*(?:'80'|'443'|'22'|'53')", text, re.I):
                 findings.append("10-lg6151m-defaults: WAN must not admit management ports 80/443/22/53")
+
+        firstboot_init = base_files / "etc" / "init.d" / "lg6151m_firstboot"
+        if not firstboot_init.is_file():
+            findings.append("openwrt/feed/lg6151m-base-files: missing early lg6151m_firstboot init")
+        else:
+            init_text = firstboot_init.read_text(encoding="utf-8", errors="replace")
+            start = re.search(r"^START=(\d+)\s*$", init_text, re.M)
+            if not start or int(start.group(1)) >= 20:
+                findings.append("lg6151m_firstboot: must start before S20network (START < 20)")
 
         uci_cfg = base_files / "etc" / "config" / "lg6151m"
         if not uci_cfg.is_file():

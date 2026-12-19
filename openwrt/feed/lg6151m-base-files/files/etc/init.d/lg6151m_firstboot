@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+# Run before S20network brings radios up: until the root password is set,
+# first-boot authority is the wired LAN only (ADR-0064/ADR-0069).
+
+START=10
+
+start() {
+	/usr/sbin/lg6151m-firstboot-auth enforce >/dev/null 2>&1 || true
+}
+
+reload() {
+	start
+}

@@ -41,11 +41,13 @@ class V6BaseFilesRuntimeTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="v6-bf-rt-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
-    def _run_sh(self, script: Path, *args: str, env_extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    def _run_sh(self, script: Path, *args: str, env_extra: dict[str, str] | None = None,
+                input_text: str | None = None) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         if env_extra:
             env.update(env_extra)
-        return subprocess.run([SH, msys_path(script), *args], env=env, capture_output=True, text=True, timeout=30)
+        return subprocess.run([SH, msys_path(script), *args], env=env, input=input_text,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
 
     def test_forced_https_cert_verification_sticky_and_explicit_disable(self) -> None:
         ca_key = self.tmp / "ca.key"
@@ -119,24 +121,150 @@ class V6BaseFilesRuntimeTests(unittest.TestCase):
     def test_firstboot_password_gate_and_cleartext_cgi(self) -> None:
         shadow = self.tmp / "shadow"
         flag = self.tmp / "firstboot.pending"
+        gated = self.tmp / "firstboot.gated"
+        uci_log = self.tmp / "uci.log"
+        wifi_log = self.tmp / "wifi.log"
+        stubs = self.tmp / "firstboot_stubs"
+        stubs.mkdir()
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f"""#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then
+    cat >> "{msys_path(uci_log)}"
+    exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+    exit 1
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        wifi_stub = stubs / "wifi"
+        wifi_stub.write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{msys_path(wifi_log)}"\n',
+            encoding="utf-8", newline="\n",
+        )
+        wifi_stub.chmod(0o755)
         shadow.write_text("root:!:19000:0:99999:7:::\n", encoding="utf-8", newline="\n")
-        env = {"LG_SHADOW": msys_path(shadow), "LG_FIRSTBOOT_FLAG": msys_path(flag), "LG_OPENSSL": OPENSSL, "LG_FIRSTBOOT_BIN": msys_path(FIRSTBOOT_BIN)}
+        env = {
+            "PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}",
+            "LG_SHADOW": msys_path(shadow),
+            "LG_FIRSTBOOT_FLAG": msys_path(flag),
+            "LG_FIRSTBOOT_GATED": msys_path(gated),
+            "LG_OPENSSL": OPENSSL,
+            "LG_FIRSTBOOT_BIN": msys_path(FIRSTBOOT_BIN),
+            "LG_WIFI_BIN": msys_path(wifi_stub),
+        }
 
         self.assertEqual(self._run_sh(FIRSTBOOT_BIN, "enforce", env_extra=env).returncode, 0)
         self.assertTrue(flag.exists())
+        self.assertTrue(gated.exists())
+        gated_txt = uci_log.read_text(encoding="utf-8")
+        for section in ("radio0", "radio1", "default_radio0", "default_radio1"):
+            self.assertIn(f"set wireless.{section}.disabled='1'", gated_txt)
         self.assertNotEqual(self._run_sh(FIRSTBOOT_BIN, "check-rpc", env_extra=env).returncode, 0)
 
         cgi_get = self._run_sh(FIRSTBOOT_CGI, env_extra=dict(env, REQUEST_METHOD="GET"))
         self.assertEqual(cgi_get.returncode, 0, cgi_get.stderr)
         self.assertIn("HTTP cleartext notice:", cgi_get.stdout)
 
-        self.assertNotEqual(self._run_sh(FIRSTBOOT_BIN, "set-password", "short", "short", env_extra=env).returncode, 0)
-        self.assertNotEqual(self._run_sh(FIRSTBOOT_BIN, "set-password", "longpass1", "longpass2", env_extra=env).returncode, 0)
-
-        r_set = self._run_sh(FIRSTBOOT_BIN, "set-password", "SuperSecret123", "SuperSecret123", env_extra=env)
+        self.assertNotEqual(
+            self._run_sh(FIRSTBOOT_BIN, "set-password", input_text="short\nshort\n", env_extra=env).returncode, 0
+        )
+        self.assertNotEqual(
+            self._run_sh(FIRSTBOOT_BIN, "set-password", input_text="longpass1\nlongpass2\n", env_extra=env).returncode, 0
+        )
+        # A positional fixture_value is refused before hashing; passwords travel on stdin only.
+        r_arg = self._run_sh(
+            FIRSTBOOT_BIN, "set-password", "PositionalPass123", "PositionalPass123", env_extra=env
+        )
+        self.assertNotEqual(r_arg.returncode, 0)
+        self.assertIn("never argv", r_arg.stderr)
+        self.assertIn("root:!:", shadow.read_text(encoding="utf-8"))
+        r_set = self._run_sh(
+            FIRSTBOOT_BIN, "set-password", input_text="SuperSecret123\nSuperSecret123\n", env_extra=env
+        )
         self.assertEqual(r_set.returncode, 0, r_set.stderr)
         self.assertFalse(flag.exists())
+        self.assertFalse(gated.exists())
         self.assertEqual(self._run_sh(FIRSTBOOT_BIN, "check-rpc", env_extra=env).returncode, 0)
+        self.assertRegex(shadow.read_text(encoding="utf-8"), r"^root:\$[56]\$[^:]+:")
+
+        unlocked = uci_log.read_text(encoding="utf-8")
+        for section in ("radio0", "radio1", "default_radio0", "default_radio1"):
+            self.assertIn(f"set wireless.{section}.disabled='0'", unlocked)
+        psk0 = re.search(r"set wireless\.default_radio0\.key='([0-9a-f]{32})'", unlocked)
+        psk1 = re.search(r"set wireless\.default_radio1\.key='([0-9a-f]{32})'", unlocked)
+        self.assertIsNotNone(psk0)
+        self.assertIsNotNone(psk1)
+        self.assertNotEqual(psk0.group(1), psk1.group(1))
+        self.assertNotIn("SuperSecret123", unlocked)
+        self.assertEqual(wifi_log.read_text(encoding="utf-8").strip(), "reload")
+
+    def test_firstboot_secret_is_never_passed_in_openssl_argv(self) -> None:
+        shadow = self.tmp / "shadow"
+        shadow.write_text("root:!:19000:0:99999:7:::\n", encoding="utf-8", newline="\n")
+        flag = self.tmp / "firstboot.pending"
+        gated = self.tmp / "firstboot.gated"
+        argv_log = self.tmp / "openssl.argv"
+        wrapper = self.tmp / "openssl-wrapper"
+        wrapper.write_text(
+            f"""#!/bin/sh
+printf "%s\\n" "$*" >> "{msys_path(argv_log)}"
+exec "{OPENSSL}" "$@"
+""",
+            encoding="utf-8", newline="\n",
+        )
+        wrapper.chmod(0o755)
+        env = {
+            "LG_SHADOW": msys_path(shadow),
+            "LG_FIRSTBOOT_FLAG": msys_path(flag),
+            "LG_FIRSTBOOT_GATED": msys_path(gated),
+            "LG_OPENSSL": msys_path(wrapper),
+        }
+        fixture_value = "NoArgvPassword987!"
+        result = self._run_sh(
+            FIRSTBOOT_BIN, "set-password", input_text=f"{fixture_value}\n{fixture_value}\n", env_extra=env
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = argv_log.read_text(encoding="utf-8")
+        self.assertIn("passwd -6 -stdin", argv)
+        self.assertNotIn(fixture_value, argv)
+        self.assertNotIn(fixture_value, result.stderr)
+        self.assertIn("root:$6$", shadow.read_text(encoding="utf-8"))
+
+    def test_firstboot_cgi_sends_password_only_on_helper_stdin(self) -> None:
+        argv_log = self.tmp / "cgi-helper.argv"
+        stdin_log = self.tmp / "cgi-helper.stdin"
+        helper = self.tmp / "fake-firstboot-auth"
+        helper.write_text(
+            f"""#!/bin/sh
+if [ "$1" = "check-rpc" ]; then
+    exit 1
+fi
+printf "%s\\n" "$*" > "{msys_path(argv_log)}"
+cat > "{msys_path(stdin_log)}"
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        helper.chmod(0o755)
+        fixture_value = "CgiPassword2468!"
+        body = f"pw1={fixture_value}&pw2={fixture_value}"
+        env = {
+            "LG_SHADOW": msys_path(self.tmp / "shadow"),
+            "LG_FIRSTBOOT_BIN": msys_path(helper),
+            "REQUEST_METHOD": "POST",
+            "CONTENT_LENGTH": str(len(body.encode("utf-8"))),
+        }
+        result = self._run_sh(FIRSTBOOT_CGI, env_extra=env, input_text=body)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Status: 200 OK", result.stdout)
+        self.assertEqual(argv_log.read_text(encoding="utf-8").strip(), "set-password")
+        self.assertEqual(stdin_log.read_text(encoding="utf-8").splitlines(), [fixture_value, fixture_value])
+        self.assertNotIn(fixture_value, result.stdout)
 
     def test_native_wifi_eeprom_and_usb_apply(self) -> None:
         e2p = self.tmp / "e2p"
@@ -250,7 +378,7 @@ class V6BaseFilesRuntimeTests(unittest.TestCase):
 
         res_fresh = self._run_sh(
             defaults_script,
-            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}"},
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_OPENSSL": OPENSSL},
         )
         self.assertEqual(res_fresh.returncode, 0, res_fresh.stderr)
         fresh = fresh_log.read_text(encoding="utf-8")
@@ -258,21 +386,21 @@ class V6BaseFilesRuntimeTests(unittest.TestCase):
             r"set wireless\.radio0=wifi-device",
             r"set wireless\.radio0\.country='CN'",
             r"set wireless\.radio0\.htmode='EHT20'",
-            r"set wireless\.radio0\.disabled='0'",
+            r"set wireless\.radio0\.disabled='1'",
             r"set wireless\.radio1=wifi-device",
             r"set wireless\.radio1\.country='CN'",
             r"set wireless\.radio1\.htmode='EHT80'",
-            r"set wireless\.radio1\.disabled='0'",
+            r"set wireless\.radio1\.disabled='1'",
             r"set wireless\.default_radio0\.ssid='LG6151M-2\.4G'",
             r"set wireless\.default_radio0\.encryption='sae-mixed'",
-            r"set wireless\.default_radio0\.key='lg6151m1234'",
+            r"set wireless\.default_radio0\.key='[0-9a-f]{32}'",
             r"set wireless\.default_radio0\.ieee80211w='1'",
-            r"set wireless\.default_radio0\.disabled='0'",
+            r"set wireless\.default_radio0\.disabled='1'",
             r"set wireless\.default_radio1\.ssid='LG6151M-5G'",
             r"set wireless\.default_radio1\.encryption='sae-mixed'",
-            r"set wireless\.default_radio1\.key='lg6151m1234'",
+            r"set wireless\.default_radio1\.key='[0-9a-f]{32}'",
             r"set wireless\.default_radio1\.ieee80211w='1'",
-            r"set wireless\.default_radio1\.disabled='0'",
+            r"set wireless\.default_radio1\.disabled='1'",
             r"set wireless\.guest_radio0\.network='guest'",
             r"set wireless\.guest_radio0\.ssid='LG6151M-Guest'",
             r"set wireless\.guest_radio0\.isolate='1'",
@@ -280,6 +408,21 @@ class V6BaseFilesRuntimeTests(unittest.TestCase):
         ):
             self.assertRegex(fresh, pat)
         self.assertNotRegex(fresh, r"wireless\.guest_radio0\.key=")
+        fresh_k0 = re.search(r"default_radio0\.key='([0-9a-f]{32})'", fresh).group(1)
+        fresh_k1 = re.search(r"default_radio1\.key='([0-9a-f]{32})'", fresh).group(1)
+        self.assertNotEqual(fresh_k0, fresh_k1)
+
+        # A second first boot produces different per-device PSKs.
+        fresh_log.write_text("", encoding="utf-8")
+        res_fresh2 = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_OPENSSL": OPENSSL},
+        )
+        self.assertEqual(res_fresh2.returncode, 0, res_fresh2.stderr)
+        fresh2 = fresh_log.read_text(encoding="utf-8")
+        fresh2_k0 = re.search(r"default_radio0\.key='([0-9a-f]{32})'", fresh2).group(1)
+        self.assertNotIn(fresh2_k0, {fresh_k0, fresh_k1})
+        self.assertNotIn("lg6151m" + "1234", fresh + fresh2)
 
         post_log = self.tmp / "post_wifi_uci.log"
         uci_stub.write_text(
@@ -321,7 +464,7 @@ exit 0
         self.assertNotIn("wireless.default_radio0.ssid", post)
         self.assertIn("set wireless.radio1.disabled='0'", post)
         self.assertIn("set wireless.default_radio1.ssid='LG6151M-5G'", post)
-        self.assertIn("set wireless.default_radio1.key='lg6151m1234'", post)
+        self.assertRegex(post, r"set wireless\.default_radio1\.key='[0-9a-f]{32}'")
         self.assertIn("set wireless.default_radio1.disabled='0'", post)
         self.assertIn("set wireless.guest_radio0.ssid='LG6151M-Guest'", post)
         self.assertIn("set wireless.radio0.country=CN", post)
@@ -363,9 +506,112 @@ exit 0
         self.assertEqual(res_post2.returncode, 0, res_post2.stderr)
         post2 = post_log2.read_text(encoding="utf-8")
         self.assertIn("set wireless.radio0.disabled='0'", post2)
-        self.assertIn("set wireless.default_radio0.key='lg6151m1234'", post2)
+        self.assertRegex(post2, r"set wireless\.default_radio0\.key='[0-9a-f]{32}'")
         self.assertIn("set wireless.default_radio0.disabled='0'", post2)
         self.assertNotIn("wireless.default_radio1", post2)
+
+    def test_firstboot_enforce_rotates_only_retired_fleet_wifi_key(self) -> None:
+        shadow = self.tmp / "shadow"
+        shadow.write_text(
+            "root:$6$firstboot$ABCDEFGHIJKLMNOPQRSTUVWXYZ123456:19000:0:99999:7:::\n",
+            encoding="utf-8", newline="\n",
+        )
+        flag = self.tmp / "firstboot.pending"
+        gated = self.tmp / "firstboot.gated"
+        uci_log = self.tmp / "rotate_uci.log"
+        stubs = self.tmp / "rotate_stubs"
+        stubs.mkdir()
+        legacy = "lg6151m" + "1234"
+        custom = "UserChosenPass99"
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f"""#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+    case "$3" in
+        wireless.default_radio0.key) printf '%s\n' "${{ROTATE_RADIO0:-{legacy}}}" ;;
+        wireless.default_radio1.key) printf '%s\n' "${{ROTATE_RADIO1:-{custom}}}" ;;
+    esac
+    exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then
+    cat >> "{msys_path(uci_log)}"
+    exit 0
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        env = {
+            "PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}",
+            "LG_SHADOW": msys_path(shadow),
+            "LG_FIRSTBOOT_FLAG": msys_path(flag),
+            "LG_FIRSTBOOT_GATED": msys_path(gated),
+            "LG_OPENSSL": OPENSSL,
+        }
+        result = self._run_sh(FIRSTBOOT_BIN, "enforce", env_extra=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        changed = uci_log.read_text(encoding="utf-8")
+        m = re.search(r"set wireless\.default_radio0\.key='([0-9a-f]{32})'", changed)
+        self.assertIsNotNone(m)
+        self.assertNotEqual(m.group(1), legacy)
+        self.assertNotIn(legacy, changed)
+        self.assertNotIn("default_radio1.key", changed)
+        self.assertNotIn(custom, changed)
+
+        # A user-chosen key is not "rotated" by a later enforce pass.
+        uci_log.unlink(missing_ok=True)
+        env_custom = dict(env, ROTATE_RADIO0=custom)
+        result2 = self._run_sh(FIRSTBOOT_BIN, "enforce", env_extra=env_custom)
+        self.assertEqual(result2.returncode, 0, result2.stderr)
+        self.assertFalse(uci_log.exists())
+
+    def test_firstboot_enforce_repairs_interrupted_wifi_unlock(self) -> None:
+        shadow = self.tmp / "shadow"
+        shadow.write_text(
+            "root:$6$firstboot$ABCDEFGHIJKLMNOPQRSTUVWXYZ123456:19000:0:99999:7:::\n",
+            encoding="utf-8", newline="\n",
+        )
+        flag = self.tmp / "firstboot.pending"
+        gated = self.tmp / "firstboot.gated"
+        gated.write_text("", encoding="utf-8")
+        uci_log = self.tmp / "repair_uci.log"
+        stubs = self.tmp / "repair_stubs"
+        stubs.mkdir()
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f"""#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+    printf '%s\n' "UserChosenPass99"
+    exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then
+    cat >> "{msys_path(uci_log)}"
+    exit 0
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        env = {
+            "PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}",
+            "LG_SHADOW": msys_path(shadow),
+            "LG_FIRSTBOOT_FLAG": msys_path(flag),
+            "LG_FIRSTBOOT_GATED": msys_path(gated),
+            "LG_OPENSSL": OPENSSL,
+        }
+        result = self._run_sh(FIRSTBOOT_BIN, "enforce", env_extra=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(gated.exists())
+        repaired = uci_log.read_text(encoding="utf-8")
+        for section in ("radio0", "radio1"):
+            self.assertIn(f"set wireless.{section}.disabled='0'", repaired)
+        k0 = re.search(r"default_radio0\.key='([0-9a-f]{32})'", repaired)
+        k1 = re.search(r"default_radio1\.key='([0-9a-f]{32})'", repaired)
+        self.assertIsNotNone(k0)
+        self.assertIsNotNone(k1)
+        self.assertNotEqual(k0.group(1), k1.group(1))
 
     def test_watchdog_policy_clamping_stop_and_defaults(self) -> None:
         sh_syn = subprocess.run([SH, "-n", msys_path(WATCHDOG_BIN)], capture_output=True, text=True, timeout=15)
