@@ -73,7 +73,7 @@ Current release identity:
 | `v5-release-2026` | `SHA256:gRt7QTx5eg44qE/shuJtma5Q8fgyC4bmGw+eyLV3ZBk` | 2026-12-08 | Lead (V5 `release@v5`, namespace `v5-release`) |
 | `lg6151m-release-2026` | pending mint before V6 beta | V6+ (D8) | Lead (V6 `release@lg6151m`, namespace `lg6151m-release`) |
 
-For V6 (`generation: "v6"`, `schema: "lg6151m.release.v1"`), `release.py --generation v6`
+For V6 (`generation: "v6"`, strict schema `lg6151m.release.v2`), `release.py --generation v6`
 defaults to `_local/keys/lg6151m_release_ed25519`, principal `release@lg6151m`,
 and namespace `lg6151m-release`; `verify_release.py` auto-selects this
 principal and namespace from the manifest while keeping the device OTA `usign`
@@ -111,34 +111,52 @@ releases/<version>/
 
 `manifest.json` is written before it is signed. It carries the release key
 fingerprint, so the signer and the reader agree on the identity without a
-second file. `SHA256SUMS` is over the repository files (`VERSION`,
-`CHANGELOG.md`, the release notes, and `sbom.spdx.json` when `--sbom` is
-used); it cannot name the firmware images, which are outside git. The
-manifest binds `SHA256SUMS` by digest (`manifest_sha256`) and lists the
-images in `deploy_artifacts[]`. The tag message names the same `SHA256SUMS`
-digest, so the tag and the manifest converge on one value.
+second file. `SHA256SUMS` covers `VERSION`, `CHANGELOG.md`, the release notes
+and `sbom.spdx.json`; the strict builder always creates the SBOM. It cannot
+name firmware images, which are outside git. The manifest binds `SHA256SUMS`
+by `manifest_sha256`, binds the SBOM separately with `sbom_sha256`, and lists
+the images in `deploy_artifacts[]`. The tag message names the same
+`SHA256SUMS` digest, so tag and manifest converge on one value.
 
-Manifest schema `v5.release.v2` (additive over v1; readers accept v1 for old
-releases):
+New releases use one of the strict schemas: `v5.release.v3` or
+`lg6151m.release.v2`. The old `v5.release.v1`/`v2` and
+`lg6151m.release.v1` schemas are legacy-only: the verifier and release gate
+accept them only for the exact manifest bytes of the already-recorded signed
+beta (currently `5.0.0-beta.1`). A new manifest cannot opt out by writing an
+old schema.
 
 | field | meaning |
 |---|---|
-| `schema` | `v5.release.v2` |
+| `schema` | `v5.release.v3` or `lg6151m.release.v2` |
 | `version`, `tag`, `commit`, `created_at`, `kind`, `flashable` | identity |
-| `release_key` | `{scheme, principal, namespace, fingerprint}` |
+| `release_key` | `{scheme, principal, namespace, fingerprint}` or `null` when unsigned |
 | `manifest_sha256` | SHA-256 of `SHA256SUMS` |
 | `artifacts[]` | `{path, bytes, sha256}` for files in git |
-| `deploy_artifacts[]` | `{path, bytes, sha256, kind, target, redistributable, verified}` for images |
+| `deploy_artifacts[]` | `{version, kind, target, path, bytes, sha256, source, redistributable, verified, observed_bytes}` for images, plus `verification` when verified is true |
 | `locks` | SHA-256 of `sources.lock`, `firmware.lock`, `toolchain.lock` |
 | `sbom_sha256` | SHA-256 of `sbom.spdx.json` |
 | `floor` | the anti-rollback floor the bundle carries |
 | `notes` | one line; history belongs in the release notes |
 
-`deploy_artifacts[].path` is the artifact's release name (basename), not a
-workstation path. The local build path stays in `VERSIONS.tsv` and is not
-published. `redistributable` is copied from `firmware.lock` or
-`packages/p4-firmware-inventory.tsv`; a `no` row is a release error, not a
-warning.
+`deploy_artifacts[].path` is the artifact release basename, not a workstation
+path. The local build path stays in `VERSIONS.tsv` and is not published.
+Strict rows must match exactly one `VERSIONS.tsv` row for the version (kind,
+source, target, path basename, sha256, bytes). The optional `bytes` and
+`redistributable` columns in that owner file are mandatory for a strict
+release; the builder never appends an unregistered file and never writes
+`verified:true` just because a file exists. A checked row records
+`verification: {method: sha256-bytes-against-registry-v1, result: match,
+registry: VERSIONS.tsv, command: tools/build/release.py, sha256,
+observed_bytes}` with values equal to that row. `redistributable` must be the
+reviewed value `yes`; a matching `no` in `firmware.lock` (or the firmware
+inventory) always vetoes it. `yes` is the only permitted value; `no`,
+`unknown` or an empty column are release errors, not warnings.
+
+Strict `flashable:true` also requires non-empty deploy rows of every kind
+required for the generation (V5: boot/rootfs/bundle; V6:
+boot/rootfs/sysupgrade), every one `verified:true`, and every registered row
+present. A non-flashable manifest must say so explicitly; zero deploy rows
+never passes as a flashable release.
 
 ## 6. Signing
 
@@ -192,12 +210,24 @@ It:
 1. reads `manifest.json`, `manifest.json.sig` and the tracked
    `release_allowed_signers`;
 2. runs `ssh-keygen -Y verify` with principal `release@v5`, namespace
-   `v5-release`;
-3. hashes every file in `deploy_artifacts` and compares;
-4. prints the version, commit, key fingerprint and a per-file OK/FAIL.
+   `v5-release` (or the V6 principal and namespace selected by the schema);
+3. validates strict schema types, required fields, safe unique paths,
+   complete deploy kinds for `flashable:true`, verification records, and
+   `redistributable:yes`;
+4. checks `manifest_sha256` against the actual `SHA256SUMS`, every checksum
+   row against `artifacts[]`, and `sbom_sha256` against the actual signed
+   `sbom.spdx.json`;
+5. hashes every `artifacts[]` and `deploy_artifacts[]` file and checks bytes;
+6. reports both checked counts and the version, commit and signer identity.
 
-Exit codes: 0 verified, 1 signature failure, 2 missing file, 3 hash mismatch.
+The `--dir` must contain the complete download: the four metadata files and
+every signed file by basename (`VERSION`, `CHANGELOG.md`, the release note,
+SBOM and all deploy artifacts). `artifacts[].path` records the repository
+path for provenance; the verifier reads the basename in the download folder.
 
+Exit codes: 0 verified, 1 signature failure, 2 missing manifest, signature or
+signers, or invalid manifest structure; 3 missing artifact or content/digest
+mismatch.
 Manual equivalent:
 
 ```bash
@@ -320,7 +350,7 @@ Recorded at the 2026-12-08 ceremony: `v5-release-2026`,
 | `signature verification failed` | wrong namespace, tampered file, wrong key | re-download; check `-n v5-release`; compare the fingerprint |
 | `Good signature` but hash mismatch | artifact replaced after signing | stop; the signature covers the manifest, not the image; the image hash is in the manifest |
 | `git tag -v` says no signature | old tag, or missing `gpg.ssh.allowedSignersFile` | configure the file; old tags use the legacy principal |
-| `verify_release.py` exits 2 | missing `manifest.json.sig` or signers file | download the complete release set |
+| `verify_release.py` exits 2 | missing manifest/signature/signers or invalid schema/structure | download the complete release set; do not opt a new release into a legacy schema |
 
 ## 12. What the signature does not prove
 
