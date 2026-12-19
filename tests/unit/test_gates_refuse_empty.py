@@ -53,6 +53,9 @@ def venue(gate: str, root: Path) -> Path:
     check.mkdir(parents=True)
     for name in (gate + ".py", "_common.py"):
         shutil.copy2(ROOT / "tools" / "check" / name, check / name)
+    if gate == "repocheck":
+        shutil.copy2(ROOT / "tools" / "_release_contract.py",
+                     root / "tools" / "_release_contract.py")
     for rel in DATA[gate]:
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)

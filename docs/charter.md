@@ -203,7 +203,7 @@ Hard-checked rules (`tools/check/toollint.py`):
 |---|---|---|
 | `VERSION` | Current firmware version | History |
 | `CHANGELOG.md` | Keep a Changelog (`Added/Changed/Fixed/Removed/Security`) | Raw commit lists |
-| `VERSIONS.tsv` | Artifact path, version, kind, target, sha256, source, short note | Long prose |
+| `VERSIONS.tsv` | Artifact path, version, kind, target, sha256, source, short note; strict releases add `bytes` and reviewed `redistributable` columns | Long prose |
 | `sources.lock` | External source URL/commit/sha256 | `"latest"` |
 | `toolchain.lock` | Compiler/toolchain versions/sha256 | `"system default"` |
 | `firmware.lock` | Firmware/EEPROM filename/size/sha256/origin | Binaries |
@@ -212,7 +212,7 @@ Hard-checked rules (`tools/check/toollint.py`):
 ### 5.3 Tags and Releases
 
 - Annotated SSH-signed tags (`v6.0.0-beta.1`, `v6.0.0-rc.1`, `v6.0.0`; V5 tags `v5.0.0-beta.1`, `v5.0.1` on `release/5.0`); tag message includes `manifest sha256 <digest>`.
-- `releases/<version>/` holds `manifest.json`, `manifest.json.sig`, `SHA256SUMS`, `sbom.spdx.json` only (binaries go to release attachments/local, never git). V6 manifests use schema `lg6151m.release.v1` with `v6_identity` (`base_tree_pin`, `feeds_lock_sha256`, `kernel_config_sha256`) and SPDX SBOMs from `v6-image-audit.json`.
+- `releases/<version>/` holds `manifest.json`, `manifest.json.sig`, `SHA256SUMS`, `sbom.spdx.json` only (binaries go to release attachments/local, never git). New strict manifests use `v5.release.v3` or `lg6151m.release.v2`; old schemas are accepted only for exact recorded legacy manifest bytes. V6 manifests carry `v6_identity` (`base_tree_pin`, `feeds_lock_sha256`, `kernel_config_sha256`) and SPDX SBOMs from `v6-image-audit.json`.
 - Release workflow (V6): freeze scope & update `CHANGELOG.md` -> `make check` / `v6_build_fast.sh` / `v6_cve_view.py` + `cvecheck --v6-view` -> cut `release.py --generation v6` directory + PR -> squash commit -> `--tag-only` signed tag -> `repocheck --release --generation v6` ([release-v6.md](runbooks/release-v6.md)).
 - An untagged build is a build, never a release.
 - Enforcement boundaries: pre-charter (`alpha.7`–`alpha.35`) and pre-manifest (`alpha.36`–`alpha.41`) rules apply to the private archive history; the public repository enforces full signed manifest + tag verification from `5.0.0-beta.1` onward ([ADR-0058](adr/0058-release-signing.md), [release.md](runbooks/release.md), [release-v6.md](runbooks/release-v6.md)).

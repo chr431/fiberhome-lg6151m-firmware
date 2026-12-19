@@ -22,7 +22,9 @@
   private half and names the public one. The pre-beta tag key
   `v5_deploy_ed25519` is legacy and is not used for a new tag.
 - The release's artifacts are on this workstation where
-  [VERSIONS.tsv](../../VERSIONS.tsv) names them, if `--device-image` is used.
+  [VERSIONS.tsv](../../VERSIONS.tsv) names them. Each deploy row for a strict
+  release records its exact size in the optional `bytes` column and a reviewed
+  `redistributable=yes` in the optional column of the same name.
 
 ## 2. The cut
 
@@ -43,21 +45,28 @@ Before the manifest: `make check`. Before a release also the nightly tier
 ```bash
 python3 tools/build/release.py --version <version> --kind "<one line>" \
     --notes "<one line>" --commit <the commit the image was built from> \
-    --device-image <the release's rootfs, as VERSIONS.tsv names it> --sbom
+    --boot <boot.img> --rootfs <rootfs.squashfs> --bundle <update.v5u> \
+    --flashable --sbom
 git add releases/<version>
 git commit -m "release(<version>): manifest, checksums and SBOM"
 ```
 
 `release.py` refuses a version that is not the tree's, a dirty tree, a missing
-artifact, and - with `--device-image` - an image that is not registered for
-this version or does not hash to its row. It signs `manifest.json` with the
-release key and writes `manifest.json.sig`; a missing key, a missing signers
-file or a signature that does not verify is a refusal. It writes
-`releases/<version>/` (`SHA256SUMS`, `manifest.json`, `manifest.json.sig`,
-`sbom.spdx.json`) and nothing else. The
-manifest's `commit` is the commit the image was built from, which is not the
-commit that holds the manifest: a manifest cannot contain the hash of a commit
-that contains it.
+artifact, an image whose basename, kind, version, sha256 or byte count does not
+uniquely match its `VERSIONS.tsv` row, an unregistered file, and any
+`redistributable=no` or uncontrolled value. It writes `verified:true` only
+for a row whose actual bytes were checked, and emits a matching
+`verification` record. `--flashable` requires every registered V5 artifact
+(boot, rootfs, bundle) to be present and verified. The builder always requires
+`--sbom` and refuses a manifest with no deploy artifact. It signs
+`manifest.json` with the release key and writes `manifest.json.sig`; a
+missing key, a missing signers file or a signature that does not verify is a
+refusal. It writes `releases/<version>/` (`SHA256SUMS`, `manifest.json`,
+`manifest.json.sig`, `sbom.spdx.json`) and nothing else. The manifest
+`schema` is strict `v5.release.v3`; the old v1/v2 schemas are accepted only
+for exact recorded legacy manifest bytes. The manifest `commit` is the commit
+the image was built from, which is not the commit that holds the manifest: a
+manifest cannot contain the hash of a commit that contains it.
 
 The four files go into the pull request. `repocheck --release` reads them from
 the tag's tree, so a manifest or its signature left uncommitted is a release
@@ -92,6 +101,12 @@ pre-charter nor pre-manifest has:
   `sbom.spdx.json` in the tag's tree;
 - a manifest that names its own version and the digest of its `SHA256SUMS`;
 - every artifact the manifest hashes, in the tag's tree, hashing to it;
+- `artifacts[]` and `deploy_artifacts[]` complete, unique, non-empty where
+  required, with strict rows matching this version's `VERSIONS.tsv` rows by
+  path basename, kind, source, target, sha256 and bytes;
+- each `verified:true` deploy row carrying a matching verification record;
+  `redistributable:yes` with no controlled `no` veto; and for
+  `flashable:true`, all required kinds present and every deploy row verified;
 - a tag message that names the manifest's digest;
 - for beta and later, a manifest signature that verifies against
   `docs/reference/release_allowed_signers` (ADR-0058).

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **First-boot security (ADR-0069)**: Wi-Fi radios stay disabled until the root password is set over wired LAN; the first claim enables unique per-device 2.4/5 GHz PSKs, and upgrades rotate the retired fleet-wide passphrase without touching user-chosen keys. The first-boot helper accepts passwords only on stdin (OpenSSL uses `-stdin`), so secrets never appear in process argv.
+- **Release chain integrity (F-02/F-03)**: strict manifest schemas bind every `artifacts[]` and `deploy_artifacts[]` row, `SHA256SUMS`, and the SBOM digest; the verifier rejects zero deploy rows, duplicate or unsafe paths, missing verification evidence, incomplete flashable sets, and uncontrolled redistribution. `release.py` only verifies uniquely registered images by actual bytes (never appends unregistered files or self-assigns `verified`), requires VERSIONS `bytes` and reviewed `redistributable=yes`, and `repocheck --release` re-derives the same joins from the tagged tree.
 
 ## [6.0.0-alpha.2] - 2026-12-19
 

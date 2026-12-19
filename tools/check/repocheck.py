@@ -16,7 +16,25 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from _common import BIN_EXT, ROOT, TrackedSetRefused, read_tsv_rows, tracked_files_or_refuse
+from _release_contract import (
+    ALLOWED_DEPLOY_KINDS,
+    LEGACY_SCHEMAS,
+    REQUIRED_DEPLOY_KINDS,
+    STRICT_SCHEMAS,
+    load_versions,
+    load_versions_text,
+    manifest_policy,
+    registry_row_bytes,
+    row_basename,
+    rows_for_version,
+    safe_basename,
+    safe_relative_path,
+    valid_bytes,
+    valid_sha256,
+    verification_record_problem,
+)
 
 # The charter's ladder: alpha.N, beta.N, rc.N, x.y.z - and the intermediate a
 # dev build carries, "<stage>.<next>.dev.<N>", which sorts below the number it
@@ -175,6 +193,248 @@ def manifest_signature_problem(version, root=None):
     return None
 
 
+SHA256SUMS_LINE = re.compile(r"^([0-9a-f]{64})  (.+)$")
+
+
+def _parse_sums_text(text: str):
+    rows: dict[str, str] = {}
+    problems: list[str] = []
+    for number, line in enumerate(text.splitlines(), 1):
+        match = SHA256SUMS_LINE.match(line)
+        if not match:
+            problems.append(f"SHA256SUMS:{number}: malformed row")
+            continue
+        digest, path = match.group(1), match.group(2)
+        if not safe_relative_path(path):
+            problems.append(f"SHA256SUMS:{number}: unsafe path")
+            continue
+        if path in rows:
+            problems.append(f"SHA256SUMS:{number}: duplicate path {path}")
+            continue
+        rows[path] = digest
+    if text and not text.endswith("\n"):
+        problems.append("SHA256SUMS: missing final newline")
+    return rows, problems
+
+
+def _manifest_shape_problems(manifest: dict, policy: str) -> list[str]:
+    problems: list[str] = []
+    for key in ("schema", "version", "tag", "commit", "created_at", "kind",
+                "floor", "notes", "signature"):
+        if not isinstance(manifest.get(key), str) or not manifest.get(key).strip():
+            problems.append(f"manifest {key}: required non-empty string")
+        elif key == "tag" and manifest.get(key) != "v" + str(manifest.get("version")):
+            problems.append("manifest tag is not v<version>")
+    if not isinstance(manifest.get("flashable"), bool):
+        problems.append("manifest flashable: required boolean")
+    for key in ("manifest_sha256", "sbom_sha256"):
+        if not valid_sha256(manifest.get(key)):
+            problems.append(f"manifest {key}: required lowercase sha256")
+    if not isinstance(manifest.get("locks"), dict):
+        problems.append("manifest locks: required object")
+    else:
+        for name, value in manifest["locks"].items():
+            if not isinstance(name, str) or not valid_sha256(value):
+                problems.append(f"manifest locks.{name}: sha256 required")
+    if "release_key" not in manifest or not isinstance(manifest.get("release_key"), (dict, type(None))):
+        problems.append("manifest release_key: required object or null")
+    artifacts = manifest.get("artifacts")
+    deploys = manifest.get("deploy_artifacts")
+    if not isinstance(artifacts, list):
+        problems.append("manifest artifacts: required array")
+    if not isinstance(deploys, list):
+        problems.append("manifest deploy_artifacts: required array")
+    if not isinstance(artifacts, list) or not isinstance(deploys, list):
+        return problems
+    if not artifacts:
+        problems.append("manifest artifacts: must list at least one signed artifact")
+    seen_paths: set[str] = set()
+    seen_basenames: set[str] = set()
+
+    def note_identity(path, basename) -> None:
+        if path in seen_paths:
+            problems.append(f"duplicate manifest path: {path}")
+        seen_paths.add(path)
+        if basename in seen_basenames:
+            problems.append(f"duplicate manifest basename: {basename}")
+        seen_basenames.add(basename)
+
+    for index, row in enumerate(artifacts):
+        label = f"artifacts[{index}]"
+        if not isinstance(row, dict):
+            problems.append(f"{label}: must be an object")
+            continue
+        path = row.get("path")
+        if not isinstance(path, str) or not safe_relative_path(path):
+            problems.append(f"{label}.path: missing or unsafe relative path")
+            continue
+        if not valid_bytes(row.get("bytes")):
+            problems.append(f"{label}.bytes: required non-negative integer")
+        if not valid_sha256(row.get("sha256")):
+            problems.append(f"{label}.sha256: required lowercase sha256")
+        note_identity(path, Path(path).name)
+
+    for index, row in enumerate(deploys):
+        label = f"deploy_artifacts[{index}]"
+        if not isinstance(row, dict):
+            problems.append(f"{label}: must be an object")
+            continue
+        path = row.get("path")
+        if not isinstance(path, str) or not safe_basename(path):
+            problems.append(f"{label}.path: required safe basename (no traversal)")
+            continue
+        if not valid_bytes(row.get("bytes")):
+            if not (policy == "legacy" and row.get("bytes") is None):
+                problems.append(f"{label}.bytes: required non-negative integer")
+        if not valid_sha256(row.get("sha256")):
+            problems.append(f"{label}.sha256: required lowercase sha256")
+        note_identity(path, path)
+        if policy == "strict":
+            if row.get("kind") not in ALLOWED_DEPLOY_KINDS:
+                problems.append(f"{label}.kind: missing or unknown deploy kind")
+            for key in ("target", "source"):
+                if not isinstance(row.get(key), str) or not row.get(key).strip():
+                    problems.append(f"{label}.{key}: required non-empty string")
+            if row.get("version") != manifest.get("version"):
+                problems.append(f"{label}.version: does not match manifest version")
+            if row.get("redistributable") != "yes":
+                problems.append(f"{label}.redistributable: strict manifests require the controlled value 'yes'")
+            evidence_problem = verification_record_problem(row)
+            if evidence_problem:
+                problems.append(f"{label}: {evidence_problem}")
+        elif "verified" in row and type(row.get("verified")) is not bool:
+            problems.append(f"{label}.verified: boolean required")
+
+    if policy == "strict":
+        if not deploys:
+            problems.append(
+                "manifest deploy_artifacts: non-empty deploy_artifacts set is required for a strict manifest")
+        artifacts_with_sbom = [row for row in artifacts
+                               if isinstance(row, dict) and isinstance(row.get("path"), str)
+                               and Path(row["path"]).name == "sbom.spdx.json"]
+        if len(artifacts_with_sbom) != 1:
+            problems.append("manifest artifacts: exactly one sbom.spdx.json artifact is required")
+        elif artifacts_with_sbom[0].get("sha256") != manifest.get("sbom_sha256"):
+            problems.append("manifest sbom_sha256 does not name the signed sbom.spdx.json artifact")
+    return problems
+
+
+def _controlled_veto_problem(ref, image_sha: str, root) -> str | None:
+    for rel in ("firmware.lock", "packages/p4-firmware-inventory.tsv"):
+        data = _git_bytes("cat-file", "-p", ref + ":" + rel, root=root)
+        if data is None:
+            continue
+        lines = [line for line in data.decode("utf-8", "replace").splitlines()
+                 if line.strip() and not line.startswith("#")]
+        if not lines:
+            return f"{rel}: controlled table has no header"
+        header = [cell.strip() for cell in lines[0].split(chr(9))]
+        if "sha256" not in header or "redistributable" not in header:
+            return f"{rel}: controlled table lacks sha256/redistributable columns"
+        for line in lines[1:]:
+            cells = line.split(chr(9))
+            cells += [""] * (len(header) - len(cells))
+            row = dict(zip(header, [cell.strip() for cell in cells]))
+            if (row.get("sha256") or "").lower() == image_sha and (row.get("redistributable") or "").lower() == "no":
+                return f"deploy artifact {image_sha} matches redistributable=no in {rel}"
+    return None
+
+
+def _deploy_registry_problem(manifest: dict, policy: str, generation: str | None,
+                             version: str, ref, root) -> str | None:
+    raw = _git_bytes("cat-file", "-p", ref + ":VERSIONS.tsv", root=root)
+    if raw is None:
+        if policy == "legacy":
+            return "tag does not carry VERSIONS.tsv for the deploy records"
+        return "tag does not carry VERSIONS.tsv (the registry tree must match the manifest)"
+    try:
+        ledger = load_versions_text(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        return f"tag VERSIONS.tsv: {exc}"
+    registry = rows_for_version(ledger, version)
+    by_base: dict[str, dict] = {}
+    by_path: set[str] = set()
+    for row in registry:
+        rel = row.get("path", "")
+        base = row_basename(row)
+        if not rel or not row.get("kind") or not row.get("target") or not row.get("source"):
+            return f"VERSIONS.tsv row for {base or '<empty>'} is incomplete"
+        if row.get("kind") not in ALLOWED_DEPLOY_KINDS:
+            return f"VERSIONS.tsv row for {base} has unknown kind {row.get('kind')!r}"
+        if not valid_sha256(row.get("sha256")):
+            return f"VERSIONS.tsv row for {base} has an invalid sha256"
+        if not safe_basename(base):
+            return f"VERSIONS.tsv row for {base} has an unsafe basename"
+        if base in by_base or rel in by_path:
+            return f"VERSIONS.tsv has duplicate deploy identity {base!r}"
+        by_base[base] = row
+        by_path.add(rel)
+        try:
+            registry_row_bytes(row)
+        except ValueError as exc:
+            return str(exc)
+        if (row.get("redistributable") or "").strip().lower() == "no":
+            return f"VERSIONS.tsv marks {base} redistributable=no"
+
+    deploys = [row for row in manifest.get("deploy_artifacts", []) if isinstance(row, dict)]
+    for row in deploys:
+        base = row.get("path")
+        reg = by_base.get(base)
+        if reg is None:
+            return f"deploy artifact {base!r} is not registered in VERSIONS.tsv for {version}"
+        if row.get("kind") != reg.get("kind"):
+            return f"deploy artifact {base}: kind does not match VERSIONS.tsv"
+        if row.get("sha256") != reg.get("sha256"):
+            return f"deploy artifact {base}: sha256 does not match VERSIONS.tsv"
+        for key in ("source", "target", "version"):
+            if row.get(key) != reg.get(key):
+                return f"deploy artifact {base}: {key} does not match VERSIONS.tsv"
+        reg_bytes = registry_row_bytes(reg)
+        if policy == "strict" and reg_bytes is None:
+            return f"deploy artifact {base}: VERSIONS.tsv bytes is required for a strict release"
+        if reg_bytes is not None:
+            if policy == "strict" and row.get("bytes") != reg_bytes:
+                return f"deploy artifact {base}: bytes does not match VERSIONS.tsv"
+            if policy == "legacy" and row.get("bytes") is not None and row.get("bytes") != reg_bytes:
+                return f"deploy artifact {base}: bytes does not match VERSIONS.tsv"
+        if policy == "strict":
+            controlled = (reg.get("redistributable") or "").strip().lower()
+            if controlled != "yes":
+                return (f"deploy artifact {base}: VERSIONS.tsv redistributable is "
+                        f"{controlled or 'missing'!r}, not controlled 'yes'")
+            veto = _controlled_veto_problem(ref, row.get("sha256", ""), root)
+            if veto:
+                return veto
+            evidence_problem = verification_record_problem(row)
+            if evidence_problem:
+                return f"deploy artifact {base}: {evidence_problem}"
+
+    if policy == "strict":
+        if not deploys:
+            return "manifest deploy_artifacts: non-empty deploy_artifacts set is required for a strict manifest"
+        if manifest.get("flashable") is True:
+            if not deploys:
+                return "manifest flashable=true requires a non-empty deploy_artifacts set"
+            if not registry:
+                return "manifest flashable=true has no VERSIONS.tsv rows for its version"
+            deploy_names = {row.get("path") for row in deploys}
+            registry_names = set(by_base)
+            missing = sorted(registry_names - deploy_names)
+            extra = sorted(deploy_names - registry_names)
+            if missing:
+                return "flashable manifest is missing registered deploy row(s): " + ", ".join(missing)
+            if extra:
+                return "flashable manifest lists unregistered deploy row(s): " + ", ".join(extra)
+            for row in deploys:
+                if row.get("verified") is not True:
+                    return f"flashable manifest deploy row {row.get('path')} is not verified"
+            present = {row.get("kind") for row in deploys}
+            for kind in REQUIRED_DEPLOY_KINDS.get(generation or "", ()):
+                if kind not in present:
+                    return f"flashable manifest is missing deploy kind {kind!r}"
+    return None
+
+
 def manifest_problem(version, root=None):
     """Why a release fails the manifest half of charter 5.3, or None when it passes.
 
@@ -182,8 +442,9 @@ def manifest_problem(version, root=None):
     with a manifest, a checksum list and an SBOM that name one another, and a
     tag message that names the manifest's digest. Everything is read from the
     tag's own tree, so the gate judges what was released and not what the
-    working copy holds today. The pre-charter tags and the pre-manifest
-    releases are grandfathered; every other release must carry all of it.
+    working copy holds today.  New strict schemas are judged against the
+    tag's VERSIONS.tsv tree; the one recorded legacy manifest keeps its old
+    claims without upgrading them, and all other old-schema manifests fail.
     """
     if version in PRE_CHARTER_TAGS or version in PRE_MANIFEST_RELEASES:
         return None
@@ -192,28 +453,61 @@ def manifest_problem(version, root=None):
     for name in MANIFEST_FILES:
         if _git_bytes("cat-file", "-p", ref + ":" + folder + name, root=root) is None:
             return "tag does not carry %s%s (charter 5.3)" % (folder, name)
+    manifest_raw = _git_bytes("cat-file", "-p", ref + ":" + folder + "manifest.json",
+                              root=root)
     try:
-        manifest = json.loads(_git_bytes("cat-file", "-p", ref + ":" + folder + "manifest.json",
-                                         root=root))
-    except ValueError:
+        manifest = json.loads(manifest_raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
         return "%smanifest.json is not JSON" % folder
+    if not isinstance(manifest, dict):
+        return "%smanifest.json is not a JSON object" % folder
     if manifest.get("version") != version:
         return "%smanifest.json names version %r" % (folder, manifest.get("version"))
+    decision = manifest_policy(manifest, manifest_raw)
+    if decision is None:
+        schema = manifest.get("schema")
+        return ("%smanifest.json uses unsupported schema %r; legacy schemas are accepted only "
+                "for the recorded frozen manifest bytes" % (folder, schema))
+    policy, generation = decision
+    shape = _manifest_shape_problems(manifest, policy)
+    if shape:
+        return "%smanifest.json: %s" % (folder, "; ".join(shape))
     sums = _git_bytes("cat-file", "-p", ref + ":" + folder + "SHA256SUMS", root=root)
     digest = hashlib.sha256(sums).hexdigest()
     if manifest.get("manifest_sha256") != digest:
         return "%smanifest.json does not name the digest of its SHA256SUMS" % folder
-    for artifact in manifest.get("artifacts", []):
+
+    artifacts = manifest.get("artifacts", [])
+    expected = {row["path"]: row["sha256"] for row in artifacts if isinstance(row, dict)}
+    for artifact in artifacts:
+        if not isinstance(artifact, dict):
+            continue
         path = artifact.get("path", "")
         data = _git_bytes("cat-file", "-p", ref + ":" + path, root=root)
         if data is None or hashlib.sha256(data).hexdigest() != artifact.get("sha256"):
             return "tag does not carry %s as the manifest hashes it" % path
+        if len(data) != artifact.get("bytes"):
+            return "tag does not carry %s with the manifest byte count" % path
+    sums_rows, sums_problems = _parse_sums_text(sums.decode("utf-8", "replace"))
+    if sums_problems:
+        return "%sSHA256SUMS: %s" % (folder, "; ".join(sums_problems))
+    if sums_rows != expected:
+        return "%sSHA256SUMS rows do not match the manifest artifacts[] rows" % folder
+    sbom_rows = [row for row in artifacts if isinstance(row, dict)
+                 and Path(str(row.get("path", ""))).name == "sbom.spdx.json"]
+    if len(sbom_rows) == 1 and manifest.get("sbom_sha256") != sbom_rows[0].get("sha256"):
+        return "%smanifest.json sbom_sha256 does not match its signed sbom.spdx.json" % folder
+
+    deploy_problem = _deploy_registry_problem(manifest, policy, generation, version, ref, root)
+    if deploy_problem:
+        return deploy_problem
     if digest not in tag_message(version, root):
         return "tag message does not name manifest sha256 %s" % digest
     signature_problem = manifest_signature_problem(version, root=root)
     if signature_problem:
         return signature_problem
     return None
+
 
 
 def version_problem(version, release=False, generation="v6"):
@@ -413,13 +707,20 @@ def main() -> int:
         errors.append("COMPATIBILITY.md missing")
 
     try:
-        versions = read_tsv(ROOT / "VERSIONS.tsv", ["path","version","kind","target","sha256","source","notes"])
+        versions = load_versions(ROOT / "VERSIONS.tsv")
     except Exception as exc:
         errors.append(str(exc))
         versions = []
     for row in versions:
-        if not row["path"] or not row["version"] or not row["kind"]:
+        if not row.get("path") or not row.get("version") or not row.get("kind"):
             errors.append(f"VERSIONS: incomplete row {row}")
+        try:
+            registry_row_bytes(row)
+        except ValueError as exc:
+            errors.append(str(exc))
+        value = (row.get("redistributable") or "").strip().lower()
+        if value and value not in ("yes", "no", "unknown"):
+            errors.append(f"VERSIONS: {row_basename(row)} has invalid redistributable {value!r}")
 
     try:
         sources = read_tsv(ROOT / "sources.lock", ["name","url","ref","sha256","license","notes"])

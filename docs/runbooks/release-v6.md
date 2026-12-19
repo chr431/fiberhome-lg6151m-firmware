@@ -52,6 +52,11 @@ python3 tools/check/keycheck.py --strict
 Update `VERSION`, `CHANGELOG.md` (`## [<version>] - <date>`),
 `VERSIONS.tsv`, `docs/releases/v<version>.md`, and `docs/README.md`
 (`python3 tools/check/docindex.py --write`) in the release-prep commit.
+The `VERSIONS.tsv` rows for this version carry the three V6 deploy artifacts
+(`boot`, `rootfs`, `sysupgrade`), their sha256 and exact byte count in the
+optional `bytes` column, and the reviewed `redistributable=yes` value in
+`VERSIONS.tsv`. A reviewed `firmware.lock` `no` row vetoes release even if
+that column says yes.
 
 Then generate and sign `releases/<version>/` (`manifest.json`,
 `manifest.json.sig`, `SHA256SUMS`, `sbom.spdx.json`):
@@ -61,16 +66,22 @@ python3 tools/build/release.py --generation v6 --version <version> \
     --kind "<one line>" --notes "<one line>" \
     --commit <commit-the-image-was-built-from> \
     --audit out/v6-image-audit.json \
-    --device-image <sysupgrade-or-rootfs-path> --sbom
+    --boot _local/work/v6-stage/boot-v6.img \
+    --rootfs _local/work/v6-stage/rootfs-v6.squashfs \
+    --sysupgrade _local/work/v6-stage/lg6151m-v6-sysupgrade.tar \
+    --flashable --sbom
 git add releases/<version>
 git commit -m "release(<version>): V6 manifest, checksums and SBOM"
 ```
 
-`release.py --generation v6` emits `schema: lg6151m.release.v1` with
+`release.py --generation v6` emits strict `schema: lg6151m.release.v2` with
 `v6_identity` (`base_tree_pin`, `feeds_lock_sha256`, `kernel_config_sha256`),
 runs `tools/build/sbom.py --v6-audit` to populate SPDX packages/licenses from
 `v6-image-audit.json`, hashes `SHA256SUMS`, and signs `manifest.json` with
-`release@lg6151m` / `lg6151m-release`.
+`release@lg6151m` / `lg6151m-release`. Each image is checked against its
+unique `VERSIONS.tsv` row before a `verified:true` record is written.
+`--flashable` is refused unless every registered deploy row is verified and
+all three V6 kinds are present. `--sbom` is mandatory for strict manifests.
 
 ## 4. Merge, Tag, and Verify
 
@@ -84,9 +95,21 @@ git checkout main && git pull --ff-only
 python3 tools/build/release.py --generation v6 --version <version> --tag-only
 git push origin v<version>
 python3 tools/check/repocheck.py --release --generation v6
-python3 tools/verify_release.py --dir releases/<version>
+
+# Assemble the flat download set that a user receives, then verify every row.
+verify_dir=$(mktemp -d)
+cp releases/<version>/manifest.json releases/<version>/manifest.json.sig \
+   releases/<version>/SHA256SUMS releases/<version>/sbom.spdx.json "$verify_dir/"
+cp VERSION CHANGELOG.md "docs/releases/v<version>.md" "$verify_dir/"
+cp _local/work/v6-stage/boot-v6.img \
+   _local/work/v6-stage/rootfs-v6.squashfs \
+   _local/work/v6-stage/lg6151m-v6-sysupgrade.tar "$verify_dir/"
+python3 tools/verify_release.py --dir "$verify_dir"
+rm -rf "$verify_dir"
 ```
 
-3. Upload the binary image artifacts (`lg6151m-v6-sysupgrade.tar`, `boot-v6.img`,
-   `rootfs-v6.squashfs`) to the GitHub Release attached to `v<version>`, never
-   into git.
+3. Upload every signed artifact the manifest names to the GitHub Release attached
+   to `v<version>`: the three binary artifacts plus the signed text artifacts
+   (`VERSION`, `CHANGELOG.md`, release notes and SBOM) so a user can put one
+   complete download set in a directory and run `verify_release.py` on it.
+   Never commit binary artifacts into git.
