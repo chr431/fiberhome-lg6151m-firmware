@@ -13,7 +13,7 @@
 
 /* A static bound, not a policy: one file per supervised unit, sized once.
  * It was 12 until 2026-11-18, 20 until 2026-12-02 (when dropbear.svc became
- * the twenty-first manifest alongside upcoming v5trial/v5wdog), and now
+ * the twenty-first manifest alongside the upcoming trial and watchdog), and now
  * matches LG_PROC_ROSTER_MAX (32) so the supervisor and health roster share
  * the same ceiling. */
 #define LG_MANIFEST_MAX_SERVICES 32

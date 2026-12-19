@@ -1,23 +1,30 @@
-# V5 Documentation
+# LG6151M Documentation
 
 Start here:
 
+- [V6 architecture](architecture.md) - `main` builds the OpenWrt-based V6 system only.
+- [V6 parity matrix](reference/V6_PARITY_MATRIX.md) - the 75-row requirements and live status.
+- [V6 OpenWrt overlay](../openwrt/README.md) - pinned base, declarative overlay, feeds and build commands.
+- [V6 security baseline](adr/0064-v6-security-baseline.md) - transport, first-boot access and exposed services.
+- [V6 update chain](adr/0061-v6-update-chain.md) - signed bundle, trial boot and slot gate.
 - [Charter](charter.md) - repository governance, docs/tools/version discipline.
-- [Architecture](architecture.md) - layers, service boundaries, boot/update/recovery.
-- [Roadmap](roadmap.md) - P0-P7, gates, estimates, risks.
-- [Access contract](access.md) - serial, SSH, HTTP depot, ADB, credentials.
 - [Local layout](reference/local-layout.md) - the `_local/` registry: what lives where, who owns it.
-- [Recovery runbook](runbooks/recovery.md) - night-only P0.2 drill.
-- [Performance baseline](runbooks/performance-baseline.md) - night-only P0.1b.
 - [What `docs/archive/` means](archive/README.md) - documents retired on `main`, and where their authoritative copies are.
-- [The V6 OpenWrt overlay](../openwrt/README.md) - the base pin, the overlay registry, and the prepare commands.
+
+The catalog below also indexes dated investigations, incident records and
+accepted ADRs. A historical record may describe the frozen V5 product or an
+earlier V6 design; it is evidence of that date, not an operating instruction
+for `main`. The frozen V5 tree, its access contract and its tools live on
+`release/5.0`; this branch builds V6 only. Only the two strings in
+[the interop registry](../openwrt/interop-surface.tsv) are V6's registered V5
+compatibility surface.
 
 ## Catalog
 
 <!-- DOCINDEX:BEGIN -->
 ### Start here
 
-- [V5 Access Contract](access.md)
+- [Access to a V6 development device](access.md)
 - [V5 Complete Roadmap v1.3 (Attended / No New Hardware / Optional ADB)](roadmap.md)
 - [V5 Repository Charter: Documentation, Tooling, and Release Discipline](charter.md)
 - [V6 Architecture](architecture.md)
@@ -68,7 +75,6 @@ Start here:
 
 ### Runbooks
 
-- [Building an image: one command, every stage](runbooks/image-build.md)
 - [Cutting a release: the directory, the signed tag and the gate of charter 5.3](runbooks/release.md)
 - [Cutting a V6 release: build, CVE view, signed manifest, and tag](runbooks/release-v6.md)
 - [E1 Serial-Deaf Drill](runbooks/e1-serial-deaf.md)
@@ -79,6 +85,7 @@ Start here:
 - [LK serial console: catching the bootloader and getting a root shell](runbooks/lk-raw-shell.md)
 - [Recovery Runbook: Dual-V5 A/B and Disaster Serial Fallback](runbooks/recovery.md)
 - [Reset key runbook: the press probe, the image, the drill](runbooks/reset-key.md)
+- [Retired pre-V6 image-build runbook](runbooks/image-build.md)
 - [Stock and V5: the round trip](runbooks/stock-v5-round-trip.md)
 - [The dev loop: climb the ladder, and pay for an image only when you must](runbooks/dev-loop.md)
 - [The drill: the flash loop of last resort](runbooks/drill.md)
@@ -92,7 +99,6 @@ Start here:
 
 - [An uplink is a link: the document, the controls and the page (design)](reference/uplink-links-design.md)
 - [Board and vendor-system facts inherited from V4](reference/board-facts.md)
-- [Build and Test Environment](reference/build-environment.md)
 - [Build inputs: what a clean image build needs, and what it does not own](reference/build-inputs.md)
 - [Capability checklist: sources, states and views](reference/checklist.md)
 - [Dual-V5 A/B slots and serial-free operations: engineering design](reference/ab-slot-and-serial-free-design.md)
@@ -105,17 +111,18 @@ Start here:
 - [Project state - the dated snapshot (2026-12-19)](reference/project-state.md)
 - [Release signing: the key, the manifest, and how a user verifies a download](reference/release-signing.md)
 - [Reproducible full-image releases and minimal device dependencies: engineering design](reference/reproducible-full-image-release-design.md)
+- [Retired pre-V6 boot-order contract](reference/boot-order.md)
+- [Retired pre-V6 build-environment note](reference/build-environment.md)
+- [Retired pre-V6 control-plane contract](reference/control-plane.md)
+- [Retired pre-V6 gateway GUI contract](reference/gui-plane.md)
+- [Retired pre-V6 log-plane contract](reference/logging.md)
 - [Source-built modem readiness and data-call codec](reference/source-built-modem-readiness-codec.md)
 - [Source-Control Boundary (G0)](reference/source-control.md)
 - [The /data storage budget: what is capped, who enforces it, and how often](reference/storage-budget.md)
 - [The `_local/` layout: what lives where, and who owns it](reference/local-layout.md)
-- [The boot order: rc.d, the supervisor, and what a manifest cannot say](reference/boot-order.md)
 - [The case register: every physical name, where it is, and what it does](reference/board-io-registry.md)
-- [The control plane: what the GUI can change, and what proves it](reference/control-plane.md)
 - [The CVE gate: what `make check` must be able to prove about the SBOM](reference/cve-gate.md)
-- [The gateway GUI: API, limits, auth and what it refuses to do](reference/gui-plane.md)
 - [The listening surface: X01 audited on the box (2026-11-18)](reference/port-surface.md)
-- [The log plane: one record for daemons, boot and the kernel](reference/logging.md)
 - [The test discipline: one venue, four tiers, a budget, and ten rules for what a test may assert](reference/test-discipline.md)
 - [The uplink plugin, second generation: package, runtime and API (design)](reference/uplink-plugin-design.md)
 - [Time service policy (v5timed)](reference/time-service.md)

@@ -77,7 +77,7 @@ def populate_v6_tree(root: Path, *, has_release: bool = True, exec_procd: bool =
         (root / "etc" / "rc.d" / "S99zmtk_boot_done").write_text("#!/bin/sh\n", encoding="utf-8", newline="\n")
 
 
-def populate_v5_tree(root: Path, *, has_vendor: bool = False) -> None:
+def populate_legacy_tree(root: Path, *, has_vendor: bool = False) -> None:
     if root.exists():
         shutil.rmtree(root)
     (root / "etc" / "init.d").mkdir(parents=True)
@@ -222,7 +222,7 @@ class V6SlotGateTests(unittest.TestCase):
         self.assertIn("floor=6.0.0-alpha.1\n", state)
         self.assertIn("oob_reset=1\n", state)
 
-    def test_rootfs_gate_conditions_necessary_and_v5_interop_accepted(self) -> None:
+    def test_rootfs_gate_conditions_necessary_and_registered_interop_accepted(self) -> None:
         boot = self.tmp / "g_boot.bin"
         rfs = self.tmp / "g_rfs.bin"
         boot.write_bytes(make_boot_image(8192))
@@ -250,9 +250,9 @@ class V6SlotGateTests(unittest.TestCase):
                 populate_v6_tree(self.gate_src, **kw)
                 self.assertNotEqual(run_gate_case().returncode, 0, f"{label} should be refused")
 
-        populate_v5_tree(self.gate_src)
+        populate_legacy_tree(self.gate_src)
         self.assertEqual(run_gate_case().returncode, 0)
-        populate_v5_tree(self.gate_src, has_vendor=True)
+        populate_legacy_tree(self.gate_src, has_vendor=True)
         self.assertNotEqual(run_gate_case().returncode, 0)
 
     def test_per_slot_overlay_isolates_slots(self) -> None:

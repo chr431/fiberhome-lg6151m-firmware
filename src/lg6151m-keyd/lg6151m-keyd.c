@@ -3,7 +3,7 @@
  * The board's key is an input event: the DT gives it KEY_RESTART, gpio-keys
  * reports it, and this daemon is the one place that decides what a press
  * means (key_core owns the rule). One shape is destructive - held for the
- * whole threshold - and it ends in `v5reset request`: a marker, and a soft
+ * whole threshold - and it ends with a reset request: a marker, and a soft
  * reboot into the defaults. Every other shape only acknowledges itself, so
  * the key can be tried without a consequence.
  *

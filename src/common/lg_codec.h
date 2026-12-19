@@ -1,7 +1,7 @@
 /* lg_codec - the three encodings a portal asks a password in: base64, hex and
  * percent.
  *
- * One implementation for the host's v5.code, the runner's redaction and the
+ * One implementation for the host's codec, the runner's redaction and the
  * frame broker, so that what one writes the other reads.
  * Original code, MIT.
  */

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Refuse V5 identifiers in openwrt/ and the platform layer (ADR-0062).
+"""Refuse V5 identifiers in the V6 tree (ADR-0062 and the naming ruling).
 
 The scope (PR-6.6):
 - File and directory names under openwrt/, patches/, board/, tools/, tests/,
   .github/, the Makefile and the platform src/ directories must not carry a
   `v5` token (case-insensitive; a build generation like `dev5` is not one).
 - Code under openwrt/ (excluding prose README.md and registered
-  interop-surface.tsv) and the 12 platform src/ directories must not carry
-  renamed platform identifiers (v5_*, V5_*, v5ccci_*, v5hash_*, V5HASH_*,
-  or v5{fan,hwmon,led,keyd,modem,modemd,mdboot,mdfs,rpcd,pmic,...}).
+  interop-surface.tsv), the platform src/ directories and the host
+  tools/tests must not carry an underscore- or case-delimited identifier
+  beginning with v5/V5, including test names such as test_v5mdfs.
 
 V5 service-plane coupling (v5state, v5logd, /run/v5, /data/v5) and tool/env
 names are retired in the decoupling and V5-removal phases (ADR-0062 §9).
@@ -16,29 +16,27 @@ names are retired in the decoupling and V5-removal phases (ADR-0062 §9).
 from __future__ import annotations
 
 import argparse
+import io
 import re
 import sys
+import tokenize
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import ROOT, tracked_files  # noqa: E402
 
 PLATFORM_PATHS = Path("openwrt") / "platform-paths.txt"
+# A name can follow a prefix (test_v5mdfs) or continue past a suffix
+# (v5led_core). Requiring a plain word boundary let both escape the gate.
+# A bare V5 in narrative or a dotted/dashed product version is not a V5
+# identifier; an own identifier beginning v5/V5 followed by a word character
+# is, and dotted schema names are identifiers too.
 BAD_IDENT_RE = re.compile(
-    r"\b(?:"
-    r"v5_[A-Za-z0-9_]+"
-    r"|V5_[A-Za-z0-9_]+"
-    r"|v5ccci_[A-Za-z0-9_]+"
-    r"|v5hash_[A-Za-z0-9_]+"
-    r"|V5HASH_[A-Za-z0-9_]+"
-    r"|v5(?:b64|hex|pct)_[A-Za-z0-9_]+"
-    r"|V5B64_[A-Za-z0-9_]+"
-    r"|V5(?:MDBOOT|MDFS|RPCD|LED|KEY|MODEMD)_[A-Za-z0-9_]+"
-    r"|V5M_TRACE"
-    r"|v5\.sms\.[a-z0-9_.]+"
-    r"|v5(?:fan|hwmon|led|keyd|modem|modemd|mdboot|mdfs|rpcd|pmic"
-    r"|backoff|ccci|codec|hash|ipc|json|manifest|proc|util)"
-    r")\b"
+    r"(?<![A-Za-z0-9])(?:"
+    r"v5[A-Za-z0-9_]+"
+    r"|V5[A-Za-z0-9_]+"
+    r"|v5\.[a-z0-9_]+(?:\.[a-z0-9_]+)*"
+    r")(?![A-Za-z0-9_])"
 )
 EXEMPT_PROSE = {
     "openwrt/README.md",
@@ -52,6 +50,7 @@ V5_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])v5(?![0-9])", re.IGNORECASE)
 # Tokens that name something that is not ours to rename: a workstation fact, the
 # V5 image's own vocabulary, or a table column that says "V5" on purpose.
 ALLOWED_TOKENS = {
+    "v5_identifiers": "the naming gate's own registered tool and make-target name",
     "v5_string": "the interop table's column for a V5 string (openwrt/interop-surface.tsv)",
     "v5_deploy": "the deploy key pair's file name under _local/keys (local-layout.md)",
     "v5_deploy_ed25519": "the same pair's public half",
@@ -65,10 +64,8 @@ ALLOWED_TOKENS = {
 EXEMPT = {
     "tools/check/no_v5_identifiers.py": "the gate names what it refuses",
     "tests/unit/test_no_v5_identifiers.py": "the gate's test names what it refuses",
-    "tools/archive/v5lan-up.sh": "an archived V5 script, kept as history",
     "tools/check/archive_freeze.tsv": "the frozen archive's manifest names the archived files as they are",
-    "openwrt/target/mt6990/files-6.18/drivers/misc/mediatek/eccci/fsm/mdee_dumper_v5.c": "MediaTek ECCCI MDEE protocol v5 exception dumper (kernel driver, not firmware V5)",
-    "openwrt/target/mt6990/files-6.18/drivers/misc/mediatek/eccci/fsm/mdee_dumper_v5.h": "MediaTek ECCCI MDEE protocol v5 exception dumper header (kernel driver, not firmware V5)",
+    "tools/devkit/tripbackup.py": "genuine cross-generation operator-backup interoperability (V5 and V6 settings/state)",
 }
 
 
@@ -111,6 +108,13 @@ def check_tree(root: Path) -> list[str]:
     code_checked = tuple(["openwrt", "tools", "tests", ".github", "Makefile", *src_platform])
 
     for rel in collect_files(root, name_checked):
+        if not (root / rel).is_file():
+            continue
+        # openwrt/target is the pinned upstream kernel/vendor source, not our
+        # namespace (ADR-0066). Its own protocol-version names are not ours
+        # to rename; its provenance is checked by v6_pin_check instead.
+        if rel.startswith("openwrt/target/"):
+            continue
         if rel in EXEMPT:
             continue
         for part in Path(rel).parts:
@@ -119,6 +123,8 @@ def check_tree(root: Path) -> list[str]:
                 break
 
     for rel in collect_files(root, code_checked):
+        if rel.startswith("openwrt/target/"):
+            continue
         if rel in EXEMPT_PROSE or rel in EXEMPT:
             continue
         p = root / rel
@@ -127,6 +133,23 @@ def check_tree(root: Path) -> list[str]:
         try:
             text = p.read_text(encoding="utf-8")
         except UnicodeDecodeError:
+            continue
+        if p.suffix == ".py":
+            # Prose, schema values and fixture paths are data, not our symbol
+            # namespace. Python's tokenizer tells names apart from strings
+            # without mistaking a docstring mention for an exported name.
+            try:
+                tokens = tokenize.generate_tokens(io.StringIO(text).readline)
+                for tok in tokens:
+                    if tok.type != tokenize.NAME:
+                        continue
+                    for m in BAD_IDENT_RE.finditer(tok.string):
+                        if m.group(0) in ALLOWED_TOKENS:
+                            continue
+                        findings.append(
+                            f"{rel}:{tok.start[0]}: forbidden V5 identifier '{m.group(0)}'")
+            except (IndentationError, tokenize.TokenError):
+                pass
             continue
         for lineno, line in enumerate(text.splitlines(), 1):
             for m in BAD_IDENT_RE.finditer(line):

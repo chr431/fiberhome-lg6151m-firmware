@@ -90,7 +90,7 @@ PARTITIONS = OrderedDict([
 
 # V5's user settings, relative to /data: five directories and one file, any of
 # which may be absent on a fresh box.
-SETTINGS_V5_PATHS = ("v5/etc", "v5/secrets", "v5/plugins", "v5/cfg", "v5/dropbear", "v5/storage.pin")
+SETTINGS_LEGACY_PATHS = ("v5/etc", "v5/secrets", "v5/plugins", "v5/cfg", "v5/dropbear", "v5/storage.pin")
 # The vendor firmware keeps its UCI text files here instead.
 SETTINGS_STOCK_PATHS = ("config",)
 
@@ -114,13 +114,13 @@ DIGEST_CMD = "v5sha256 %s 2>/dev/null || sha256sum %s"
 # V5 and V6 name the same two status commands differently. The probe reports
 # which executables exist, so the capture can say which pair answered.
 STATE_PREFIX = "date -u +%FT%TZ; uname -a; cat /proc/cmdline; "
-STATE_V5_CMD = STATE_PREFIX + "v5update status; v5slot status --hashes"
+STATE_LEGACY_CMD = STATE_PREFIX + "v5update status; v5slot status --hashes"
 STATE_V6_CMD = STATE_PREFIX + "lg6151m-upgrade status; lg6151m-slot status --hashes"
-STATE_V5_LABEL = "v5update/v5slot"
+STATE_LEGACY_LABEL = "v5update/v5slot"
 STATE_V6_LABEL = "lg6151m-upgrade/lg6151m-slot"
 STATE_PROBE_CMD = ("for c in v5update v5slot lg6151m-upgrade lg6151m-slot; do "
                    "command -v $c >/dev/null 2>&1 && echo $c; done")
-STATE_CMD = STATE_V5_CMD
+STATE_CMD = STATE_LEGACY_CMD
 # A digest of a hardware identity, never the identity: the CID is not readable
 # on every kernel, and eth0's address is a stable stand-in that is already in
 # every packet. Only its sha256 is written. V5 writes /etc/v5-release; V6 writes
@@ -377,7 +377,7 @@ def state_commands(host: str, key) -> tuple[str, str]:
     """The V5 status pair, or the V6 pair when V5's commands are absent."""
     tools = set(run_text(ssh_argv(host, key, STATE_PROBE_CMD)).split())
     if {"v5update", "v5slot"} <= tools:
-        return STATE_V5_CMD, STATE_V5_LABEL
+        return STATE_LEGACY_CMD, STATE_LEGACY_LABEL
     if {"lg6151m-upgrade", "lg6151m-slot"} <= tools:
         return STATE_V6_CMD, STATE_V6_LABEL
     raise ProbeError("the box has neither v5update/v5slot nor "
@@ -545,7 +545,7 @@ def capture(host: str, key, names, out_dir) -> int:
                  "source": "ssh: sha256 of cid or eth0 address, release file when present"})
     print("capture: %-18s %10d B  %s  ok" % ("identity.txt", written, digest))
 
-    _capture_settings(host, key, root, SETTINGS_V5_PATHS, "settings-v5.tgz", rows, failures)
+    _capture_settings(host, key, root, SETTINGS_LEGACY_PATHS, "settings-v5.tgz", rows, failures)
     _capture_settings(host, key, root, SETTINGS_STOCK_PATHS, "settings-stock.tgz", rows, failures)
 
     if failures:
@@ -713,7 +713,7 @@ def selftest() -> int:
        ["p25", "p26", "p38", "p39", "p7", "p8", "p9", "p10"])
     ok("PARTITIONS paths", all(PARTITIONS[name] == "/dev/mmcblk0" + name
                                for name in PARTITIONS))
-    ok("settings paths", SETTINGS_V5_PATHS ==
+    ok("settings paths", SETTINGS_LEGACY_PATHS ==
        ("v5/etc", "v5/secrets", "v5/plugins", "v5/cfg", "v5/dropbear", "v5/storage.pin"))
 
     bootctrl = _hex_bytes("00000000  0f 00 01 00 00 0e 00 01  00 00  |..........|\n0000000a\n")

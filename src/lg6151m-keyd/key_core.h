@@ -67,7 +67,7 @@ unsigned long long lg_key_last_press_ms(const struct lg_key *k);
  *   armed                the threshold was reached: every lamp, until the reboot
  *   stuck                down when the reader started: ignored until released
  *   ack                  a short press, acknowledged
- *   refused              the reset was asked for and v5reset refused it
+ *   refused              the reset was asked for and the reset daemon refused it
  * `until` is when a transient (ack, refused) stops being shown. */
 int lg_key_panel_text(const struct lg_key *k, unsigned long long now_ms,
                       unsigned long long ack_until_ms, unsigned long long refused_until_ms,

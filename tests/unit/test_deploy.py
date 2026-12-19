@@ -28,7 +28,7 @@ class VersionOrderTest(unittest.TestCase):
         self.assertLess(deploy.ver_key("5.0.0-alpha.34"), deploy.ver_key("5.0.0-alpha.35.dev.1"))
         self.assertLess(deploy.ver_key("5.0.0-alpha.35.dev.1"), deploy.ver_key("5.0.0-alpha.35.dev.2"))
 
-    def test_a_version_that_is_not_a_v5_version_has_no_order(self):
+    def test_a_version_that_is_not_a_legacy_version_has_no_order(self):
         self.assertIsNone(deploy.ver_key("5.0.0-dev"))
         self.assertIsNone(deploy.ver_key("latest"))
         self.assertIsNone(deploy.ver_key("5.0.0-beta"))

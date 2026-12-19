@@ -80,14 +80,14 @@ int lg_proc_is_ancestor(pid_t pid);
  *     exec followed by its args), or
  *   - a bare argv[0] token, for a launcher that builds its own cmdline.
  * The first form is the one that can tell an instance from a client of the
- * same binary: "v5netd status" is not the unit "v5netd" (measured 2026-11-17).
+ * same binary: a command name followed by status is not a unit name (measured 2026-11-17).
  * Exact-token identity per process, never a substring, and self plus
  * ancestors are excluded from the walk; the observer is attested back into
  * any slot its own cmdline matches, so a judge is not absent from its own
  * observation. */
 /* Every `proc:` and `argv0:` row takes one slot, and a full roster does not
  * shout: the row it cannot fit reads `no identity` forever. 16 was enough
- * until 2026-11-18, when `service.v5fw` became the 17th row needing a slot
+ * until 2026-11-18, when the firewall service became the 17th row needing a slot
  * and `service.urngd` - the last one in the registry - silently lost its
  * identity on the drill's first boot with the new image. The cap is now
  * comfortably above the registry, and tools/check/healthcheck.py refuses a

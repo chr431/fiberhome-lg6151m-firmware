@@ -176,7 +176,7 @@ static void na_ifname(uint32_t trans_if_id, int if_index, char ifname[24])
     snprintf(ifname, 24, "ccmni%u", (unsigned)netagent_ccmni_id(trans_if_id, if_index));
 }
 
-/* V5's own bearer is the pair lg6151m-modem-up.sh recorded; MD1 raises an EIF for
+/* The shipped bearer state is the pair lg6151m-modem-up recorded; MD1 raises an EIF for
  * it too, and the dial is what configures that one. */
 static void na_load_bearer(struct na_ctx *na)
 {
@@ -200,13 +200,13 @@ static void na_load_bearer(struct na_ctx *na)
     }
 }
 
-static int na_is_v5_bearer(const struct na_ctx *na, const char *ifname)
+static int na_is_configured_bearer(const struct na_ctx *na, const char *ifname)
 {
     return na->bearer_orig[0] != '\0' && strcmp(na->bearer_orig, ifname) == 0;
 }
 
 /* The dial chain owns the interfaces while its marker is absent
- * (lg6151m-modem-up.sh removes it when it starts and writes it back once the
+ * (lg6151m-modem-up removes it when it starts and writes it back once the
  * route is in): then this process only confirms, and never configures a
  * netdev the chain is about to rename. */
 static int na_dial_idle(void)
@@ -886,7 +886,7 @@ static void na_handle_eif(struct na_ctx *na, const struct mipc_frame *f)
     na_load_bearer(na);
     /* V5's bearer and the dial chain's window are not this process's to
      * write: there it only confirms. */
-    ours = na_if_exists(ifname) && !na_is_v5_bearer(na, ifname) && na_dial_idle();
+    ours = na_if_exists(ifname) && !na_is_configured_bearer(na, ifname) && na_dial_idle();
     if (ev.event == NETAGENT_EIF_IFUP) {
         if (ours) {
             struct na_iface *ifi = na_track_iface(na, &ev, sim_type);
@@ -1081,7 +1081,7 @@ static void na_handle_ims_pdn(struct na_ctx *na, const struct mipc_frame *f)
      * interface. The EIF IFUP that precedes it configured the ccmni. */
     if (ev.pdn_state == 1u && ev.apn_type == 2u) {
         na_load_bearer(na);
-        ours = na_if_exists(ifname) && !na_is_v5_bearer(na, ifname) && na_dial_idle();
+        ours = na_if_exists(ifname) && !na_is_configured_bearer(na, ifname) && na_dial_idle();
         if (ours) {
             struct na_iface *ifi = na_find_iface(na, ev.if_id);
             struct na_iface blank;

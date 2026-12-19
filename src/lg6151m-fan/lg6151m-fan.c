@@ -213,7 +213,7 @@ static int level_of_pwm(int duty, const lg_fan_table *t)
 }
 
 /* The liveness marker: created once, stamped every pass (the health plane
- * reads its age; v5statsd's beat is the same shape). */
+ * reads its age; the statistics daemon's beat is the same shape). */
 static void touch_beat(const char *beat)
 {
     const int fd = open(beat, O_WRONLY | O_CREAT, 0644);

@@ -1,4 +1,4 @@
-/* V5 small POSIX helpers. Original code, MIT. */
+/* Small POSIX helpers. Original code, MIT. */
 #ifndef LG_UTIL_H
 #define LG_UTIL_H
 
@@ -30,15 +30,15 @@ size_t lg_utf8_prefix(const char *text, size_t max);
 int lg_write_file(const char *path, const char *buf, size_t len);
 /* Capture a child's stdout. The _rc form separates "the child ran" (returns 0,
  * *exit_code carries its exit status) from "the spawn itself failed" (-1):
- * a tool that reports a verdict through its exit code - v5nft status exits 1
+ * a tool that reports a verdict through its exit code - a status probe exits 1
  * to SAY "not converged" - must not be read as "failed to run" by a caller
- * that also receives the body (measured on the box 2026-11-19: v5fw treated
+ * that also receives the body (measured on the box 2026-11-19: the firewall treated
  * the exit-1 drift answer as a spawn failure and went blind exactly when the
  * drift it exists to repair was present). */
 int lg_spawn_capture_rc(const char *const *argv, char *out, size_t outsz,
                         int *exit_code);
 /* The same, with the child's stderr on the pipe too: for a helper that
- * explains itself there (v5reset's refusals do), so the caller's record
+ * explains itself there (the reset daemon's refusals do), so the caller's record
  * carries the reason instead of an empty string. */
 int lg_spawn_capture_err(const char *const *argv, char *out, size_t outsz,
                          int *exit_code);
@@ -74,9 +74,9 @@ int lg_boot_id(char *out, size_t outsz);
  * and a line that only reports a session ending is not one either. */
 const char *lg_log_text_level(const char *line);
 
-/* One row for the incident ledger's intake. v5health is the ledger's only
+/* One row for the incident ledger's intake. The health monitor is the ledger's only
  * writer (it coalesces, rate-limits and expires rows in place), so a component
- * that saw a crash hands it a line on a file v5health drains: six tab-separated
+ * that saw a crash hands it a line on a file the health monitor drains: six tab-separated
  * fields, severity first, the ledger's own row behind the ts/boot/uptime it
  * adds. One line is one append, so writers never interleave; tabs and newlines
  * in a field become spaces and a field is cut rather than refused. */

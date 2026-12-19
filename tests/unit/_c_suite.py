@@ -22,7 +22,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -31,7 +30,7 @@ sys.path.insert(0, str(ROOT / "tools" / "check"))
 # Where the runners put their objects and binaries: the user's cache, never
 # the tree (a test leaves nothing behind, test-discipline R7).
 HOST_TESTS = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or (pathlib.Path.home() / ".cache")) \
-    / "v5" / "host-tests"
+    / "lg6151m" / "host-tests"
 
 SUMMARY = r"\s*\d+ checks(?:, 0 failures| passed)"
 
@@ -63,49 +62,6 @@ def run_runner(runner: str, objects: bool = True, timeout: float = 300.0,
 
 def text_of(done: subprocess.CompletedProcess) -> str:
     return (done.stdout or "") + (done.stderr or "")
-
-
-class WebdBuild:
-    """The GUI daemon built in the venue, for the suites that drive it over a
-    socket (tests/unit/webd_http_test.py): the loop tier without the suite's
-    real-time section, the contracts tier with it."""
-
-    SOURCES = [
-        "src/common/lg_util.c", "src/common/lg_json.c", "src/common/lg_ipc.c",
-        "src/common/lg_proc.c", "src/common/lg_manifest.c", "src/common/lg_backoff.c",
-        "src/v5cfg/v5cfg_core.c", "src/v5webd/web_core.c", "src/v5webd/cred.c",
-        "src/v5webd/reap.c", "src/v5webd/tls.c", "src/v5webd/upstream.c",
-        "src/v5webd/sshkeys.c", "src/v5webd/v5webd.c",
-    ]
-    # The daemon links OpenSSL for its TLS listener (ADR-0028): a venue
-    # without the development package cannot build it.
-    TLS_LIBS = ["-lssl", "-lcrypto"]
-
-    def __init__(self) -> None:
-        self.tmp = tempfile.mkdtemp(prefix="v5webd-build-")
-        self.binary = pathlib.Path(self.tmp) / "v5webd"
-
-    def build(self) -> pathlib.Path:
-        """Build the daemon. A daemon that does not build is an error, never a
-        skip: only a missing compiler is, and the ledger names that need."""
-        cc = os.environ.get("CC") or "gcc"
-        args = [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1",
-                "-I" + str(ROOT / "src" / "common"), "-I" + str(ROOT / "src" / "v5webd"),
-                "-I" + str(ROOT / "src" / "v5cfg"), "-o", str(self.binary)]
-        args += [str(ROOT / p) for p in self.SOURCES] + self.TLS_LIBS
-        built = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=300)
-        if built.returncode != 0:
-            raise AssertionError("v5webd did not build:\n" + text_of(built)[-2000:])
-        return self.binary
-
-    def socket_suite(self, *flags: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "tests/unit/webd_http_test.py", str(self.binary), *flags],
-                              cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=300)
-
-    def close(self) -> None:
-        shutil.rmtree(self.tmp, ignore_errors=True)
 
 
 class CSuite(unittest.TestCase):
