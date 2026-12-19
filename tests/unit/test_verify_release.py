@@ -51,10 +51,10 @@ class VerifyReleaseTests(unittest.TestCase):
                         "-n", "v5-release", str(self.manifest_path)],
                        check=True, capture_output=True)
 
-    def run_main(self):
+    def run_main(self, *extra):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = vr.main(["--dir", str(self.dir)])
+            code = vr.main(["--dir", str(self.dir), "--allowed-signers", str(self.signers), *extra])
         return code, out.getvalue(), err.getvalue()
 
     def test_a_valid_release_verifies(self):
@@ -63,6 +63,13 @@ class VerifyReleaseTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(vr.verify_artifacts(self.manifest, self.dir), (1, []))
         self.assertEqual(self.run_main()[0], 0)
+
+    def test_a_signers_file_beside_the_download_is_not_trusted(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = vr.main(["--dir", str(self.dir)])
+        self.assertEqual(code, 1, "the self-signed fixture must not replace the repository anchor")
+        self.assertIn("signature FAILED", err.getvalue())
 
     def test_a_tampered_artifact_is_refused(self):
         (self.dir / "rootfs.squashfs").write_bytes(b"abd")
@@ -92,6 +99,7 @@ class VerifyReleaseTests(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = vr.main([
                 "--dir", str(self.dir),
+                "--allowed-signers", str(self.signers),
                 "--verify-rebuild",
                 "--local-rootfs", str(local_rootfs),
             ])
@@ -102,6 +110,7 @@ class VerifyReleaseTests(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = vr.main([
                 "--dir", str(self.dir),
+                "--allowed-signers", str(self.signers),
                 "--verify-rebuild",
                 "--local-rootfs", str(local_rootfs),
             ])
@@ -130,7 +139,7 @@ class VerifyReleaseTests(unittest.TestCase):
                        check=True, capture_output=True)
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = vr.main(["--dir", str(v6_dir)])
+            code = vr.main(["--dir", str(v6_dir), "--allowed-signers", str(v6_signers)])
         self.assertEqual(code, 0, err.getvalue())
         self.assertIn("release@lg6151m", out.getvalue())
 

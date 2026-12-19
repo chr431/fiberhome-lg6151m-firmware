@@ -82,9 +82,9 @@ def verify_artifacts(manifest: dict, base: Path) -> tuple[int, list[str]]:
     return checked, problems
 
 
-def default_signers(base: Path) -> Path:
-    local = base / "release_allowed_signers"
-    return local if local.is_file() else DEFAULT_SIGNERS
+def default_signers() -> Path:
+    """The repository's pinned signer list; never a file beside the download."""
+    return DEFAULT_SIGNERS
 
 
 def verify_rebuild(manifest: dict, base: Path, local_rootfs: Path | None,
@@ -146,7 +146,8 @@ def main(argv=None) -> int:
     ap.add_argument("--manifest", default="manifest.json")
     ap.add_argument("--signature", default="manifest.json.sig")
     ap.add_argument("--allowed-signers", default=None,
-                    help="default: <dir>/release_allowed_signers, else the repository file")
+                    help="explicit trust anchor override (default: repository release_allowed_signers; "
+                         "a signers file in the download directory is never trusted automatically)")
     ap.add_argument("--principal", default=None)
     ap.add_argument("--namespace", default=None)
     ap.add_argument("--verify-rebuild", action="store_true",
@@ -166,7 +167,7 @@ def main(argv=None) -> int:
     if not signature_path.is_file():
         print(f"verify_release: missing {signature_path}", file=sys.stderr)
         return 2
-    signers = Path(args.allowed_signers) if args.allowed_signers else default_signers(base)
+    signers = Path(args.allowed_signers) if args.allowed_signers else default_signers()
     if not signers.is_file():
         print(f"verify_release: missing signers file {signers}", file=sys.stderr)
         return 2
