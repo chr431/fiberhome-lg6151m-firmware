@@ -11,8 +11,7 @@ LEAK_REQUIRE_TERMS ?=
 
 .PHONY: check check-fast gates-loop gates-gate doccheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile linkcheck toollint repocheck keycheck keycheck-strict cvecheck cve-refresh leak checklist hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views drill deploy v6-prepare v6-build v6-audit
 
-# The tiers are owned by docs/reference/test-discipline.md (ADR-0045). The
-# loop gates are cheap and run on every iteration; the gate's two scans read
+# The loop gates are cheap and run on every iteration; the gate's two scans read
 # the whole tree and the history, and run before a merge and in CI.
 GATES_LOOP = doccheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile toollint repocheck keycheck cvecheck checklist testlint hygiene
 GATES_GATE = linkcheck leak
@@ -61,7 +60,6 @@ keycheck-strict:
 # The CVE gate reads a committed advisory view (packages/cve-*.tsv) and never
 # fetches: CI has no network. The fetch is the operator's step below, and its
 # draft lands under _local/ because a raw feed response is evidence, not state.
-# The rule, the refresh schedule and that split: docs/reference/cve-gate.md.
 cvecheck:
 	$(PYTHON) tools/check/cvecheck.py
 
@@ -79,8 +77,7 @@ leak:
 # One process per module, modules in flight: the critical path is the slowest
 # module, not the sum. The set is tests/TESTS.tsv: every module of tier `loop`
 # and `gate` runs here, and a module names the needs it may skip on, its
-# budget and its tier there. The measured cost and the tiers:
-# docs/reference/test-discipline.md.
+# budget and its tier there.
 unit:
 	$(PYTHON) tools/check/unit_run.py
 

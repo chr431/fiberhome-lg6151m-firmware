@@ -69,8 +69,8 @@ int lg_boot_id(char *out, size_t outsz);
 
 /* The level a producer's unstructured text is recorded at: a line that says it
  * failed is a warn even when the daemon that wrote it has no levels (a
- * supervised child's stderr). Returns "warn" or "info", the closed vocabulary
- * lg_log_line uses. A counter at zero ("failed=0", "fail 0") is not a failure,
+ * supervised child's stderr). Returns "warn" or "info". A counter at zero
+ * ("failed=0", "fail 0") is not a failure,
  * and a line that only reports a session ending is not one either. */
 const char *lg_log_text_level(const char *line);
 

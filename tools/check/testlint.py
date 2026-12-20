@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""testlint.py - the test discipline's mechanical checks (ADR-0045).
+"""testlint.py - the test discipline's mechanical checks.
 
-docs/reference/test-discipline.md owns the rules; this is the tripwire for
-the four a reader cannot see at a glance, judged on the syntax tree of every
-module under tests/unit/:
+This is the tripwire for the rules a reader cannot see at a glance, judged on
+the syntax tree of every module under tests/unit/:
 
   R1  a source-text pin: an assertion of a substring, or of an equality with
       a literal, over text read from src/, rootfs/, board/, configs/ or
@@ -17,9 +16,8 @@ module under tests/unit/:
   R7  a write into the repository tree, to a fixed path under _local/ or
       out/. A test builds its venue and leaves nothing behind.
 
-and three the ledger settles: a module that reads a document or a ledger
-without `scope=docs` (R5), a Windows-only branch (Windows is not a venue),
-and more than five tests for a tools/check linter (R4).
+and two additional checks: a module that reads a document or a ledger without
+`scope=docs` (R5), and a Windows-only branch (Windows is not a venue).
 
 A finding is refused unless its line carries a marker with its reason:
 

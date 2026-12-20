@@ -1,6 +1,6 @@
 # reviewed: 2026-12-08
-# The test ledger: one row per module under tests/unit/. Owned by
-# docs/reference/test-discipline.md. tier = loop | gate | contracts | nightly;
+# The test ledger: one row per module under tests/unit/.
+# tier = loop | gate | contracts | nightly;
 # needs = what the venue must provide (a module may skip only on a need it names);
 # budget_s = the module's wall-time budget, set from a measurement (`lgt report`);
 # scope = docs when the module joins a document or a ledger to the tree (the docs job runs it).

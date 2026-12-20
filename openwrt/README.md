@@ -3,7 +3,7 @@
 > **Conclusion.** The V6 base tree is a pinned official `openwrt/openwrt` tree
 > (`openwrt-upstream`) plus the rows of [`target/overlay.tsv`](target/overlay.tsv). `scripts/v6_prepare_tree.sh` is
 > the only thing that creates or changes it; a manual edit to a prepared tree
-> is a defect, not a shortcut ([ADR-0066](../docs/adr/0066-base-tree-pin-and-declarative-overlay.md)).
+> is a defect, not a shortcut (see [docs/architecture.md](../docs/architecture.md)).
 
 ## What is pinned, and where
 
@@ -94,7 +94,7 @@ tree holds the base and the upstream feeds only, and the script says so and
 The exclusion list is `lg6851f_sign_tool/`, `private-key.pem`,
 `public-key.pem`, and any directory whose name contains `成功包`. The
 vendor sign-tool subtree carries private test keys and a signed reference
-image; none of it is a build input ([ADR-0066](../docs/adr/0066-base-tree-pin-and-declarative-overlay.md),
+image; none of it is a build input (see [docs/architecture.md](../docs/architecture.md),
 sources.lock's `vendor-sign-tool` row).
 
 ## The registry

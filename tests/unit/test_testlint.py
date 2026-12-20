@@ -1,9 +1,8 @@
 """testlint: each pin is refused, a marker with a reason is the only way through.
 
-The lint is a tool like any other (ADR-0045, R4): what is proved here is its
-refusal path - a source-text pin, an absence pin, a clock assertion and a
-write into the tree are each named - and the two things it must not do:
-pass a linter with more than five tests, or call a program's own output a pin.
+What is proved here is testlint's refusal path - a source-text pin, an absence
+pin, a clock assertion and a write into the tree are each named - and that it
+does not call a program's own output a pin.
 """
 import pathlib
 import shutil

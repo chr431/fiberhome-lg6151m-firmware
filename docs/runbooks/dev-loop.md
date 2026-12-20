@@ -66,8 +66,6 @@ from any shell, mirroring a tree that sits on a 9p mount. What the venue
 cannot provide is declared per module (`needs` in
 [tests/TESTS.tsv](../../tests/TESTS.tsv)), and a skip without such a need is
 a red run. Windows-native Python is not a venue: its reds are not chased.
-The rules, the tiers and the budget:
-test-discipline.md.
 
 ## Procedure (rung 2 - measured 2026-11-19, candidate v5fw)
 
@@ -178,19 +176,18 @@ is init's `::respawn` line - kill it and init rebuilds the whole set.
    numbering with no gaps. When multiple kernel fix PRs are in flight, rebase
    the later PR onto `main` and renumber after the earlier PR merges.
 5. **Run the CI-equivalent gate locally before pushing.** Run
-   `python3 tools/check/docindex.py --write` whenever adding or renaming docs,
-   and run `LG_BUDGET=report LEAK_REQUIRE_TERMS=1 make check` in WSL before
+   `LG_BUDGET=report LEAK_REQUIRE_TERMS=1 make check` in WSL before
    opening or updating a PR.
 
-### Where investigation documents, evidence, and conclusions live
+### Where evidence and conclusions live
 
 | Artifact | Location | Tracked | Closure rule |
 |---|---|---|---|
 | Raw captures, `ramoops`, register dumps, one-off probe sources | `_local/evidence/<YYYY-MM-DD>-<topic>/` | No | Cite only as `(local workstation capture)` in public docs; never link `_local/`. |
 | Temporary build scripts, `--diag-fragment` files, interruption worktrees | `_local/work/<YYYY-MM-DD>-<topic>/` or `_local/work/wt-<topic>/` | No | Delete on closure so the workspace stays clean. |
-| Technical investigation reports (isolation matrix, register evidence, root cause) | `docs/investigations/<YYYY-MM-DD>-<topic>.md` | Yes | Distill once the root cause is locked, register with `docindex.py --write`, and treat as immutable once closed. |
-| SEV1/SEV2 incident records (timeline, impact, prevention items) | `docs/incidents/<YYYY-MM-DD>-<topic>.md` | Yes | Append recurrences of the same root cause as an addendum instead of opening a duplicate page; prevention items must link to landed code or gates to close (incidents/README.md). |
-| Final conclusions and regression prevention | `patches/kernel/`, `src/`, `tools/check/`, `docs/adr/`, or `docs/runbooks/` | Yes | Land root-cause conclusions as code comments, formal patches/tests, and CI/config guards rather than leaving them only in an investigation doc. |
+| Permanent hardware/SoC/modem conclusions | `docs/hardware/mt6990-errata.md` | Yes | Distill verified facts once root cause is locked. |
+| Incident timelines & investigation notes | GitHub Issues / PR discussions (or `_local/evidence/`) | No | Keep `docs/` limited to living state, errata, and active runbooks. |
+| Final conclusions and regression prevention | `patches/kernel/`, `src/`, `tools/check/`, `docs/architecture.md`, or `docs/runbooks/` | Yes | Land root-cause conclusions as code comments, formal patches/tests, and CI/config guards. |
 
 ## Abort conditions
 

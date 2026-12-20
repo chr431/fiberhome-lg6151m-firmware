@@ -18,7 +18,7 @@ It binds the live DT's `mediatek,mt6685` device, reads 64 bytes at the RTC
 block (`0x580`) one byte at a time and prints them, decoding only the fields
 the first runs saw move (seconds at block `+0x12`, minutes at `+0x14` - binary,
 not BCD). It never writes and never registers an RTC. The measurement and its
-verdict are [rtc-hardware.md](../../docs/investigations/rtc-hardware.md).
+verdict are summarized in [mt6990-errata.md](../../docs/hardware/mt6990-errata.md).
 
 ## mt6361-keys-peek: PWRKEY and RESETB
 
@@ -26,7 +26,7 @@ verdict are [rtc-hardware.md](../../docs/investigations/rtc-hardware.md).
 `0x202`-`0x205`, `0x000`) and, with `poll_ms=N`, watches `0x0c0` bit 4 for N
 ms and prints each change. It is how the case's POWER key was tied to the
 `PWRKEY` pin and how the PMIC's own 8.2 s cut was measured
-([ADR-0044](../../docs/adr/0044-power-key.md)). Read only, like the others.
+(legacy ADR-0044). Read only, like the others.
 
 ## mt6361-pwrkey: the POWER key as KEY_POWER
 
@@ -81,5 +81,4 @@ an error instead of hanging.
 
 It is not a regulator driver: nothing here enables, disables or re-volts a
 rail, and it must stay that way until someone writes the real driver with the
-selector ranges recovered per rail. The measurement it produced (2026-11-10)
-is recorded in [p5-modem.md](../../docs/investigations/p5-modem.md).
+selector ranges recovered per rail; see [mt6361-regulator.md](../../docs/reference/mt6361-regulator.md).
