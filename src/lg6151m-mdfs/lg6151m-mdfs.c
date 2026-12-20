@@ -138,7 +138,7 @@ static void *status_thread(void *arg)
     }
     printf("mdfs.status=open %s ok\n", node);
     fflush(stdout);
-    for (;;) {
+    while (!g_stop) {
         uint8_t ev[256];
         ssize_t n = read(fd, ev, sizeof ev);
 
@@ -148,8 +148,15 @@ static void *status_thread(void *arg)
             printf("mdfs.status=read %s\n", strerror(errno));
             fflush(stdout);
             (void)sleep(1);
+            continue;
+        }
+        if (n == 0) {
+            printf("mdfs.status=eof %s\n", node);
+            fflush(stdout);
+            break;
         }
     }
+    (void)close(fd);
     return NULL;
 }
 
@@ -215,7 +222,7 @@ static void wait_for_ready(int timeout_ms)
      * port opens before the modem has even been powered - the one ordering the
      * measurement above forbids. Require the low state first, then the HS1
      * transition; both are bounded by the caller's timeout. */
-    for (i = 0; i < timeout_ms / 20; i++) {
+    for (i = 0; i < timeout_ms / 20 && !g_stop; i++) {
         int st = md1_state();
 
         if (!seen_low) {

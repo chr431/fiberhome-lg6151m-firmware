@@ -674,6 +674,8 @@ int main(int argc, char **argv)
                         }
                     }
                 }
+            } else {
+                pause_ms(100);
             }
         }
         now = lg_mono_ms();

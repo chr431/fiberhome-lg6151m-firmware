@@ -97,10 +97,29 @@ int ccb_register_users(void)
         uint8_t *map;
         size_t slots;
 
+        size_t need_slots = 0;
+        size_t max_slots;
+        size_t i;
+
         memset(&ci, 0, sizeof ci);
         ci.user_id = user;
         if (ioctl(fd, CCI_IOC_CCB_CTRL_INFO, &ci) != 0) {
             printf("mdboot.warn=ccb CTRL_INFO user%u: %s\n", user, strerror(errno));
+            continue;
+        }
+        for (i = 0; i < n; i++) {
+            if (cfgs[i].user_id == user)
+                need_slots++;
+        }
+        if (need_slots == 0) {
+            printf("mdboot.warn=ccb user%u has no slots\n", user);
+            continue;
+        }
+        max_slots = ci.ctrl_length / CCB_SLOT_BYTES;
+        if (ci.ctrl_length == 0 || ci.ctrl_offset > max_slots ||
+            need_slots > max_slots - ci.ctrl_offset) {
+            printf("mdboot.warn=ccb user%u bounds exceeded (offset=%u need=%zu len=%u)\n",
+                   user, ci.ctrl_offset, need_slots, ci.ctrl_length);
             continue;
         }
         map = mmap(NULL, ci.ctrl_length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
@@ -111,10 +130,6 @@ int ccb_register_users(void)
         }
         slots = ccb_write_user_slots(map, ci.ctrl_offset, cfgs, n, user);
         munmap(map, ci.ctrl_length);
-        if (slots == 0) {
-            printf("mdboot.warn=ccb user%u has no slots\n", user);
-            continue;
-        }
         printf("mdboot.ccb.user%u=slots:%zu offset:%u\n", user, slots, ci.ctrl_offset);
     }
     close(fd);

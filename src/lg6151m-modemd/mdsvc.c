@@ -184,7 +184,7 @@ int mdsvc_sms_read_parse(const uint8_t *pay, size_t n, uint32_t *result, int *co
     }
     memset(rec, 0, sizeof(*rec));
     rec->index = -1;
-    if (mipc_tlv_get(pay, n, 0x8104u, &v, &vlen) != 0 || vlen < 8) {
+    if (mipc_tlv_get(pay, n, 0x8104u, &v, &vlen) != 0 || vlen < 9) {
         return 0; /* an empty slot: a result and a count, no record */
     }
     rec->index = (int)(v[0] | ((unsigned)v[1] << 8));

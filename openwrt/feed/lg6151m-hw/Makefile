@@ -37,17 +37,18 @@ LG_HW_INC := \
 	-I$(LG_REPO_ROOT)/src/lg6151m-keyd \
 	-I$(LG_REPO_ROOT)/src/lg6151m-pmic
 
-LG_HW_CFLAGS := -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DLG_SINK_V6
+LG_HW_CFLAGS := -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DLG_SINK_V6 $(TARGET_CPPFLAGS) $(TARGET_CFLAGS)
+LG_HW_LDFLAGS := $(TARGET_LDFLAGS) -Wl,--gc-sections
 
 define Build/Compile
 	mkdir -p $(PKG_BUILD_DIR)
-	$(TARGET_CC) $(LG_HW_CFLAGS) $(LG_HW_INC) -Wl,--gc-sections \
+	$(TARGET_CC) $(LG_HW_CFLAGS) $(LG_HW_INC) $(LG_HW_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/lg6151m-fan $(LG_HW_COMMON_SRCS) \
 		$(LG_REPO_ROOT)/src/lg6151m-fan/fan_core.c $(LG_REPO_ROOT)/src/lg6151m-fan/lg6151m-fan.c
-	$(TARGET_CC) $(LG_HW_CFLAGS) $(LG_HW_INC) -Wl,--gc-sections \
+	$(TARGET_CC) $(LG_HW_CFLAGS) $(LG_HW_INC) $(LG_HW_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/lg6151m-hwmon $(LG_HW_COMMON_SRCS) \
 		$(LG_REPO_ROOT)/src/lg6151m-hwmon/hwmon_core.c $(LG_REPO_ROOT)/src/lg6151m-hwmon/lg6151m-hwmon.c
-	$(TARGET_CC) $(LG_HW_CFLAGS) $(LG_HW_INC) -Wl,--gc-sections \
+	$(TARGET_CC) $(LG_HW_CFLAGS) $(LG_HW_INC) $(LG_HW_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/lg6151m-keyd $(LG_HW_COMMON_SRCS) \
 		$(LG_REPO_ROOT)/src/lg6151m-keyd/key_core.c $(LG_REPO_ROOT)/src/lg6151m-keyd/lg6151m-keyd.c
 endef

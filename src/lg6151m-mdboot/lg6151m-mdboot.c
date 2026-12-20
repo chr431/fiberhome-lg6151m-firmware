@@ -473,7 +473,7 @@ int main(int argc, char **argv)
         }
     }
 
-    fd = open(o.monitor, O_RDWR);
+    fd = open(o.monitor, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         printf("mdboot.error=open %s: %s\n", o.monitor, strerror(errno));
         return 2;
@@ -521,10 +521,16 @@ int main(int argc, char **argv)
     {
         unsigned waited = 0;
         int mode = read_marker(o.marker);
-        while (mode < 0 && waited < o.marker_timeout * 1000u) {
+        while (mode < 0 && !g_stop && waited < o.marker_timeout * 1000u) {
             sleep_ms(POLL_MS);
             waited += POLL_MS;
             mode = read_marker(o.marker);
+        }
+        if (g_stop) {
+            printf("mdboot.exit=signal during marker wait\n");
+            fflush(stdout);
+            close(fd);
+            return 0;
         }
         printf("mdboot.marker=%s mode=%d\n", o.marker, mode);
         if (mode != 1) {
@@ -626,7 +632,7 @@ int main(int argc, char **argv)
         int exception_seen = 0;
 
         if (o.monitor_loop) {
-            wl_fd = open(DEFAULT_WAKE_LOCK, O_WRONLY);
+            wl_fd = open(DEFAULT_WAKE_LOCK, O_WRONLY | O_CLOEXEC);
             if (wl_fd < 0)
                 printf("mdboot.warn=wake_lock %s: %s\n", DEFAULT_WAKE_LOCK,
                        strerror(errno));
@@ -641,6 +647,8 @@ int main(int argc, char **argv)
             pf.events = POLLIN;
             pf.revents = 0;
             pr = o.monitor_loop ? poll(&pf, 1, 1000) : 0;
+            if (!o.monitor_loop)
+                sleep_ms(1000);
             if (pr < 0) {
                 if (errno == EINTR)
                     continue;

@@ -2454,11 +2454,9 @@ static size_t serve_find_first(struct pkt_iter it, uint8_t *reply, size_t cap,
         ret = -19;
         goto answer;
     }
-    (void)pkt_next(&it, &a, &la);
-    if (la >= 1u)
+    if (pkt_next(&it, &a, &la) == 0 && la >= 1u)
         need = a[0];
-    (void)pkt_next(&it, &a, &la);
-    if (la >= 1u)
+    if (pkt_next(&it, &a, &la) == 0 && la >= 1u)
         mask = a[0];
     if (pkt_next(&it, &a, &la) == 0 && la >= 4u)
         max = rd32(a);

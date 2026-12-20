@@ -205,7 +205,7 @@ static int chan_pump(struct mipc_chan *c)
             continue;
         }
         if (n == 0) {
-            return total;
+            return total > 0 ? total : -1;
         }
         if (errno == EINTR) {
             continue;

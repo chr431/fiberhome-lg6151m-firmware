@@ -601,10 +601,16 @@ int sms_pdu_parse_deliver(const uint8_t *pdu, size_t len, int idx, int status,
         }
     } else {
         static const char hex[] = "0123456789ABCDEF";
-        size_t n = udl;
+        size_t n;
         size_t pos = 0;
 
-        if (n > ud_len - udh_len || n * 2 + 1 > sizeof(out->body)) {
+        /* Per 3GPP TS 23.040, for 8-bit/UCS2 data TP-UDL counts total octets
+         * including any User Data Header (udh_len). */
+        if (udl < udh_len || udl > ud_len) {
+            return -1;
+        }
+        n = udl - udh_len;
+        if (n * 2 + 1 > sizeof(out->body)) {
             return -1;
         }
         for (size_t i = 0; i < n; i++) {

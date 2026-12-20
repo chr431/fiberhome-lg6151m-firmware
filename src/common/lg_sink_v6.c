@@ -8,6 +8,7 @@
 #include "lg_sink.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,6 +62,7 @@ int lg_sink_init(lg_sink_t *s, const char *state_target, const char *log_target,
     if (s == NULL || tag == NULL || tag[0] == '\0') {
         return -1;
     }
+    memset(s, 0, sizeof(*s));
     if (dir == NULL || dir[0] == '\0') {
         dir = getenv("LG_RUN_DIR");
     }
@@ -81,6 +83,48 @@ int lg_sink_init(lg_sink_t *s, const char *state_target, const char *log_target,
 
 #define LG_MAX_FACTS 64
 
+static void sanitize_value(char *dst, size_t dstsz, const char *src)
+{
+    size_t i = 0;
+
+    if (dstsz == 0) {
+        return;
+    }
+    while (src[i] != '\0' && i + 1 < dstsz) {
+        char c = src[i];
+        dst[i] = (c == '\r' || c == '\n') ? ' ' : c;
+        i++;
+    }
+    dst[i] = '\0';
+}
+
+static int lock_state_file(const char *path)
+{
+    char lock_path[528];
+    struct flock fl;
+    int lfd;
+    int wrote;
+
+    wrote = snprintf(lock_path, sizeof(lock_path), "%s.lock", path);
+    if (wrote <= 0 || (size_t)wrote >= sizeof(lock_path)) {
+        return -1;
+    }
+    lfd = open(lock_path, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+    if (lfd < 0) {
+        return -1;
+    }
+    memset(&fl, 0, sizeof(fl));
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    while (fcntl(lfd, F_SETLKW, &fl) != 0) {
+        if (errno != EINTR) {
+            (void)close(lfd);
+            return -1;
+        }
+    }
+    return lfd;
+}
+
 static int update_state_file(const lg_sink_t *s, const char *const *keys,
                              const char *const *values, size_t count)
 {
@@ -92,6 +136,8 @@ static int update_state_file(const lg_sink_t *s, const char *const *keys,
     FILE *fp;
     char line[384];
     int wrote;
+    int lfd;
+    int tfd;
 
     if (s == NULL || s->run_dir == NULL || s->tag == NULL || count == 0) {
         return -1;
@@ -100,8 +146,12 @@ static int update_state_file(const lg_sink_t *s, const char *const *keys,
     if (wrote <= 0 || (size_t)wrote >= sizeof(path)) {
         return -1;
     }
-    wrote = snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", path, (long)getpid());
+    wrote = snprintf(tmp, sizeof(tmp), "%s.tmp.XXXXXX", path);
     if (wrote <= 0 || (size_t)wrote >= sizeof(tmp)) {
+        return -1;
+    }
+    lfd = lock_state_file(path);
+    if (lfd < 0) {
         return -1;
     }
 
@@ -128,43 +178,77 @@ static int update_state_file(const lg_sink_t *s, const char *const *keys,
     }
 
     for (size_t i = 0; i < count; i++) {
+        char skey[sizeof(stored_keys[0])];
         size_t idx = n;
         if (keys[i] == NULL || values[i] == NULL) {
             continue;
         }
+        sanitize_value(skey, sizeof(skey), keys[i]);
         for (size_t j = 0; j < n; j++) {
-            if (strcmp(stored_keys[j], keys[i]) == 0) {
+            if (strcmp(stored_keys[j], skey) == 0) {
                 idx = j;
                 break;
             }
         }
         if (idx == n) {
             if (n >= LG_MAX_FACTS) {
-                continue;
+                (void)close(lfd);
+                errno = ENOSPC;
+                return -1;
             }
             n++;
         }
-        (void)snprintf(stored_keys[idx], sizeof(stored_keys[idx]), "%.*s",
-                       (int)(sizeof(stored_keys[idx]) - 1), keys[i]);
-        (void)snprintf(stored_vals[idx], sizeof(stored_vals[idx]), "%.*s",
-                       (int)(sizeof(stored_vals[idx]) - 1), values[i]);
+        (void)memcpy(stored_keys[idx], skey, sizeof(skey));
+        sanitize_value(stored_vals[idx], sizeof(stored_vals[idx]), values[i]);
     }
 
-    fp = fopen(tmp, "w");
-    if (fp == NULL) {
+    tfd = mkstemp(tmp);
+    if (tfd < 0) {
+        int saved = errno;
+        (void)close(lfd);
+        errno = saved;
         return -1;
     }
-    for (size_t j = 0; j < n; j++) {
-        if (fprintf(fp, "%s=%s\n", stored_keys[j], stored_vals[j]) < 0) {
-            (void)fclose(fp);
-            (void)unlink(tmp);
-            return -1;
+    fp = fdopen(tfd, "w");
+    if (fp == NULL) {
+        int saved = errno;
+        (void)close(tfd);
+        (void)unlink(tmp);
+        (void)close(lfd);
+        errno = saved;
+        return -1;
+    }
+    {
+        int failed = 0;
+        for (size_t j = 0; j < n; j++) {
+            if (fprintf(fp, "%s=%s\n", stored_keys[j], stored_vals[j]) < 0) {
+                failed = 1;
+                break;
+            }
+        }
+        if (!failed && (fchmod(tfd, 0644) != 0 || fflush(fp) != 0 || fsync(tfd) != 0)) {
+            failed = 1;
+        }
+        {
+            int saved = errno;
+            if (fclose(fp) != 0) {
+                if (!failed) {
+                    saved = errno;
+                }
+                failed = 1;
+            }
+            if (failed || rename(tmp, path) != 0) {
+                if (!failed) {
+                    saved = errno;
+                }
+                (void)unlink(tmp);
+                (void)close(lfd);
+                errno = saved;
+                return -1;
+            }
         }
     }
-    if (fclose(fp) != 0 || rename(tmp, path) != 0) {
-        (void)unlink(tmp);
-        return -1;
-    }
+    (void)close(lfd);
     return 0;
 }
 

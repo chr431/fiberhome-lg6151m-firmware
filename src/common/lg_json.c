@@ -234,7 +234,11 @@ static char *parse_raw_string(struct parser *ps, size_t *len_out)
             ps->p++;
             *len_out = b.len;
             if (b.data == NULL) {
-                return strdup("");
+                out = strdup("");
+                if (out == NULL) {
+                    p_error(ps, "out of memory");
+                }
+                return out;
             }
             out = b.data;
             return out;
@@ -368,6 +372,7 @@ static struct lg_json *parse_object(struct parser *ps)
         grown_keys = realloc(obj->keys, (obj->count + 1) * sizeof(*obj->keys));
         if (grown_keys == NULL) {
             free(key);
+            lg_json_free(val);
             p_error(ps, "out of memory");
             lg_json_free(obj);
             return NULL;

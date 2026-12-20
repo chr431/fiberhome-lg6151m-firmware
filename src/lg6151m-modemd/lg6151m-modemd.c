@@ -617,7 +617,11 @@ static void spawn_redial(const struct config *cfg, struct modem_snapshot *snap,
             (void)dup2(devnull, 0);
             (void)dup2(devnull, 1);
             (void)dup2(devnull, 2);
+            if (devnull > 2) {
+                (void)close(devnull);
+            }
         }
+        (void)setsid();
         execl("/bin/sh", "sh", cfg->redial_cmd, (char *)NULL);
         _exit(127);
     }
@@ -1130,7 +1134,13 @@ static int doc_cmd(int argc, char **argv)
     if (path != NULL) {
         if (modem_doc_parse(text, &d) != 0) {
             /* The checker's refusal is the sentence the page shows. */
-            printf("{\"ok\":false,\"error\":\"%s\"}\n", d.err);
+            struct lg_buf eb;
+            lg_buf_init(&eb);
+            lg_buf_puts(&eb, "{\"ok\":false,\"error\":");
+            lg_buf_put_json_string(&eb, d.err);
+            lg_buf_puts(&eb, "}\n");
+            fputs(lg_buf_cstr(&eb), stdout);
+            lg_buf_free(&eb);
             return 2;
         }
         have_doc = 1;
@@ -1239,6 +1249,16 @@ static int doc_cmd(int argc, char **argv)
              * plane's answer must not wait for the modem to re-attach. */
             pid_t pid = fork();
             if (pid == 0) {
+                int devnull = open("/dev/null", O_RDWR);
+                if (devnull >= 0) {
+                    (void)dup2(devnull, 0);
+                    (void)dup2(devnull, 1);
+                    (void)dup2(devnull, 2);
+                    if (devnull > 2) {
+                        (void)close(devnull);
+                    }
+                }
+                (void)setsid();
                 execl("/usr/sbin/lg6151m-modemd", "lg6151m-modemd", "reattach", (char *)NULL);
                 _exit(127);
             }
@@ -1269,7 +1289,7 @@ static int reattach_cmd(void)
      * run by hand, and bearer.path read down for it. */
     sleep(10);
     execl("/usr/sbin/lg6151m-modem-up", "lg6151m-modem-up", (char *)NULL);
-    return 0;
+    return 127;
 }
 
 /* ---- SMS over MIPC AT (list / send / delete) -------------------------- *
@@ -1348,6 +1368,9 @@ static int sms_list_pdu_mode(void)
         if (got < 0) {
             /* Not answered: with nothing read yet the text mode may;
              * with something read, that something is the list. */
+            if (nparts > 0) {
+                rc = 0;
+            }
             goto out;
         }
         (void)mdsvc_sms_read_parse(rsp, (size_t)got, &result, &count, &rec);

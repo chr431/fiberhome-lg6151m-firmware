@@ -218,7 +218,7 @@ int mipc_port_enumerate(unsigned *found, size_t max, size_t *count)
         /* Probing by open matches the vendor client semantics: a port already
          * held by another single opener reports EBUSY and is not listed. A
          * free port is closed immediately, which the evidence says is safe. */
-        fd = open(dev, O_RDWR | O_NOCTTY | O_NONBLOCK);
+        fd = open(dev, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) {
             continue;
         }

@@ -102,10 +102,14 @@ int lg_atomic_write(const char *dir, const char *name, const char *data, size_t 
     rc = 0;
 out:
     if (fd >= 0) {
+        int saved = errno;
         (void)close(fd);
+        errno = saved;
     }
     if (rc != 0) {
+        int saved = errno;
         (void)unlink(tmp);
+        errno = saved;
     }
     return rc;
 }
@@ -325,10 +329,14 @@ int lg_atomic_write_path_mode(const char *path, const char *data, size_t len, mo
     rc = 0;
 out:
     if (fd >= 0) {
+        int saved = errno;
         (void)close(fd);
+        errno = saved;
     }
     if (rc != 0) {
+        int saved = errno;
         (void)unlink(tmp);
+        errno = saved;
     }
     return rc;
 }
@@ -369,7 +377,9 @@ int lg_write_file(const char *path, const char *buf, size_t len)
         return -1;
     }
     if (lg_write_all(fd, buf, len) != 0) {
+        int saved = errno;
         (void)close(fd);
+        errno = saved;
         return -1;
     }
     return close(fd);
@@ -393,7 +403,7 @@ static int spawn_capture(const char *const *argv, char *out, size_t outsz,
         *exit_code = -1;
     }
     out[0] = '\0';
-    if (pipe(pipefd) != 0) {
+    if (pipe2(pipefd, O_CLOEXEC) != 0) {
         return -1;
     }
     pid = fork();
@@ -432,9 +442,14 @@ static int spawn_capture(const char *const *argv, char *out, size_t outsz,
     }
     (void)close(pipefd[0]);
     out[used] = '\0';
-    (void)waitpid(pid, &status, 0);
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) {
+            status = -1;
+            break;
+        }
+    }
     out[strcspn(out, "\r\n")] = '\0';
-    if (exit_code != NULL) {
+    if (exit_code != NULL && status >= 0) {
         if (WIFEXITED(status)) {
             *exit_code = WEXITSTATUS(status);
         } else if (WIFSIGNALED(status)) {
@@ -563,9 +578,13 @@ size_t lg_utf8_prefix(const char *text, size_t max)
 
 const char *lg_mem_find(const char *s, size_t n, const char *needle)
 {
-    size_t m = strlen(needle);
+    size_t m;
 
-    if (s == NULL || needle == NULL || m == 0 || m > n) {
+    if (s == NULL || needle == NULL) {
+        return NULL;
+    }
+    m = strlen(needle);
+    if (m == 0 || m > n) {
         return NULL;
     }
     for (size_t i = 0; i + m <= n; i++) {

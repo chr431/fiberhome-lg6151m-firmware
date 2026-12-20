@@ -169,11 +169,28 @@ static void test_cpms_and_cmgr(void)
     }
 }
 
+static void test_utf8_truncated(void)
+{
+    const unsigned char trunc3[] = { 0xE4, 0x00 };
+    const unsigned char trunc4a[] = { 0xF0, 0x00 };
+    const unsigned char trunc4b[] = { 0xF0, 0x90, 0x00 };
+    const unsigned char *p;
+    uint32_t cp = 0;
+
+    p = trunc3;
+    CHECK(sms_utf8_next(&p, &cp) == -1, "truncated 3-byte UTF-8 rejected safely");
+    p = trunc4a;
+    CHECK(sms_utf8_next(&p, &cp) == -1, "truncated 4-byte UTF-8 (2 bytes) rejected safely");
+    p = trunc4b;
+    CHECK(sms_utf8_next(&p, &cp) == -1, "truncated 4-byte UTF-8 (3 bytes) rejected safely");
+}
+
 int main(void)
 {
     test_number_and_mask();
     test_encode_and_decode();
     test_cpms_and_cmgr();
+    test_utf8_truncated();
     printf("test_sms: %d checks, %d failed\n", checks, fails);
     return fails == 0 ? 0 : 1;
 }
