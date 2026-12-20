@@ -1,0 +1,207 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] net: add MT6990 vendor HW NAT hook core and skb lifecycle
+
+Consolidated from legacy 9840..9841.
+
+- [PATCH] net add mt6990 vendor hwnat hook core
+- [PATCH] net mt6990 hwnat preserve skb metadata lifecycle
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
+diff --git a/net/Kconfig b/net/Kconfig
+index eef9cf9..7c8c350 100644
+--- a/net/Kconfig
++++ b/net/Kconfig
+@@ -484,6 +484,19 @@ config SOCK_VALIDATE_XMIT
+ config NET_IEEE8021Q_HELPERS
+ 	bool
+ 
++config HW_NAT
++	bool "MediaTek vendor HW NAT hook support"
++	depends on ARCH_MEDIATEK
++	default n
++	help
++	  Build the stable hook ABI used by the MT6990 Ethernet, Wi-Fi and
++	  MED/CCMNI data paths.  The actual PPE provider remains a separately
++	  packaged module so it can be stopped and audited independently.
++
++config TUNNEL_FAST_PATH
++	bool "MediaTek vendor tunnel fast path support"
++	depends on HW_NAT
++
+ config NET_SELFTESTS
+ 	def_tristate PHYLIB
+ 	depends on PHYLIB && INET
+diff --git a/net/Makefile b/net/Makefile
+index a6b206f..c065512 100644
+--- a/net/Makefile
++++ b/net/Makefile
+@@ -58,6 +58,7 @@ obj-$(CONFIG_DCB)		+= dcb/
+ obj-$(CONFIG_6LOWPAN)		+= 6lowpan/
+ obj-$(CONFIG_IEEE802154)	+= ieee802154/
+ obj-$(CONFIG_MAC802154)		+= mac802154/
++obj-$(CONFIG_HW_NAT)		+= nat/foe_hook/
+ 
+ obj-$(CONFIG_SYSCTL)		+= sysctl_net.o
+ obj-$(CONFIG_DNS_RESOLVER)	+= dns_resolver/
+diff --git a/net/core/skbuff.c b/net/core/skbuff.c
+index 572dc39..aaf1990 100644
+--- a/net/core/skbuff.c
++++ b/net/core/skbuff.c
+@@ -96,6 +96,7 @@
+ #include "netmem_priv.h"
+ #include "sock_destructor.h"
+ 
++#include <net/ra_nat.h>
+ #ifdef CONFIG_SKB_EXTENSIONS
+ static struct kmem_cache *skbuff_ext_cache __ro_after_init;
+ #endif
+@@ -1183,6 +1184,8 @@ static void skb_release_all(struct sk_buff *skb, enum skb_drop_reason reason)
+ 
+ void __kfree_skb(struct sk_buff *skb)
+ {
++	hwnat_set_headroom_zero(skb);
++	hwnat_set_tailroom_zero(skb);
+ 	skb_release_all(skb, SKB_DROP_REASON_NOT_SPECIFIED);
+ 	kfree_skbmem(skb);
+ }
+@@ -2273,6 +2276,14 @@ int pskb_expand_head(struct sk_buff *skb, int nhead, int ntail,
+ 	       skb_shinfo(skb),
+ 	       offsetof(struct skb_shared_info, frags[skb_shinfo(skb)->nr_frags]));
+ 
++	/* Preserve a valid vendor FOE descriptor across head expansion. */
++	hwnat_copy_headroom(data, skb);
++	hwnat_copy_tailroom(data, size, skb);
++
++	/* Do not leave a protected descriptor in storage about to be reused. */
++	hwnat_set_headroom_zero(skb);
++	hwnat_set_tailroom_zero(skb);
++
+ 	/*
+ 	 * if shinfo is shared we must drop the old head gracefully, but if it
+ 	 * is not we can just drop the old head and let the existing refcount
+diff --git a/net/ipv4/ip_output.c b/net/ipv4/ip_output.c
+index 7eaf35a..ca40eb2 100644
+--- a/net/ipv4/ip_output.c
++++ b/net/ipv4/ip_output.c
+@@ -84,6 +84,7 @@
+ #include <linux/netfilter_bridge.h>
+ #include <linux/netlink.h>
+ #include <linux/tcp.h>
++#include <net/ra_nat.h>
+ #include <net/psp.h>
+ 
+ static int
+diff --git a/net/ipv4/tcp_input.c b/net/ipv4/tcp_input.c
+index 7817a72..e585820 100644
+--- a/net/ipv4/tcp_input.c
++++ b/net/ipv4/tcp_input.c
+@@ -83,6 +83,7 @@
+ #include <linux/jump_label_ratelimit.h>
+ #include <net/busy_poll.h>
+ #include <net/mptcp.h>
++#include <net/ra_nat.h>
+ 
+ int sysctl_tcp_max_orphans __read_mostly = NR_FILE;
+ 
+@@ -6303,6 +6304,8 @@ void tcp_rcv_established(struct sock *sk, struct sk_buff *skb)
+ 	struct tcp_sock *tp = tcp_sk(sk);
+ 	unsigned int len = skb->len;
+ 
++	/* A locally consumed flow must never retain a forwarding FOE tag. */
++	hwnat_magic_tag_set_zero(skb);
+ 	/* TCP congestion window tracking */
+ 	trace_tcp_probe(sk, skb);
+ 
+diff --git a/net/ipv4/udp.c b/net/ipv4/udp.c
+index 2f5c91b..e1396ae 100644
+--- a/net/ipv4/udp.c
++++ b/net/ipv4/udp.c
+@@ -116,6 +116,7 @@
+ #include <net/sock_reuseport.h>
+ #include <net/addrconf.h>
+ #include <net/udp_tunnel.h>
++#include <net/ra_nat.h>
+ #include <net/gro.h>
+ #if IS_ENABLED(CONFIG_IPV6)
+ #include <net/ipv6_stubs.h>
+@@ -2918,6 +2919,7 @@ enum skb_drop_reason udp_v4_early_demux(struct sk_buff *skb)
+ 
+ int udp_rcv(struct sk_buff *skb)
+ {
++	hwnat_magic_tag_set_zero(skb);
+ 	return __udp4_lib_rcv(skb, dev_net(skb->dev)->ipv4.udp_table, IPPROTO_UDP);
+ }
+ 
+diff --git a/net/netfilter/nf_conntrack_core.c b/net/netfilter/nf_conntrack_core.c
+index a64610f..e11d139 100644
+--- a/net/netfilter/nf_conntrack_core.c
++++ b/net/netfilter/nf_conntrack_core.c
+@@ -51,6 +51,7 @@
+ #include <net/netfilter/nf_nat_helper.h>
+ #include <net/netns/hash.h>
+ #include <net/ip.h>
++#include <net/ra_nat.h>
+ 
+ #include "nf_internals.h"
+ 
+@@ -1972,6 +1973,7 @@ nf_conntrack_in(struct sk_buff *skb, const struct nf_hook_state *state)
+ {
+ 	enum ip_conntrack_info ctinfo;
+ 	struct nf_conn *ct, *tmpl;
++	const struct nf_conn_help *help;
+ 	u_int8_t protonum;
+ 	int dataoff, ret;
+ 
+@@ -2042,6 +2044,11 @@ nf_conntrack_in(struct sk_buff *skb, const struct nf_hook_state *state)
+ 		goto out;
+ 	}
+ 
++	/* Conntrack helpers/ALGs may rewrite payload; never offload them. */
++	help = nfct_help(ct);
++	if (help && rcu_access_pointer(help->helper))
++		hwnat_magic_tag_set_zero(skb);
++
+ 	if (ctinfo == IP_CT_ESTABLISHED_REPLY &&
+ 	    !test_and_set_bit(IPS_SEEN_REPLY_BIT, &ct->status))
+ 		nf_conntrack_event_cache(IPCT_REPLY, ct);
+diff --git a/net/netfilter/nf_conntrack_proto.c b/net/netfilter/nf_conntrack_proto.c
+index bc1d966..a7035f5 100644
+--- a/net/netfilter/nf_conntrack_proto.c
++++ b/net/netfilter/nf_conntrack_proto.c
+@@ -41,6 +41,7 @@
+ #include <linux/in6.h>
+ #include <net/ipv6.h>
+ #include <net/inet_frag.h>
++#include <net/ra_nat.h>
+ 
+ static DEFINE_MUTEX(nf_ct_proto_mutex);
+ 
+@@ -175,6 +176,7 @@ unsigned int nf_confirm(void *priv,
+ 		const struct nf_conntrack_helper *helper;
+ 		int ret;
+ 
++		hwnat_magic_tag_set_zero(skb);
+ 		/* rcu_read_lock()ed by nf_hook */
+ 		helper = rcu_dereference(help->helper);
+ 		if (helper) {
+diff --git a/net/xfrm/xfrm_output.c b/net/xfrm/xfrm_output.c
+index 54222fc..b07e6c5 100644
+--- a/net/xfrm/xfrm_output.c
++++ b/net/xfrm/xfrm_output.c
+@@ -17,6 +17,7 @@
+ #include <net/icmp.h>
+ #include <net/inet_ecn.h>
+ #include <net/xfrm.h>
++#include <net/ra_nat.h>
+ 
+ #if IS_ENABLED(CONFIG_IPV6)
+ #include <net/ip6_route.h>
+@@ -539,6 +540,7 @@ static int xfrm_output_one(struct sk_buff *skb, int err)
+ 
+ 		spin_unlock_bh(&x->lock);
+ 
++		hwnat_magic_tag_set_zero(skb);
+ 		skb_dst_force(skb);
+ 		if (!skb_dst(skb)) {
+ 			XFRM_INC_STATS(net, LINUX_MIB_XFRMOUTERROR);

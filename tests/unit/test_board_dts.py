@@ -1,14 +1,4 @@
-"""The board DT: pinned, tracked, and composable from patches/kernel/ (ADR-0023).
-
-The oracle is the file the g19 kernel is built from. Until g18 it was the file
-`boot-g17` was built from and the compiled DT was byte-identical to `boot-g17.dtb`
-(audit 2026-11-24, section 5.2); g18 changes two things on purpose - the three
-lab bootargs are gone, and the two PHYs carry the vendor's reset GPIOs - and
-g19 one more, the Reset key's node (ADR-0043) - so the composed hash moved
-with each and the DTB with it. A failure here means the DT and the
-patches that compose with it have drifted apart, which is how the p26 root
-cmdline went missing once already.
-"""
+"""The board DT: pinned, tracked, and composed solely via v6-overlay.patch."""
 
 import pytest
 pytestmark = pytest.mark.needs('patch')
@@ -24,19 +14,12 @@ ROOT = Path(__file__).resolve().parents[2]
 BOARD = ROOT / "board" / "lg6151m"
 DTS = BOARD / "mt6990-fiberhome-lg6151m.dts"
 PIN = BOARD / "dts.sha256"
-PATCH_DIR = ROOT / "patches" / "kernel"
+PATCH_DIR = ROOT / "openwrt" / "target" / "mt6990" / "patches-6.18"
 V6_OVERLAY = ROOT / "openwrt" / "kernel" / "dts" / "v6-overlay.patch"
 SUBPATH = Path("arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts")
-# The only patches allowed to change the DT: 0010's Type-C node and dr_mode and
-# 0012's pwmleds compatible. 0005's SGMII lane rewrite moved into the base DTS on
-# 2026-11-25. A new carrier is a finding until it is added here and to ADR-0023.
-DTS_PATCHES = (
-    "0010-dts-lg6151m-typec-device-mode.patch",
-    "0012-dts-lg6151m-pwm-leds-compatible.patch",
-)
 DTS_HEADER = "+++ b/" + SUBPATH.as_posix()
 # The file V6 builds from: the converged tracked base (with root=/dev/mmcblk0p24
-# placeholder for dual-slot A/B, ADR-0050, ADR-0065) + the two DT patches.
+# placeholder for dual-slot A/B) + openwrt/kernel/dts/v6-overlay.patch.
 AS_BUILT = "b72913d2874716370149086d7ab85a0d62a2e0387e8cb40f9961f35cc759ecc8"
 
 
@@ -60,32 +43,15 @@ class BoardDtsTest(unittest.TestCase):
         self.assertIn("root=/dev/mmcblk0p24 rootwait rootfstype=squashfs",
                       DTS.read_text(encoding="utf-8"))
 
-    def test_only_the_documented_patches_touch_the_dt(self):
+    def test_no_kernel_patch_touches_the_board_dt(self):
         carriers = {p.name for p in PATCH_DIR.glob("*.patch")
                     if DTS_HEADER in p.read_text(encoding="utf-8")}
-        self.assertEqual(carriers, set(DTS_PATCHES))
-
-    def test_base_plus_patches_is_the_file_the_box_runs(self):
-        if shutil.which("patch") is None:
-            self.skipTest("no patch(1) on this host: the composition needs it")
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp) / SUBPATH
-            work.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(DTS, work)
-            for name in DTS_PATCHES:
-                subprocess.run(
-                    ["patch", "-p1", "-N", "--no-backup-if-mismatch",
-                     "-d", tmp, "-i", str(PATCH_DIR / name)],
-                    capture_output=True, text=True, check=False)
-            rejects = sorted(p.name for p in Path(tmp).rglob("*.rej"))
-            self.assertEqual(rejects, [], "a hunk no longer applies to the tracked DT")
-            self.assertEqual(dts_hash(work.read_bytes()), AS_BUILT)
+        self.assertEqual(carriers, set(),
+                         "board DT changes belong in board/lg6151m/ or openwrt/kernel/dts/v6-overlay.patch")
 
     def test_the_v6_overlay_composes_to_the_same_dt(self):
-        """The V6 tree gets the board DT through one overlay patch instead of the
-        two DTS patches (roadmap PR-4.2), and the result is the same DT the box
-        runs: the composition hash is the one above, so moving the change from a
-        patch series to an overlay changed no byte of the tree's DT."""
+        """The V6 tree gets the board DT through one overlay patch, and its
+        composition hash matches AS_BUILT."""
         if shutil.which("patch") is None:
             self.skipTest("no patch(1) on this host: the composition needs it")
         self.assertTrue(V6_OVERLAY.is_file(), "the V6 DT overlay is missing")

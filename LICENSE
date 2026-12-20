@@ -26,6 +26,7 @@ extracted materials are copyright their respective owners and are excluded
 from this license. They are not redistributed here.
 
 Files that carry an SPDX-License-Identifier are licensed as that tag says.
-The patch series under patches/ is GPL-2.0 as a directory, because each file is
+The patch series under openwrt/target/mt6990/patches-6.18/ and
+openwrt/target/mt76/patches/ are GPL-2.0 as directories, because each file is
 a diff against GPL-2.0 kernel source and reproduces its context; see
-patches/README.md and LICENSES/GPL-2.0.
+openwrt/README.md and LICENSES/GPL-2.0.

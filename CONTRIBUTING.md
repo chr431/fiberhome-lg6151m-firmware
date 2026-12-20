@@ -20,4 +20,4 @@ GitHub withholds `LEAK_TERMS` from fork PRs, so CI runs generic and public-struc
 
 ## Inbound licensing
 
-No CLA or DCO is required. Contributions are licensed under the [MIT License](LICENSE), except changes to `patches/`, which are licensed under [GPL-2.0](LICENSES/GPL-2.0) as documented in [patches/README.md](patches/README.md).
+No CLA or DCO is required. Contributions are licensed under the [MIT License](LICENSE), except kernel and mt76 patches under `openwrt/target/mt6990/patches-6.18/` and `openwrt/target/mt76/patches/`, which are licensed under [GPL-2.0](LICENSES/GPL-2.0) as documented in [openwrt/README.md](openwrt/README.md).

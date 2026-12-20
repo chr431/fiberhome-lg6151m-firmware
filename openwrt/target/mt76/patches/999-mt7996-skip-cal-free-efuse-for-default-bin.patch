@@ -6,6 +6,8 @@ identified by subsystem 14c3:6639. Other MT7996 cards retain upstream files.
 When the complete board EEPROM is used, do not overlay unsupported ADIE
 cal-free EFUSE reads.
 
+Upstream-Status: Inappropriate [board default calibration fallback]
+
 --- a/mt7996/mt7996.h
 +++ b/mt7996/mt7996.h
 @@ -49,6 +49,11 @@

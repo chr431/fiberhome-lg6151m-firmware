@@ -54,7 +54,7 @@ classification, radio certification, or the law of any particular jurisdiction.
 |---|---|---|---|
 | Original V5 code | `src/`, `tools/`, `rootfs/`, docs, tests | MIT ([LICENSE](../../LICENSE)) | yes, source |
 | Board DTS | `board/lg6151m/mt6990-fiberhome-lg6151m.dts` | `GPL-2.0-or-later OR MIT` (SPDX line 17) | yes, source |
-| Kernel patches | `patches/kernel/` (21); `patches/wifi/` (1, retired - see `patches/README.md`) | GPL-2.0 by derivation; directory rule in `patches/README.md` (P1-1 closed) | yes, diff text |
+| Kernel patches | `openwrt/target/mt6990/patches-6.18/` (31); `openwrt/target/mt76/patches/` (3) | GPL-2.0 by derivation; directory rule in `openwrt/README.md` | yes, diff text |
 | PMIC kernel modules | `src/lg6151m-pmic/*.c` (4) | GPL-2.0, `MODULE_LICENSE("GPL")` | yes, source |
 | Third-party sources | `sources.lock` | GPL-2.0, GPL-2.0-or-later, LGPL-2.1, BSD-3-Clause, Apache-2.0, ISC, MIT | no, fetched by pin |
 | Vendor B0 firmware | LK, modem, WiFi firmware/EEPROM | proprietary | no, hashes only |
@@ -63,13 +63,13 @@ classification, radio certification, or the law of any particular jurisdiction.
 
 `LICENSE` is MIT **for original work only** and already excludes vendor
 firmware, bootloader images, modem images and extracted materials. The carve-out
-is correct. The GPL-2.0 files inside an otherwise MIT tree are now named:
-`patches/README.md` makes every file under `patches/` GPL-2.0 as a directory
-rule, `LICENSES/GPL-2.0` carries the text, and `LICENSE` says both (P1-1,
-closed 2026-12-09). The rule is a directory label rather than a per-file SPDX
-line because the patch bytes are the kernel series identity
-(`kernel_identity.series_digest`); a comment-only edit would re-baseline every
-recorded kernel generation.
+is correct. The GPL-2.0 files inside an otherwise MIT tree are explicitly
+scoped: `openwrt/README.md` marks every patch under
+`openwrt/target/mt6990/patches-6.18/` and `openwrt/target/mt76/patches/` as
+GPL-2.0 by derivation, `LICENSES/GPL-2.0` carries the text, and `LICENSE`
+notes the MIT grant covers original project code only. Every patch carries
+`From:`, `Subject:`, and `Upstream-Status:` headers verified by
+`tests/unit/test_kernel_patches.py`.
 
 ## 3. Firmware, vendor userspace and calibration
 
@@ -287,7 +287,7 @@ triggered by the current files.
 
 | Id | Severity | Finding | Action | Gate |
 |---|---|---|---|---|
-| P1-1 | high | **closed 2026-12-09** - 22 patch files carried GPL-2.0-derived text with no per-file licence tag, inside an MIT-labelled repository | directory rule: `patches/README.md`, `LICENSES/GPL-2.0`, `LICENSE` note | review |
+| P1-1 | high | **closed 2026-12-09** - 22 patch files carried GPL-2.0-derived text with no per-file licence tag, inside an MIT-labelled repository | directory rule: `openwrt/README.md`, `LICENSES/GPL-2.0`, `LICENSE` note | review |
 | P1-2 | high | **closed 2026-12-09** - BusyBox 1.36.1 shipped (417 applets) with no `sources.lock` row, no SBOM package and no CVE row | added `busybox-1.36.1` to `sources.lock` and `packages/cve-components.tsv`; `sources.lock` and SBOM now cover 24 packages | `make sbom`, cvecheck |
 | P1-3 | high | **closed 2026-12-09 (record + policy)** - the tarball embeds MediaTek's SDK, private test keys and a stock boot image | split into `openwrt-mt6990` and `vendor-sign-tool`; the vendor tool is replaced by `mtk_sign.py` | `make sbom` |
 | P2-1 | medium | **closed 2026-12-09** - no third-party licence files in the image | `NOTICE` + `LICENSES/` ship at `/usr/share/licenses/v5/` | release-check |
@@ -361,8 +361,8 @@ For V6, the base tree migrated from the third-party `openwrt-mt6990` fork to the
 pinned official `openwrt/openwrt` snapshot
 (`8ecfbbe00290c1fdc0fea15a50972097ecff92af`, `sources.lock` row
 `openwrt-upstream`) combined with the declarative target overlay
-(`openwrt/target/overlay.tsv`) and kernel patch series
-(`openwrt/kernel/series.map`). Any legacy `openwrt-mt6990` archive retains the
+(`openwrt/target/overlay.tsv`) and unified patch series
+(`openwrt/target/mt6990/patches-6.18/`, `openwrt/target/mt76/patches/`). Any legacy `openwrt-mt6990` archive retains the
 exclusion list from ADR-0066
 decision 3 (`lg6851f_sign_tool/`, `private-key.pem`, `public-key.pem`, and
 `*成功包*`) stripped prior to redistribution (`ADR-0068` decision 4). The base

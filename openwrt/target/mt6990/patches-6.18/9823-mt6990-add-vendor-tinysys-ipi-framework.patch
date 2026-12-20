@@ -1,0 +1,70 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] mt6990 add vendor tinysys ipi framework
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
+diff --git a/drivers/rpmsg/Kconfig b/drivers/rpmsg/Kconfig
+index d379586..6aababf 100644
+--- a/drivers/rpmsg/Kconfig
++++ b/drivers/rpmsg/Kconfig
+@@ -6,6 +6,13 @@ menu "Rpmsg drivers"
+ config RPMSG
+ 	tristate
+ 
++config RPMSG_MTK
++	tristate "MediaTek vendor TinySys RPMsg transport"
++	depends on MTK_MBOX
++	select RPMSG
++	help
++	  MediaTek RPMsg transport over the vendor TinySys mailbox.
++
+ config RPMSG_CHAR
+ 	tristate "RPMSG device interface"
+ 	depends on RPMSG
+diff --git a/drivers/rpmsg/Makefile b/drivers/rpmsg/Makefile
+index 1e02b58..134027d 100644
+--- a/drivers/rpmsg/Makefile
++++ b/drivers/rpmsg/Makefile
+@@ -3,6 +3,7 @@ obj-$(CONFIG_RPMSG)		+= rpmsg_core.o
+ obj-$(CONFIG_RPMSG_CHAR)	+= rpmsg_char.o
+ obj-$(CONFIG_RPMSG_CTRL)	+= rpmsg_ctrl.o
+ obj-$(CONFIG_RPMSG_NS)		+= rpmsg_ns.o
++obj-$(CONFIG_RPMSG_MTK)		+= mtk_rpmsg_mbox.o
+ obj-$(CONFIG_RPMSG_MTK_SCP)	+= mtk_rpmsg.o
+ CFLAGS_qcom_glink_native.o	:= -I$(src)
+ qcom_glink-objs			:= qcom_glink_native.o qcom_glink_ssr.o
+diff --git a/drivers/soc/mediatek/Kconfig b/drivers/soc/mediatek/Kconfig
+index d729397..0958e3f 100644
+--- a/drivers/soc/mediatek/Kconfig
++++ b/drivers/soc/mediatek/Kconfig
+@@ -5,6 +5,17 @@
+ menu "MediaTek SoC drivers"
+ 	depends on ARCH_MEDIATEK || COMPILE_TEST
+ 
++config MTK_IPI
++	tristate "MediaTek vendor TinySys IPI support"
++	depends on RPMSG_MTK
++	help
++	  MediaTek vendor IPI transport used by the MT6990 MEDMCU.
++
++config MTK_MBOX
++	tristate "MediaTek vendor TinySys mailbox support"
++	help
++	  MediaTek configurable SRAM mailbox used by TinySys processors.
++
+ config MTK_CMDQ
+ 	tristate "MediaTek CMDQ Support"
+ 	depends on ARCH_MEDIATEK || COMPILE_TEST
+diff --git a/drivers/soc/mediatek/Makefile b/drivers/soc/mediatek/Makefile
+index 0665573..acac8a8 100644
+--- a/drivers/soc/mediatek/Makefile
++++ b/drivers/soc/mediatek/Makefile
+@@ -3,6 +3,8 @@ obj-$(CONFIG_MTK_CMDQ) += mtk-cmdq-helper.o
+ obj-$(CONFIG_MTK_DEVAPC) += mtk-devapc.o
+ obj-$(CONFIG_MTK_DVFSRC) += mtk-dvfsrc.o
+ obj-$(CONFIG_MTK_INFRACFG) += mtk-infracfg.o
++obj-$(CONFIG_MTK_IPI) += mtk_tinysys_ipi.o
++obj-$(CONFIG_MTK_MBOX) += mtk-mbox.o
+ obj-$(CONFIG_MTK_PMIC_WRAP) += mtk-pmic-wrap.o
+ obj-$(CONFIG_MTK_REGULATOR_COUPLER) += mtk-regulator-coupler.o
+ obj-$(CONFIG_MTK_MMSYS) += mtk-mmsys.o

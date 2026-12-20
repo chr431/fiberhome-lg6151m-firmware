@@ -1,8 +1,8 @@
 # The overlay registry: one row per change v6_prepare_tree.sh makes to the base tree.
 # path	kind	source	reason. source forms: file:<repo path>, lock:<row name>,
 # derived:<token>, pattern:<glob>. Every row names a real source and a reason.
-# The kernel patch series is not here: openwrt/kernel/series.map declares it and
-# v6_prepare_tree.sh installs it (roadmap PR-4.1), so a patch is named once.
+# The kernel patch series lives directly in openwrt/target/mt6990/patches-6.18/
+# (9800..9999) and openwrt/target/mt76/patches/ (no separate series.map).
 # The board DT is not here either: the script copies board/lg6151m/*.dts and
 # applies openwrt/kernel/dts/v6-overlay.patch to it (roadmap PR-4.2).
 path	kind	source	reason

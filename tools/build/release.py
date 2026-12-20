@@ -232,8 +232,7 @@ def verify_manifest(manifest: Path, signature: Path, signers: Path,
 def lock_digests() -> dict[str, str]:
     return {name: sha256(ROOT / name)
             for name in ("sources.lock", "firmware.lock", "toolchain.lock",
-                         "openwrt/feeds.lock", "openwrt/target/overlay.tsv",
-                         "openwrt/kernel/series.map")
+                         "openwrt/feeds.lock", "openwrt/target/overlay.tsv")
             if (ROOT / name).is_file()}
 
 

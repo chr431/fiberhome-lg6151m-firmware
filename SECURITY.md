@@ -30,7 +30,7 @@ Report vulnerabilities privately through **GitHub Security Advisories** (**Secur
 
 ## Scope
 
-- **In scope**: V6 OpenWrt integration (`openwrt/`), platform daemons (`src/`), web UI, OTA update verification (`lg6151m-slot` / `lg6151m-upgrade`), build/release tooling (`tools/`), and kernel/board configuration (`board/`, `configs/`, `patches/`).
+- **In scope**: V6 OpenWrt integration (`openwrt/`), platform daemons (`src/`), web UI, OTA update verification (`lg6151m-slot` / `lg6151m-upgrade`), build/release tooling (`tools/`), and kernel/board configuration (`board/`, `configs/`, `openwrt/target/mt6990/patches-6.18/`, `openwrt/target/mt76/patches/`).
 - **Out of scope**: Vendor B0 firmware/bootloader/modem binaries (`firmware.lock`) and stock FiberHome images.
 
 ## Verifying releases

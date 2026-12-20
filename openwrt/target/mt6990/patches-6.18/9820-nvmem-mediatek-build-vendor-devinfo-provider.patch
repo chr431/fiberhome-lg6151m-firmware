@@ -1,0 +1,17 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] nvmem mediatek build vendor devinfo provider
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
+diff --git a/drivers/nvmem/Makefile b/drivers/nvmem/Makefile
+index b0bb3e1..d4f9d88 100644
+--- a/drivers/nvmem/Makefile
++++ b/drivers/nvmem/Makefile
+@@ -48,6 +48,7 @@ obj-$(CONFIG_NVMEM_MESON_MX_EFUSE)	+= nvmem_meson_mx_efuse.o
+ nvmem_meson_mx_efuse-y			:= meson-mx-efuse.o
+ obj-$(CONFIG_NVMEM_MICROCHIP_OTPC)	+= nvmem-microchip-otpc.o
+ nvmem-microchip-otpc-y			:= microchip-otpc.o
++obj-$(CONFIG_NVMEM_MTK_EFUSE)		+= mtk-devinfo.o
+ obj-$(CONFIG_NVMEM_MTK_EFUSE)		+= nvmem_mtk-efuse.o
+ nvmem_mtk-efuse-y			:= mtk-efuse.o
+ obj-$(CONFIG_NVMEM_MXS_OCOTP)		+= nvmem-mxs-ocotp.o

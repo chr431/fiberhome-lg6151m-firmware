@@ -85,7 +85,7 @@ The reproduction script and the full dump live in
 
 The bus was brought up and the table was read back; both are tracked:
 
-- [patches/kernel/0002-spmi-mtk-pmif-mt6990.patch](../../patches/kernel/0002-spmi-mtk-pmif-mt6990.patch)
+- [openwrt/target/mt6990/patches-6.18/9815-spmi-mtk-pmif-mt6990.patch](../../openwrt/target/mt6990/patches-6.18/9815-spmi-mtk-pmif-mt6990.patch)
   matches `mediatek,mt6990-spmi` (mt8195 tables, cross-checked against the
   vendor kernel's own) and resolves the PMIF clocks individually, because this
   tree has no provider for the VLP clock names.

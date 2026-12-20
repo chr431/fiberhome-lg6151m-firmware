@@ -6,14 +6,14 @@ revision data. No vendor firmware or calibration blobs.
 ## `mt6990-fiberhome-lg6151m.dts`
 
 The board's device tree - the file the kernel tree carries *before*
-`patches/kernel/` changes it (legacy ADR-0023).
+`openwrt/kernel/dts/v6-overlay.patch` applies on top of it.
 
 | fact | value |
 |---|---|
 | size | 176,248 B, 5,961 lines |
 | sha256 | [dts.sha256](dts.sha256) (`660a0d1a...`) |
 | used by | [kernel_build.sh](../../tools/build/kernel_build.sh), which builds the `dtb` from the tree this file is copied into |
-| composed by | `patches/kernel/0010` and `0012` give the file g19 is built from, `46287a94...` - the oracle in [test_board_dts.py](../../tests/unit/test_board_dts.py); compiled it is the g19 DTB (121,387 B, `cda415cc...`), which differs from the g18 DTB by exactly one node, the Reset key's (legacy ADR-0043) |
+| composed by | `openwrt/kernel/dts/v6-overlay.patch` produces the V6 DT verified by [test_board_dts.py](../../tests/unit/test_board_dts.py) |
 | ancestor | the `13179415360/openwrt-mt6990-lg6851f` board DTS (a real-hardware skeleton), pinned in [sources.lock](../../sources.lock) |
 
 **Where it came from.** Not a decompile of the vendor DTB. It started as the

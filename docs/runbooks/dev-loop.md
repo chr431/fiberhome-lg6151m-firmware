@@ -148,7 +148,7 @@ is init's `::respawn` line - kill it and init rebuilds the whole set.
 - **Temporary diagnostic kernel guard patches carry an exit criterion**:
   temporary instrumentation patches (such as `mm/` guards) must declare an
   explicit removal criterion (for example, a clean soak window after the
-  root-cause fix lands) so they do not linger permanently in `patches/kernel/`.
+  root-cause fix lands) so they do not linger permanently in `openwrt/target/mt6990/patches-6.18/`.
 
 ### Handling a mid-feature bug interruption
 
@@ -171,10 +171,11 @@ is init's `::respawn` line - kill it and init rebuilds the whole set.
    `CONFIG_KERNEL_DEBUG_VM=y`, `CONFIG_KERNEL_SLUB_DEBUG_ON=y`, or
    `CONFIG_KERNEL_DMA_API_DEBUG=y` when `--diag-fragment` is omitted; if
    vermagic changed, rebuild affected kernel packages (`mac80211`, `mt76`).
-4. **Number kernel patches in merge order; one concern per PR.**
-   `test_kernel_patches` enforces contiguous `patches/kernel/0001..00NN`
-   numbering with no gaps. When multiple kernel fix PRs are in flight, rebase
-   the later PR onto `main` and renumber after the earlier PR merges.
+4. **Assign kernel patches to their `9800..9999` domain slot; one concern per PR.**
+   `v6_single_source_check` and `test_kernel_patches` enforce unique 4-digit
+   `9800..9999` prefixes with no letter suffixes (gaps are allowed), plus
+   `From:`, `Subject:`, and `Upstream-Status:` headers across both
+   `openwrt/target/mt6990/patches-6.18/` and `openwrt/target/mt76/patches/`.
 5. **Run the CI-equivalent gate locally before pushing.** Run
    `LG_BUDGET=report LEAK_REQUIRE_TERMS=1 make check` in WSL before
    opening or updating a PR.
@@ -187,7 +188,7 @@ is init's `::respawn` line - kill it and init rebuilds the whole set.
 | Temporary build scripts, `--diag-fragment` files, interruption worktrees | `_local/work/<YYYY-MM-DD>-<topic>/` or `_local/work/wt-<topic>/` | No | Delete on closure so the workspace stays clean. |
 | Permanent hardware/SoC/modem conclusions | `docs/hardware/mt6990-errata.md` | Yes | Distill verified facts once root cause is locked. |
 | Incident timelines & investigation notes | GitHub Issues / PR discussions (or `_local/evidence/`) | No | Keep `docs/` limited to living state, errata, and active runbooks. |
-| Final conclusions and regression prevention | `patches/kernel/`, `src/`, `tools/check/`, `docs/architecture.md`, or `docs/runbooks/` | Yes | Land root-cause conclusions as code comments, formal patches/tests, and CI/config guards. |
+| Final conclusions and regression prevention | `openwrt/target/mt6990/patches-6.18/`, `src/`, `tools/check/`, `docs/architecture.md`, or `docs/runbooks/` | Yes | Land root-cause conclusions as code comments, formal patches/tests, and CI/config guards. |
 
 ## Abort conditions
 

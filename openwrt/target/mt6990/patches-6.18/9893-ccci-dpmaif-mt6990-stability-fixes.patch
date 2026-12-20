@@ -1,0 +1,232 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] misc: mediatek: eccci: DPMAIF PPE-free delivery, HNAT recycle, and DL IPI wakeup fix
+
+Consolidated from legacy 9893, 9894, and 9896.
+
+- [PATCH] ccci: deliver downlink frames when no PPE hook is registered
+- [PATCH] ccci: recycle the MEDMCU HNAT_INFO_HOST record when no PPE hook exists
+- [PATCH] ccci: dpmaif: fix MED DL IPI lost-wakeup race and add HW wr_idx watchdog
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+diff --git a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
+index dbe43b2..d8a55f7 100755
+--- a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
++++ b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
+@@ -567,10 +567,28 @@ static void dpmaif_traffic_monitor_func(struct timer_list *t)
+ 	}
+ #if defined(_DPMAIF_GEN98_CODA_V2) && defined(_DPMAIF_MED_SUPPORT_) && \
+ 	defined(DPMAIF_MEDHW_RXIRQ)
+-	CCCI_NORMAL_LOG(hif_ctrl->md_id, TAG,
+-		"MT6990 MEDHW DL irq=%d notif_w1c=0x%08x\n",
+-		atomic_read(&med_rx_irq_count),
+-		DPMA_READ_MED_INT(MEDHW_INT_NOTIF_W1C));
++	{
++		struct dpmaif_rx_queue *rxq0 = &hif_ctrl->rxq[0];
++		unsigned int hw_wr = 0;
++
++		if (rxq0->que_started &&
++		    hif_ctrl->dpmaif_state == HIFDPMAIF_STATE_PWRON) {
++			hw_wr = drv_dpmaif_dl_get_med_wridx(0);
++			if (hw_wr != rxq0->pit_rd_idx &&
++			    atomic_read(&rxq0->rx_processing) == 0) {
++				CCCI_ERROR_LOG(hif_ctrl->md_id, TAG,
++					"MT6990 MEDHW DL stall detected: rd=%u hw_wr=%u ipi=%d refire=%d, kicking rxq0\n",
++					rxq0->pit_rd_idx, hw_wr,
++					atomic_read(&rxq0->ipi_processing),
++					atomic_read(&rxq0->should_ipi_re_process));
++				dpmaif_ipi_rx_request(0, NULL, 0);
++			}
++		}
++		CCCI_NORMAL_LOG(hif_ctrl->md_id, TAG,
++			"MT6990 MEDHW DL irq=%d notif_w1c=0x%08x hw_wr=%u\n",
++			atomic_read(&med_rx_irq_count),
++			DPMA_READ_MED_INT(MEDHW_INT_NOTIF_W1C), hw_wr);
++	}
+ #endif
+ 
+ 	mod_timer(&hif_ctrl->traffic_monitor,
+@@ -2226,6 +2244,9 @@ extern struct eth_pdu_info_t get_eth_pdu_info(void);
+ #if defined(_DPMAIF_MED_SUPPORT_)
+ #if defined(CONFIG_HW_NAT)
+ extern int (*ppe_hook_rx_modem)(struct sk_buff *skb, u8 drop, u8 channel);
++#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
++extern void ccmni_recycle_med_hnat_info(void);
++#endif
+ #elif defined(CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD)
+ extern void ccmni_set_ppe_rx_info(struct sk_buff *skb, u8 drop, u8 channel);
+ #elif defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
+@@ -2270,6 +2291,11 @@ static int dpmaif_send_med_skb_to_net(struct dpmaif_rx_queue *rxq,
+ #if defined(CONFIG_HW_NAT)
+ 		if (ppe_hook_rx_modem) {
+ 			ppe_hook_rx_modem(new_skb, 1, 255);
++		} else {
++#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
++			/* no PPE hook: hand the HNAT_INFO_HOST record back */
++			ccmni_recycle_med_hnat_info();
++#endif
+ 		}
+ #elif defined(CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD)
+ 		ccmni_set_ppe_rx_info(new_skb, 1, 255);
+@@ -2296,6 +2322,16 @@ static int dpmaif_send_med_skb_to_net(struct dpmaif_rx_queue *rxq,
+ 		else
+ #endif
+ 			ppe_result = ppe_hook_rx_modem(new_skb, 0, rxq->cur_chn_idx);
++	} else {
++		/* No PPE is registered (this image ships no HW NAT module),
++		 * so nothing will consume the frame: deliver it to the stack.
++		 * Return its MEDMCU HNAT_INFO_HOST record as well, or that
++		 * ring fills and the downlink stops after ~5.7k packets.
++		 */
++#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
++		ccmni_recycle_med_hnat_info();
++#endif
++		ppe_result = 1;
+ 	}
+ #elif defined(CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD)
+ 	ccmni_set_ppe_rx_info(new_skb, 0, rxq->cur_chn_idx);
+@@ -2916,17 +2952,18 @@ void dpmaif_ipi_rx_request(int id, void *data, unsigned int len)
+ 	/* debug information colloect */
+ 	dpmaif_ctrl->traffic_info.latest_q_rx_isr_time[0] = local_clock();
+ 
+-	if (atomic_read(&dpmaif_ctrl->rxq[0].ipi_processing) != 0) {
++	if (atomic_cmpxchg(&dpmaif_ctrl->rxq[0].ipi_processing, 0, 1) != 0) {
+ 		atomic_set(&dpmaif_ctrl->rxq[0].should_ipi_re_process, 1);
+-		smp_mb(); /* for cpu exec. */
++		smp_mb(); /* publish refire before re-checking ipi_processing */
++		if (atomic_cmpxchg(&dpmaif_ctrl->rxq[0].ipi_processing, 0, 1) != 0) {
+ #ifdef DPMAIF_DEBUG_LOG
+-		CCCI_HISTORY_TAG_LOG(-1, TAG,
+-			"ipi_rx return, busy");
++			CCCI_HISTORY_TAG_LOG(-1, TAG,
++				"ipi_rx return, busy");
+ #endif
+-		return;
++			return;
++		}
++		atomic_set(&dpmaif_ctrl->rxq[0].should_ipi_re_process, 0);
+ 	}
+-
+-	atomic_set(&dpmaif_ctrl->rxq[0].ipi_processing, 1);
+ 	smp_mb(); /* for cpu exec. */
+ 
+ 	/*to-do, hold wake lock*/
+@@ -3065,6 +3102,12 @@ static void dpmaif_rxq0_work(struct work_struct *work)
+ 	smp_mb(); /* for cpu exec. */
+ 	if (rxq->que_started != true) {
+ 		ret = ALL_CLEAR;
++#if defined(_DPMAIF_MED_SUPPORT_)
++		atomic_set(&rxq->should_ipi_re_process, 0);
++		atomic_set(&rxq->ipi_processing, 0);
++		smp_mb(); /* for cpu exec. */
++		__pm_relax(dpmaif_ctrl->rx_wakelock);
++#endif
+ 		atomic_set(&rxq->rx_processing, 0);
+ 		return;
+ 	}
+@@ -3083,6 +3126,12 @@ static void dpmaif_rxq0_work(struct work_struct *work)
+ 		queue_work(rxq->worker,
+ 			&rxq->dpmaif_rxq0_work);
+ 	} else if (unlikely(ret == ERROR_STOP)) {
++#if defined(_DPMAIF_MED_SUPPORT_)
++		atomic_set(&rxq->should_ipi_re_process, 0);
++		atomic_set(&rxq->ipi_processing, 0);
++		smp_mb(); /* for cpu exec. */
++		__pm_relax(dpmaif_ctrl->rx_wakelock);
++#endif
+ 		ret = ccci_md_force_assert(dpmaif_ctrl->md_id,
+ 			MD_FORCE_ASSERT_BY_AP_Q0_BLOCKED,
+ 			NULL, 0);
+@@ -3092,8 +3141,8 @@ static void dpmaif_rxq0_work(struct work_struct *work)
+ 		drv_dpmaif_clear_ip_busy();
+ 		drv_dpmaif_unmask_dl_interrupt(rxq->index);
+ #else
+-		if (atomic_read(&rxq->should_ipi_re_process) != 0) {
+-			atomic_set(&rxq->should_ipi_re_process, 0);
++		if (atomic_xchg(&rxq->should_ipi_re_process, 0) != 0 &&
++		    dpmaif_ctrl->dpmaif_state == HIFDPMAIF_STATE_PWRON) {
+ 			smp_mb(); /* for cpu exec. */
+ 			tasklet_hi_schedule(&rxq->dpmaif_rxq0_task);
+ #ifdef DPMAIF_DEBUG_LOG
+@@ -3101,9 +3150,17 @@ static void dpmaif_rxq0_work(struct work_struct *work)
+ #endif
+ 		} else {
+ 			atomic_set(&rxq->ipi_processing, 0);
+-			smp_mb(); /* for cpu exec. */
++			smp_mb(); /* publish idle before re-checking refire */
++			if (atomic_read(&rxq->should_ipi_re_process) != 0 &&
++			    dpmaif_ctrl->dpmaif_state == HIFDPMAIF_STATE_PWRON &&
++			    atomic_cmpxchg(&rxq->ipi_processing, 0, 1) == 0) {
++				atomic_set(&rxq->should_ipi_re_process, 0);
++				smp_mb(); /* for cpu exec. */
++				tasklet_hi_schedule(&rxq->dpmaif_rxq0_task);
++			} else {
++				__pm_relax(dpmaif_ctrl->rx_wakelock);
++			}
+ 		}
+-		__pm_relax(dpmaif_ctrl->rx_wakelock);
+ #endif
+ 	}
+ 	atomic_set(&rxq->rx_processing, 0);
+@@ -3122,6 +3179,12 @@ static void dpmaif_rxq0_tasklet(unsigned long data)
+ 	smp_mb(); /* for cpu exec. */
+ 	if (rxq->que_started != true) {
+ 		ret = ALL_CLEAR;
++#if defined(_DPMAIF_MED_SUPPORT_)
++		atomic_set(&rxq->should_ipi_re_process, 0);
++		atomic_set(&rxq->ipi_processing, 0);
++		smp_mb(); /* for cpu exec. */
++		__pm_relax(dpmaif_ctrl->rx_wakelock);
++#endif
+ 		atomic_set(&rxq->rx_processing, 0);
+ 		return;
+ 	}
+@@ -3139,6 +3202,12 @@ static void dpmaif_rxq0_tasklet(unsigned long data)
+ 		queue_work(rxq->worker,
+ 			&rxq->dpmaif_rxq0_work);
+ 	} else if (unlikely(ret == ERROR_STOP)) {
++#if defined(_DPMAIF_MED_SUPPORT_)
++		atomic_set(&rxq->should_ipi_re_process, 0);
++		atomic_set(&rxq->ipi_processing, 0);
++		smp_mb(); /* for cpu exec. */
++		__pm_relax(dpmaif_ctrl->rx_wakelock);
++#endif
+ 		ret = ccci_md_force_assert(dpmaif_ctrl->md_id,
+ 			MD_FORCE_ASSERT_BY_AP_Q0_BLOCKED,
+ 			NULL, 0);
+@@ -3148,9 +3217,8 @@ static void dpmaif_rxq0_tasklet(unsigned long data)
+ 		drv_dpmaif_clear_ip_busy();
+ 		drv_dpmaif_unmask_dl_interrupt(rxq->index);
+ #else
+-		if (atomic_read(&rxq->should_ipi_re_process) != 0 &&
++		if (atomic_xchg(&rxq->should_ipi_re_process, 0) != 0 &&
+ 				dpmaif_ctrl->dpmaif_state == HIFDPMAIF_STATE_PWRON) {
+-			atomic_set(&rxq->should_ipi_re_process, 0);
+ 			smp_mb(); /* for cpu exec. */
+ 			tasklet_hi_schedule(&rxq->dpmaif_rxq0_task);
+ #ifdef DPMAIF_DEBUG_LOG
+@@ -3158,12 +3226,20 @@ static void dpmaif_rxq0_tasklet(unsigned long data)
+ #endif
+ 		} else {
+ 			atomic_set(&rxq->ipi_processing, 0);
+-			smp_mb(); /* for cpu exec. */
+-		}
++			smp_mb(); /* publish idle before re-checking refire */
++			if (atomic_read(&rxq->should_ipi_re_process) != 0 &&
++			    dpmaif_ctrl->dpmaif_state == HIFDPMAIF_STATE_PWRON &&
++			    atomic_cmpxchg(&rxq->ipi_processing, 0, 1) == 0) {
++				atomic_set(&rxq->should_ipi_re_process, 0);
++				smp_mb(); /* for cpu exec. */
++				tasklet_hi_schedule(&rxq->dpmaif_rxq0_task);
++			} else {
+ #ifdef DPMAIF_DEBUG_LOG
+-		CCCI_HISTORY_TAG_LOG(-1, TAG, "relax wakelock\n");
++				CCCI_HISTORY_TAG_LOG(-1, TAG, "relax wakelock\n");
+ #endif
+-		__pm_relax(dpmaif_ctrl->rx_wakelock);
++				__pm_relax(dpmaif_ctrl->rx_wakelock);
++			}
++		}
+ #endif
+ 	}
+ 	atomic_set(&rxq->rx_processing, 0);

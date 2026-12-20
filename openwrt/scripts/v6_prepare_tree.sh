@@ -11,8 +11,9 @@
 # --from-zero refuses a destination that already exists. The base tree is
 # obtained from the pin in sources.lock, verified, unpacked, stripped of the
 # exclusion list, and changed only by the rows in openwrt/target/overlay.tsv.
-# The kernel patch series is installed from openwrt/kernel/series.map, the only
-# declaration of it; --series-only reinstalls that series into an existing tree.
+# The kernel patch series lives directly in openwrt/target/mt6990/patches-6.18/
+# (9800..9999) and openwrt/target/mt76/patches/, declared via overlay.tsv.
+# --series-only reinstalls those patch directories into an existing tree.
 # --verify recomputes every derived file and refuses a difference. --plan
 # prints the same steps and touches nothing.
 #
@@ -124,11 +125,13 @@ REGISTRY=$ROOT/openwrt/target/overlay.tsv
 DTS_SRC=$ROOT/board/lg6151m/mt6990-fiberhome-lg6151m.dts
 DTS_OVERLAY=$ROOT/openwrt/kernel/dts/v6-overlay.patch
 DTS_IN_TREE=target/linux/mediatek/dts/mt6990-fiberhome-lg6151m.dts
-SERIES=$ROOT/openwrt/kernel/series.map
+MT6990_PATCHES=$ROOT/openwrt/target/mt6990/patches-6.18
+MT76_PATCHES=$ROOT/openwrt/target/mt76/patches
 [ -f "$LOCK" ] || fail "missing $LOCK"
 [ -f "$FEEDS" ] || fail "missing $FEEDS"
 [ -f "$REGISTRY" ] || fail "missing $REGISTRY"
-[ -f "$SERIES" ] || fail "missing $SERIES"
+[ -d "$MT6990_PATCHES" ] || fail "missing $MT6990_PATCHES"
+[ -d "$MT76_PATCHES" ] || fail "missing $MT76_PATCHES"
 [ -f "$DTS_SRC" ] || fail "missing $DTS_SRC"
 [ -f "$DTS_OVERLAY" ] || fail "missing $DTS_OVERLAY"
 
@@ -185,65 +188,60 @@ verify_dts() {
     cmp -s "$expected/$DTS_IN_TREE" "$dest/$DTS_IN_TREE" || fail "$DTS_IN_TREE is not the board DT plus openwrt/kernel/dts/v6-overlay.patch"
 }
 
-series_rows() {
-    awk -F'\t' '
-        /^#/ { next }
-        NF == 0 { next }
-        !seen && $1 == "authority" && $2 == "target" && $3 == "action" && $4 == "reason" { seen = 1; next }
-        { print }
-    ' "$SERIES"
+# Copy a repository patch directory into the prepared tree and refuse any
+# numeric prefix collision with patches already present from upstream.
+install_patch_dir() {
+    local dest=$1 src_dir=$2 rel_target=$3
+    local dst_dir=$dest/$rel_target
+    local f base num existing ebase count=0
+    [ -d "$src_dir" ] || fail "missing patch directory: $src_dir"
+    mkdir -p "$dst_dir"
+    for f in "$src_dir"/*.patch; do
+        [ -f "$f" ] || continue
+        base=$(basename -- "$f")
+        num=${base%%-*}
+        for existing in "$dst_dir"/"$num"-*.patch; do
+            [ -f "$existing" ] || continue
+            ebase=$(basename -- "$existing")
+            [ "$ebase" = "$base" ] && continue
+            fail "patch prefix collision in $rel_target: $base vs existing $ebase"
+        done
+        cp -p "$f" "$dst_dir/$base"
+        count=$((count + 1))
+    done
+    say "installed $count patches into $rel_target from $src_dir"
+}
+
+verify_patch_dir() {
+    local dest=$1 src_dir=$2 rel_target=$3
+    local dst_dir=$dest/$rel_target
+    local f base num existing ebase
+    [ -d "$src_dir" ] || fail "missing patch directory: $src_dir"
+    for f in "$src_dir"/*.patch; do
+        [ -f "$f" ] || continue
+        base=$(basename -- "$f")
+        [ -f "$dst_dir/$base" ] || fail "$rel_target/$base is missing from the tree"
+        cmp -s "$f" "$dst_dir/$base" || fail "$rel_target/$base does not equal $src_dir/$base"
+        num=${base%%-*}
+        for existing in "$dst_dir"/"$num"-*.patch; do
+            [ -f "$existing" ] || continue
+            ebase=$(basename -- "$existing")
+            [ "$ebase" = "$base" ] && continue
+            fail "patch prefix collision in $rel_target: $base vs $ebase"
+        done
+    done
 }
 
 apply_series() {
-    local dest=$1 authority target action reason src applied=0
-    while IFS=$'\t' read -r authority target action reason; do
-        [ -n "$action" ] || continue
-        case "$action" in
-            copy|copy-strip-prefix)
-                [ -n "$authority" ] && [ "$authority" != "-" ] || fail "series row $target names no authority"
-                src=$(file_source "file:$authority")
-                [ -f "$src" ] || fail "series authority does not exist: $authority"
-                mkdir -p "$(dirname -- "$dest/$target")"
-                if [ "$action" = copy ]; then
-                    cp -p "$src" "$dest/$target"
-                else
-                    sed 's#drivers/net/wireless/mediatek/mt76/##g' "$src" > "$dest/$target"
-                fi
-                applied=$((applied + 1))
-                ;;
-            drop)
-                [ -n "$target" ] && [ "$target" != "-" ] || fail "series drop row names no target"
-                rm -f -- "$dest/$target"
-                ;;
-            not-carried|folded) ;;
-            *) fail "unknown series action: $action" ;;
-        esac
-    done < <(series_rows)
-    say "installed $applied kernel patches from $SERIES"
+    local dest=$1
+    install_patch_dir "$dest" "$MT6990_PATCHES" target/linux/mediatek/patches-6.18
+    install_patch_dir "$dest" "$MT76_PATCHES" package/kernel/mt76/patches
 }
 
 verify_series() {
-    local dest=$1 authority target action reason src expected
-    while IFS=$'\t' read -r authority target action reason; do
-        [ -n "$action" ] || continue
-        case "$action" in
-            copy)
-                src=$(file_source "file:$authority")
-                cmp -s "$src" "$dest/$target" || fail "$target does not equal its authority $authority"
-                ;;
-            copy-strip-prefix)
-                src=$(file_source "file:$authority")
-                expected=$WORK/expected-series
-                sed 's#drivers/net/wireless/mediatek/mt76/##g' "$src" > "$expected"
-                cmp -s "$expected" "$dest/$target" || fail "$target does not equal the rewritten $authority"
-                ;;
-            drop)
-                [ ! -e "$dest/$target" ] || fail "series drop row $target: it is still in the tree"
-                ;;
-            not-carried|folded) ;;
-            *) fail "unknown series action: $action" ;;
-        esac
-    done < <(series_rows)
+    local dest=$1
+    verify_patch_dir "$dest" "$MT6990_PATCHES" target/linux/mediatek/patches-6.18
+    verify_patch_dir "$dest" "$MT76_PATCHES" package/kernel/mt76/patches
 }
 
 write_feeds_conf() {
@@ -439,12 +437,6 @@ apply_row() {
             [ -f "$src" ] || fail "source patch does not exist: $src"
             patch -p1 -s -d "$dest" -i "$src" || fail "patch failed to apply: $source"
             ;;
-        copy-strip-prefix)
-            src=$(file_source "$source")
-            [ -f "$src" ] || fail "source does not exist: $src"
-            mkdir -p "$(dirname -- "$dest/$path")"
-            sed 's#drivers/net/wireless/mediatek/mt76/##g' "$src" > "$dest/$path"
-            ;;
         merge-config-fail-closed)
             if [ "$KCFG_APPLIED" = 0 ]; then
                 apply_kconfig "$dest"
@@ -542,12 +534,6 @@ verify_row() {
         apply-patch)
             src=$(file_source "$source")
             patch -p1 -s -R --dry-run -d "$dest" -i "$src" >/dev/null 2>&1 || fail "$path does not carry $source"
-            ;;
-        copy-strip-prefix)
-            src=$(file_source "$source")
-            expected=$WORK/expected
-            sed 's#drivers/net/wireless/mediatek/mt76/##g' "$src" > "$expected"
-            cmp -s "$expected" "$dest/$path" || fail "$path does not equal the rewritten $source"
             ;;
         merge-config-fail-closed)
             if [ "$KCFG_VERIFIED" = 0 ]; then
@@ -752,11 +738,16 @@ plan() {
         say "  row: $path ($kind) <- $source"
     done < <(overlay_rows)
     say "plan: compose $DTS_IN_TREE from $DTS_SRC and $DTS_OVERLAY"
-    say "plan: install the kernel series from $SERIES"
-    while IFS=$'\t' read -r authority target action reason; do
-        [ -n "$action" ] || continue
-        say "  series: $authority -> $target ($action)"
-    done < <(series_rows)
+    say "plan: install the kernel patches from $MT6990_PATCHES and $MT76_PATCHES"
+    local p
+    for p in "$MT6990_PATCHES"/*.patch; do
+        [ -f "$p" ] || continue
+        say "  patch: $(basename -- "$p") -> target/linux/mediatek/patches-6.18/$(basename -- "$p")"
+    done
+    for p in "$MT76_PATCHES"/*.patch; do
+        [ -f "$p" ] || continue
+        say "  patch: $(basename -- "$p") -> package/kernel/mt76/patches/$(basename -- "$p")"
+    done
     say "plan: feeds.conf from $FEEDS"
     feed_rows | while IFS=$'\t' read -r name url commit; do
         say "  src-git $name $url^$commit"
