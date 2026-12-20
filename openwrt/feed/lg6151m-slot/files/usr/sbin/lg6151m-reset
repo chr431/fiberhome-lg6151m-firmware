@@ -23,21 +23,13 @@ usage: lg6151m-reset <command> [options]
 EOF
 }
 
-active_slot() {
-	case " $(cat "$CMDLINE" 2>/dev/null) " in
-		*" bootslot=a "*) echo a ;;
-		*" bootslot=b "*) echo b ;;
-		*) return 1 ;;
-	esac
-}
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf 'lg6151m-reset: missing %s\n' "$_lg_common" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$_lg_common"
 
-peer_of() {
-	case "$1" in
-		a) echo b ;;
-		b) echo a ;;
-		*) return 1 ;;
-	esac
-}
+active_slot() { lg_active_slot "$CMDLINE"; }
+peer_of() { lg_peer_of "$@"; }
 
 marker_path() {
 	printf '%s/v6/reset-pending.%s\n' "$DATA_MNT" "$1"

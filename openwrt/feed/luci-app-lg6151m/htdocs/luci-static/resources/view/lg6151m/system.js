@@ -1,50 +1,15 @@
 'use strict';
 'require view';
-'require rpc';
 'require ui';
+'require lg6151m.rpc as lgRpc';
 
-var callSlotStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'slot_status',
-	expect: {}
-});
-
-var callThermalFan = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'thermal_fan',
-	expect: {}
-});
-
-var callUpgradeStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'upgrade_status',
-	expect: {}
-});
-
-var callUsbStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'usb_status',
-	expect: {}
-});
-
-var callSlotCommit = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'slot_commit',
-	expect: {}
-});
-
-var callSlotRollback = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'slot_rollback',
-	expect: {}
-});
-
-var callUsbModeSet = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'usb_mode_set',
-	params: [ 'lan_bridge' ],
-	expect: {}
-});
+var callSlotStatus = lgRpc.slotStatus;
+var callThermalFan = lgRpc.thermalFan;
+var callUpgradeStatus = lgRpc.upgradeStatus;
+var callUsbStatus = lgRpc.usbStatus;
+var callSlotCommit = lgRpc.slotCommit;
+var callSlotRollback = lgRpc.slotRollback;
+var callUsbModeSet = lgRpc.usbModeSet;
 
 return view.extend({
 	load: function() {

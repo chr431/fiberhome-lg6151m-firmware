@@ -1,32 +1,12 @@
 'use strict';
 'require view';
-'require rpc';
 'require ui';
+'require lg6151m.rpc as lgRpc';
 
-var callModemCells = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'modem_cells',
-	expect: {}
-});
-
-var callModemConfigGet = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'modem_config_get',
-	expect: {}
-});
-
-var callModemConfigSet = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'modem_config_set',
-	params: [ 'network_mode', 'nr_mode', 'band_lock', 'cell_lock' ],
-	expect: {}
-});
-
-var callModemReattach = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'modem_reattach',
-	expect: {}
-});
+var callModemCells = lgRpc.modemCells;
+var callModemConfigGet = lgRpc.modemConfigGet;
+var callModemConfigSet = lgRpc.modemConfigSet;
+var callModemReattach = lgRpc.modemReattach;
 
 function inferNetMode(live, saved) {
 	if (saved && saved.network_mode)

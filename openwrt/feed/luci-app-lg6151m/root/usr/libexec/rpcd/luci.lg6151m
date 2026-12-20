@@ -28,28 +28,12 @@ WATCHDOG_ROOT="${LG_WATCHDOG_ROOT:-/sys/class/watchdog/watchdog0}"
 CCCI_BOOT="${LG_CCCI_BOOT:-/sys/kernel/ccci/boot}"
 USB_CONF="${LG_USB_CONF:-/etc/lg6151m/usb.conf}"
 
-json_escape() {
-	printf '%s' "$1" | awk '
-		BEGIN {
-			for (i = 0; i < 32; i++) {
-				c = sprintf("%c", i)
-				esc[c] = (i == 9) ? "\\t" : (i == 10 || i == 13) ? " " : sprintf("\\u%04x", i)
-			}
-			esc["\\"] = "\\\\"
-			esc["\""] = "\\\""
-			ORS = ""
-		}
-		{
-			line = $0
-			if (NR > 1) print " "
-			n = length(line)
-			for (j = 1; j <= n; j++) {
-				ch = substr(line, j, 1)
-				if (ch in esc) print esc[ch]
-				else print ch
-			}
-		}'
-}
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf '{"ok":false,"error":"missing common.sh"}\n'; exit 1; }
+# shellcheck source=/dev/null
+. "$_lg_common"
+
+json_escape() { lg_json_escape "$@"; }
 
 read_bounded_stdin() {
 	local max_bytes=$1 raw sz

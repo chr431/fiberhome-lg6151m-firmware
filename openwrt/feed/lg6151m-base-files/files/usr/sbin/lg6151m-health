@@ -11,28 +11,12 @@ WATCHDOG_ROOT="${LG_WATCHDOG_ROOT:-/sys/class/watchdog/watchdog0}"
 LEDS_ROOT="${LG_LEDS_ROOT:-/sys/class/leds}"
 TIME_BIN="${LG_TIME_BIN:-lg6151m-time}"
 
-json_escape() {
-	printf '%s' "$1" | awk '
-		BEGIN {
-			for (i = 0; i < 32; i++) {
-				c = sprintf("%c", i)
-				esc[c] = (i == 9) ? "\\t" : (i == 10 || i == 13) ? " " : sprintf("\\u%04x", i)
-			}
-			esc["\\"] = "\\\\"
-			esc["\""] = "\\\""
-			ORS = ""
-		}
-		{
-			line = $0
-			if (NR > 1) print " "
-			n = length(line)
-			for (j = 1; j <= n; j++) {
-				ch = substr(line, j, 1)
-				if (ch in esc) print esc[ch]
-				else print ch
-			}
-		}'
-}
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf 'lg6151m-health: missing %s\n' "$_lg_common" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$_lg_common"
+
+json_escape() { lg_json_escape "$@"; }
 
 is_uint() {
 	case "${1:-}" in

@@ -39,6 +39,11 @@ if [ -z "$SHA256" ]; then
     done
 fi
 
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf 'lg6151m-slot: missing %s\n' "$_lg_common" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$_lg_common"
+
 log() { printf 'lg6151m-slot: %s\n' "$*" >&2; }
 die() { log "FAIL: $*"; exit 1; }
 
@@ -53,21 +58,8 @@ usage: lg6151m-slot <command> [options]
 EOF
 }
 
-active_slot() {
-    case " $(cat "$CMDLINE" 2>/dev/null) " in
-        *" bootslot=a "*) echo a ;;
-        *" bootslot=b "*) echo b ;;
-        *) return 1 ;;
-    esac
-}
-
-peer_of() {
-    case "$1" in
-        a) echo b ;;
-        b) echo a ;;
-        *) return 1 ;;
-    esac
-}
+active_slot() { lg_active_slot "$CMDLINE"; }
+peer_of() { lg_peer_of "$@"; }
 
 slot_boot_dev() {
     case "$1" in

@@ -1,27 +1,11 @@
 'use strict';
 'require view';
-'require rpc';
 'require ui';
+'require lg6151m.rpc as lgRpc';
 
-var callSmsList = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'sms_list',
-	expect: {}
-});
-
-var callSmsSend = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'sms_send',
-	params: [ 'number', 'text' ],
-	expect: {}
-});
-
-var callSmsDelete = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'sms_delete',
-	params: [ 'indices' ],
-	expect: {}
-});
+var callSmsList = lgRpc.smsList;
+var callSmsSend = lgRpc.smsSend;
+var callSmsDelete = lgRpc.smsDelete;
 
 function isGsm7Plain(str) {
 	for (var i = 0; i < str.length; i++) {
