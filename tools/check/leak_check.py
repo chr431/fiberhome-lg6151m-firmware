@@ -12,7 +12,9 @@ refuses to pass on a shallow clone."""
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
+import os
 import re
 import subprocess
 import tempfile
@@ -177,32 +179,64 @@ def history_findings(
 ) -> list[tuple[str, str]]:
     """(commit, hit) for added lines that hold a private term or a private key.
 
-    One case-insensitive pickaxe pass finds the candidate commits; only those
-    commits' added lines are then read, so a term added and later removed is
-    still caught at the commit that introduced it.
+    Shards `rev-list --all` across parallel `git log --no-walk=unsorted -i -G`
+    workers (matching `git log`'s exact diff semantics, including root commits),
+    then inspects only matching commits' added lines.
     """
     terms = terms or []
-    pattern = "|".join([re.escape(t) for t in terms if t] + [PRIVATE_KEY.pattern])
-    commits = subprocess.check_output(
-        ["git", "-C", str(root), "log", "--all", "--format=%H", "-i", "-G", pattern, "--"],
+    all_commits = subprocess.check_output(
+        ["git", "-C", str(root), "rev-list", "--all"],
         text=True,
         errors="replace",
-        timeout=180,
+        timeout=60,
     ).split()
-    out: list[tuple[str, str]] = []
-    for commit in commits:
+    if not all_commits:
+        return []
+    pattern = "|".join([re.escape(t) for t in terms if t] + [PRIVATE_KEY.pattern])
+    workers = max(1, min(8, os.cpu_count() or 4, len(all_commits)))
+    shards = [all_commits[i::workers] for i in range(workers)]
+
+    def _find_candidates(shard: list[str]) -> list[str]:
+        res = subprocess.run(
+            ["git", "-C", str(root), "log", "--no-walk=unsorted", "--format=%H", "-i", "-G", pattern, "--stdin", "--"],
+            input="\n".join(shard) + "\n",
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=180,
+            check=True,
+        )
+        return res.stdout.split()
+
+    if workers == 1:
+        hit_set = set(_find_candidates(shards[0]))
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            hit_set = {c for batch in pool.map(_find_candidates, shards) for c in batch}
+    # Preserve `rev-list --all` order deterministically.
+    commits = [c for c in all_commits if c in hit_set]
+    if not commits:
+        return []
+
+    def _scan_commit(commit: str) -> list[tuple[str, str]]:
         diff = subprocess.check_output(
             ["git", "-C", str(root), "show", "--format=", "--unified=0", commit, "--"],
             text=True,
             errors="replace",
             timeout=120,
         )
+        hits: list[tuple[str, str]] = []
         for line in diff.splitlines():
             if not line.startswith("+") or line.startswith("+++"):
                 continue
             for hit in history_line_hits(line[1:], terms):
-                out.append((commit, hit))
-    return out
+                hits.append((commit, hit))
+        return hits
+
+    if len(commits) == 1:
+        return _scan_commit(commits[0])
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 4, len(commits)))) as pool:
+        return [item for batch in pool.map(_scan_commit, commits) for item in batch]
 
 
 def load_baseline(path: Path | None) -> set[tuple[str, str]]:
@@ -264,11 +298,17 @@ def main(argv=None) -> int:
         print(f"FAIL leak_check: no terms file at {terms_path} (--require-terms)")
         return 1
     findings = []
-    for path in files(tracked_only=args.tracked_only):
-        if path.suffix.lower() in SKIP_EXT or not path.is_file():
-            continue
-        for line, hits in scan_file(path, terms, root=ROOT):
-            findings.append(f"{path.relative_to(ROOT)}:{line}: {','.join(hits)}")
+    scan_paths = [p for p in files(tracked_only=args.tracked_only)
+                  if p.suffix.lower() not in SKIP_EXT and p.is_file()]
+    if scan_paths:
+        def _scan(p: Path) -> tuple[Path, list[tuple[int, list[str]]]]:
+            return p, scan_file(p, terms, root=ROOT)
+
+        workers = max(1, min(8, os.cpu_count() or 4, len(scan_paths)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            for path, file_hits in pool.map(_scan, scan_paths):
+                for line, hits in file_hits:
+                    findings.append(f"{path.relative_to(ROOT)}:{line}: {','.join(hits)}")
     if args.history:
         if is_shallow(ROOT):
             # A shallow clone has no history to judge; passing would be the
@@ -282,7 +322,15 @@ def main(argv=None) -> int:
         try:
             found = history_findings(ROOT, terms)
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-            print(f"FAIL leak_check: history scan failed: {exc}")
+            # Never print exc.cmd, which carries the -G private-terms pattern.
+            detail = (getattr(exc, "stderr", None) or "").strip() if isinstance(exc, subprocess.CalledProcessError) else ""
+            if isinstance(exc, subprocess.CalledProcessError):
+                msg = f"git exited {exc.returncode}" + (f": {detail.splitlines()[-1]}" if detail else "")
+            elif isinstance(exc, subprocess.TimeoutExpired):
+                msg = f"git timed out after {exc.timeout}s"
+            else:
+                msg = str(exc)
+            print(f"FAIL leak_check: history scan failed: {msg}")
             return 1
         baseline_path = Path(args.history_baseline)
         if not baseline_path.is_absolute():
