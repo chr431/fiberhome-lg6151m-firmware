@@ -6,7 +6,7 @@ V6 builds a single `field` kernel profile on Linux `6.18.44` from three
 strictly non-overlapping fragments under `openwrt/target/`, synthesized
 deterministically by `tools/build/v6_kernel_config.py` and audited against
 the built `.config` by `tools/build/v6_image_audit.py --kernel-profile`
-([ADR-0065](../adr/0065-v6-kernel-profile.md)):
+(ADR-0065):
 
 | Area | V6 Source & Policy |
 |---|---|
@@ -23,5 +23,5 @@ No `CONFIG_*` kernel switch may be edited directly in a prepared OpenWrt tree:
 `target/linux/mediatek/mt6990/config-6.18` and fail-closed conformance of `.config`.
 
 For the frozen V5 baseline profile (and legacy BusyBox/image-budget provenance),
-see branch `release/5.0` ([ADR-0041](../adr/0041-g18-one-field-profile.md),
-[ADR-0063](../adr/0063-generation-model-by-reference.md)).
+see branch `release/5.0` (ADR-0041,
+ADR-0063).

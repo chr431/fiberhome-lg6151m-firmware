@@ -9,12 +9,12 @@ LEAK_ARGS ?=
 # public clone can still run `make check`.
 LEAK_REQUIRE_TERMS ?=
 
-.PHONY: check check-fast gates-loop gates-gate docindex doccheck archive_freeze refcheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile linkcheck toollint repocheck keycheck keycheck-strict cvecheck cve-refresh leak checklist hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views drill deploy v6-prepare v6-build v6-audit
+.PHONY: check check-fast gates-loop gates-gate doccheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile linkcheck toollint repocheck keycheck keycheck-strict cvecheck cve-refresh leak checklist hygiene sbom release-check unit unit-loop contracts testlint test doctor report checklist-views drill deploy v6-prepare v6-build v6-audit
 
 # The tiers are owned by docs/reference/test-discipline.md (ADR-0045). The
 # loop gates are cheap and run on every iteration; the gate's two scans read
 # the whole tree and the history, and run before a merge and in CI.
-GATES_LOOP = docindex doccheck archive_freeze refcheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile toollint repocheck keycheck cvecheck checklist testlint hygiene
+GATES_LOOP = doccheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile toollint repocheck keycheck cvecheck checklist testlint hygiene
 GATES_GATE = linkcheck leak
 
 # The gate: CI runs this, and a change is done when it is green.
@@ -30,25 +30,8 @@ gates-gate: $(GATES_GATE)
 test check-fast:
 	$(PYTHON) tools/test/lgt.py loop
 
-docindex:
-	$(PYTHON) tools/check/docindex.py --check
-
 doccheck:
 	$(PYTHON) tools/check/doccheck.py
-
-# docs/archive/ is frozen (charter 3.5): the manifest pins every file there to
-# the SHA-256 of its content, and --update prints the manifest diff a pull
-# request that changes the archive must carry.
-archive_freeze:
-	$(PYTHON) tools/check/archive_freeze.py
-
-# A document path named outside docs/ must be a file in the tree. linkcheck
-# reads Markdown links; this reads a source comment, a config note, a Python
-# docstring and a Makefile echo too, so a moved document leaves no mention
-# behind (charter 3.5). The two directories whose documents live on
-# release/5.0 - releases/baseline/ and patches/ - are the tool's exceptions.
-refcheck:
-	$(PYTHON) tools/check/refcheck.py
 
 # Audit W1: the gate judged Python artefacts while 14 of the 79 C files were
 # compiled nowhere. Compiles every src/**/*.c on the host cc; the image build

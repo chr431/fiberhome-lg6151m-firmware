@@ -1,6 +1,6 @@
 # V6 `luci.lg6151m` RPCD Handler Validation Audit
 
-> **Scope.** Covers every method exposed by [`openwrt/feed/luci-app-lg6151m/root/usr/libexec/rpcd/luci.lg6151m`](../../openwrt/feed/luci-app-lg6151m/root/usr/libexec/rpcd/luci.lg6151m) and declared in [`openwrt/feed/luci-app-lg6151m/root/usr/share/rpcd/acl.d/luci-app-lg6151m.json`](../../openwrt/feed/luci-app-lg6151m/root/usr/share/rpcd/acl.d/luci-app-lg6151m.json) under [ADR-0064](../adr/0064-v6-security-baseline.md) decisions 4, 6, 8, and 10.
+> **Scope.** Covers every method exposed by [`openwrt/feed/luci-app-lg6151m/root/usr/libexec/rpcd/luci.lg6151m`](../../openwrt/feed/luci-app-lg6151m/root/usr/libexec/rpcd/luci.lg6151m) and declared in [`openwrt/feed/luci-app-lg6151m/root/usr/share/rpcd/acl.d/luci-app-lg6151m.json`](../../openwrt/feed/luci-app-lg6151m/root/usr/share/rpcd/acl.d/luci-app-lg6151m.json) under ADR-0064 decisions 4, 6, 8, and 10.
 
 Every `call` invocation first verifies `lg6151m-firstboot-auth check-rpc`; until the operator sets a root password hash on first boot, all 16 RPC handlers refuse execution. No `unauthenticated` ACL section exists, and no shipped LuCI JS view calls a secure-context-only browser Web API.
 

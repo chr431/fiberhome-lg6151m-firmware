@@ -9,7 +9,7 @@ round's time is spent there. It also owns the rule that decides when an image is
 built at all, plus the rules for mid-development bug interruptions, temporary
 diagnostic kernel switches, and where investigation artifacts land. Rung 2's
 recipe is below; the chain's own operator flow is
-[update.md](update.md); the drill is [drill.md](drill.md), and since
+update.md; the drill is [drill.md](drill.md), and since
 2026-11-20 it is an exemption rather than the loop.
 
 ## The ladder
@@ -18,12 +18,12 @@ recipe is below; the chain's own operator flow is
 |---|---|---|---|
 | 1. host | `python3 tools/test/lgt.py` while iterating ([lgt](../../tools/test/lgt.py)), `make check` before a merge | anything a host can prove: pure logic, parsers, plans, contracts | the loop's budget, then ~2 min |
 | 2. dev loop | the box as it stands, plus the candidate artifact on `/data`, started by hand | behaviour that needs the real box but not a new image: one daemon's logic, a runtime config it re-reads | ~1 min |
-| 3. update chain | [`deploy.py`](../../tools/devkit/deploy.py): signed `v5.update.v2` bundle, push, `v5update apply` (writes inactive slot + 1 soft reboot), [`boot_audit.py`](../../tools/devkit/boot_audit.py), `v5update commit` | an image-level change - **the normal path** (symmetric A/B default since `alpha.42`, [ADR-0050](../adr/0050-dual-v5-ab-slots.md)) | **~75 s** symmetric A/B OTA (was 2m43 legacy v1, [breakdown](../investigations/deploy-cost.md)) |
+| 3. update chain | [`deploy.py`](../../tools/devkit/deploy.py): signed `v5.update.v2` bundle, push, `v5update apply` (writes inactive slot + 1 soft reboot), [`boot_audit.py`](../../tools/devkit/boot_audit.py), `v5update commit` | an image-level change - **the normal path** (symmetric A/B default since `alpha.42`, ADR-0050) | **~75 s** symmetric A/B OTA (was 2m43 legacy v1, breakdown) |
 | 4. drill | [`make drill`](drill.md) / [`lk_flash.py`](../../tools/devkit/lk_flash.py) - drives LK on the serial console | disaster exemption: neither slot boots, bootstrapping pre-chain images, or testing LK recovery itself (`lk_flash` supports `p25/p26` and `p38/p39`) | 9-16 min |
 
 **Climb in order, and do not skip a rung.** The escalation rule is
 one-variable-shaped on purpose, per the
-[substitution protocol](../archive/reference/substitution-protocol.md): rung 2 proves a
+substitution protocol: rung 2 proves a
 candidate *in situ*, rung 3 proves it *in an image*, and a rung-3 pass is what
 promotes the change. Some defects only exist at rung 3 - the roster capacity and
 rcS-ordering classes are invisible to a manual restart - which is why rung 2
@@ -46,12 +46,12 @@ first.
 
 | operation | measured | notes |
 |---|---|---|
-| `lgt` (the loop) | 18 s on 2026-11-28 after the remediation (15 s before it; 78 s at the start of the day) | the loop gates and every module of tier `loop`, side by side: the gates in flight, the modules in flight. 984 tests over 98 modules. This table is the one owner of gate-cost figures, re-read from `lgt report` at every release; the budgets themselves are [tests/TESTS.tsv](../../tests/TESTS.tsv)'s (the loop's is 20 s). What made the difference is [test-discipline](../reference/test-discipline.md): the P2 suite's real-time scenarios, the GUI daemon's slow-applier section and the waitpid() grace are the `contracts` tier's now, the compile gate reads its OpenSSL sysroot from a copy instead of the mount, and the remediation that followed replaced the source-text pins with venues that run the artifact |
+| `lgt` (the loop) | 18 s on 2026-11-28 after the remediation (15 s before it; 78 s at the start of the day) | the loop gates and every module of tier `loop`, side by side: the gates in flight, the modules in flight. 984 tests over 98 modules. This table is the one owner of gate-cost figures, re-read from `lgt report` at every release; the budgets themselves are [tests/TESTS.tsv](../../tests/TESTS.tsv)'s (the loop's is 20 s). What made the difference is test-discipline: the P2 suite's real-time scenarios, the GUI daemon's slow-applier section and the waitpid() grace are the `contracts` tier's now, the compile gate reads its OpenSSL sysroot from a copy instead of the mount, and the remediation that followed replaced the source-text pins with venues that run the artifact |
 | `make check` | ~58 s | the gate: both gate lists and every module of tier `loop` and `gate` (the modules in 47 s). CI runs it on every pull request that is not docs-only and on every push to `main`; the contracts are their own job |
 | `lgt contracts` | ~66 s | the scenarios that wait for real seconds - a key held four, a respawn within five, a slow applier served beside, a child that will not die - each measurement printed on a `MEASURE` line against its contract |
-| `compile_check` | 7.3 s on 2026-12-05 (3.5 s on 2026-11-28, with 86 files; 107 now) | in the venue, a Linux filesystem, compiling every `src/**/*.c` on the host cc. On the 9p mount the same gate had not finished after five minutes, which is why `lgt` mirrors the tree first; and the headers outside `src/` - the OpenSSL sysroot's, and the plugin host's Lua ([ADR-0054](../adr/0054-uplink-plugin-is-a-script-on-a-link.md)) - are read from a copy beside the venue, because on the mount each one cost every include of every file a round trip (26.6 s on 2026-12-05, before Lua's copy). Warnings are shown, not fatal, because host gcc and the pinned cross gcc do not warn identically; the image's own `-Werror` build stays in `build_services.sh`, and the only exemption is the out-of-tree kernel module, named with its reason |
+| `compile_check` | 7.3 s on 2026-12-05 (3.5 s on 2026-11-28, with 86 files; 107 now) | in the venue, a Linux filesystem, compiling every `src/**/*.c` on the host cc. On the 9p mount the same gate had not finished after five minutes, which is why `lgt` mirrors the tree first; and the headers outside `src/` - the OpenSSL sysroot's, and the plugin host's Lua (ADR-0054) - are read from a copy beside the venue, because on the mount each one cost every include of every file a round trip (26.6 s on 2026-12-05, before Lua's copy). Warnings are shown, not fatal, because host gcc and the pinned cross gcc do not warn identically; the image's own `-Werror` build stays in `build_services.sh`, and the only exemption is the out-of-tree kernel module, named with its reason |
 | `deploy.py` (symmetric A/B default) | **~75 s** + audit; **2m26** for the whole chain with the bundle built and pushed | single soft reboot (`v5.update.v2`, inactive slot write + `v5trial` commit; `--host 169.254.9.1` also supported over `usb0`). The 2m26 is bundle create + push + apply + reboot + audit + commit on `alpha.42.dev.7`, 2026-12-02 (55.9 MB bundle, audit ok at 62.1 s; (local workstation capture)) |
-| `deploy.py --legacy-v1` (`--bar down`) | **2m43** | legacy two-phase `v5.update.v1` (`boot-update.img`, two reboots; measured 2026-11-20 on `alpha.35.dev.8`/`.dev.10`, [breakdown](../investigations/deploy-cost.md)) |
+| `deploy.py --legacy-v1` (`--bar down`) | **2m43** | legacy two-phase `v5.update.v1` (`boot-update.img`, two reboots; measured 2026-11-20 on `alpha.35.dev.8`/`.dev.10`, breakdown) |
 | `drill.py` | 9-16 min | 42 s stage + 228 s LK flash + 49 s boot + the accept window |
 
 **A host test builds its own venue.** It creates its paths under `mkdtemp`,
@@ -67,7 +67,7 @@ cannot provide is declared per module (`needs` in
 [tests/TESTS.tsv](../../tests/TESTS.tsv)), and a skip without such a need is
 a red run. Windows-native Python is not a venue: its reds are not chased.
 The rules, the tiers and the budget:
-[test-discipline.md](../reference/test-discipline.md).
+test-discipline.md.
 
 ## Procedure (rung 2 - measured 2026-11-19, candidate v5fw)
 
@@ -127,13 +127,13 @@ is init's `::respawn` line - kill it and init rebuilds the whole set.
   one in progress, nothing older: `prepare` removes the rest, and
   `python3 tools/build/kernel_generation.py prune` shows what would go. The rule
   and what it never touches:
-  [kernel-build-governance.md](../reference/kernel-build-governance.md) section 4.6.
+  kernel-build-governance.md section 4.6.
 - **Evidence as usual**: `_local/evidence/<date>-devloop-<topic>/`, with the
   candidate's hash and the facts that judged it.
 
 ## Mid-development bug investigations, diagnostic switches, and evidence
 
-### Diagnostic switches ([ADR-0065](../adr/0065-v6-kernel-profile.md) single field profile)
+### Diagnostic switches (ADR-0065 single field profile)
 
 - **Always-on low-overhead "black box" switches in `main`**: `CONFIG_PSTORE_RAM=y`
   (`ramoops`), `CONFIG_SLUB_DEBUG=y` (mechanism compiled in without default-on
@@ -189,13 +189,13 @@ is init's `::respawn` line - kill it and init rebuilds the whole set.
 | Raw captures, `ramoops`, register dumps, one-off probe sources | `_local/evidence/<YYYY-MM-DD>-<topic>/` | No | Cite only as `(local workstation capture)` in public docs; never link `_local/`. |
 | Temporary build scripts, `--diag-fragment` files, interruption worktrees | `_local/work/<YYYY-MM-DD>-<topic>/` or `_local/work/wt-<topic>/` | No | Delete on closure so the workspace stays clean. |
 | Technical investigation reports (isolation matrix, register evidence, root cause) | `docs/investigations/<YYYY-MM-DD>-<topic>.md` | Yes | Distill once the root cause is locked, register with `docindex.py --write`, and treat as immutable once closed. |
-| SEV1/SEV2 incident records (timeline, impact, prevention items) | `docs/incidents/<YYYY-MM-DD>-<topic>.md` | Yes | Append recurrences of the same root cause as an addendum instead of opening a duplicate page; prevention items must link to landed code or gates to close ([incidents/README.md](../incidents/README.md)). |
+| SEV1/SEV2 incident records (timeline, impact, prevention items) | `docs/incidents/<YYYY-MM-DD>-<topic>.md` | Yes | Append recurrences of the same root cause as an addendum instead of opening a duplicate page; prevention items must link to landed code or gates to close (incidents/README.md). |
 | Final conclusions and regression prevention | `patches/kernel/`, `src/`, `tools/check/`, `docs/adr/`, or `docs/runbooks/` | Yes | Land root-cause conclusions as code comments, formal patches/tests, and CI/config guards rather than leaving them only in an investigation doc. |
 
 ## Abort conditions
 
 - The box wedges or the console goes deaf: stop, follow
-  [recovery](recovery.md); the image is untouched, so a soft reboot - or at
+  recovery; the image is untouched, so a soft reboot - or at
   worst the runbook's cycle - restores it.
 - The candidate needs a manifest or rcS change to behave: that is rung 3 by
   definition; stop the session, build an image, drill it.

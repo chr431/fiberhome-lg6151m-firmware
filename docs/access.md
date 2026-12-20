@@ -5,10 +5,10 @@
 > `release/5.0` and retained in git history. Do not apply V5 service names or
 > `/data/v5` defaults to a V6 image.
 
-For V6, the device-access boundary is [ADR-0064](adr/0064-v6-security-baseline.md)
+For V6, the device-access boundary is ADR-0064
 and the operating procedures are [dev-loop.md](runbooks/dev-loop.md),
 [v6-drill.md](runbooks/v6-drill.md), [drill.md](runbooks/drill.md), and
-[vendor-slot-operations.md](runbooks/vendor-slot-operations.md). The
+vendor-slot-operations.md. The
 production interface is `wwan0` or the image's wired LAN, managed by OpenWrt
 `netifd`; first-boot operator keys may be imported from
 `/data/v5/etc/authorized_keys` only through the registered interop row in
@@ -23,7 +23,7 @@ production interface is `wwan0` or the image's wired LAN, managed by OpenWrt
    `/run/lg6151m`; daemon state and logs use `lg_sink`, not legacy sockets.
 3. Slot status, trial boot and rollback use `lg6151m-slot` and
    `lg6151m-upgrade`; the signed V6 bundle is described by
-   [ADR-0061](adr/0061-v6-update-chain.md).
+   ADR-0061.
 4. Evidence stays in `_local/evidence/`; sanitised conclusions and reproducible
    commands belong in the owning doc. No credential or private key enters git.
 

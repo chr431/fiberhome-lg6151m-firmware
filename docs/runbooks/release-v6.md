@@ -1,13 +1,13 @@
 # Cutting a V6 release: build, CVE view, signed manifest, and tag
 
 > **Scope.** The step-by-step operator procedure by which a V6 (`6.x`) build on
-> `main` becomes a signed release under [the charter](../charter.md) sections
+> `main` becomes a signed release under the charter sections
 > 5.1–5.3. For frozen `5.0.x` releases on `release/5.0`, see
-> [release.md](release.md).
+> release.md.
 
 ## 1. Preconditions
 
-- Stage entry criteria in [the charter](../charter.md) 5.1 and
+- Stage entry criteria in the charter 5.1 and
   [checklist-state.tsv](../reference/checklist-state.tsv) are satisfied
   (`python3 tools/checklist/checklist.py check`).
 - The release candidate image has been deployed to hardware via

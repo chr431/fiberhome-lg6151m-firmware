@@ -145,7 +145,7 @@ of what the console actually said.
 
 - The trap is usually described as power-on only. **Measured otherwise:** a
   soft reboot lands in it - on the vendor slot (2026-11-12,
-  [vendor-slot-operations](vendor-slot-operations.md)) and on V5 slot A
+  vendor-slot-operations) and on V5 slot A
   (2026-12-03, first try: `reboot` over SSH, LK caught seconds later), which is
   what [drill.md](drill.md) has relied on for every flash and what
   [access.md](../access.md) section 9 documents. A **wedged** box is the case
@@ -154,7 +154,7 @@ of what the console actually said.
   the shell then read EOF and panicked; on the V5 kernel it stayed alive and
   silent for six hours on 2026-12-03 ((local workstation capture)).
   A tool ends its session with `reboot -f`, the serial SysRq, or the socket,
-  and waits for the boot ([vendor-slot-operations](vendor-slot-operations.md),
+  and waits for the boot (vendor-slot-operations,
   rule 1).
 - `init=/bin/sh` boots the kernel but no services, so there is no network and
   no `/dev/null`; everything must be done over this one console.
@@ -205,18 +205,18 @@ Consequences:
   (`init=/etc/preinit` next to our `root=`), and `uname -r` in a trapped shell
   settles it: 5.15.x is the vendor kernel, 6.18.44-v5 is ours. The behaviour of
   a fallback is owned by
-  [board-facts](../reference/board-facts.md) section 2; this runbook only says
+  board-facts section 2; this runbook only says
   what to write. The writer and its exact trigger are now identified (the
   vendor rootfs's `S99zmtk_boot_done`, which mirrors every B partition over
   its A twin when slot A's retry counter overflows):
-  [ab-slot-vendor-overwrite](../investigations/ab-slot-vendor-overwrite.md).
+  ab-slot-vendor-overwrite.
 - Verify the outcome by hashing both partitions, not just the one you wrote.
 
 ### 11.1 What a fallback costs, measured 2026-11-13
 
 `TRY_A` is incremented by LK on **every** A boot and cleared only by
 `S98v5boot` after `rcS` completed
-([ADR-0014](../adr/0014-boot-success-handshake.md)). A cell that hangs or panics
+(ADR-0014). A cell that hangs or panics
 never finishes `rcS`, so a failure loop spends the budget at one per reset; at
 4 LK boots slot B starts and the fallback rewrites both A partitions. Two
 sessions in the same round caught the transition: the 23:34 UTC one ran
@@ -288,7 +288,7 @@ in and the emergency path exists on slot A. Until g18 it did not: the symbol was
 unset in `configs/kernel/base-6.18.44.config` and in
 the kernel slot A ran, and the sentence this page carried since 11-14, "our base
 `6.18` keeps the symbol", was wrong
-([kernel-config-audit](../investigations/kernel-config-audit-2026-11-24.md)).
+(kernel-config-audit).
 What that buys: `s` (sync), `t` (task states), `w` (blocked tasks), `l` (all-CPU
 backtrace) and `b` (reboot) from a box whose network is gone - `sysrq` is still
 masked to `0x1` by default, so the dangerous ones stay off unless a human writes

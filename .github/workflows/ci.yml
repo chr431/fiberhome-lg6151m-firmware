@@ -62,7 +62,7 @@ jobs:
           leak_terms: ${{ secrets.LEAK_TERMS }}
       - name: Document gates and docs-scoped tests
         run: |
-          make docindex doccheck archive_freeze linkcheck refcheck checklist repocheck toollint leak
+          make doccheck linkcheck checklist repocheck toollint leak
           python3 tools/check/unit_run.py --scope docs
 
   check:

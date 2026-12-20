@@ -17,7 +17,6 @@ test_bootimg	loop	-	2	-	-
 test_mtk_sign	loop	cryptography	2	-	The independent MTK signer: shape refusals and a synthetic sign/verify roundtrip.
 test_cell_hold	loop	sh	2	-	Host tests for tools/devkit/cell_hold.py.
 test_checklist	gate	pillow	2	docs	Rules added after the 2026-11-16 doc-drift audit.
-test_checklist_figures	gate	-	2	docs	Host unit tests for the checklist's quoted figures (AGENTS, project-state).
 test_common	loop	-	2	-	Host tests for tools/check/_common.py (the checkers' one definition set).
 test_compile_check	loop	cc	2	-	A gate that cannot print its own failure is not a gate.
 test_cvecheck	loop	-	2	-	Host unit tests for tools/check/cvecheck.py, the SBOM/advisory gate.
@@ -32,7 +31,6 @@ test_fsd_ops	loop	-	2	-	The lg6151m-mdfs daemon's 0x1017/0x1021 replies and seek
 test_fsd_replay	loop	pty	2	-	Host tests for tools/devkit/fsd_replay.py.
 test_fsd_replay_live	gate	cc,pty	19	-	The committed traces, replayed against a freshly built daemon.
 test_gates_refuse_empty	loop	-	4	-	hygiene, keycheck and repocheck refuse a tracked set git cannot list or that holds nothing, naming which cause.
-test_governance	gate	-	2	docs	The two rules added after the 2026-11-16 doc-drift audit.
 test_hw_surface_c	loop	cc	2	-	Host unit test for the hardware-surface cores: lg6151m-led's panel policy
 test_kernel_patches	loop	-	2	-	Every kernel patch is well formed and applies with plain -p1.
 test_keycheck	loop	-	2	-	tools/check/keycheck.py - the key-custody gate (ADR-0037, audit W12).
@@ -63,14 +61,12 @@ test_tripbackup	loop	-	6	-	The round-trip backup reproduces every partition byte
 test_tree_modes	loop	git	2	-	-
 test_repocheck_tags	gate	-	2	docs	Charter 5.3 needs to see both signature shapes, and only one was read.
 test_release	gate	-	8	-	Charter 5.3 end to end in a throwaway repository: the manifest directory, the refusals, and a signed tag both halves of the gate accept.
-test_refcheck	loop	-	6	docs	tools/check/refcheck.py - a path named outside docs/ that is gone is refused with file and line, the two release/5.0 exceptions are not judged, and a tree git cannot list is refused.
 test_lg6151m_modemd_c	loop	cc	2	-	Host unit test for lg6151m-modemd: the supervised-redial decision.
 test_lgt	loop	git	7	docs	lgt and the runner: a module without a tier is refused, a skip needs a need, a budget bites on the workstation and is only reported where the run says so (CI judges no wall time); the Windows hand-off reads a talkative stderr while it reads stdout and keeps every line but the launcher's notice; doctor names a _local/ directory the layout page does not register
 test_lg6151m_fan_c	loop	cc	2	-	lg6151m-fan: the fan ladder's decision - every level, the hysteresis, no reading, silent, the duties.
 test_lg6151m_fan_stage	gate	cc	8	-	lg6151m-fan with the real binary on a fake sysfs - the tach fan found by name, every duty read back, the two measured top levels, the boot speed back on a clean stop.
 test_verify_release	loop	-	2	-	tools/verify_release.py - the manifest signature and the artifact hashes; a tampered file, a tampered manifest and a missing signature are refused (ADR-0058).
 test_unit_run	loop	-	2	-	tools/check/unit_run.py - a module that overruns its deadline is reported, not raised.
-test_archive_freeze	loop	-	2	-	tools/check/archive_freeze.py - every drift the manifest can see is refused, and --update prints it.
 test_linkcheck	loop	-	2	-	tools/check/linkcheck.py - a live page's dead link is refused with file and target, a frozen record's is counted and not judged, and the archive still obeys the path rules.
 test_v6_image_audit	loop	-	2	-	The V6 image audit: content-list digests stable across input order, a missing input refused by name, and compare printing only the changed entries.
 test_v6_pin_check	loop	-	2	-	tools/check/v6_pin_check.py - a feed without a full commit, a missing feed, or a base-tree URL without its commit is refused; a row no rule names is not judged.

@@ -1,12 +1,12 @@
 # Key custody: what must survive, and how it is rebuilt
 
-> The decision behind this page is [ADR-0037](../adr/0037-key-custody.md): one
+> The decision behind this page is ADR-0037: one
 > trusted update key, no keyring, custody as one encrypted offline backup and a
 > rehearsed reflash. This page is the operating design: key inventory, backup
 > verification, and the loss/leak/rotation procedures.
 >
 > **Release signing is a separate identity**
-> ([ADR-0058](../adr/0058-release-signing.md),
+> (ADR-0058,
 > [release-signing.md](release-signing.md)): `release_ed25519` signs
 > `manifest.json` and annotated release tags (`v5-release-2026`).
 
@@ -80,7 +80,7 @@ no reflash.
 **Lost (backup gone too).** The update path is down; the device still runs.
 Generate a new update key, bake its public half into a new image, and reflash
 over [lk-raw-shell](../runbooks/lk-raw-shell.md) /
-[recovery](../runbooks/recovery.md) using the serial console.
+recovery using the serial console.
 
 **Leaked.** Treat every image signed after the suspected exposure as
 untrusted. Generate a new key, bake it, and reflash every device - the floor

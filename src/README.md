@@ -1,10 +1,16 @@
-# V5 services
+# Platform C Daemons and Libraries
 
-C sources for the image's own daemons and tools - 29 components plus the
-two shared libraries (`common/`, `libmipc/`). No vendor source or generated
-binaries. The boundary table that says what each one owns is
-[docs/architecture.md](../docs/architecture.md) section 3; the build that
-turns them into static aarch64 binaries is `tools/build/build_services.sh`
-(supervision, state, health, GUI and friends) and `tools/build/build_net.sh`
-(v5netd, v5nft, v5dhcp, v5wan, v5uplink, v5wifid), both under the host
-compile gate (`make compile`).
+C11 sources for the LG6151M V6 platform daemons and shared libraries. No vendor
+source or generated binaries live here.
+
+## Host build and verification
+
+```sh
+make -C src HARDEN=1      # Build & link all 8 shipped V6 daemons (PIE/RELRO/canary/FORTIFY)
+make -C src SANITIZE=1    # Build with ASan + UBSan
+```
+
+OpenWrt packaging lives under `openwrt/feed/lg6151m-hw/` and
+`openwrt/feed/lg6151m-modem/` (both inherit `$(TARGET_CFLAGS)` and
+`$(TARGET_LDFLAGS)` and link with `-DLG_SINK_V6 -Wall -Wextra -Werror`).
+See [docs/architecture.md](../docs/architecture.md) for daemon boundaries.
