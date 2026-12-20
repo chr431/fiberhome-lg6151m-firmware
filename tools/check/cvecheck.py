@@ -92,19 +92,14 @@ def read_tsv(path: Path, columns: list[str]) -> list[dict[str, str]]:
     """Rows of a comment-headed TSV; a header row repeating the column names is skipped."""
     if not path.is_file():
         raise TableError(path.name, "missing state file")
-    kept = [(number, line) for number, line in
-            enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-            if line.strip() and not line.startswith("#")]
-    if not kept:
-        raise TableError(path.name, "no header row")
-    reader = csv.DictReader([line for _number, line in kept], delimiter="\t")
-    if reader.fieldnames != columns:
-        raise TableError(path.name, "header %r is not %r" % (reader.fieldnames, columns))
-    rows = []
-    for (number, _line), row in zip(kept[1:], reader, strict=True):
-        row["_line"] = str(number)  # the line number in the file, comments included
-        rows.append(row)
-    return rows
+    tools_dir = str(Path(__file__).resolve().parents[1])
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from lglib.tsv import read_tsv_dicts
+    try:
+        return read_tsv_dicts(path, columns, include_line=True)
+    except ValueError as exc:
+        raise TableError(path.name, str(exc).removeprefix(f"{path.name}: ")) from exc
 
 
 def parse_date(value: str) -> dt.date | None:

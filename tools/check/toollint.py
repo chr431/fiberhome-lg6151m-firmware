@@ -35,6 +35,7 @@ LIB_MODULES = {
     "tools/devkit/sshopts.py",
     "tools/lglib/__init__.py",
     "tools/lglib/hashing.py",
+    "tools/lglib/tsv.py",
 }
 SHELL_SHEBANG = re.compile(rb"^#!.*\b(?:ba|a|da)?sh\b")
 EXPIRY_RE = re.compile(r"(?:^|[\s;])expiry=([^\s;]+)", re.IGNORECASE)

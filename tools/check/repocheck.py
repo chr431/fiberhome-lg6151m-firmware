@@ -56,12 +56,11 @@ RELEASE_SIGNING_FROM = "5.0.0-beta.1"
 MANIFEST_SIG = "manifest.json.sig"
 
 
-def read_tsv(path: Path, header: list[str]) -> list[dict[str,str]]:
-    with path.open(encoding="utf-8", newline="") as fh:
-        reader = csv.DictReader(fh, delimiter="\t")
-        if reader.fieldnames != header:
-            raise ValueError(f"{path.name}: header {reader.fieldnames}, expected {header}")
-        return list(reader)
+from lglib.tsv import read_tsv_dicts  # noqa: E402
+
+
+def read_tsv(path: Path, header: list[str]) -> list[dict[str, str]]:
+    return read_tsv_dicts(path, header, skip_comments=False)
 
 
 def git_files() -> list[Path]:
