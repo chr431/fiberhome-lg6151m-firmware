@@ -417,8 +417,6 @@ class RequestTests(unittest.TestCase):
         logged = ("mdfs.rx op=0x1022 name=cmptread len=%d hd=0 raw=%s"
                   % (len(raw), raw.hex()))
         other = request_frame(0x1001, [b"\x02\x00\x00\x00", b"\x01" * 40])
-        other_logged = ("mdfs.rx op=0x1001 name=open len=%d hd=0 raw=%s"
-                        " " % (len(other), other.hex()))
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self._run(tmp, [request_line("ccci_fsd", raw)],
                                        [logged], log_b=True), 0)

@@ -173,7 +173,7 @@ def last_row(path: Path) -> dict[str, str] | None:
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[1:]:
         fields = line.split("\t")
         if len(fields) == len(COLUMNS):
-            last = dict(zip(COLUMNS, fields))
+            last = dict(zip(COLUMNS, fields, strict=True))
     return last
 
 

@@ -551,7 +551,7 @@ def cmd_serve(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         try:
             log = open(upload_dir / "depot.log", "a", encoding="utf-8", newline="\n")
         except OSError as exc:
-            raise SystemExit("depot: cannot write the journal in --uploads: %s" % exc)
+            raise SystemExit("depot: cannot write the journal in --uploads: %s" % exc) from exc
 
     depot = Depot(serve_dir, upload_dir=upload_dir, host=args.host, port=args.port)
 
@@ -569,7 +569,7 @@ def cmd_serve(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     except Exception as exc:
         if log is not None:
             log.close()
-        raise SystemExit(str(exc))
+        raise SystemExit(str(exc)) from exc
     print("depot: serving %s" % serve_dir, flush=True)
     print("depot: device pull  http://PC:%d/<name>   device push  http://PC:%d/up/<name>"
           % (port, port), flush=True)

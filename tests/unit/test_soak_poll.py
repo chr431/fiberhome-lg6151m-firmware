@@ -80,7 +80,7 @@ class PollTest(unittest.TestCase):
         lines = (self.out / "samples.tsv").read_text(encoding="utf-8").splitlines()
         header = lines[0].split("\t")
         self.assertEqual(header, list(soak_poll.COLUMNS))
-        return [dict(zip(header, line.split("\t"))) for line in lines[1:]]
+        return [dict(zip(header, line.split("\t"), strict=False)) for line in lines[1:]]
 
     def alerts(self) -> list[str]:
         path = self.out / "alerts.log"

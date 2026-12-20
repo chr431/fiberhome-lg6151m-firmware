@@ -2,7 +2,6 @@ import pytest
 pytestmark = [pytest.mark.gate, pytest.mark.docs]
 
 import hashlib
-import copy
 import json
 import shutil
 import subprocess

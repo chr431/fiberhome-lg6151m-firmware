@@ -317,9 +317,11 @@ class CellHoldTest(unittest.TestCase):
         self.assertEqual(body.count('\t4\t'), 2)
 
     def test_a_role_needs_an_absolute_path(self) -> None:
-        with self.assertRaises(Exception):
+        import argparse
+
+        with self.assertRaises(argparse.ArgumentTypeError):
             cell_hold.parse_role("lg6151m-mdfs=usr/sbin/lg6151m-mdfs")
-        with self.assertRaises(Exception):
+        with self.assertRaises(argparse.ArgumentTypeError):
             cell_hold.parse_role("lg6151m-mdfs")
 
 

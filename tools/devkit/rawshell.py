@@ -607,7 +607,7 @@ def lock_rows(repo: Path = REPO) -> dict:
         for line in fh:
             if line.strip():
                 cols = line.rstrip("\n").split("\t")
-                rows[cols[0]] = dict(zip(header, cols))
+                rows[cols[0]] = dict(zip(header, cols, strict=False))
     return rows
 
 
@@ -619,7 +619,7 @@ def versions_rootfs_sha256s(repo: Path = REPO) -> set[str]:
     header = lines[0].split("\t")
     for line in lines[1:]:
         cols = line.split("\t")
-        row = dict(zip(header, cols))
+        row = dict(zip(header, cols, strict=False))
         if row.get("kind") == "rootfs":
             out.add(row.get("sha256", ""))
     return out

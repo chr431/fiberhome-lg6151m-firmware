@@ -214,4 +214,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except (OSError, ValueError) as exc:
         print(f"bootimg: FAIL {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc

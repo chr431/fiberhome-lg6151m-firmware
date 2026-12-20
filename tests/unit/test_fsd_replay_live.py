@@ -54,7 +54,7 @@ class ReplayLive(unittest.TestCase):
         try:
             os.close(os.openpty()[0])
         except OSError as exc:  # no /dev/ptmx in this sandbox
-            raise unittest.SkipTest("no pty: %s" % exc)
+            raise unittest.SkipTest("no pty: %s" % exc) from exc
         cls.tmp = tempfile.mkdtemp(prefix="fsd-replay-")
         cls.binary = os.path.join(cls.tmp, "lg6151m-mdfs")
         cmd = [
@@ -207,7 +207,7 @@ class RpcReplayLive(unittest.TestCase):
         try:
             os.close(os.openpty()[0])
         except OSError as exc:
-            raise unittest.SkipTest("no pty: %s" % exc)
+            raise unittest.SkipTest("no pty: %s" % exc) from exc
         cls.tmp = tempfile.mkdtemp(prefix="rpc-replay-")
         cls.binary = os.path.join(cls.tmp, "lg6151m-rpcd")
         cmd = ["gcc", "-O1", "-std=c11", "-Wall", "-Wextra", "-pthread",

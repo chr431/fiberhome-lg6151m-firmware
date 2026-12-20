@@ -357,7 +357,7 @@ def flash(boot_remote, root_remote, boot_sha, root_sha, rootfs_size, log,
             proc.wait(timeout=30)
             raise RuntimeError("lk_flash stalled after %.0fs (console held); "
                                "device recovery: %s"
-                               % (time.time() - t0, recover(log)))
+                               % (time.time() - t0, recover(log))) from None
     body = logpath.read_text(encoding="utf-8", errors="replace")
     log.write(body)
     if not armed:
@@ -594,7 +594,6 @@ def main():
     if skip_rows:
         state["skipped_rows"] = skip_rows
 
-    resume_dir = None
     resume_note = ""
     if args.resume is not None:
         rd = pathlib.Path(args.resume) if args.resume != "auto" else \
@@ -615,7 +614,6 @@ def main():
                       % (rd.name, rec.get("path", "?"), rec.get("size", "?"),
                          img, img.stat().st_size), file=sys.stderr)
                 return 2
-        resume_dir = rd
         resume_note = "Continued from `%s` (prior result: %s)." % (
             rd.name, prior.get("result", "?"))
         print("resuming %s (prior result: %s)" % (rd.name, prior.get("result")),

@@ -77,7 +77,7 @@ def _control_table_rows(path: Path) -> list[dict]:
         if len(cells) > len(header):
             raise ReleaseRefused(f"{path.name}: a row has more cells than the header")
         cells += [""] * (len(header) - len(cells))
-        rows.append({name: cell.strip() for name, cell in zip(header, cells)})
+        rows.append({name: cell.strip() for name, cell in zip(header, cells, strict=True)})
     return rows
 
 

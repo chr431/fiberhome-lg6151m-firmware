@@ -89,7 +89,7 @@ def parse_usign_public(text: str) -> bytes:
     try:
         raw = base64.b64decode(lines[1], validate=True)
     except (binascii.Error, ValueError) as exc:
-        raise CheckError(f"second line is not base64: {exc}")
+        raise CheckError(f"second line is not base64: {exc}") from exc
     if len(raw) != USIGN_PUB_BYTES:
         raise CheckError(f"usign public key is {len(raw)} bytes, expected {USIGN_PUB_BYTES}")
     return raw
@@ -129,7 +129,7 @@ def parse_authorized_keys(text: str) -> list[tuple[str, bytes, str]]:
         try:
             blob = base64.b64decode(encoded, validate=True)
         except (binascii.Error, ValueError) as exc:
-            raise CheckError(f"line {number}: base64: {exc}")
+            raise CheckError(f"line {number}: base64: {exc}") from exc
         key = ssh_ed25519_key(blob)
         if kind != "ssh-ed25519":
             raise CheckError(f"line {number}: type {kind!r} with an ed25519 blob")

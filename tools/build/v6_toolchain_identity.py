@@ -64,7 +64,7 @@ def read_info(directory: Path) -> dict[str, str]:
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
-        raise Refusal("%s: cannot read it: %s" % (path, exc.strerror or exc))
+        raise Refusal("%s: cannot read it: %s" % (path, exc.strerror or exc)) from exc
     info: dict[str, str] = {}
     for line in text.splitlines():
         key, sep, value = line.partition("=")
@@ -81,7 +81,7 @@ def read_binutils(directory: Path, cross: str) -> str:
     try:
         out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise Refusal("%s: cannot run it: %s" % (exe, exc))
+        raise Refusal("%s: cannot run it: %s" % (exe, exc)) from exc
     if out.returncode != 0 or not out.stdout.strip():
         raise Refusal("%s --version failed: %s" % (exe, (out.stderr or "").strip()))
     words = out.stdout.splitlines()[0].split()
@@ -112,7 +112,7 @@ def read_lock(path: Path) -> tuple[str, list[list[str]]]:
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
-        raise Refusal("%s: cannot read it: %s" % (path, exc.strerror or exc))
+        raise Refusal("%s: cannot read it: %s" % (path, exc.strerror or exc)) from exc
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
         raise Refusal("%s: empty" % path)

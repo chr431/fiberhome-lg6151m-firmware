@@ -196,9 +196,9 @@ def load_key(path: Path) -> paramiko.PKey:
     try:
         return pk.Ed25519Key.from_private_key_file(str(path))
     except pk.PasswordRequiredException:
-        raise SystemExit("push: key %s is passphrase-protected; this tool has no password path" % path)
+        raise SystemExit("push: key %s is passphrase-protected; this tool has no password path" % path) from None
     except (pk.SSHException, OSError) as exc:
-        raise SystemExit("push: cannot read key %s: %s" % (path, exc))
+        raise SystemExit("push: cannot read key %s: %s" % (path, exc)) from exc
 
 
 def connect(cfg: dict, retries: int = 3) -> paramiko.SSHClient:

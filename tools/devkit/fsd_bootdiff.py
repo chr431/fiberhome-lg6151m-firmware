@@ -468,7 +468,7 @@ def bursts_of(stamps, gap: float = DEFAULT_GAP):
     if not stamps:
         return []
     out, current = [], [stamps[0]]
-    for before, after in zip(stamps, stamps[1:]):
+    for before, after in zip(stamps, stamps[1:], strict=False):
         if after - before > gap:
             out.append(current)
             current = [after]
@@ -682,7 +682,7 @@ def cmd_diff(args) -> int:
     sb = [e["op"] for e in eb]
 
     prefix = 0
-    for x, y in zip(sa, sb):
+    for x, y in zip(sa, sb, strict=False):
         if x != y:
             break
         prefix += 1

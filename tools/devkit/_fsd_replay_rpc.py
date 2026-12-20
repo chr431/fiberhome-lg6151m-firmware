@@ -131,7 +131,7 @@ def compare_rpc(expect, got):
         return False, "%d elements, not %d" % (have[1], want[1])
     if want[2] != have[2]:
         return False, "element lengths %s, not %s" % (have[2], want[2])
-    for i, (a, b) in enumerate(zip(want[3], have[3])):
+    for i, (a, b) in enumerate(zip(want[3], have[3], strict=False)):
         if a != b:
             return False, "element %d: %s, not %s" % (i, b.hex() or "-",
                                                       a.hex() or "-")

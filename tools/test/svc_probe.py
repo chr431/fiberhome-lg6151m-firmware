@@ -34,7 +34,6 @@ import argparse
 import os
 import socket
 import subprocess
-import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -238,7 +237,7 @@ def read_outages(path: Path) -> list[dict[str, str]]:
         cells = line.split("\t")
         if header is None:
             header = OUTAGE_HEADER
-        rows.append(dict(zip(header, cells)))
+        rows.append(dict(zip(header, cells, strict=False)))
     return rows
 
 

@@ -4,7 +4,6 @@ import os
 import pathlib
 import re
 import serial
-import sys
 import time
 
 import serialio

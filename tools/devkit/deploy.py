@@ -53,7 +53,7 @@ import time
 
 import boot_audit
 import device_lock
-from boot_audit import HOST, KEY, audit, image_version, sh, ssh
+from boot_audit import audit, image_version, sh, ssh
 
 ROOT = boot_audit.ROOT
 REMOTE_DIR = "/data/v5/update"
@@ -683,7 +683,6 @@ def main(argv=None):
 
     stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
     outdir = ROOT / "_local" / "evidence" / (stamp + "-deploy")
-    logf = (sys.stdout if args.dry_run else None)
     boot_update = pathlib.Path(args.boot_update)
     sign_key = pathlib.Path(args.sign_key)
     req_inputs = (rootfs, boot, sign_key) if use_ab else (rootfs, boot, boot_update, sign_key)

@@ -64,7 +64,7 @@ def data_rows(root: Path, rel: Path, header: tuple[str, ...]) -> list[tuple[int,
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
-        raise Refusal("%s: cannot read it: %s" % (rel.as_posix(), exc.strerror or exc))
+        raise Refusal("%s: cannot read it: %s" % (rel.as_posix(), exc.strerror or exc)) from exc
     rows = [(number, line.split("\t"))
             for number, line in enumerate(text.splitlines(), 1)
             if line.strip() and not line.startswith("#")]

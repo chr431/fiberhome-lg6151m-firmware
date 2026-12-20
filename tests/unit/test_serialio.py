@@ -1,6 +1,5 @@
 """serialio - the console handshake and pacing, tested without a port."""
 import sys
-import types
 import unittest
 from pathlib import Path
 

@@ -225,7 +225,7 @@ def stream_to_file(argv, out_path) -> int:
                                   stderr=subprocess.PIPE)
     except OSError as exc:
         _discard(path)
-        raise ProbeError("cannot run %s: %s" % (argv[0] if argv else "command", exc))
+        raise ProbeError("cannot run %s: %s" % (argv[0] if argv else "command", exc)) from exc
     if proc.returncode != 0:
         _discard(path)
         raise CommandError(argv, proc.returncode, proc.stderr.decode("utf-8", "replace"))
@@ -296,7 +296,7 @@ def parse_manifest(text: str) -> list[dict]:
         try:
             count = int(nbytes)
         except ValueError:
-            raise ValueError("manifest line %d has no byte count" % number)
+            raise ValueError("manifest line %d has no byte count" % number) from None
         rows.append({"name": name, "kind": kind, "bytes": count,
                      "sha256": digest, "source": source})
     if not header_seen:

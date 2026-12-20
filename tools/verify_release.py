@@ -156,7 +156,6 @@ def validate_structure(manifest: dict, policy: str,
         if not isinstance(path, str) or not safe_basename(path):
             problems.append(f"{label}.path: required safe basename (no traversal)")
             continue
-        path_ok = isinstance(path, str) and safe_basename(path)
         if not valid_bytes(size):
             if not (policy == "legacy" and size is None):
                 problems.append(f"{label}.bytes: required non-negative integer")

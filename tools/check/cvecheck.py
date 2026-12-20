@@ -101,7 +101,7 @@ def read_tsv(path: Path, columns: list[str]) -> list[dict[str, str]]:
     if reader.fieldnames != columns:
         raise TableError(path.name, "header %r is not %r" % (reader.fieldnames, columns))
     rows = []
-    for (number, _line), row in zip(kept[1:], reader):
+    for (number, _line), row in zip(kept[1:], reader, strict=True):
         row["_line"] = str(number)  # the line number in the file, comments included
         rows.append(row)
     return rows

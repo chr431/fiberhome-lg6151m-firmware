@@ -76,13 +76,13 @@ def parse_packageinfo_dir(info_dir: Path) -> dict[str, tuple[str, str]]:
         file_lic = ""
         file_files = "-"
 
-        def _flush() -> None:
+        def _flush(_blocks: list[tuple[str, str, str]] = blocks) -> None:
             nonlocal cur_pkg, cur_lic, cur_files, file_lic, file_files
             if cur_pkg:
                 if cur_lic and not file_lic:
                     file_lic = cur_lic
                     file_files = cur_files
-                blocks.append((cur_pkg, cur_lic, cur_files))
+                _blocks.append((cur_pkg, cur_lic, cur_files))
             cur_pkg = ""
             cur_lic = ""
             cur_files = "-"

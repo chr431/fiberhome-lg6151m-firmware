@@ -298,4 +298,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except ValueError as exc:
         print("lk_rootfs: FAIL %s" % exc, file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc

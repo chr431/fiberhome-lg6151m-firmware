@@ -746,7 +746,7 @@ def quoted_figures(items: list[dict], figures=None) -> list[str]:
                 errors.append("%s: no quoted figure matches %r" % (name, pattern))
                 continue
             for match in matches:
-                for field, got in zip(fields, match.groups()):
+                for field, got in zip(fields, match.groups(), strict=True):
                     if got != actual[field]:
                         errors.append("%s: quotes %s as %s, the checklist computes %s"
                                       % (name, field, got, actual[field]))

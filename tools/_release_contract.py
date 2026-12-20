@@ -119,7 +119,7 @@ def load_versions_text(text: str) -> list[dict]:
         if len(cells) > len(header):
             raise ValueError(f"VERSIONS.tsv:{number}: more cells than header")
         cells += [""] * (len(header) - len(cells))
-        rows.append({name: cell.strip() for name, cell in zip(header, cells)})
+        rows.append({name: cell.strip() for name, cell in zip(header, cells, strict=True)})
     return rows
 
 

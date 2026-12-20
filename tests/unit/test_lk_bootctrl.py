@@ -12,7 +12,7 @@ import lk_bootctrl as lk  # noqa: E402
 import lk_console  # noqa: E402
 
 
-class LKBootctrlTests(unittest.TestCase):
+class LKBootctrlTransportTests(unittest.TestCase):
     def test_the_transport_is_lk_console_not_a_copy(self):
         # Audit W7b: the copy lacked lk_console's SHELL_PROBE poke loop and
         # its per-token kcmdline verification. One implementation, not two.
@@ -138,7 +138,7 @@ class LKBootctrlTests(unittest.TestCase):
         self.assertEqual(expects["p26"].md5, "09c298ec4bfa0573de955f295e394744")
         self.assertEqual(expects["p26"].bytes, 14139392)
         self.assertEqual(len(report), 2)
-        for row, line in zip(report, (3, 4)):
+        for row, line in zip(report, (3, 4), strict=True):
             self.assertEqual((row.line, row.partition, row.newest), (line, "p26", False))
         self.assertIn("52e73104234289fd", report[0].digest)
         self.assertIn("f453b0ffda6f311b", report[1].digest)
