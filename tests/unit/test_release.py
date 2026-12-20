@@ -12,6 +12,10 @@ is made of (VERSION, CHANGELOG.md, the release notes) and nothing of this
 tree: a key minted for the test and destroyed with the directory, no network,
 nothing left behind (test-discipline R7).
 """
+
+import pytest
+pytestmark = pytest.mark.gate
+
 import contextlib
 import hashlib
 import io

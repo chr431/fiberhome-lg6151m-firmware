@@ -31,11 +31,10 @@ files = ["tools/check", "tools/build", "tools/test"]
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
 python_files = ["test_*.py"]
-addopts = "-q"
+addopts = "-q -m 'not nightly'"
 markers = [
     "docs: checks coupling documents or ledgers to the tree",
-    "slow: long-running or replay tests",
-    "requires_cc: requires host C compiler",
-    "requires_sh: requires POSIX shell",
+    "gate: slower gate-tier checks (long replays, release end-to-end)",
     "nightly: requires local _local/ artifacts absent on hosted CI",
+    "needs(*names): venue capabilities required before a skip is allowed",
 ]

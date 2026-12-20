@@ -1,3 +1,6 @@
+import pytest
+pytestmark = pytest.mark.needs('sh')
+
 import base64
 import hashlib
 import os

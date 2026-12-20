@@ -6,6 +6,10 @@ no waiting.
 """
 from __future__ import annotations
 
+import pytest
+pytestmark = pytest.mark.needs('sh')
+
+
 import contextlib
 import hashlib
 import io

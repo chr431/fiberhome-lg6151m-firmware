@@ -1,6 +1,10 @@
 """Compile, V6-sink link, DNS-policy, and runtime tests for lg6151m-hw and lg6151m-modem."""
 from __future__ import annotations
 
+import pytest
+pytestmark = pytest.mark.needs('cc', 'sh')
+
+
 import os
 import re
 import shutil

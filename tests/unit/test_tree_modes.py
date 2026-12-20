@@ -1,3 +1,6 @@
+import pytest
+pytestmark = pytest.mark.needs('git')
+
 # A script that runs by its own path needs its exec bit in *git*, not on the
 # disk that added it: Windows cannot record one, so a file added there is stored
 # 100644 and a Linux clone - CI, or anyone's checkout - gets EACCES/126 when it

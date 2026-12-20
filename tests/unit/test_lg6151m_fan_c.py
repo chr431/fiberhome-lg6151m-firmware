@@ -6,6 +6,10 @@ means, what silent moves, which duties exist and that none reaches the fan's
 stall - so the device only has to be trusted with the duty and the tach. The
 daemon itself is test_lg6151m_fan_stage's.
 """
+
+import pytest
+pytestmark = pytest.mark.needs('cc')
+
 import unittest
 
 from _c_suite import CSuite

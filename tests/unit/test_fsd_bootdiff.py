@@ -16,6 +16,10 @@ they are present, and skipped when they are not.
 """
 from __future__ import annotations
 
+import pytest
+pytestmark = [pytest.mark.nightly, pytest.mark.needs('local-fsd-captures')]
+
+
 import contextlib
 import io
 import re

@@ -1,3 +1,6 @@
+import pytest
+pytestmark = pytest.mark.needs('cryptography')
+
 import sys
 import tempfile
 import unittest

@@ -2,6 +2,10 @@
 """Host unit tests for openwrt/scripts/v6_build_fast.sh."""
 from __future__ import annotations
 
+import pytest
+pytestmark = [pytest.mark.docs, pytest.mark.needs('sh')]
+
+
 import hashlib
 import os
 import subprocess

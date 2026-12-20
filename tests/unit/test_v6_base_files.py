@@ -1,6 +1,10 @@
 """Host runtime execution tests for lg6151m-base-files (ADR-0064 & ADR-0068)."""
 from __future__ import annotations
 
+import pytest
+pytestmark = pytest.mark.needs('sh')
+
+
 import os
 import re
 import shutil

@@ -5,6 +5,10 @@ binary. The C tests carry the hex vectors derived from the MIPC evidence, and
 the cellular document's decisions (ADR-0032): ERAT/ENDC values, the band
 bitmap and the vendor's band/cell exclusion.
 """
+
+import pytest
+pytestmark = pytest.mark.needs('cc')
+
 import unittest
 
 from _c_suite import CSuite

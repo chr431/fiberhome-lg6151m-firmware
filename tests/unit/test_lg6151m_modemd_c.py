@@ -6,6 +6,10 @@ chain (a registration that returned after a loss, a registered modem whose
 bearer never got an address), how often it may try, and when it must stand
 down - so the device only has to be trusted with the modem.
 """
+
+import pytest
+pytestmark = pytest.mark.needs('cc')
+
 import unittest
 
 from _c_suite import CSuite

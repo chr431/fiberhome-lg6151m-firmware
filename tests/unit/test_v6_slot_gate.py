@@ -1,6 +1,10 @@
 """Host execution tests for lg6151m-slot gate, lg6151m-boot-done, lg6151m-trial, and per-slot overlay (ADR-0061)."""
 from __future__ import annotations
 
+import pytest
+pytestmark = pytest.mark.needs('sh')
+
+
 import hashlib
 import os
 import re

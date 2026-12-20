@@ -1,7 +1,7 @@
 name: check
 
 # Lean CI:
-#   - docs-only PRs run `docs` (doc gates + scope=docs tests, incl. uplink v3 contract)
+#   - docs-only PRs run `docs` (doc gates + `pytest -m docs`, incl. uplink v3 contract)
 #   - code PRs and pushes to `main` run `check` ONCE (no duplicate doc gate runs),
 #     plus real hardened C daemon linking (`make -C src`), ASan/UBSan C tests,
 #     shellcheck, ruff, and cppcheck.
@@ -57,13 +57,15 @@ jobs:
           python-version: '3.12'
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+      - name: Install Python QA packages
+        run: "python3 -m pip install --quiet --disable-pip-version-check --only-binary=:all: pytest"
       - uses: ./.github/actions/setup-leak-terms
         with:
           leak_terms: ${{ secrets.LEAK_TERMS }}
       - name: Document gates and docs-scoped tests
         run: |
           make doccheck linkcheck checklist repocheck toollint leak
-          python3 tools/check/unit_run.py --scope docs
+          python3 -m pytest -m docs
 
   check:
     needs: changes
@@ -79,7 +81,7 @@ jobs:
       - name: Install host check and sanitizer dependencies
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck libssl-dev cppcheck
       - name: Install Python QA packages
-        run: "python3 -m pip install --quiet --disable-pip-version-check --only-binary=:all: cryptography==48.0.1 ruff"
+        run: "python3 -m pip install --quiet --disable-pip-version-check --only-binary=:all: cryptography==48.0.1 pytest pytest-xdist ruff"
       - uses: ./.github/actions/setup-leak-terms
         with:
           leak_terms: ${{ secrets.LEAK_TERMS }}

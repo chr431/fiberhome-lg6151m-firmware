@@ -18,6 +18,10 @@ register and run this module: the failure prints the canonical text to pin, so
 the fix is one paste plus the ADR that justifies changing a constant.
 """
 
+import pytest
+pytestmark = [pytest.mark.gate, pytest.mark.docs]
+
+
 import hashlib
 import json
 import re

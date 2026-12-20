@@ -1,3 +1,6 @@
+import pytest
+pytestmark = pytest.mark.docs
+
 # boot_audit is the one implementation of "did this boot pass": the four
 # identity checks, the plane's rows, and the bar the caller asked for. A host
 # test cannot own a device, so what is proved here is the judgement - which bar

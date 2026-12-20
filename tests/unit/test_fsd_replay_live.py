@@ -8,6 +8,10 @@ difference appears. It needs a pty and a compiler, so it skips where there is
 no Linux (the CI runner is Linux; a Windows workstation skips it).
 """
 
+import pytest
+pytestmark = [pytest.mark.gate, pytest.mark.needs('cc', 'pty')]
+
+
 import concurrent.futures
 import hashlib
 import json

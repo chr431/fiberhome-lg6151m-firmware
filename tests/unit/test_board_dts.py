@@ -9,6 +9,10 @@ with each and the DTB with it. A failure here means the DT and the
 patches that compose with it have drifted apart, which is how the p26 root
 cmdline went missing once already.
 """
+
+import pytest
+pytestmark = pytest.mark.needs('patch')
+
 import hashlib
 import shutil
 import subprocess

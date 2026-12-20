@@ -1,6 +1,10 @@
 """Host execution and refusal tests for validated V6 configuration restore (ADR-0061 decision 9 & 13)."""
 from __future__ import annotations
 
+import pytest
+pytestmark = pytest.mark.needs('sh')
+
+
 import gzip
 import hashlib
 import io

@@ -1,3 +1,6 @@
+import pytest
+pytestmark = [pytest.mark.gate, pytest.mark.docs, pytest.mark.needs('pillow')]
+
 import datetime as dt
 import sys
 import tempfile

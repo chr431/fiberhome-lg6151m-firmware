@@ -1,16 +1,19 @@
-"""lgt and the runner: the refusals the test discipline stands on.
+"""lgt and pytest conftest: the refusals the test discipline stands on.
 
-`lgt` is the front door and `unit_run.py` the engine (ADR-0045). A tool's
-host test proves its refusal path, and these are the four that must never
-give way: a module without a tier is refused, a skip needs a need the venue
-does not meet, a module over its budget is red on the workstation and only
-said where the run says so (CI judges no wall time), and the mirror takes its
-modes from git and never writes to the source repository. The Windows stage's
-hand-off to WSL is judged on any OS: it reads a talkative stderr while it
-reads stdout, keeps every line but the launcher's notice, and lets the
-mirror's git speak only when a step fails. The plan that hand-off carries is
-written into `out/`, which a fresh clone does not have.
+`lgt` is the front door and `pytest` + `tests/conftest.py` the engine. These
+tests pin the core guarantees: unknown `pytest.mark.needs(...)` values are
+refused, an undeclared skip fails loudly under both serial pytest and
+pytest-xdist (`-n 2`), and the mirror takes its modes from git and never writes
+to the source repository. The Windows stage's hand-off to WSL is judged on any
+OS: it reads a talkative stderr while it reads stdout, keeps every line but the
+launcher's notice, and lets the mirror's git speak only when a step fails. The
+plan that hand-off carries is written into `out/`, which a fresh clone does not
+have.
 """
+
+import pytest
+pytestmark = [pytest.mark.docs, pytest.mark.needs('git')]
+
 import contextlib
 import io
 import json
@@ -25,21 +28,21 @@ import unittest
 import unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-RUNNER = ROOT / "tools" / "check" / "unit_run.py"
 sys.path.insert(0, str(ROOT / "tools" / "check"))
 sys.path.insert(0, str(ROOT / "tools" / "test"))
 
-import unit_run  # noqa: E402
 import lgt  # noqa: E402
 
-LEDGER = "module\ttier\tneeds\tbudget_s\tscope\tnote\n"
+CONFTEST = ROOT / "tests" / "conftest.py"
 GOOD = "import unittest\n\n\nclass A(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(True)\n"
 BAD = "import unittest\n\n\nclass B(unittest.TestCase):\n    def test_no(self):\n        self.assertEqual(1, 2)\n"
 SKIPPER = ("import unittest\n\n\nclass S(unittest.TestCase):\n"
            "    @unittest.skip('venue')\n    def test_skipped(self):\n        pass\n")
-# A budget no module can meet: the interpreter's own start is a hundred times
-# longer, so a module is over it without sleeping (the loop has no clock to wait on).
-TINY = "0.001"
+DECLARED_SKIPPER = ("import pytest\nimport unittest\n\npytestmark = pytest.mark.needs('cross')\n\n\n"
+                    "class S(unittest.TestCase):\n    @unittest.skip('needs cross')\n"
+                    "    def test_skipped(self):\n        pass\n")
+UNKNOWN_NEED = ("import pytest\nimport unittest\n\npytestmark = pytest.mark.needs('no_such_need')\n\n\n"
+                "class S(unittest.TestCase):\n    def test_ok(self):\n        pass\n")
 
 
 def write(path: pathlib.Path, text: str) -> None:
@@ -47,105 +50,60 @@ def write(path: pathlib.Path, text: str) -> None:
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def venue(case: unittest.TestCase, rows: list[str], modules: dict[str, str]) -> pathlib.Path:
+def venue(case: unittest.TestCase, modules: dict[str, str]) -> pathlib.Path:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="lgt-"))
     case.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+    write(tmp / "pyproject.toml", (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     write(tmp / "tests" / "__init__.py", "")
+    write(tmp / "tests" / "conftest.py", CONFTEST.read_text(encoding="utf-8"))
     write(tmp / "tests" / "unit" / "__init__.py", "")
+    write(tmp / "tools" / "check" / "_common.py",
+          (ROOT / "tools" / "check" / "_common.py").read_text(encoding="utf-8"))
     for name, body in modules.items():
         write(tmp / "tests" / "unit" / (name + ".py"), body)
-    ledger(tmp, rows)
     return tmp
 
 
-def ledger(tmp: pathlib.Path, rows: list[str]) -> None:
-    write(tmp / "tests" / "TESTS.tsv", LEDGER + "".join(row + "\n" for row in rows))
+def run_pytest(args: list[str], root: pathlib.Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-o", "addopts=-q", *args],
+        cwd=str(root), capture_output=True, text=True, timeout=120, encoding="utf-8",
+    )
 
 
-def run(args: list[str], root: pathlib.Path, **env: str) -> subprocess.CompletedProcess:
-    """The runner in a venue, with this shell's budget mode dropped unless a
-    test names one: a CI job's LG_BUDGET must not decide a venue test."""
-    full = {k: v for k, v in os.environ.items() if k != "LG_BUDGET"}
-    full.update(env)
-    return subprocess.run([sys.executable, str(RUNNER), "--root", str(root), *args],
-                          capture_output=True, text=True, timeout=120, encoding="utf-8",
-                          env=full)
-
-
-class RunnerTests(unittest.TestCase):
-    def test_a_module_without_a_tier_is_refused(self):
-        tmp = venue(self, ["test_alpha\tloop\t-\t-\t-\t-"], {"test_alpha": GOOD, "test_orphan": GOOD})
-        with self.assertRaisesRegex(SystemExit, "no row .* for test_orphan"):
-            unit_run.ledger(tmp)
-        (tmp / "tests" / "unit" / "test_orphan.py").unlink()
-        ledger(tmp, ["test_alpha\tloop\t-\t-\t-\t-", "test_gone\tloop\t-\t-\t-\t-"])
-        with self.assertRaisesRegex(SystemExit, "a module that is gone: test_gone"):
-            unit_run.ledger(tmp)
+class ConftestTests(unittest.TestCase):
+    def test_unknown_need_is_refused(self):
+        tmp = venue(self, {"test_unknown": UNKNOWN_NEED})
+        out = run_pytest([], tmp)
+        self.assertNotEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("unknown need 'no_such_need'", out.stdout + out.stderr)
 
     def test_a_skip_needs_a_need_the_venue_lacks_and_a_failure_is_named(self):
-        rows = ["test_skips\tloop\t-\t-\t-\t-", "test_bad\tloop\t-\t-\t-\t-"]
-        tmp = venue(self, rows, {"test_skips": SKIPPER, "test_bad": BAD})
-        out = run([], tmp)
+        tmp = venue(self, {"test_skips": SKIPPER, "test_bad": BAD})
+        out = run_pytest([], tmp)
         self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
-        self.assertIn("FAILED: test_bad", out.stdout)
+        self.assertIn("test_bad", out.stdout)
         self.assertIn("AssertionError", out.stdout)
-        # The failure is the first finding; with it gone, the bare skip is the next.
+        # With the failing module gone, the bare skip must fail both serial and xdist runs.
         (tmp / "tests" / "unit" / "test_bad.py").unlink()
-        ledger(tmp, rows[:1])
-        out = run([], tmp)
-        self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn("test_skips skipped 1", out.stdout)
-        self.assertIn("skipped undeclared", out.stdout)
-        # A need the venue cannot meet is the one honest reason to skip.
-        ledger(tmp, ["test_skips\tloop\tcross\t-\t-\t-"])
-        out = run([], tmp)
-        self.assertEqual(out.returncode, 0, out.stdout)
-        self.assertIn("1 test OK (skipped=1)", out.stdout)
-        listed = run(["--list", "--tiers", "loop"], tmp)
-        self.assertIn("(venue lacks cross)", listed.stdout)
+        out = run_pytest([], tmp)
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertIn("Undeclared skip", out.stdout)
+        out_xdist = run_pytest(["-n", "2", "--dist", "loadfile"], tmp)
+        self.assertEqual(out_xdist.returncode, 1, out_xdist.stdout + out_xdist.stderr)
+        self.assertIn("Undeclared skip", out_xdist.stdout)
+        # Declaring a need the venue lacks allows the honest skip.
+        write(tmp / "tests" / "unit" / "test_skips.py", DECLARED_SKIPPER)
+        out = run_pytest([], tmp)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
-    def test_a_module_over_its_budget_is_red(self):
-        tmp = venue(self, ["test_tiny\tloop\t-\t" + TINY + "\t-\t-"], {"test_tiny": GOOD})
-        out = run([], tmp)
-        self.assertEqual(out.returncode, 1, out.stdout)
-        self.assertIn("OVER BUDGET (0.001s)", out.stdout)
-        self.assertIn("- OVER BUDGET", out.stdout)
-        out = run(["--budget", "report"], tmp)
-        self.assertEqual(out.returncode, 0, out.stdout)
-        self.assertIn("WARN test_tiny: ", out.stdout)
-
-    def test_ci_reports_a_budget_and_never_judges_it(self):
-        """CI judges no wall time (ADR-0045, amended 2026-12-01): with the
-        run's LG_BUDGET=report a module over its budget is said and not red,
-        its budget is no longer its deadline, the flag still wins over the
-        variable, the workstation keeps enforce, and a word that is neither
-        mode is refused."""
-        tmp = venue(self, ["test_tiny\tloop\t-\t" + TINY + "\t-\t-"], {"test_tiny": GOOD})
-        out = run([], tmp, LG_BUDGET="report")
-        self.assertEqual(out.returncode, 0, out.stdout)
-        self.assertIn("budgets are reported here, not judged", out.stdout)
-        self.assertIn("OVER BUDGET (0.001s)", out.stdout)      # measured, and said
-        self.assertIn("WARN test_tiny: ", out.stdout)
-        self.assertNotIn("- OVER BUDGET", out.stdout)
-        self.assertEqual(run([], tmp).returncode, 1)           # no variable: enforce
-        self.assertEqual(run([], tmp, LG_BUDGET="enforce").returncode, 1)
-        self.assertEqual(run(["--budget", "enforce"], tmp, LG_BUDGET="report").returncode, 1)
-        out = run([], tmp, LG_BUDGET="widen")
-        self.assertEqual(out.returncode, 2, out.stdout + out.stderr)
-        self.assertIn("enforce or report", out.stderr)
-        # a budget that is only reported is not the module's deadline either
-        self.assertEqual(unit_run.module_timeout(0.0, 0.5), 30.0)
-        self.assertEqual(unit_run.module_timeout(0.0, 0.5, reported=True), 600.0)
-        self.assertEqual(unit_run.module_timeout(0.0, 200.0, reported=True), 1200.0)
-        # the mode itself: the flag, then the variable, then enforce. The shell's
-        # own LG_BUDGET - CI runs this module with it set - decides nothing here.
+    def test_budget_mode_validation_kept_for_cli_compat(self):
         with unittest.mock.patch.dict(os.environ, {"LG_BUDGET": "report"}):
-            self.assertEqual(unit_run.budget_mode(None), "report")
+            self.assertEqual(lgt.budget_mode(None), "report")
             self.assertEqual(lgt.budget_mode("enforce"), "enforce")
         with unittest.mock.patch.dict(os.environ):
             os.environ.pop("LG_BUDGET", None)
             self.assertEqual(lgt.budget_mode(None), "enforce")
-            self.assertEqual(unit_run.budget_mode("report"), "report")
         with self.assertRaisesRegex(ValueError, "enforce or report"):
             lgt.budget_mode("widen")
 
