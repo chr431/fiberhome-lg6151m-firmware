@@ -59,7 +59,7 @@ $(OUT)/lg6151m-keyd: $(HW_COMMON) lg6151m-keyd/key_core.c lg6151m-keyd/lg6151m-k
 $(OUT)/lg6151m-modemd: \
 	common/lg_sink_v6.c common/lg_util.c common/lg_json.c \
 	libmipc/mipc_ccci.c libmipc/mipc_chan.c libmipc/mipc_datacall.c libmipc/mipc_frame.c libmipc/mipc_port.c \
-	lg6151m-modemd/lg6151m-modemd.c lg6151m-modemd/modemd_query.c lg6151m-modemd/modem_fsm.c lg6151m-modemd/modemdoc.c \
+	lg6151m-modemd/lg6151m-modemd.c lg6151m-modemd/modemd_doc_cli.c lg6151m-modemd/modemd_sms.c lg6151m-modemd/modemd_query.c lg6151m-modemd/modem_fsm.c lg6151m-modemd/modemdoc.c \
 	lg6151m-modemd/netagent.c lg6151m-modemd/netagent_run.c lg6151m-modemd/mdsvc.c lg6151m-modemd/sms.c lg6151m-modemd/sms_pdu.c | $(OUT)
 	$(CC) $(BASE_CFLAGS) $(INC_MD) $(BASE_LDFLAGS) -o $@ $^
 

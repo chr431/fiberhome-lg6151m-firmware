@@ -15,16 +15,12 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
 
-#include "mdsvc.h"
+#include "modemd_internal.h"
 #include "mipc.h"
 #include "mipc_datacall.h"
-#include "modemdoc.h"
 #include "modemd_query.h"
 #include "modem_fsm.h"
-#include "netagent.h"
 #include "netagent_run.h"
-#include "sms.h"
-#include "sms_pdu.h"
 #include "lg_sink.h"
 #include "lg_util.h"
 
@@ -42,11 +38,6 @@
 #include <unistd.h>
 
 #define DEFAULT_INTERVAL_MS 5000
-#define AT_MSGID 0x0003
-#define AT_TLV 0x8100
-/* The modem answers on tag 0x0100 (observed on hardware: 00 01 05 00 4f 4b 0d 0a
- * for "OK\r\n"); 0x8100 is accepted as well because older notes used it. */
-#define AT_RSP_TLV 0x0100
 
 struct config {
     const char *state_dir;
@@ -293,18 +284,15 @@ static int probe_ccmni(struct modem_snapshot *s)
     return 0;
 }
 
-static int at_xchg(struct mipc_chan *c, const char *data, size_t len, int cr, char *out,
-                   size_t outsz, int first_timeout_ms, const char *stop, size_t *used_out);
-
 /* Send one AT command over the MIPC AT channel and return the response text.
  * Measured on the device 2026-11-23: AT+CPIN? answers "+CPIN: READY" or
  * "+CME ERROR: 10", AT+COPS? names the operator and AT+CSQ answers the RSSI.
  * The payload is TLV 0x8100 carrying AT text (V4 mipc_cellular notes).
  * Returns 0 when an answer arrived, -1 otherwise. */
-static int at_query_ex(struct mipc_chan *c, const char *cmd, char *out, size_t outsz,
+int modemd_at_query_ex(struct mipc_chan *c, const char *cmd, char *out, size_t outsz,
                        int first_timeout_ms)
 {
-    return at_xchg(c, cmd, strlen(cmd), 1, out, outsz, first_timeout_ms, NULL, NULL) >= 0 ? 0 : -1;
+    return modemd_at_xchg(c, cmd, strlen(cmd), 1, out, outsz, first_timeout_ms, NULL, NULL) >= 0 ? 0 : -1;
 }
 
 /* The exchange underneath: data goes up as it stands, with a line end when
@@ -316,7 +304,7 @@ static int at_query_ex(struct mipc_chan *c, const char *cmd, char *out, size_t o
  * or, with stop, until that text shows (the ">" of a prompt). A modem answer
  * may span several frames (AT+COPS=? or a send with network latency).
  * Returns 1 whole, 0 text but never whole by the deadline, -1 nothing. */
-static int at_xchg(struct mipc_chan *c, const char *data, size_t len, int cr, char *out,
+int modemd_at_xchg(struct mipc_chan *c, const char *data, size_t len, int cr, char *out,
                    size_t outsz, int first_timeout_ms, const char *stop, size_t *used_out)
 {
     uint8_t payload[1280];
@@ -391,9 +379,9 @@ static int at_xchg(struct mipc_chan *c, const char *data, size_t len, int cr, ch
     return whole ? 1 : used > 0 ? 0 : -1;
 }
 
-static int at_query(struct mipc_chan *c, const char *cmd, char *out, size_t outsz)
+int modemd_at_query(struct mipc_chan *c, const char *cmd, char *out, size_t outsz)
 {
-    return at_query_ex(c, cmd, out, outsz, 3000);
+    return modemd_at_query_ex(c, cmd, out, outsz, 3000);
 }
 
 static void snapshot_state(struct modem_snapshot *s, const struct config *cfg,
@@ -518,7 +506,7 @@ static void read_registration(struct mipc_chan *chan, struct modem_snapshot *s)
     int reg;
     int i;
 
-    if (at_query(chan, "AT+CFUN?", text, sizeof text) == 0) {
+    if (modemd_at_query(chan, "AT+CFUN?", text, sizeof text) == 0) {
         fun = cfun_state(text);
     }
     if (fun == 0) {
@@ -530,7 +518,7 @@ static void read_registration(struct mipc_chan *chan, struct modem_snapshot *s)
         stats[i] = -1;
     }
     for (i = 0; i < MODEM_REG_RATS; i++) {
-        if (at_query(chan, reports[i], text, sizeof text) == 0) {
+        if (modemd_at_query(chan, reports[i], text, sizeof text) == 0) {
             stats[i] = modem_parse_reg(text);
             if (stats[i] == MODEM_REG_HOME || stats[i] == MODEM_REG_ROAMING) {
                 break;
@@ -545,7 +533,7 @@ static void read_registration(struct mipc_chan *chan, struct modem_snapshot *s)
     registered = reg == MODEM_REG_HOME || reg == MODEM_REG_ROAMING;
     if (!registered) {
         s->act = -1;
-    } else if (at_query(chan, "AT+COPS?", text, sizeof text) == 0) {
+    } else if (modemd_at_query(chan, "AT+COPS?", text, sizeof text) == 0) {
         s->act = cops_act(text);
     }
 }
@@ -700,7 +688,7 @@ static int modem_bearer_matches_ipv4(struct mipc_chan *chan, const char *ip)
         char text[256];
 
         (void)snprintf(cmd, sizeof cmd, "AT+CGPADDR=%d", cids[i]);
-        if (at_query(chan, cmd, text, sizeof text) != 0) {
+        if (modemd_at_query(chan, cmd, text, sizeof text) != 0) {
             continue;
         }
         answered = 1;
@@ -837,962 +825,12 @@ static int query_at(struct mipc_chan *chan, const char *cmd)
         fprintf(stderr, "lg6151m-modemd: refusing AT command (identity or empty)\n");
         return 2;
     }
-    if (at_query(chan, cmd, text, sizeof text) != 0) {
+    if (modemd_at_query(chan, cmd, text, sizeof text) != 0) {
         fprintf(stderr, "lg6151m-modemd: AT query failed\n");
         return 3;
     }
     printf("at.cmd=%s\nat.rsp=%s\n", cmd, text);
     return 0;
-}
-
-
-#define MODEM_DOC_MAX (32 * 1024)
-
-/* ---- the cellular control document (ADR-0032) ------------------------- *
- *
- * lg6151m-modemd is the only process that speaks MIPC/AT, so it is also the one that
- * judges and applies /data/v5/etc/modem.json: the control plane runs
- * "lg6151m-modemd doc check|apply|show <path>", and the boot script re-applies the
- * document once the modem is ready, because the modem keeps these settings in
- * RAM and a modem reset forgets them.
- *
- * Every write is read back over the same channel before it is reported as
- * applied: AT+ERAT? for the RAT, MIPC 0x0451 for SA/NSA, AT+EMMCHLCK? for the
- * cell lock. The band mask has no getter on this modem (the vendor read the
- * serving band instead), so its proof is the modem's own result code plus the
- * serving band the caller can read with --query band.
- */
-
-static int doc_open_chan(struct mipc_chan *chan)
-{
-    char boot[64];
-    int state = -1;
-
-    if (mipc_ccci_boot(boot, sizeof boot) != 0) {
-        fprintf(stderr, "lg6151m-modemd: cannot read /sys/kernel/ccci/boot\n");
-        return -1;
-    }
-    (void)mipc_ccci_parse_state(boot, "md1", &state);
-    if (state != MODEM_MD1_READY) {
-        fprintf(stderr, "lg6151m-modemd: modem not ready (md1=%d)\n", state);
-        return -1;
-    }
-    if (mipc_chan_open_any(chan) != 0) {
-        fprintf(stderr, "lg6151m-modemd: no free ttyCMIPC port (another process holds it)\n");
-        return -1;
-    }
-    return 0;
-}
-
-/* "+ERAT: 11,0,19,0,0" -> act 11, setting 19. The third field is what a set
- * writes and the first is the RAT actually camped on (measured 2026-11-20:
- * ERAT=3 read back as "7,0,3,0,0", ERAT=15 as "11,0,15,0,0"). */
-static int erat_readback(const char *text, int *act, int *setting)
-{
-    const char *p = strstr(text, "+ERAT:");
-    int vals[5];
-    int n = 0;
-
-    if (p == NULL) {
-        return -1;
-    }
-    p += 6;
-    while (n < 5 && *p != '\0') {
-        char *end = NULL;
-        long v = strtol(p, &end, 10);
-        if (end == p) {
-            break;
-        }
-        vals[n++] = (int)v;
-        p = end;
-        while (*p == ',' || *p == ' ') {
-            p++;
-        }
-    }
-    if (n < 3) {
-        return -1;
-    }
-    if (act != NULL) {
-        *act = vals[0];
-    }
-    if (setting != NULL) {
-        *setting = vals[2];
-    }
-    return 0;
-}
-
-static int erat_get(struct mipc_chan *chan, int *act, int *setting)
-{
-    char text[256];
-
-    if (at_query(chan, "AT+ERAT?", text, sizeof text) != 0) {
-        return -1;
-    }
-    return erat_readback(text, act, setting);
-}
-
-static int erat_set(struct mipc_chan *chan, int erat, int *readback)
-{
-    char cmd[32];
-    char text[256];
-
-    snprintf(cmd, sizeof cmd, "AT+ERAT=%d", erat);
-    if (at_query(chan, cmd, text, sizeof text) != 0 || strstr(text, "OK") == NULL) {
-        fprintf(stderr, "lg6151m-modemd: %s was refused: %.80s\n", cmd, text);
-        return -1;
-    }
-    if (erat_get(chan, NULL, readback) != 0) {
-        return -1;
-    }
-    return 0;
-}
-
-/* 0x0451 get_nr_disable_mode -> tag 0x0100, one byte: 3 SA, 5 NSA, 7 both. */
-static int endc_get(struct mipc_chan *chan, int *mode)
-{
-    uint8_t rsp[MIPC_MAX_PAYLOAD];
-    const uint8_t *v = NULL;
-    size_t len = 0;
-    int n;
-
-    n = mipc_chan_xact(chan, 0x0451, NULL, 0, 2000, 1, rsp, sizeof rsp, NULL);
-    if (n <= 0) {
-        return -1;
-    }
-    if (mipc_tlv_get(rsp, (size_t)n, 0x0100, &v, &len) != 0 || len < 1) {
-        return -1;
-    }
-    *mode = v[0];
-    return 0;
-}
-
-static int endc_set(struct mipc_chan *chan, int mode, int *readback)
-{
-    uint8_t pay[8];
-    uint8_t rsp[MIPC_MAX_PAYLOAD];
-    const uint8_t *v = NULL;
-    size_t len = 0;
-    size_t off = 0;
-    uint8_t val = (uint8_t)mode;
-    int n;
-
-    if (mipc_tlv_put(pay, sizeof pay, 0, 0x0100, &val, 1, &off) != 0) {
-        return -1;
-    }
-    n = mipc_chan_xact(chan, 0x042d, pay, off, 2500, 1, rsp, sizeof rsp, NULL);
-    if (n <= 0) {
-        return -1;
-    }
-    /* TLV 0x0000 carries the result code; anything but zero is a refusal. */
-    if (mipc_tlv_get(rsp, (size_t)n, 0x0000, &v, &len) == 0 && len >= 4) {
-        if (!(v[0] == 0 && v[1] == 0 && v[2] == 0 && v[3] == 0)) {
-            fprintf(stderr, "lg6151m-modemd: set_nr_disable_mode refused (result %02x%02x%02x%02x)\n",
-                    v[0], v[1], v[2], v[3]);
-            return -1;
-        }
-    }
-    if (endc_get(chan, readback) != 0) {
-        return -1;
-    }
-    return 0;
-}
-
-static int band_set(struct mipc_chan *chan, const struct modem_doc *d)
-{
-    uint8_t pay[192];
-    uint8_t rsp[MIPC_MAX_PAYLOAD];
-    const uint8_t *v = NULL;
-    size_t len = 0;
-    int plen = modem_doc_band_payload(d, pay, sizeof pay);
-    int n;
-
-    if (plen < 0) {
-        return -1;
-    }
-    n = mipc_chan_xact(chan, 0x0433, pay, (size_t)plen, 2500, 1, rsp, sizeof rsp, NULL);
-    if (n <= 0) {
-        fprintf(stderr, "lg6151m-modemd: set_band_mode got no answer (rc=%d)\n", n);
-        return -1;
-    }
-    if (mipc_tlv_get(rsp, (size_t)n, 0x0000, &v, &len) == 0 && len >= 4) {
-        if (!(v[0] == 0 && v[1] == 0 && v[2] == 0 && v[3] == 0)) {
-            fprintf(stderr, "lg6151m-modemd: set_band_mode refused (result %02x%02x%02x%02x)\n",
-                    v[0], v[1], v[2], v[3]);
-            return -1;
-        }
-    }
-    return 0;
-}
-
-/* AT+EMMCHLCK=<mode>,<rat>,0,<arfcn>,<pci>,0 (V4's live format). */
-static int celllock_set(struct mipc_chan *chan, const struct modem_doc *d)
-{
-    char cmd[96];
-    char text[256];
-
-    if (!d->cell_enabled || d->ncells == 0) {
-        if (at_query(chan, "AT+EMMCHLCK=0", text, sizeof text) != 0 ||
-            strstr(text, "OK") == NULL) {
-            return -1;
-        }
-        return 0;
-    }
-    for (int i = 0; i < d->ncells; i++) {
-        snprintf(cmd, sizeof cmd, "AT+EMMCHLCK=1,%d,0,%u,%u,0", d->cells[i].rat,
-                 d->cells[i].arfcn, d->cells[i].pci);
-        if (at_query(chan, cmd, text, sizeof text) != 0 || strstr(text, "OK") == NULL) {
-            fprintf(stderr, "lg6151m-modemd: %s was refused: %.80s\n", cmd, text);
-            return -1;
-        }
-    }
-    return 0;
-}
-
-static int celllock_get(struct mipc_chan *chan, int *locked)
-{
-    char text[256];
-    const char *p;
-
-    if (at_query(chan, "AT+EMMCHLCK?", text, sizeof text) != 0) {
-        return -1;
-    }
-    p = strstr(text, "+EMMCHLCK:");
-    if (p == NULL) {
-        return -1;
-    }
-    {
-        int val = 0;
-        if (lg_parse_int_prefix(p + 10, &val) != 0) {
-            return -1;
-        }
-        *locked = val != 0;
-    }
-    return 0;
-}
-
-static void doc_print_show(const struct modem_doc *d, int act, int erat_setting, int endc,
-                           int cell_locked, int have_doc)
-{
-    printf("{\"ok\":true,\"document\":%s", have_doc ? "true" : "false");
-    if (have_doc) {
-        printf(",\"network_mode\":\"%s\",\"nr_mode\":\"%s\",\"band_lock\":%s,"
-               "\"cell_lock\":%s",
-               modem_net_mode_name(d->net_mode), modem_nr_mode_name(d->nr_mode),
-               d->band_enabled ? "true" : "false", d->cell_enabled ? "true" : "false");
-    }
-    if (act >= 0) {
-        printf(",\"act\":%d", act);
-    } else {
-        printf(",\"act\":null");
-    }
-    if (erat_setting >= 0) {
-        printf(",\"erat\":%d", erat_setting);
-    } else {
-        printf(",\"erat\":null");
-    }
-    if (endc >= 0) {
-        printf(",\"endc\":%d", endc);
-    } else {
-        printf(",\"endc\":null");
-    }
-    if (cell_locked >= 0) {
-        printf(",\"cell_locked\":%d", cell_locked);
-    } else {
-        printf(",\"cell_locked\":null");
-    }
-    printf("}\n");
-}
-
-static int doc_cmd(int argc, char **argv)
-{
-    const char *sub = argc > 2 ? argv[2] : NULL;
-    const char *path = argc > 3 ? argv[3] : NULL;
-    struct modem_doc d;
-    struct mipc_chan chan;
-    char text[MODEM_DOC_MAX];
-    size_t len = 0;
-    int act = -1, setting = -1, endc = -1, locked = -1;
-    int have_doc = 0;
-    int fd, rc = 0;
-
-    if (sub == NULL || (strcmp(sub, "check") != 0 && strcmp(sub, "apply") != 0 &&
-                        strcmp(sub, "show") != 0)) {
-        fprintf(stderr, "lg6151m-modemd: doc needs check|apply|show [path]\n");
-        return 2;
-    }
-    if (path != NULL) {
-        fd = open(path, O_RDONLY | O_CLOEXEC);
-        if (fd < 0) {
-            fprintf(stderr, "lg6151m-modemd: cannot open %s\n", path);
-            return 2;
-        }
-        while (len + 1 < sizeof text) {
-            ssize_t n = read(fd, text + len, sizeof text - 1 - len);
-            if (n < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                close(fd);
-                return 2;
-            }
-            if (n == 0) {
-                break;
-            }
-            len += (size_t)n;
-        }
-        close(fd);
-    }
-    text[len] = '\0';
-    if (path != NULL) {
-        if (modem_doc_parse(text, &d) != 0) {
-            /* The checker's refusal is the sentence the page shows. */
-            struct lg_buf eb;
-            lg_buf_init(&eb);
-            lg_buf_puts(&eb, "{\"ok\":false,\"error\":");
-            lg_buf_put_json_string(&eb, d.err);
-            lg_buf_puts(&eb, "}\n");
-            fputs(lg_buf_cstr(&eb), stdout);
-            lg_buf_free(&eb);
-            return 2;
-        }
-        have_doc = 1;
-    } else {
-        modem_doc_defaults(&d);
-    }
-
-    memset(&chan, 0, sizeof chan);
-    chan.fd = -1;
-    if (doc_open_chan(&chan) != 0) {
-        if (strcmp(sub, "check") == 0) {
-            /* A checker that needs the modem would refuse a good document on a
-             * box whose modem is not ready; the parse already passed. */
-            printf("{\"ok\":true,\"checked\":\"parse\",\"modem\":\"not-ready\"}\n");
-            return 0;
-        }
-        printf("{\"ok\":false,\"error\":\"the modem has no free MIPC channel\"}\n");
-        return 3;
-    }
-
-    (void)erat_get(&chan, &act, &setting);
-    (void)endc_get(&chan, &endc);
-    (void)celllock_get(&chan, &locked);
-
-    if (strcmp(sub, "show") == 0) {
-        doc_print_show(&d, act, setting, endc, locked, have_doc);
-        mipc_chan_close(&chan);
-        return 0;
-    }
-    if (strcmp(sub, "check") == 0) {
-        printf("{\"ok\":true,\"checked\":\"parse\",\"modem\":\"ready\"}\n");
-        mipc_chan_close(&chan);
-        return 0;
-    }
-
-    /* apply: every write is read back; the RAT and SA/NSA need a re-attach
-     * before the modem re-selects (measured on V4 2026-10-09 and again here:
-     * rewriting AT+ERAT alone does not move a camped modem). */
-    {
-        int want_erat = modem_doc_erat(&d);
-        int want_endc = modem_doc_endc(&d);
-        int reattach = 0;
-        int rb = -1;
-
-        if (d.have_net_mode && want_erat != setting) {
-            if (erat_set(&chan, want_erat, &rb) != 0) {
-                rc = 3;
-            } else if (rb != want_erat) {
-                fprintf(stderr, "lg6151m-modemd: ERAT read back %d, wanted %d\n", rb, want_erat);
-                rc = 3;
-            }
-            reattach = 1;
-        }
-        if (d.have_nr_mode && want_endc != endc) {
-            int rbe = -1;
-            if (endc_set(&chan, want_endc, &rbe) != 0 || rbe != want_endc) {
-                fprintf(stderr, "lg6151m-modemd: ENDC read back %d, wanted %d\n", rbe, want_endc);
-                rc = 3;
-            }
-            reattach = 1;
-        }
-        /* The locks are exclusive when present: a cell lock first takes the
-         * band mask back to every band, a band lock first clears the cell
-         * lock. An absent lock object means leave that lock as the modem has
-         * it (modemdoc.h): changing only network_mode must not silently unlock
-         * the operator's band or cell lock. */
-        {
-            struct modem_doc unlocked;
-            struct modem_doc cleared;
-
-            modem_doc_defaults(&unlocked);   /* empty lists = every band */
-            memset(&cleared, 0, sizeof(cleared));   /* cell_enabled 0 = unlock */
-            if (d.have_cell_lock && d.cell_enabled) {
-                if (band_set(&chan, &unlocked) != 0) {
-                    rc = 3;
-                }
-                if (celllock_set(&chan, &d) != 0) {
-                    rc = 3;
-                }
-            } else if (d.have_band_lock && d.band_enabled) {
-                if (celllock_set(&chan, &cleared) != 0) {
-                    rc = 3;
-                }
-                if (band_set(&chan, &d) != 0) {
-                    rc = 3;
-                }
-            } else {
-                if (d.have_cell_lock && celllock_set(&chan, &cleared) != 0) {
-                    rc = 3;
-                }
-                if (d.have_band_lock && band_set(&chan, &unlocked) != 0) {
-                    rc = 3;
-                }
-            }
-        }
-        (void)celllock_get(&chan, &locked);
-        (void)endc_get(&chan, &endc);
-        (void)erat_get(&chan, &act, &setting);
-        printf("{\"ok\":%s,\"readback\":{\"act\":%d,\"erat\":%d,\"endc\":%d,"
-               "\"cell_locked\":%d},\"reattach\":%s}\n",
-               rc == 0 ? "true" : "false", act, setting, endc, locked,
-               reattach ? "true" : "false");
-        mipc_chan_close(&chan);
-        if (reattach) {
-            /* Detached: a CFUN cycle costs the bearer ~30 s, and the control
-             * plane's answer must not wait for the modem to re-attach. */
-            pid_t pid = fork();
-            if (pid == 0) {
-                int devnull = open("/dev/null", O_RDWR);
-                if (devnull >= 0) {
-                    (void)dup2(devnull, 0);
-                    (void)dup2(devnull, 1);
-                    (void)dup2(devnull, 2);
-                    if (devnull > 2) {
-                        (void)close(devnull);
-                    }
-                }
-                (void)setsid();
-                execl("/usr/sbin/lg6151m-modemd", "lg6151m-modemd", "reattach", (char *)NULL);
-                _exit(127);
-            }
-        }
-        return rc;
-    }
-}
-
-static int reattach_cmd(void)
-{
-    struct mipc_chan chan;
-    char text[256];
-
-    memset(&chan, 0, sizeof chan);
-    chan.fd = -1;
-    if (doc_open_chan(&chan) != 0) {
-        return 3;
-    }
-    (void)at_query(&chan, "AT+CFUN=0", text, sizeof text);
-    sleep(8);
-    (void)at_query(&chan, "AT+CFUN=1", text, sizeof text);
-    mipc_chan_close(&chan);
-    /* The modem comes back with no PDP context, but the interface may still
-     * carry the old address and the keep producer only re-dials a bearer that
-     * has none - so the bring-up runs here, where the reset is known.
-     * Measured 2026-11-20: a CFUN cycle from the cellular page left a stale
-     * 10.22.157.18/30 whose gateway answered nothing until lg6151m-modem-up was
-     * run by hand, and bearer.path read down for it. */
-    sleep(10);
-    execl("/usr/sbin/lg6151m-modem-up", "lg6151m-modem-up", (char *)NULL);
-    return 127;
-}
-
-/* ---- SMS over MIPC AT (list / send / delete) -------------------------- *
- * Uses AT+CMGF=1 text mode idempotently and restores AT+CMGF=0 on exit so
- * the modem stays in its default PDU mode (V4 field observation).
- * Sending uses MediaTek AT+EMGS (non-interactive, no Ctrl-Z prompt). */
-
-static void sms_err_json(const char *schema, const char *msg)
-{
-    struct lg_buf b;
-    lg_buf_init(&b);
-    lg_buf_puts(&b, "{\"schema\":");
-    lg_buf_put_json_string(&b, schema);
-    lg_buf_puts(&b, ",\"ok\":false,\"error\":");
-    lg_buf_put_json_string(&b, msg != NULL ? msg : "sms operation failed");
-    lg_buf_puts(&b, "}\n");
-    fputs(lg_buf_cstr(&b), stdout);
-    lg_buf_free(&b);
-}
-
-/* The store read the way the stock firmware reads it: MIPC 0x0607, the PDU
- * of one slot by index, decoded by sms_pdu.c. No AT mode is touched.
- * Returns 0 with the list printed, 3 with an error printed, and 1 when the
- * modem did not answer the first read - then the text-mode reader below is
- * the fallback (it was the path proved on this box first). */
-static int sms_list_pdu_mode(void)
-{
-    struct mipc_chan chan;
-    struct sms_cpms cpms;
-    struct sms_raw_part *parts = NULL;
-    struct sms_msg *msgs = NULL;
-    int nparts = 0;
-    int nmsgs = 0;
-    char text[1536];
-    struct lg_buf out;
-    int max_slot;
-    int rc = 1;
-
-    memset(&cpms, 0, sizeof cpms);
-    memset(&chan, 0, sizeof chan);
-    chan.fd = -1;
-    if (doc_open_chan(&chan) != 0) {
-        sms_err_json("lg6151m.sms.list.v1", "the modem has no free MIPC channel");
-        return 3;
-    }
-    if (at_query(&chan, "AT+CPMS?", text, sizeof text) != 0 ||
-        sms_parse_cpms(text, &cpms) != 0) {
-        mipc_chan_close(&chan);
-        sms_err_json("lg6151m.sms.list.v1", "cannot query SMS storage (AT+CPMS?)");
-        return 3;
-    }
-    parts = calloc(SMS_MAX_MSGS * 2, sizeof(*parts));
-    msgs = calloc(SMS_MAX_MSGS, sizeof(*msgs));
-    if (parts == NULL || msgs == NULL) {
-        rc = 3;
-        sms_err_json("lg6151m.sms.list.v1", "out of memory");
-        goto out;
-    }
-    max_slot = cpms.total > 0 ? cpms.total : cpms.used;
-    if (max_slot > 255) {
-        max_slot = 255;
-    }
-    for (int i = 1; i <= max_slot && nparts < cpms.used && nparts < SMS_MAX_MSGS * 2; i++) {
-        uint8_t pay[32];
-        uint8_t rsp[MIPC_MAX_PAYLOAD];
-        struct mdsvc_sms_record rec;
-        uint32_t result = 0;
-        int count = 0;
-        int n;
-        int got;
-
-        n = mdsvc_sms_read_payload(i, pay, sizeof pay);
-        got = n > 0 ? mipc_chan_xact_typed(&chan, MDSVC_REQ_SMS_READ, MDSVC_SIM_TYPE, pay,
-                                          (size_t)n, 2500, 0, rsp, sizeof rsp, NULL)
-                    : -1;
-        if (got < 0) {
-            /* Not answered: with nothing read yet the text mode may;
-             * with something read, that something is the list. */
-            if (nparts > 0) {
-                rc = 0;
-            }
-            goto out;
-        }
-        (void)mdsvc_sms_read_parse(rsp, (size_t)got, &result, &count, &rec);
-        if (result != 0 || rec.pdu_len == 0) {
-            continue;
-        }
-        if (sms_pdu_parse_deliver(rec.pdu, rec.pdu_len, rec.index, rec.status,
-                                  &parts[nparts]) == 0) {
-            nparts++;
-        }
-    }
-    rc = 0;
-out:
-    mipc_chan_close(&chan);
-    if (rc == 0) {
-        nmsgs = sms_reassemble(parts, nparts, msgs, SMS_MAX_MSGS);
-        lg_buf_init(&out);
-        (void)sms_format_list_json(&cpms, msgs, nmsgs, &out);
-        printf("%s\n", lg_buf_cstr(&out));
-        lg_buf_free(&out);
-    }
-    free(parts);
-    free(msgs);
-    return rc;
-}
-
-static int sms_list_text_mode(void)
-{
-    struct mipc_chan chan;
-    struct sms_cpms cpms;
-    struct sms_raw_part *parts = NULL;
-    struct sms_msg *msgs = NULL;
-    int nparts = 0;
-    int nmsgs = 0;
-    char text[1536];
-    struct lg_buf out;
-
-    memset(&chan, 0, sizeof chan);
-    chan.fd = -1;
-    if (doc_open_chan(&chan) != 0) {
-        sms_err_json("lg6151m.sms.list.v1", "the modem has no free MIPC channel");
-        return 3;
-    }
-    if (at_query(&chan, "AT+CMGF=1", text, sizeof text) != 0 || strstr(text, "OK") == NULL) {
-        mipc_chan_close(&chan);
-        sms_err_json("lg6151m.sms.list.v1", "modem refused text mode (AT+CMGF=1)");
-        return 3;
-    }
-    (void)at_query(&chan, "AT+CSCS=\"GSM\"", text, sizeof text);
-    (void)at_query(&chan, "AT+CSDH=1", text, sizeof text);
-
-    memset(&cpms, 0, sizeof cpms);
-    if (at_query(&chan, "AT+CPMS?", text, sizeof text) != 0 ||
-        sms_parse_cpms(text, &cpms) != 0) {
-        (void)at_query(&chan, "AT+CMGF=0", text, sizeof text);
-        mipc_chan_close(&chan);
-        sms_err_json("lg6151m.sms.list.v1", "cannot query SMS storage (AT+CPMS?)");
-        return 3;
-    }
-
-    parts = calloc(SMS_MAX_MSGS * 2, sizeof(*parts));
-    msgs = calloc(SMS_MAX_MSGS, sizeof(*msgs));
-    if (parts == NULL || msgs == NULL) {
-        (void)at_query(&chan, "AT+CMGF=0", text, sizeof text);
-        mipc_chan_close(&chan);
-        free(parts);
-        free(msgs);
-        sms_err_json("lg6151m.sms.list.v1", "out of memory");
-        return 3;
-    }
-
-    if (cpms.used > 0) {
-        int max_slot = cpms.total > 0 ? cpms.total : (cpms.used + 10);
-        if (max_slot > 100) {
-            max_slot = 100;
-        }
-        for (int i = 1; i <= max_slot && nparts < cpms.used && nparts < SMS_MAX_MSGS * 2; i++) {
-            char cmd[32];
-            snprintf(cmd, sizeof cmd, "AT+CMGR=%d", i);
-            if (at_query(&chan, cmd, text, sizeof text) == 0) {
-                if (sms_parse_cmgr(i, text, &parts[nparts]) == 0) {
-                    nparts++;
-                }
-            }
-        }
-    }
-    (void)at_query(&chan, "AT+CMGF=0", text, sizeof text);
-    mipc_chan_close(&chan);
-
-    nmsgs = sms_reassemble(parts, nparts, msgs, SMS_MAX_MSGS);
-    lg_buf_init(&out);
-    (void)sms_format_list_json(&cpms, msgs, nmsgs, &out);
-    printf("%s\n", lg_buf_cstr(&out));
-    lg_buf_free(&out);
-    free(parts);
-    free(msgs);
-    return 0;
-}
-
-/* The send as TS 27.005 has it in PDU mode: AT+CMGS=<length>, the PDU and
- * Ctrl-Z. Measured on the box 2026-11-30: the modem takes the PDU of one
- * message and answers in about half a second, and refuses every other PDU at
- * once with +CMS ERROR: 513 - a first octet that asks for a status report,
- * carries a validity period or a user-data header - and refuses the same
- * PDU through MIPC 0x0605 (cause 0x00210201, the same 513, whichever port,
- * service centre or length field it is given), the request the stock
- * firmware's own sender builds. So a text is one message here.
- *
- * Returns 0 sent (*message_ref set), 1 refused by the modem (nothing went
- * out), -1 no answer - which may have gone out, and is never asked again. */
-static int sms_send_cmgs(struct mipc_chan *chan, const uint8_t *pdu, size_t len, int *message_ref)
-{
-    char line[64];
-    char hex[SMS_PDU_MAX * 2 + 1];
-    char text[512];
-    size_t used = 0;
-    int tp = sms_pdu_tp_len(pdu, len);
-    int ok = 0;
-
-    if (message_ref != NULL) {
-        *message_ref = -1;
-    }
-    if (tp <= 0 || len > SMS_PDU_MAX) {
-        return 1;
-    }
-    snprintf(line, sizeof line, "AT+CMGS=%d", tp);
-    if (at_xchg(chan, line, strlen(line), 1, text, sizeof text, 3000, ">", &used) != 1 ||
-        lg_mem_find(text, used, ">") == NULL) {
-        /* No prompt: a final code that is not a prompt is the modem's word. */
-        return lg_at_final(text, used, &ok) ? 1 : -1;
-    }
-    for (size_t i = 0; i < len; i++) {
-        snprintf(hex + i * 2, 3, "%02x", pdu[i]);
-    }
-    hex[len * 2] = 0x1a; /* Ctrl-Z ends the PDU; no line end after it */
-    if (at_xchg(chan, hex, len * 2 + 1, 0, text, sizeof text, 25000, NULL, &used) != 1) {
-        return -1;
-    }
-    if (!lg_at_final(text, used, &ok) || !ok) {
-        return ok ? -1 : 1;
-    }
-    {
-        const char *p = lg_mem_find(text, used, "+CMGS:");
-
-        if (message_ref != NULL && p != NULL) {
-            int val = 0;
-            if (lg_parse_int_prefix(p + 6, &val) == 0) {
-                *message_ref = val;
-            }
-        }
-    }
-    return 0;
-}
-
-static void modemd_cli_log(const char *level, const char *msg)
-{
-    lg_sink_t s;
-
-    if (lg_sink_init(&s, NULL, NULL, NULL, "lg6151m-modemd") == 0) {
-        (void)lg_sink_log(&s, level, msg, 200);
-    }
-}
-
-static int sms_send_emgs(struct mipc_chan *chan, const char *num, const char *body);
-
-static int sms_send_cmd(const char *num, const char *body)
-{
-    struct mipc_chan chan;
-    struct sms_pdu_part parts[SMS_MAX_PARTS];
-    enum sms_pdu_enc enc = SMS_PDU_ENC_GSM7;
-    char err[160] = "";
-    char text[64];
-    char masked[16];
-    char logbuf[220];
-    unsigned long long started = lg_mono_ms();
-    int mr = -1;
-    int nparts;
-    int rc;
-
-    if (sms_validate_number(num) != 0) {
-        sms_err_json("lg6151m.sms.send.v1", "invalid destination number (3-20 digits, optional +)");
-        return 2;
-    }
-    nparts = sms_pdu_build_submit(num, body, parts, SMS_MAX_PARTS, &enc, err, sizeof err);
-    if (nparts < 0) {
-        sms_err_json("lg6151m.sms.send.v1", err[0] != '\0' ? err : "invalid message text");
-        return 2;
-    }
-    if (nparts != 1) {
-        sms_err_json("lg6151m.sms.send.v1",
-                     "the text is more than one message (160 GSM 7-bit or 70 UCS2 characters), "
-                     "and this modem refuses a concatenated message");
-        return 2;
-    }
-
-    memset(&chan, 0, sizeof chan);
-    chan.fd = -1;
-    if (doc_open_chan(&chan) != 0) {
-        sms_err_json("lg6151m.sms.send.v1", "the modem has no free MIPC channel");
-        return 3;
-    }
-    /* The stock sender's first lines: PDU mode, unchecked there as here (the
-     * modem is in it unless something left it elsewhere), and the service
-     * domain (see AT+EMGS below). */
-    (void)at_query(&chan, "AT+CMGF=0", text, sizeof text);
-    (void)at_query(&chan, "AT+CGSMS=2", text, sizeof text);
-    rc = sms_send_cmgs(&chan, parts[0].pdu, parts[0].len, &mr);
-    sms_mask_number(num, masked, sizeof masked);
-    if (rc == 1) {
-        /* The text form takes the channel over and closes it. */
-        snprintf(logbuf, sizeof logbuf, "sms send: AT+CMGS refused the message; asking AT+EMGS");
-        modemd_cli_log("info", logbuf);
-        return sms_send_emgs(&chan, num, body);
-    }
-    snprintf(logbuf, sizeof logbuf, "sms send to=%s len=%zu enc=%s via=at-cmgs-pdu sent=%d%s in %llu ms",
-             masked, strlen(body), enc == SMS_PDU_ENC_UCS2 ? "ucs2" : "gsm7", rc == 0,
-             rc == 0 ? "" : " (no answer)", lg_mono_ms() - started);
-    modemd_cli_log(rc == 0 ? "info" : "warn", logbuf);
-    mipc_chan_close(&chan);
-    if (rc == 0) {
-        printf("{\"schema\":\"lg6151m.sms.send.v1\",\"ok\":true,\"via\":\"at-cmgs-pdu\","
-               "\"encoding\":\"%s\",\"message_ref\":%d,\"ms\":%llu}\n",
-               enc == SMS_PDU_ENC_UCS2 ? "ucs2" : "gsm7", mr, lg_mono_ms() - started);
-        return 0;
-    }
-    sms_err_json("lg6151m.sms.send.v1", "the modem did not answer the SMS send");
-    return 3;
-}
-
-/* The text form: AT+EMGS, which V4's record has delivering on this modem
- * (CLM-RIL-ZERO). One message, 480 GSM 7-bit or 140 UCS2 characters. It
- * closes the channel. */
-static int sms_send_emgs(struct mipc_chan *chan, const char *num, const char *body)
-{
-    enum sms_enc enc = SMS_ENC_GSM7;
-    char encoded[SMS_MAX_SEND_HEX + 16];
-    char cmd[SMS_MAX_SEND_HEX + 96];
-    char resp[512];
-    char err[128] = "";
-    char masked[16];
-    int ok = 0;
-
-    if (sms_encode_send(body, &enc, encoded, sizeof encoded, err, sizeof err) != 0) {
-        mipc_chan_close(chan);
-        sms_err_json("lg6151m.sms.send.v1", err[0] != '\0' ? err : "invalid message text");
-        return 2;
-    }
-    if (at_query(chan, "AT+CMGF=1", resp, sizeof resp) != 0 || strstr(resp, "OK") == NULL) {
-        mipc_chan_close(chan);
-        sms_err_json("lg6151m.sms.send.v1", "modem refused text mode (AT+CMGF=1)");
-        return 3;
-    }
-    /* Modem defaults to CGSMS=1 (CS only), which fails with +CME ERROR: 331
-     * ("no network service") when camped on 5G NR SA (+C5GREG: 0,1, +CREG: 0,0).
-     * CGSMS=2 selects Packet Domain (5G NAS/PS) preferred with CS fallback. */
-    (void)at_query(chan, "AT+CGSMS=2", resp, sizeof resp);
-    if (enc == SMS_ENC_UCS2) {
-        (void)at_query(chan, "AT+CSMP=37,71,0,25", resp, sizeof resp);
-        (void)at_query(chan, "AT+CSCS=\"UCS2\"", resp, sizeof resp);
-    } else {
-        (void)at_query(chan, "AT+CSMP=37,71,0,241", resp, sizeof resp);
-        (void)at_query(chan, "AT+CSCS=\"GSM\"", resp, sizeof resp);
-    }
-    snprintf(cmd, sizeof cmd, "AT+EMGS=\"%s\",\"%s\"", num, encoded);
-    resp[0] = '\0';
-    if (at_query_ex(chan, cmd, resp, sizeof resp, 25000) == 0 &&
-        strstr(resp, "OK") != NULL && strstr(resp, "ERROR") == NULL) {
-        ok = 1;
-    }
-    (void)at_query(chan, "AT+CMGF=0", err, sizeof err);
-    mipc_chan_close(chan);
-
-    sms_mask_number(num, masked, sizeof masked);
-    {
-        char flat[96];
-        size_t fi = 0;
-        for (size_t ri = 0; resp[ri] != '\0' && fi + 1 < sizeof flat; ri++) {
-            char ch = resp[ri];
-            if (ch == '\r' || ch == '\n' || ch == '\t') {
-                if (fi > 0 && flat[fi - 1] != ' ') {
-                    flat[fi++] = ' ';
-                }
-            } else if ((unsigned char)ch >= 0x20 && (unsigned char)ch < 0x7F) {
-                flat[fi++] = ch;
-            }
-        }
-        while (fi > 0 && flat[fi - 1] == ' ') {
-            fi--;
-        }
-        flat[fi] = '\0';
-        {
-            char logbuf[220];
-            snprintf(logbuf, sizeof logbuf, "sms send %s to=%s len=%zu enc=%s rsp=%s",
-                     ok ? "ok" : "failed", masked, strlen(body),
-                     enc == SMS_ENC_UCS2 ? "ucs2" : "gsm7",
-                     flat[0] != '\0' ? flat : "timeout");
-            modemd_cli_log(ok ? "info" : "warn", logbuf);
-        }
-        if (!ok) {
-            char emsg[160];
-            snprintf(emsg, sizeof emsg, "modem failed to send SMS (%s)",
-                     flat[0] != '\0' ? flat : "timeout");
-            sms_err_json("lg6151m.sms.send.v1", emsg);
-            return 3;
-        }
-    }
-    printf("{\"schema\":\"lg6151m.sms.send.v1\",\"ok\":true,\"via\":\"at-emgs\",\"encoding\":\"%s\"}\n",
-           enc == SMS_ENC_UCS2 ? "ucs2" : "gsm7");
-    return 0;
-}
-
-static int sms_delete_cmd(int argc, char **argv)
-{
-    struct mipc_chan chan;
-    int idxs[SMS_MAX_PARTS];
-    int nidx = 0;
-    char text[256];
-    struct lg_buf out;
-
-    if (argc < 4) {
-        sms_err_json("lg6151m.sms.delete.v1", "delete requires at least one slot index");
-        return 2;
-    }
-    for (int i = 3; i < argc && nidx < SMS_MAX_PARTS; i++) {
-        char *end = NULL;
-        long v = strtol(argv[i], &end, 10);
-        if (end == argv[i] || *end != '\0' || v < 1 || v > 255) {
-            sms_err_json("lg6151m.sms.delete.v1", "slot index must be an integer between 1 and 255");
-            return 2;
-        }
-        idxs[nidx++] = (int)v;
-    }
-
-    memset(&chan, 0, sizeof chan);
-    chan.fd = -1;
-    if (doc_open_chan(&chan) != 0) {
-        sms_err_json("lg6151m.sms.delete.v1", "the modem has no free MIPC channel");
-        return 3;
-    }
-    /* MIPC 0x0609 is the stock deleter; AT+CMGD is the form proved on this
-     * box first, and answers when the modem will not take the request. */
-    (void)at_query(&chan, "AT+CMGF=0", text, sizeof text);
-    for (int i = 0; i < nidx; i++) {
-        uint8_t pay[16];
-        uint8_t rsp[256];
-        uint32_t result = 0;
-        char cmd[32];
-        int n = mdsvc_sms_delete_payload(idxs[i], pay, sizeof pay);
-        int got = n > 0 ? mipc_chan_xact_typed(&chan, MDSVC_REQ_SMS_DELETE, MDSVC_SIM_TYPE,
-                                              pay, (size_t)n, 3000, 0, rsp, sizeof rsp, NULL)
-                        : -1;
-
-        if (got >= 0) {
-            (void)mipc_tlv_result(rsp, (size_t)got, &result);
-            if (result == 0) {
-                continue;
-            }
-        }
-        snprintf(cmd, sizeof cmd, "AT+CMGD=%d", idxs[i]);
-        (void)at_query(&chan, "AT+CMGF=1", text, sizeof text);
-        if (at_query(&chan, cmd, text, sizeof text) != 0 || strstr(text, "ERROR") != NULL) {
-            (void)at_query(&chan, "AT+CMGF=0", text, sizeof text);
-            mipc_chan_close(&chan);
-            sms_err_json("lg6151m.sms.delete.v1", "modem failed to delete SMS slot");
-            return 3;
-        }
-        (void)at_query(&chan, "AT+CMGF=0", text, sizeof text);
-    }
-    mipc_chan_close(&chan);
-
-    lg_buf_init(&out);
-    lg_buf_puts(&out, "{\"schema\":\"lg6151m.sms.delete.v1\",\"ok\":true,\"deleted\":[");
-    for (int i = 0; i < nidx; i++) {
-        if (i > 0) {
-            lg_buf_putc(&out, ',');
-        }
-        lg_buf_put_json_int(&out, idxs[i]);
-    }
-    lg_buf_puts(&out, "]}");
-    printf("%s\n", lg_buf_cstr(&out));
-    lg_buf_free(&out);
-    return 0;
-}
-
-static int sms_cmd(int argc, char **argv)
-{
-    const char *sub = argc > 2 ? argv[2] : NULL;
-
-    if (sub == NULL) {
-        sms_err_json("lg6151m.sms.error.v1", "sms needs list|send|delete");
-        return 2;
-    }
-    if (strcmp(sub, "list") == 0) {
-        if (sms_list_pdu_mode() == 1) {
-            return sms_list_text_mode();
-        }
-        return 0;
-    }
-    if (strcmp(sub, "send") == 0) {
-        if (argc < 5) {
-            sms_err_json("lg6151m.sms.send.v1", "sms send requires NUMBER and TEXT");
-            return 2;
-        }
-        return sms_send_cmd(argv[3], argv[4]);
-    }
-    if (strcmp(sub, "delete") == 0) {
-        return sms_delete_cmd(argc, argv);
-    }
-    sms_err_json("lg6151m.sms.error.v1", "unknown sms subcommand (use list|send|delete)");
-    return 2;
 }
 
 /* List every CMIPC node with its registry names and whether a probe open
@@ -2529,13 +1567,13 @@ int main(int argc, char **argv)
     /* The control plane's two verbs (ADR-0032) run before the option parser:
      * "lg6151m-modemd doc check|apply|show <path>" and "lg6151m-modemd reattach". */
     if (argc > 1 && strcmp(argv[1], "doc") == 0) {
-        return doc_cmd(argc, argv);
+        return modemd_doc_cmd(argc, argv);
     }
     if (argc > 1 && strcmp(argv[1], "reattach") == 0) {
-        return reattach_cmd();
+        return modemd_reattach_cmd();
     }
     if (argc > 1 && strcmp(argv[1], "sms") == 0) {
-        return sms_cmd(argc, argv);
+        return modemd_sms_cmd(argc, argv);
     }
     if (argc > 1 && strcmp(argv[1], "netagent") == 0) {
         lg_sink_t na_sink;
@@ -2598,10 +1636,10 @@ int main(int argc, char **argv)
         if (cfg.probe_at && snap.chan_open) {
             char text[256];
             read_registration(&chan, &snap);
-            if (at_query(&chan, "AT+CSQ", text, sizeof text) == 0) {
+            if (modemd_at_query(&chan, "AT+CSQ", text, sizeof text) == 0) {
                 snap.rssi = modem_parse_csq(text);
             }
-            if (at_query(&chan, "AT+CPIN?", text, sizeof text) == 0) {
+            if (modemd_at_query(&chan, "AT+CPIN?", text, sizeof text) == 0) {
                 snap.sim = modem_parse_cpin(text);
             }
             snapshot_state(&snap, &cfg, &chan);
@@ -2691,7 +1729,7 @@ int main(int argc, char **argv)
                  * (ADR-0018 rule 5). */
                 read_registration(&chan, &snap);
                 char text[256];
-                if (at_query(&chan, "AT+CSQ", text, sizeof text) == 0) {
+                if (modemd_at_query(&chan, "AT+CSQ", text, sizeof text) == 0) {
                     snap.rssi = modem_parse_csq(text);
                 }
                 /* SIM absence is the one hard fact that can outrank a stale
@@ -2700,7 +1738,7 @@ int main(int argc, char **argv)
                  * CPIN answers positively ("+CME ERROR: 10"); a query that
                  * fails leaves the previous reading rather than inventing an
                  * absence. */
-                if (at_query(&chan, "AT+CPIN?", text, sizeof text) == 0) {
+                if (modemd_at_query(&chan, "AT+CPIN?", text, sizeof text) == 0) {
                     snap.sim = modem_parse_cpin(text);
                 }
             }

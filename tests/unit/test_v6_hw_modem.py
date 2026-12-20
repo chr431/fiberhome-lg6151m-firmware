@@ -61,6 +61,8 @@ class V6HwModemTests(unittest.TestCase):
                     str(ROOT / "src" / "libmipc" / "mipc_frame.c"),
                     str(ROOT / "src" / "libmipc" / "mipc_port.c"),
                     str(ROOT / "src" / "lg6151m-modemd" / "lg6151m-modemd.c"),
+                    str(ROOT / "src" / "lg6151m-modemd" / "modemd_doc_cli.c"),
+                    str(ROOT / "src" / "lg6151m-modemd" / "modemd_sms.c"),
                     str(ROOT / "src" / "lg6151m-modemd" / "modemd_query.c"),
                     str(ROOT / "src" / "lg6151m-modemd" / "modem_fsm.c"),
                     str(ROOT / "src" / "lg6151m-modemd" / "modemdoc.c"),

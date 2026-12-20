@@ -44,7 +44,8 @@ define Build/Compile
 		$(LG_REPO_ROOT)/src/libmipc/mipc_ccci.c $(LG_REPO_ROOT)/src/libmipc/mipc_chan.c \
 		$(LG_REPO_ROOT)/src/libmipc/mipc_datacall.c $(LG_REPO_ROOT)/src/libmipc/mipc_frame.c \
 		$(LG_REPO_ROOT)/src/libmipc/mipc_port.c \
-		$(LG_REPO_ROOT)/src/lg6151m-modemd/lg6151m-modemd.c $(LG_REPO_ROOT)/src/lg6151m-modemd/modemd_query.c \
+		$(LG_REPO_ROOT)/src/lg6151m-modemd/lg6151m-modemd.c $(LG_REPO_ROOT)/src/lg6151m-modemd/modemd_doc_cli.c \
+		$(LG_REPO_ROOT)/src/lg6151m-modemd/modemd_sms.c $(LG_REPO_ROOT)/src/lg6151m-modemd/modemd_query.c \
 		$(LG_REPO_ROOT)/src/lg6151m-modemd/modem_fsm.c $(LG_REPO_ROOT)/src/lg6151m-modemd/modemdoc.c \
 		$(LG_REPO_ROOT)/src/lg6151m-modemd/netagent.c $(LG_REPO_ROOT)/src/lg6151m-modemd/netagent_run.c \
 		$(LG_REPO_ROOT)/src/lg6151m-modemd/mdsvc.c $(LG_REPO_ROOT)/src/lg6151m-modemd/sms.c $(LG_REPO_ROOT)/src/lg6151m-modemd/sms_pdu.c
