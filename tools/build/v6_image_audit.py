@@ -1028,12 +1028,18 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 ELF_MAGIC = b"\x7fELF"
 ET_DYN = 3
+PT_LOAD = 1
 PT_DYNAMIC = 2
 PT_INTERP = 3
 PT_GNU_STACK = 0x6474E551
 PT_GNU_RELRO = 0x6474E552
 PF_X = 0x1
 DT_NULL = 0
+DT_HASH = 4
+DT_STRTAB = 5
+DT_SYMTAB = 6
+DT_STRSZ = 10
+DT_SYMENT = 11
 DT_BIND_NOW = 24
 DT_FLAGS = 30
 DF_BIND_NOW = 0x8
@@ -1042,6 +1048,47 @@ DF_1_NOW = 0x1
 DF_1_PIE = 0x08000000
 SHT_SYMTAB = 2
 SHT_DYNSYM = 11
+
+
+def _vaddr_to_offset(loads: list[tuple[int, int, int]], vaddr: int) -> int | None:
+    for p_vaddr, p_filesz, p_offset in loads:
+        if p_vaddr <= vaddr < p_vaddr + p_filesz:
+            return p_offset + (vaddr - p_vaddr)
+    return None
+
+
+def _has_canary_in_dynamic(data: bytes, endian: str,
+                           loads: list[tuple[int, int, int]],
+                           dyn_tags: dict[int, int]) -> bool:
+    """Fallback canary check via PT_DYNAMIC for sstrip'd ELF64 (e_shnum == 0)."""
+    strtab_va = dyn_tags.get(DT_STRTAB)
+    strsz = dyn_tags.get(DT_STRSZ, 0)
+    if strtab_va is None or strsz <= 0:
+        return False
+    str_off = _vaddr_to_offset(loads, strtab_va)
+    if str_off is None or str_off + strsz > len(data):
+        return False
+    strtab = data[str_off:str_off + strsz]
+
+    symtab_va = dyn_tags.get(DT_SYMTAB)
+    syment = dyn_tags.get(DT_SYMENT, 0)
+    hash_va = dyn_tags.get(DT_HASH)
+    if symtab_va is not None and syment >= 24 and hash_va is not None:
+        sym_off = _vaddr_to_offset(loads, symtab_va)
+        hash_off = _vaddr_to_offset(loads, hash_va)
+        if sym_off is not None and hash_off is not None and hash_off + 8 <= len(data):
+            _nbucket, nchain = struct.unpack_from(endian + "II", data, hash_off)
+            if sym_off + nchain * syment <= len(data):
+                for i in range(nchain):
+                    st_name = struct.unpack_from(endian + "I", data, sym_off + i * syment)[0]
+                    if st_name < len(strtab):
+                        end = strtab.find(b"\x00", st_name)
+                        if end != -1 and strtab[st_name:end] == b"__stack_chk_fail":
+                            return True
+                return False
+
+    # GNU-hash-only sstrip'd binary: check exact NUL-delimited entries in DT_STRTAB.
+    return b"__stack_chk_fail" in strtab.split(b"\x00")
 
 
 def inspect_elf_hardening(path: Path) -> dict:
@@ -1065,6 +1112,8 @@ def inspect_elf_hardening(path: Path) -> dict:
     bind_now = False
     is_pie_flag = False
     dyn_off = dyn_sz = 0
+    loads: list[tuple[int, int, int]] = []
+    dyn_tags: dict[int, int] = {}
 
     if e_phnum > 0 and e_phentsize < 56:
         raise AuditError(f"{path}: invalid program header entry size {e_phentsize}")
@@ -1072,10 +1121,12 @@ def inspect_elf_hardening(path: Path) -> dict:
         off = e_phoff + i * e_phentsize
         if off + 56 > len(data):
             raise AuditError(f"{path}: truncated program header")
-        p_type, p_flags, p_offset, _p_vaddr, _p_paddr, p_filesz = struct.unpack_from(
+        p_type, p_flags, p_offset, p_vaddr, _p_paddr, p_filesz = struct.unpack_from(
             endian + "IIQQQQ", data, off
         )
-        if p_type == PT_GNU_RELRO:
+        if p_type == PT_LOAD:
+            loads.append((p_vaddr, p_filesz, p_offset))
+        elif p_type == PT_GNU_RELRO:
             has_relro = True
         elif p_type == PT_GNU_STACK:
             has_nx = (p_flags & PF_X) == 0
@@ -1091,6 +1142,8 @@ def inspect_elf_hardening(path: Path) -> dict:
             d_tag, d_val = struct.unpack_from(endian + "qQ", data, off)
             if d_tag == DT_NULL:
                 break
+            if d_tag in (DT_HASH, DT_STRTAB, DT_SYMTAB, DT_STRSZ, DT_SYMENT):
+                dyn_tags[d_tag] = d_val
             if d_tag == DT_BIND_NOW:
                 bind_now = True
             elif d_tag == DT_FLAGS and (d_val & DF_BIND_NOW):
@@ -1129,6 +1182,8 @@ def inspect_elf_hardening(path: Path) -> dict:
                     break
         if has_canary:
             break
+    if not has_canary and e_shnum == 0 and dyn_tags and loads:
+        has_canary = _has_canary_in_dynamic(data, endian, loads, dyn_tags)
 
     pie_ok = (e_type == ET_DYN) and (is_pie_flag or has_interp)
     relro_ok = has_relro and bind_now

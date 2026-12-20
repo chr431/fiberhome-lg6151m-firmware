@@ -576,6 +576,48 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(code, 2, err)
             self.assertIn("truncated PT_DYNAMIC", err)
 
+            # sstrip'd ELF64 (e_shnum == 0) detects canary via PT_DYNAMIC + DT_HASH.
+            for has_c in (True, False):
+                s_str = b"\x00__stack_chk_fail\x00" if has_c else b"\x00main\x00"
+                s_sym = struct.pack("<IBBHQQ", 0, 0, 0, 0, 0, 0) + struct.pack("<IBBHQQ", 1, 0, 0, 0, 0, 0)
+                s_hash = struct.pack("<II", 1, 2) + struct.pack("<III", 0, 0, 0)
+                s_dyn = b"".join([
+                    struct.pack("<qQ", 24, 0),
+                    struct.pack("<qQ", 0x6FFFFFFB, 0x08000000),
+                    struct.pack("<qQ", 4, 0x3C0),          # DT_HASH
+                    struct.pack("<qQ", 5, 0x300),          # DT_STRTAB
+                    struct.pack("<qQ", 6, 0x380),          # DT_SYMTAB
+                    struct.pack("<qQ", 10, len(s_str)),    # DT_STRSZ
+                    struct.pack("<qQ", 11, 24),            # DT_SYMENT
+                    struct.pack("<qQ", 0, 0),
+                ])
+                s_phs = [
+                    struct.pack("<IIQQQQQQ", 1, 5, 0, 0, 0, 0x500, 0x500, 0x1000),
+                    struct.pack("<IIQQQQQQ", 2, 6, 0x200, 0x200, 0x200, len(s_dyn), len(s_dyn), 8),
+                    struct.pack("<IIQQQQQQ", 0x6474E552, 4, 0, 0, 0, 0, 0, 1),
+                    struct.pack("<IIQQQQQQ", 0x6474E551, 6, 0, 0, 0, 0, 0, 8),
+                ]
+                sbuf = bytearray(0x500)
+                struct.pack_into("<16sHHIQQQIHHHHHH", sbuf, 0,
+                                 b"\x7fELF\x02\x01\x01" + b"\x00" * 9,
+                                 3, 183, 1, 0, 64, 0, 0, 64,
+                                 56, len(s_phs), 0, 0, 0)
+                for i, ph in enumerate(s_phs):
+                    sbuf[64 + i * 56:64 + (i + 1) * 56] = ph
+                sbuf[0x200:0x200 + len(s_dyn)] = s_dyn
+                sbuf[0x300:0x300 + len(s_str)] = s_str
+                sbuf[0x380:0x380 + len(s_sym)] = s_sym
+                sbuf[0x3C0:0x3C0 + len(s_hash)] = s_hash
+                sp = Path(td) / ("sstrip_ok" if has_c else "sstrip_no_canary")
+                sp.write_bytes(bytes(sbuf))
+                code, out, err = self.run_audit("--elf-hardening", str(sp))
+                if has_c:
+                    self.assertEqual(code, 0, out + err)
+                    self.assertIn("CANARY", out)
+                else:
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("no-canary", out)
+
 
 if __name__ == "__main__":
     unittest.main()
