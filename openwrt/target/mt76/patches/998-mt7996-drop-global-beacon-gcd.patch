@@ -25,8 +25,8 @@ It is a source-only text patch; no module or vendor artifact is included.
 
 Upstream-Status: Backport [upstream removes global beacon_int_min_gcd]
 
---- a/drivers/net/wireless/mediatek/mt76/mt7996/init.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt7996/init.c
+--- a/mt7996/init.c
++++ b/mt7996/init.c
 @@ -34,7 +34,6 @@ static const struct ieee80211_iface_combination if_comb_global = {
  			       BIT(NL80211_CHAN_WIDTH_40) |
  			       BIT(NL80211_CHAN_WIDTH_80) |

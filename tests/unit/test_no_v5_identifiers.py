@@ -19,12 +19,12 @@ class NoV5IdentifiersTests(unittest.TestCase):
         self.root = Path(tmp.name)
         (self.root / "openwrt").mkdir()
         (self.root / "openwrt" / "platform-paths.txt").write_text(
-            "src/common\nsrc/lg6151m-fan\npatches/kernel\nboard/lg6151m\n",
+            "src/common\nsrc/lg6151m-fan\nopenwrt/target/mt6990/patches-6.18\nboard/lg6151m\n",
             encoding="utf-8",
         )
         (self.root / "src" / "common").mkdir(parents=True)
         (self.root / "src" / "lg6151m-fan").mkdir(parents=True)
-        (self.root / "patches" / "kernel").mkdir(parents=True)
+        (self.root / "openwrt" / "target" / "mt6990" / "patches-6.18").mkdir(parents=True)
         (self.root / "board" / "lg6151m").mkdir(parents=True)
         (self.root / "src" / "common" / "lg_util.c").write_text(
             "int lg_ok(void) { return 0; }\n", encoding="utf-8"
@@ -62,7 +62,7 @@ class NoV5IdentifiersTests(unittest.TestCase):
         """One case per path the gate judges (PR-6.6): a name written back into
         any of them turns it red, and a build generation like `dev5` does not."""
         cases = {
-            "patches/kernel/0001-v5-fix.patch": "path component '0001-v5-fix.patch'",
+            "openwrt/kernel/v5-fix.patch": "path component 'v5-fix.patch'",
             "board/lg6151m/v5_board.dts": "path component 'v5_board.dts'",
             "tools/v5tool.py": "path component 'v5tool.py'",
             "tests/unit/v5_case.py": "path component 'v5_case.py'",

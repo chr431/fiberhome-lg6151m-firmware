@@ -47,18 +47,13 @@ class V6PrepareTreeTests(unittest.TestCase):
             "the tree version is derived from the pin\n",
             encoding="utf-8",
         )
-        (self.root / "openwrt" / "kernel").mkdir()
-        (self.root / "openwrt" / "kernel" / "series.map").write_text(
-            "authority\ttarget\taction\treason\n"
-            "patches/kernel/0002-spmi.patch\ttarget/linux/mediatek/patches-6.18/980-spmi.patch\t"
-            "copy\tcarried under its V6 target number\n"
-            "-\ttarget/linux/mediatek/patches-6.18/989-old.patch\tdrop\t"
-            "the consolidated copy goes; its authorities are carried separately\n",
-            encoding="utf-8",
-        )
-        (self.root / "patches" / "kernel").mkdir(parents=True)
-        (self.root / "patches" / "kernel" / "0002-spmi.patch").write_text(
+        (self.root / "openwrt" / "target" / "mt6990" / "patches-6.18").mkdir(parents=True)
+        (self.root / "openwrt" / "target" / "mt6990" / "patches-6.18" / "9815-spmi.patch").write_text(
             "--- a/x\n+++ b/x\n", encoding="utf-8")
+        (self.root / "openwrt" / "target" / "mt76" / "patches").mkdir(parents=True)
+        (self.root / "openwrt" / "target" / "mt76" / "patches" / "998-mt7996.patch").write_text(
+            "--- a/y\n+++ b/y\n", encoding="utf-8")
+        (self.root / "openwrt" / "kernel").mkdir()
         (self.root / "board" / "lg6151m").mkdir(parents=True)
         (self.root / "board" / "lg6151m" / "mt6990-fiberhome-lg6151m.dts").write_text(
             "/dts-v1/;\n/ { };\n", encoding="utf-8")
@@ -91,8 +86,10 @@ class V6PrepareTreeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("plan: base tree openwrt-upstream " + BASE, result.stdout)
         self.assertIn("row: target/linux/mediatek/dts/board.dts (copy)", result.stdout)
-        self.assertIn("series: patches/kernel/0002-spmi.patch -> "
-                      "target/linux/mediatek/patches-6.18/980-spmi.patch (copy)", result.stdout)
+        self.assertIn("patch: 9815-spmi.patch -> "
+                      "target/linux/mediatek/patches-6.18/9815-spmi.patch", result.stdout)
+        self.assertIn("patch: 998-mt7996.patch -> "
+                      "package/kernel/mt76/patches/998-mt7996.patch", result.stdout)
         self.assertIn("src-git packages https://example.invalid/packages.git^" + PACKAGES,
                       result.stdout)
         self.assertIn("no local feed", result.stdout)
@@ -112,21 +109,29 @@ class V6PrepareTreeTests(unittest.TestCase):
         self.assertIn("destination already exists", result.stderr)
         self.assertTrue(dest.is_dir())
 
-    def test_series_only_installs_the_map_and_drops_the_consolidated_copy(self) -> None:
-        """The series has one declaration: --series-only is how an existing tree
-        receives it (roadmap PR-4.1)."""
+    def test_series_only_installs_patch_dirs_and_refuses_collisions(self) -> None:
+        """--series-only copies the unified patch dirs and refuses prefix collisions."""
         dest = self.root / "tree"
         patches = dest / "target" / "linux" / "mediatek" / "patches-6.18"
+        mt76 = dest / "package" / "kernel" / "mt76" / "patches"
         patches.mkdir(parents=True)
-        (patches / "989-old.patch").write_text("x\n", encoding="utf-8")
         (patches / "970-keep.patch").write_text("y\n", encoding="utf-8")
+        (patches / "981-upstream.patch").write_text("u\n", encoding="utf-8")
         result = self.run_script("--series-only", "--dest", str(dest))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((patches / "980-spmi.patch").read_text(encoding="utf-8"),
+        self.assertEqual((patches / "9815-spmi.patch").read_text(encoding="utf-8"),
                          "--- a/x\n+++ b/x\n")
-        self.assertFalse((patches / "989-old.patch").exists())
+        self.assertEqual((mt76 / "998-mt7996.patch").read_text(encoding="utf-8"),
+                         "--- a/y\n+++ b/y\n")
         self.assertTrue((patches / "970-keep.patch").exists())
-        self.assertIn("installed 1 kernel patches", result.stdout)
+        self.assertTrue((patches / "981-upstream.patch").exists())
+        self.assertIn("installed 1 patches into target/linux/mediatek/patches-6.18", result.stdout)
+
+        # Colliding numeric prefix in the destination tree must fail closed.
+        (patches / "9815-other.patch").write_text("z\n", encoding="utf-8")
+        bad = self.run_script("--series-only", "--dest", str(dest))
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("patch prefix collision", bad.stderr)
 
     def test_dts_only_composes_the_board_dt_and_its_overlay(self) -> None:
         """The tree's DT is the board DT plus the overlay patch, composed by the

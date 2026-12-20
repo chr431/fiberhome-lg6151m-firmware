@@ -32,14 +32,6 @@ LOCK = (
     % ("ab" * 32)
 )
 
-SERIES = (
-    "# the kernel series\n"
-    "authority\ttarget\taction\treason\n"
-    "patches/kernel/0002-spmi.patch\ttarget/linux/mediatek/patches-6.18/980-spmi.patch\tcopy\t"
-    "carried under its V6 target number\n"
-)
-
-
 def load_module():
     spec = importlib.util.spec_from_file_location(
         "v6_single_source_check", ROOT / "tools" / "check" / "v6_single_source_check.py")
@@ -53,18 +45,20 @@ class V6SingleSourceCheckTests(unittest.TestCase):
         self.mod = load_module()
 
     def venue(self, registry: str = REGISTRY, source: bool = True,
-              series: str = SERIES, authority: bool = True) -> Path:
+              mt6990_patch: str = "9815-spmi.patch",
+              mt76_patch: str = "998-mt7996.patch") -> Path:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        (root / "openwrt" / "target").mkdir(parents=True)
+        (root / "openwrt" / "target" / "mt6990" / "patches-6.18").mkdir(parents=True)
+        (root / "openwrt" / "target" / "mt76" / "patches").mkdir(parents=True)
         (root / "openwrt" / "target" / "overlay.tsv").write_text(registry, encoding="utf-8")
-        (root / "openwrt" / "kernel").mkdir()
-        (root / "openwrt" / "kernel" / "series.map").write_text(series, encoding="utf-8")
-        (root / "patches" / "kernel").mkdir(parents=True)
-        if authority:
-            (root / "patches" / "kernel" / "0002-spmi.patch").write_text(
+        if mt6990_patch:
+            (root / "openwrt" / "target" / "mt6990" / "patches-6.18" / mt6990_patch).write_text(
                 "--- a/x\n+++ b/x\n", encoding="utf-8")
+        if mt76_patch:
+            (root / "openwrt" / "target" / "mt76" / "patches" / mt76_patch).write_text(
+                "--- a/y\n+++ b/y\n", encoding="utf-8")
         (root / "VERSION").write_text("6.0.0-alpha.1.dev.1\n", encoding="utf-8")
         (root / "sources.lock").write_text(LOCK, encoding="utf-8")
         (root / "openwrt" / "feeds.lock").write_text(
@@ -88,10 +82,14 @@ class V6SingleSourceCheckTests(unittest.TestCase):
         return printed
 
     def test_named_sources_pass(self) -> None:
-        printed, rc = self.run_check(self.venue())
+        printed, rc = self.run_check(self.venue(
+            registry=REGISTRY
+            + "target/linux/mediatek/patches-6.18\tcopy-dir\tdir:openwrt/target/mt6990/patches-6.18\tmt6990 patches\n"
+            + "package/kernel/mt76/patches\tcopy-dir\tdir:openwrt/target/mt76/patches\tmt76 patches\n"
+        ))
         self.assertEqual(rc, 0, printed)
-        self.assertIn("OK (4 rows, 2 files", printed)
-        self.assertIn("1 series row(s)", printed)
+        self.assertIn("OK (6 rows, 4 files", printed)
+        self.assertIn("2 kernel patch(es)", printed)
 
     def test_rule_a_refuses_an_unregistered_file_under_target(self) -> None:
         root = self.venue()
@@ -128,11 +126,12 @@ class V6SingleSourceCheckTests(unittest.TestCase):
                                     "file:openwrt/target/missing.sh")
         self.refused(self.venue(registry=registry, source=False),
                      "no such file: openwrt/target/missing.sh")
-        # and the series map: an authority that is not there, and one it forgets
-        root = self.venue(series=SERIES.replace("0002-spmi.patch", "0009-gone.patch"),
-                          authority=False)
-        (root / "patches" / "kernel" / "0003-extra.patch").write_text("y\n", encoding="utf-8")
-        self.refused(root, "no such authority patch", "the series is incomplete")
+        # duplicate and out-of-range kernel patch numbering must be refused
+        root = self.venue()
+        pdir = root / "openwrt" / "target" / "mt6990" / "patches-6.18"
+        (pdir / "9815-second.patch").write_text("--- a/z\n+++ b/z\n", encoding="utf-8")
+        (pdir / "972a-legacy.patch").write_text("--- a/w\n+++ b/w\n", encoding="utf-8")
+        self.refused(root, "duplicate numeric prefix 9815", "does not match 9800..9999 naming rule")
 
     def test_rule_b_refuses_an_empty_reason_and_unknown_source(self) -> None:
         registry = REGISTRY.replace("the tree version is derived from the pin", "")
@@ -148,10 +147,11 @@ class V6SingleSourceCheckTests(unittest.TestCase):
         self.assertIn("openwrt/target/overlay.tsv: cannot read it", printed)
 
         root = self.venue()
-        (root / "openwrt" / "kernel" / "series.map").unlink()
+        (root / "openwrt" / "target" / "mt6990" / "patches-6.18" / "9815-spmi.patch").unlink()
+        (root / "openwrt" / "target" / "mt6990" / "patches-6.18").rmdir()
         printed, rc = self.run_check(root)
         self.assertEqual(rc, 1)
-        self.assertIn("openwrt/kernel/series.map: cannot read it", printed)
+        self.assertIn("openwrt/target/mt6990/patches-6.18: missing patch directory", printed)
 
         root = self.venue(registry="")
         printed, rc = self.run_check(root)

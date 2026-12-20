@@ -141,9 +141,9 @@ sync_platform_sh() {
     chmod 0755 "$dst"
 }
 
-# The kernel patch series is installed from openwrt/kernel/series.map, the only
-# declaration of it (roadmap PR-4.1): the entry point that prepares a tree from
-# zero also reinstalls the series into a tree that already exists.
+# The kernel patch series lives in openwrt/target/mt6990/patches-6.18/ and
+# openwrt/target/mt76/patches/: v6_prepare_tree.sh --series-only installs them
+# into an existing tree and refuses prefix collisions.
 install_series() {
     bash "$REPO_ROOT/openwrt/scripts/v6_prepare_tree.sh" --series-only --dest "$OWRT_DIR"
 }

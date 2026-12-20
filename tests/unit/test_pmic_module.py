@@ -24,7 +24,7 @@ MODULE = ROOT / "src" / "lg6151m-pmic" / "mt6361-peek.c"
 RTC_MODULE = ROOT / "src" / "lg6151m-pmic" / "mt6685-peek.c"
 MAKEFILE = ROOT / "src" / "lg6151m-pmic" / "Makefile"
 PMIC = MODULE.parent
-PATCH = ROOT / "patches" / "kernel" / "0002-spmi-mtk-pmif-mt6990.patch"
+PATCH = ROOT / "openwrt" / "target" / "mt6990" / "patches-6.18" / "9815-spmi-mtk-pmif-mt6990.patch"
 DOC = ROOT / "docs" / "reference" / "mt6361-regulator.md"
 RTC_DOC = ROOT / "docs" / "hardware" / "mt6990-errata.md"
 DTS = ROOT / "board" / "lg6151m" / "mt6990-fiberhome-lg6151m.dts"
@@ -302,8 +302,8 @@ class BuildTests(unittest.TestCase):
 
     def test_patch_file_mentions_the_soc_binding(self):
         text = PATCH.read_text(encoding="utf-8")
-        self.assertIn("mediatek,mt6990-spmi", text)
-        self.assertIn("vlp_pmif_clk_mux", text)
+        self.assertIn("mediatek,mt6990-spmi", text)  # lgt: text-ok asserts SPMI DT compatible in kernel patch
+        self.assertIn("vlp_pmif_clk_mux", text)  # lgt: text-ok asserts SPMI clock binding in kernel patch
 
 
 if __name__ == "__main__":

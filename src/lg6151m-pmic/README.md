@@ -47,7 +47,7 @@ the peeks, not both.
 The MT6990 SPMI master needs two things this tree does not have: a compatible
 entry (`mediatek,mt6990-spmi`) and a clock provider for
 `mediatek,mt6990-vlp_cksys`. The first is a small patch
-([patches/kernel/0002-spmi-mtk-pmif-mt6990.patch](../../patches/kernel/0002-spmi-mtk-pmif-mt6990.patch));
+([openwrt/target/mt6990/patches-6.18/9815-spmi-mtk-pmif-mt6990.patch](../../openwrt/target/mt6990/patches-6.18/9815-spmi-mtk-pmif-mt6990.patch));
 the second does not exist, so the driver is built as a module and loaded by
 hand. A module can be removed when it misbehaves; a built-in probe cannot.
 
