@@ -20,8 +20,8 @@ lg_peer_of() {
 }
 
 lg_manifest_get() {
-	awk -F= -v k="$2" '$1 == k { print substr($0, length($1) + 2); found = 1; exit }
-		END { exit found ? 0 : 1 }' "$1" | tr -d '\r'
+	awk -F= -v k="$2" '$1 == k { val = substr($0, length($1) + 2); sub(/\r$/, "", val); print val; found = 1; exit }
+		END { exit found ? 0 : 1 }' "$1"
 }
 
 lg_running_version() {

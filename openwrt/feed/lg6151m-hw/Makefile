@@ -37,8 +37,8 @@ LG_HW_INC := \
 	-I$(LG_REPO_ROOT)/src/lg6151m-keyd \
 	-I$(LG_REPO_ROOT)/src/lg6151m-pmic
 
-LG_HW_CFLAGS := -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DLG_SINK_V6 $(TARGET_CPPFLAGS) $(TARGET_CFLAGS)
-LG_HW_LDFLAGS := $(TARGET_LDFLAGS) -Wl,--gc-sections
+LG_HW_CFLAGS := -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DLG_SINK_V6 $(TARGET_CPPFLAGS) $(TARGET_CFLAGS) -fPIE -fstack-protector-strong
+LG_HW_LDFLAGS := $(TARGET_LDFLAGS) -pie -Wl,--gc-sections -Wl,-z,relro,-z,now
 
 define Build/Compile
 	mkdir -p $(PKG_BUILD_DIR)

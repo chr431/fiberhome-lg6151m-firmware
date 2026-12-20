@@ -33,8 +33,8 @@ LG_MODEM_INC := \
 	-I$(LG_REPO_ROOT)/src/lg6151m-rpcd \
 	-I$(LG_REPO_ROOT)/src/lg6151m-mdfs
 
-LG_MODEM_CFLAGS := -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DLG_SINK_V6 $(TARGET_CPPFLAGS) $(TARGET_CFLAGS)
-LG_MODEM_LDFLAGS := $(TARGET_LDFLAGS) -Wl,--gc-sections
+LG_MODEM_CFLAGS := -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DLG_SINK_V6 $(TARGET_CPPFLAGS) $(TARGET_CFLAGS) -fPIE -fstack-protector-strong
+LG_MODEM_LDFLAGS := $(TARGET_LDFLAGS) -pie -Wl,--gc-sections -Wl,-z,relro,-z,now
 
 define Build/Compile
 	mkdir -p $(PKG_BUILD_DIR)
