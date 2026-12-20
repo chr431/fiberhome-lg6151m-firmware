@@ -1,3 +1,4 @@
+# shellcheck shell=dash
 # Per-slot OverlayFS mount on /dev/mmcblk0p46 (/data/v6/overlay/<slot>/) (ADR-0061 decision 8).
 # Runs in preinit_main instead of stock 80_mount_root so slot A and slot B keep
 # isolated upper/work directories and a returned slot never inherits the failed

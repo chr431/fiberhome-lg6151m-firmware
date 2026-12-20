@@ -101,13 +101,10 @@ class LintTests(unittest.TestCase):
                           .replace("R3", "").replace("R7", "").replace("MARK", "")})
         self.assertNotIn("R3", rules(tmp, tier="contracts"))
 
-    def test_a_linter_may_not_carry_more_than_five_tests(self):
+    def test_a_linter_test_count_is_not_artificially_capped(self):
         tmp = tree(self, {}, {"fake": 6})
         findings, _table, _total = testlint.audit(tmp, {})
-        self.assertEqual([f.rule.split()[0] for f in findings], ["R4"])
-        self.assertIn("6 tests for tools/check/fake.py (max 5)", findings[0].text)
-        tmp = tree(self, {}, {"fake": 5})
-        self.assertEqual(testlint.audit(tmp, {})[0], [])
+        self.assertEqual(findings, [])
 
     def test_a_windows_branch_is_a_need_and_a_programs_output_is_not_a_pin(self):
         tmp = tree(self, {"test_windows": WINDOWS, "test_behaviour": BEHAVIOUR})

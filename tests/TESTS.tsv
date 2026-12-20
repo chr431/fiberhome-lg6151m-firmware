@@ -87,7 +87,7 @@ test_v6_security_check	loop	-	4	-	tools/check/v6_security_check.py (ADR-0064 & A
 test_v6_base_files	loop	sh	10	-	V6 base-files runtime tests (ADR-0064 & ADR-0068): forced HTTPS cert verification/sticky/disable, first-boot password gate & CGI, WiFi EEPROM, and USB apply.
 test_v6_hw_modem	loop	cc,sh	6	-	lg6151m-hw and lg6151m-modem V6 packages (ADR-0062, ADR-0064): modem stack compiles/links with -DLG_SINK_V6, lg6151m_5g.sh adds only modem DNS, modem-up passes --state-dir, and lg6151m-led maps CSQ.
 test_v6_modem_rpcd	loop	sh	4	-	luci-app-lg6151m and luci.lg6151m RPCD handler audit (ADR-0064 decisions 6, 8, 10): ACL parity, first-boot gate, input validation refusals across all 16 methods, and HTTP-safe browser API check.
-test_uplink_contract_v3	contracts	-	3	-	V6 Uplink v3 contract (ADR-0067 & ADR-0068): lg6151m.uplink.contract.v3 doc clauses, COMPATIBILITY.md v3 rule, handler contract metadata and zero public DNS defaults.
+test_uplink_contract_v3	gate	-	3	docs	V6 Uplink v3 contract (ADR-0067 & ADR-0068): lg6151m.uplink.contract.v3 doc clauses, COMPATIBILITY.md v3 rule, handler contract metadata and zero public DNS defaults.
 test_stocktrip	loop	-	4	-	tools/devkit/stocktrip.py (ADR-0068 decision 1): bidirectional V6 <-> Stock bundle verification, V6 rootfs gate, direct --uncommitted switch, and safety refusals.
 test_v6_build_fast	loop	sh	4	docs	openwrt/scripts/v6_build_fast.sh: syntax, toolchain lock check, deterministic sysupgrade tar packing, single-source DTS, and image audit invocation.
 test_v6_deploy_audit	loop	-	2	-	Host tests for V6 boot_audit and deploy (PR-7.1).

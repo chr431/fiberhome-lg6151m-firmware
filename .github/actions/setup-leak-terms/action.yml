@@ -1,0 +1,27 @@
+name: Setup private leak terms
+description: Materialize the private LEAK_TERMS secret for push/same-repo PRs, or warn loudly on fork PRs.
+inputs:
+  leak_terms:
+    description: Value of secrets.LEAK_TERMS
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Materialize leak terms or announce fork skip
+      shell: bash
+      env:
+        LEAK_TERMS: ${{ inputs.leak_terms }}
+        EVENT: ${{ github.event_name }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        THIS_REPO: ${{ github.repository }}
+      run: |
+        if [ -n "$LEAK_TERMS" ]; then
+          mkdir -p _local
+          printf '%s\n' "$LEAK_TERMS" > _local/leak_terms.txt
+        fi
+        if [ "$EVENT" = "push" ] || [ -z "$HEAD_REPO" ] || [ "$HEAD_REPO" = "$THIS_REPO" ]; then
+          echo "LEAK_REQUIRE_TERMS=1" >> "$GITHUB_ENV"
+        else
+          echo "::warning title=Private-term scan skipped::Fork PR cannot access LEAK_TERMS; generic and public-structure checks only. Maintainer runs 'make leak' locally before merging."
+        fi

@@ -152,7 +152,7 @@ def version_state(component: str, components: dict[str, dict[str, str]],
 
 def check(sbom: dict[str, str], components: dict[str, dict[str, str]],
           advisories: list[dict[str, str]], exceptions: list[dict[str, str]],
-          today: dt.date) -> list[tuple[str, str]]:
+          today: dt.date, refreshed: dt.date | None = None) -> list[tuple[str, str]]:
     """Every clause of the rule, applied to one tree; returns (rule, message) pairs."""
     errors: list[tuple[str, str]] = []
 
@@ -208,7 +208,22 @@ def check(sbom: dict[str, str], components: dict[str, dict[str, str]],
                                       "is an unreviewed acceptance still being relied on"
                  % (where, row["expires"]))
 
-    # The advisory view.
+    # The advisory view. An empty table with no fresh `# refreshed: YYYY-MM-DD`
+    # stamp must NOT stay green forever (audit W6).
+    if not advisories:
+        if refreshed is None:
+            fail("advisory-stale",
+                 "packages/cve-advisories.tsv is empty and lacks '# refreshed: YYYY-MM-DD' "
+                 "(refresh with make cve-refresh or record the reviewed date)")
+        elif refreshed > today:
+            fail("advisory-stale",
+                 "packages/cve-advisories.tsv refreshed %s is in the future (today %s)"
+                 % (refreshed.isoformat(), today.isoformat()))
+        elif (today - refreshed).days > MAX_ADVISORY_AGE_DAYS:
+            fail("advisory-stale",
+                 "packages/cve-advisories.tsv refreshed %s is %d days old (max %d)"
+                 % (refreshed.isoformat(), (today - refreshed).days, MAX_ADVISORY_AGE_DAYS))
+
     seen: set[str] = set()
     for row in advisories:
         where = "packages/cve-advisories.tsv line %s (%s)" % (row["_line"], row["advisory"])
@@ -268,14 +283,25 @@ def check(sbom: dict[str, str], components: dict[str, dict[str, str]],
     return errors
 
 
+def _read_refreshed_date(adv_path: Path) -> dt.date | None:
+    if not adv_path.is_file():
+        return None
+    for ln in adv_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        m_ref = re.match(r"^#\s*refreshed:\s*(\d{4}-\d{2}-\d{2})\s*$", ln.strip())
+        if m_ref:
+            return parse_date(m_ref.group(1))
+    return None
+
+
 def run(root: Path, today: dt.date):
     """Parse the four inputs under root and judge them; raises TableError."""
     sbom = parse_sbom(root / SOURCES)
     components = parse_components(root / COMPONENTS)
     advisories = advisory_rows(root / ADVISORIES)
     exceptions = exception_rows(root / EXCEPTIONS)
+    refreshed = _read_refreshed_date(root / ADVISORIES)
     return sbom, components, advisories, exceptions, check(sbom, components, advisories,
-                                                           exceptions, today)
+                                                           exceptions, today, refreshed=refreshed)
 
 
 def record(sbom, components, advisories, exceptions, errors, today: dt.date) -> dict:

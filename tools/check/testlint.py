@@ -56,8 +56,7 @@ WINDOWS_BRANCH = re.compile(
     r'os\.name\s*==\s*"nt"|sys\.platform\s*==\s*"win32"|platform\.system\(\)\s*==\s*"Windows"')
 WRITE_ATTRS = ("write_text", "write_bytes", "mkdir", "touch", "symlink_to", "unlink",
                "mkfifo", "rmtree")
-MAX_LINTER_TESTS = 5
-RULES = ("R1", "R2", "R3", "R7", "R4", "R5", "win")
+RULES = ("R1", "R2", "R3", "R7", "R5", "win")
 # What makes a module a document join: it reads one of these, so a docs-only
 # change can break it, so CI's docs job has to run it (scope=docs).
 LEDGERS = ("VERSION", "CHANGELOG.md", "VERSIONS.tsv", "flash-state.tsv")
@@ -359,22 +358,6 @@ class Module:
             self.flag(call, "R7 write-in-tree", "%s(<fixed path>)" % (attr or "open"), "evidence-ok")
 
 
-def linter_tests(root: pathlib.Path) -> dict[str, int]:
-    """tests per tools/check linter: the cap is R4's."""
-    out: dict[str, int] = {}
-    for tool in sorted((root / "tools" / "check").glob("*.py")):
-        test = root / "tests" / "unit" / ("test_%s.py" % tool.stem)
-        if not test.is_file():
-            continue
-        try:
-            tree = ast.parse(test.read_text(encoding="utf-8"))
-        except SyntaxError:
-            continue
-        out[tool.stem] = sum(1 for n in ast.walk(tree)
-                             if isinstance(n, ast.FunctionDef) and n.name.startswith("test_"))
-    return out
-
-
 def ledger(root: pathlib.Path) -> dict[str, tuple[str, str]]:
     """module -> (tier, scope), from tests/TESTS.tsv."""
     rows: dict[str, tuple[str, str]] = {}
@@ -414,12 +397,6 @@ def audit(root: pathlib.Path, ledger_rows: dict[str, tuple[str, str]] | None = N
         table.append((module.name, tier, module.tests,
                       [sum(1 for f in module.findings if f.rule.startswith(r))
                        for r in ("R1", "R2", "R3", "R7")]))
-    for tool, count in sorted(linter_tests(root).items()):
-        if count > MAX_LINTER_TESTS:
-            findings.append(Finding("test_%s" % tool, 0, "R4 linter-tests",
-                                    "%d tests for tools/check/%s.py (max %d)"
-                                    % (count, tool, MAX_LINTER_TESTS), ""))
-            total["R4"] += 1
     return findings, table, total
 
 

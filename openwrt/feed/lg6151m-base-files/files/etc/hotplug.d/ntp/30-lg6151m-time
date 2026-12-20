@@ -1,3 +1,4 @@
+# shellcheck shell=dash
 # Record explicit NTP sync / unsync state transitions for V6 time policy.
 # Sourced by OpenWrt hotplug-call; must not carry a shebang.
 
