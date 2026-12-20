@@ -53,6 +53,11 @@ try:
 except ImportError:  # imported as tools.devkit.push (host tests)
     from . import sshopts
 
+_TOOLS_DIR = str(Path(__file__).resolve().parents[1])
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from lglib.hashing import sha256_file  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_HOST = sshopts.HOST
 DEFAULT_USER = "toor"
@@ -261,14 +266,6 @@ def upload(client: paramiko.SSHClient, remote: str, data: bytes) -> bool:
         first = False
         offset += len(part)
     return True
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def native_ssh_argv(cfg: dict, remote: str) -> list[str]:

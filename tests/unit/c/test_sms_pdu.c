@@ -328,6 +328,25 @@ static void test_status_names(void)
     CHECK(strcmp(sms_pdu_status_name(99), "REC READ") == 0, "an unknown status reads as read");
 }
 
+static void test_concatenated_ucs2_deliver(void)
+{
+    /* Concatenated UCS2 DELIVER (TP-UDHI=1, DCS=0x08, UDH=05 00 03 7A 02 01, body="4F60" = U+4F60).
+     * Per 3GPP TS 23.040, TP-UDL = 6 (UDH) + 2 (text) = 8 octets. */
+    static const uint8_t pdu[] = {
+        0x00, 0x40, 0x0D, 0x91, 0x68, 0x31, 0x08, 0x10, 0x83, 0x00, 0xF0,
+        0x00, 0x08, 0x62, 0x11, 0x92, 0x81, 0x94, 0x52, 0x23,
+        0x08,                         /* TP-UDL = 8 octets total (6 UDH + 2 text) */
+        0x05, 0x00, 0x03, 0x7A, 0x02, 0x01, /* 6-byte UDH */
+        0x4F, 0x60                    /* "你" in UCS2-BE */
+    };
+    struct sms_raw_part raw;
+
+    CHECK(sms_pdu_parse_deliver(pdu, sizeof pdu, 1, 1, &raw) == 0, "concatenated UCS2 parses");
+    CHECK(raw.has_udh && raw.udh_ref == 0x7A && raw.udh_total == 2 && raw.udh_seq == 1,
+          "UCS2 UDH metadata parsed");
+    CHECK(strcmp(raw.body, "4F60") == 0, "UCS2 payload excludes UDH bytes");
+}
+
 int main(void)
 {
     test_gsm7_alphabet();
@@ -335,6 +354,7 @@ int main(void)
     test_submit_concatenated();
     test_deliver();
     test_concatenated_deliver();
+    test_concatenated_ucs2_deliver();
     test_status_names();
     printf("test_sms_pdu: %d checks, %d failed\n", checks, fails);
     return fails == 0 ? 0 : 1;

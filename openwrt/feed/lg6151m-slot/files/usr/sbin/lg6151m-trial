@@ -27,12 +27,13 @@ log() {
     fi
 }
 
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf 'lg6151m_trial: missing %s\n' "$_lg_common" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$_lg_common"
+
 active_slot() {
-    case " $(cat "$CMDLINE_FILE" 2>/dev/null) " in
-        *" bootslot=a "*) echo a ;;
-        *" bootslot=b "*) echo b ;;
-        *) echo "" ;;
-    esac
+    lg_active_slot "$CMDLINE_FILE" || echo ""
 }
 
 uptime_secs() {

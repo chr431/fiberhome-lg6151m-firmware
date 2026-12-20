@@ -1239,6 +1239,10 @@ int netagent_run(lg_sink_t *sink, const char *wan_map, const char *marker)
            na_trace ? ", trace on" : "");
     fflush(stdout);
     if (na_subscribe(&na) != 0) {
+        if (na.clock_tfd >= 0) {
+            close(na.clock_tfd);
+            na.clock_tfd = -1;
+        }
         mipc_chan_close(&chan);
         return 3;
     }

@@ -1,19 +1,10 @@
 'use strict';
 'require baseclass';
-'require rpc';
 'require uci';
+'require lg6151m.rpc as lgRpc';
 
-var callWanStatus = rpc.declare({
-	object: 'network.interface.wan',
-	method: 'status',
-	expect: {}
-});
-
-var callWwanStatus = rpc.declare({
-	object: 'network.interface.wwan',
-	method: 'status',
-	expect: {}
-});
+var callWanStatus = lgRpc.wanStatus;
+var callWwanStatus = lgRpc.wwanStatus;
 
 function parseKvText(raw) {
 	var map = {};

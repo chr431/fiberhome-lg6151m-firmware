@@ -111,7 +111,7 @@ static void *status_thread(void *arg)
     }
     printf("rpcd.status=open %s ok\n", node);
     fflush(stdout);
-    for (;;) {
+    while (!g_stop) {
         uint8_t ev[256];
         ssize_t n = read(fd, ev, sizeof ev);
 
@@ -123,8 +123,11 @@ static void *status_thread(void *arg)
             (void)sleep(1);
             continue;
         }
-        if (n == 0)
-            continue;
+        if (n == 0) {
+            printf("rpcd.status=eof %s\n", node);
+            fflush(stdout);
+            break;
+        }
         printf("rpcd.status n=%zd event=%u", n,
                n >= 4 ? (unsigned)lg_ccci_rd32(ev) : 0u);
         if (n >= 8)
@@ -134,6 +137,9 @@ static void *status_thread(void *arg)
         printf("\n");
         fflush(stdout);
     }
+    printf("rpcd.status=closed\n");
+    fflush(stdout);
+    (void)close(fd);
     return NULL;
 }
 
@@ -385,9 +391,10 @@ int main(int argc, char **argv)
     printf("rpcd.status_node=%s\n", status_node ? status_node : "none");
     fflush(stdout);
     if (status_node != NULL &&
-        pthread_create(&thr, NULL, status_thread, (void *)status_node) == 0)
+        pthread_create(&thr, NULL, status_thread, (void *)status_node) == 0) {
         have_thr = 1;
-    else if (status_node != NULL)
+        (void)pthread_detach(thr);
+    } else if (status_node != NULL)
         printf("rpcd.status=thread not started\n");
 
     memset(&drdi, 0, sizeof drdi);
@@ -524,6 +531,10 @@ int main(int argc, char **argv)
 
     printf("rpcd.exit=clean seen=%ld\n", seen);
     fflush(stdout);
+    if (drdi.win != NULL)
+        (void)munmap(drdi.win, DRDI_WINDOW_LEN);
+    if (drdi.img_fd >= 0)
+        (void)close(drdi.img_fd);
     close(fd);
     (void)have_thr;
     return 0;

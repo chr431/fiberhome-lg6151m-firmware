@@ -4,6 +4,7 @@
 #include "drdi.h"
 
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -82,14 +83,19 @@ int drdi_parse(const uint8_t *body, size_t len, uint32_t image_size,
 
 int drdi_locate(int fd, uint64_t *base, uint32_t *size)
 {
-    static uint8_t buf[1u << 20];
+    const size_t buf_sz = 1u << 20;
     const size_t name_off = 8;
+    uint8_t *buf;
     uint64_t off = 0;
     ssize_t n;
+    int rc = -1;
 
     if (base == NULL || size == NULL)
         return -1;
-    while ((n = pread(fd, buf, sizeof buf, (off_t)off)) > 0) {
+    buf = malloc(buf_sz);
+    if (buf == NULL)
+        return -1;
+    while ((n = pread(fd, buf, buf_sz, (off_t)off)) > 0) {
         size_t i;
 
         for (i = 0; i + DRDI_IMAGE_HDR <= (size_t)n; i += 4) {
@@ -100,14 +106,17 @@ int drdi_locate(int fd, uint64_t *base, uint32_t *size)
                 continue;
             *base = off + i + DRDI_IMAGE_HDR;
             *size = rd32(buf + i + 4);
-            return 0;
+            rc = 0;
+            goto out;
         }
-        if ((size_t)n < sizeof buf)
+        if ((size_t)n < buf_sz)
             break;
         /* step back far enough that a header straddling the boundary is seen */
         off += (uint64_t)n - DRDI_IMAGE_HDR;
     }
-    return -1;
+out:
+    free(buf);
+    return rc;
 }
 
 int drdi_copy_run(int img_fd, uint64_t img_base, uint8_t *window,

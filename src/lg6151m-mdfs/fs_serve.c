@@ -1,7 +1,7 @@
 /* lg6151m-mdfs - the file-service server. Original code, MIT. */
 #define _POSIX_C_SOURCE 200809L
 
-#include "fs_serve.h"
+#include "fs_serve_internal.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -20,25 +20,14 @@
  * line here costs a write on /data, and a reply that is late is a reply the
  * modem has already timed out on (measured: a request answered in ~1.4 ms got
  * -1001 while the vendor answers in ~150 us). */
-static int g_talk = 1;
+int fs_g_talk = 1;
 
 void fs_serve_set_talk(int on)
 {
-    g_talk = on;
+    fs_g_talk = on;
 }
 
-#define SAY(...)                         \
-    do {                                 \
-        if (g_talk)                      \
-            printf(__VA_ARGS__);         \
-    } while (0)
-
-struct pkt_iter {
-    const uint8_t *p;
-    size_t left;
-};
-
-static uint32_t rd32(const uint8_t *p)
+uint32_t fs_rd32(const uint8_t *p)
 {
     return lg_ccci_rd32(p);
 }
@@ -57,14 +46,14 @@ static int padded_len(uint32_t n, size_t *out)
 }
 
 /* Walk the request's packet list: [(u32 len, bytes padded to 4)...]. */
-static int pkt_next(struct pkt_iter *it, const uint8_t **data, uint32_t *len)
+int fs_pkt_next(struct pkt_iter *it, const uint8_t **data, uint32_t *len)
 {
     uint32_t n;
     size_t padded;
 
     if (it->left < 4u)
         return -1;
-    n = rd32(it->p);
+    n = fs_rd32(it->p);
     if (padded_len(n, &padded) != 0 || it->left < 4u ||
         padded > it->left - 4u)
         return -1;
@@ -76,7 +65,7 @@ static int pkt_next(struct pkt_iter *it, const uint8_t **data, uint32_t *len)
 }
 
 /* A modem path is UTF-16LE; take the ASCII half and stop at the terminator. */
-static int name_of(const uint8_t *p, uint32_t len, char *out, size_t cap)
+int fs_name_of(const uint8_t *p, uint32_t len, char *out, size_t cap)
 {
     size_t i;
     size_t n = 0;
@@ -99,30 +88,11 @@ static int name_of(const uint8_t *p, uint32_t len, char *out, size_t cap)
  * and one is the directory stream it was opened on: the number alone is not the
  * handle. A server that is re-initialised closes every directory it was
  * reading. */
-#define FS_FIND_HANDLES 128u
-/* the vendor's own buffers: a converted name, and a joined path, are 0x1000
- * each, and a frame cannot carry a name that would fill the second */
-#define FS_NAME_MAX 0x1000
-
-struct fs_find {
-    DIR *stream;                        /* NULL when the slot is free */
-    uint8_t need;                       /* attribute bits a listed entry must have */
-    uint8_t mask;                       /* attribute bits a listed entry must not have */
-    char dir[FS_PATH_MAX * 2u];         /* the directory the stream reads */
-    char pattern[FS_PATH_MAX];
-};
-
-static struct fs_find find_tab[FS_FIND_HANDLES];
-
 void fs_server_init(struct fs_server *s)
 {
     unsigned i;
 
-    for (i = 0; i < FS_FIND_HANDLES; i++) {
-        if (find_tab[i].stream != NULL)
-            closedir(find_tab[i].stream);
-        find_tab[i].stream = NULL;
-    }
+    fs_find_reset();
     if (s == NULL)
         return;
     memset(s, 0, sizeof *s);
@@ -188,7 +158,7 @@ static uint32_t handle_alloc(struct fs_server *s, int fd, const char *path)
 
 static int fd_names_path(int fd, const char *path);
 
-static int handle_fd(struct fs_server *s, uint32_t handle)
+int fs_handle_fd(struct fs_server *s, uint32_t handle)
 {
     int i;
 
@@ -314,13 +284,7 @@ static int open_for(const char *path, uint32_t flags)
  * errno-2 (FUN_004059bc): ENOENT -9, EACCES -16, EMFILE -5, everything else
  * -18. The modem distinguishes these; answering one for another is the kind
  * of difference a cell cannot see and a boot can die of. */
-#define ERR_NOTFOUND 0xFFFFFFEDu /* -19: no root holds the path */
-#define ERR_ENOENT 0xFFFFFFF7u   /* -9 */
-#define ERR_UNKNOWN 0xFFFFFFFEu  /* -2: an op this service never had */
-#define ERR_BADHANDLE 0xFFFFFFF6u /* -10: what FUN_00407460 answers to a handle
-                                   * that is not open ("Invalid handle for %s") */
-
-static uint32_t errno_code(int e)
+uint32_t fs_errno_code(int e)
 {
     switch (e) {
     case ENOENT: return ERR_ENOENT;
@@ -350,10 +314,10 @@ static uint32_t open_request(struct fs_server *s, struct pkt_iter *it,
     uint32_t handle = 0;
 
     *word = ERR_ENOENT; /* what a bare failure answers until a reason is known */
-    if (pkt_next(it, &name_pkt, &name_len) != 0 ||
-        pkt_next(it, &flag_pkt, &flag_len) != 0)
+    if (fs_pkt_next(it, &name_pkt, &name_len) != 0 ||
+        fs_pkt_next(it, &flag_pkt, &flag_len) != 0)
         return 0;
-    if (name_of(name_pkt, name_len, modem, sizeof modem) != 0)
+    if (fs_name_of(name_pkt, name_len, modem, sizeof modem) != 0)
         return 0;
     if (fs_path_resolve(modem, path, sizeof path) != 0) {
         int idx = -1;
@@ -368,11 +332,11 @@ static uint32_t open_request(struct fs_server *s, struct pkt_iter *it,
         }
     }
     {
-        uint32_t flags = flag_len >= 4u ? rd32(flag_pkt) : 0;
+        uint32_t flags = flag_len >= 4u ? fs_rd32(flag_pkt) : 0;
 
         fd = open_for(path, flags);
         if (fd < 0) {
-            *word = errno_code(errno);
+            *word = fs_errno_code(errno);
             SAY("mdfs.open fail %s: %s -> %d\n", path, strerror(errno),
                    (int)*word);
         } else {
@@ -423,7 +387,7 @@ static size_t serve_open_echo(struct fs_server *s, struct pkt_iter it,
     uint32_t take;
 
     (void)open_request(s, &it, &code);
-    (void)pkt_next(&it, &tok, &tok_len);
+    (void)fs_pkt_next(&it, &tok, &tok_len);
     memset(echo, 0, sizeof echo);
     take = tok == NULL ? 0u : (tok_len < 8u ? tok_len : 8u);
     if (take != 0u)
@@ -492,8 +456,8 @@ static size_t serve_restore(struct fs_server *s, struct pkt_iter it,
     int rc;
 
     (void)s;
-    if (pkt_next(&it, &name_pkt, &name_len) != 0 ||
-        name_of(name_pkt, name_len, modem, sizeof modem) != 0)
+    if (fs_pkt_next(&it, &name_pkt, &name_len) != 0 ||
+        fs_name_of(name_pkt, name_len, modem, sizeof modem) != 0)
         return 0;
     if (fs_path_resolve(modem, path, sizeof path) != 0 &&
         fs_path_resolve_any(modem, path, sizeof path, NULL) != 0) {
@@ -529,15 +493,15 @@ static size_t serve_seek(struct fs_server *s, struct pkt_iter it, uint8_t *reply
     int fd;
     off_t pos;
 
-    if (pkt_next(&it, &a, &la) != 0 || la < 4u)
+    if (fs_pkt_next(&it, &a, &la) != 0 || la < 4u)
         return 0;
-    h = rd32(a);
-    if (pkt_next(&it, &a, &la) != 0 || la < 4u)
+    h = fs_rd32(a);
+    if (fs_pkt_next(&it, &a, &la) != 0 || la < 4u)
         return 0;
-    off = rd32(a);
-    if (pkt_next(&it, &a, &la) != 0 || la < 4u)
+    off = fs_rd32(a);
+    if (fs_pkt_next(&it, &a, &la) != 0 || la < 4u)
         return 0;
-    whence = rd32(a);
+    whence = fs_rd32(a);
     s->last_handle = h;
     /* The vendor's 0x1002 is FUN_00407460(h, off, whence): the offset is a
      * signed int (this board's modem sends -1001, and its lseek is a
@@ -551,7 +515,7 @@ static size_t serve_seek(struct fs_server *s, struct pkt_iter it, uint8_t *reply
         out[0].data = word;
         return fs_reply_packets(reply, cap, slot, 0x1002u, out, 1);
     }
-    fd = handle_fd(s, h);
+    fd = fs_handle_fd(s, h);
     if (fd < 0) {
         SAY("mdfs.seek h=%u off=%d whence=%u -> -10 (no such handle)\n",
                h, (int)off, whence);
@@ -565,7 +529,7 @@ static size_t serve_seek(struct fs_server *s, struct pkt_iter it, uint8_t *reply
     if (pos < 0)
         SAY("mdfs.seek h=%u off=%d whence=%u lseek: %s\n", h, (int)off,
                whence, strerror(errno));
-    lg_ccci_wr32(word, pos < 0 ? (uint32_t)errno_code(errno) : (uint32_t)pos);
+    lg_ccci_wr32(word, pos < 0 ? (uint32_t)fs_errno_code(errno) : (uint32_t)pos);
     out[0].len = 4;
     out[0].data = word;
     return fs_reply_packets(reply, cap, slot, 0x1002u, out, 1);
@@ -582,7 +546,7 @@ static int packets_fit(const uint8_t *data, size_t len)
 
     if (len < 4u)
         return 0;
-    count = rd32(data);
+    count = fs_rd32(data);
     if (count > 8u)
         return 0;
     for (i = 0; i < count; i++) {
@@ -590,7 +554,7 @@ static int packets_fit(const uint8_t *data, size_t len)
 
         if (off + 4u > len)
             return 0;
-        pl = rd32(data + off);
+        pl = fs_rd32(data + off);
         off += 4u;
         if (pl > len - off)
             return 0;
@@ -689,7 +653,7 @@ static size_t serve_write_loose(struct fs_server *s, const uint8_t *data,
     const uint8_t *bytes = NULL;
     size_t nbytes = 0;
     size_t off = 4u;
-    uint32_t count = len >= 4u ? rd32(data) : 0u;
+    uint32_t count = len >= 4u ? fs_rd32(data) : 0u;
     struct fs_params par;
     int have_params = 0;
     int is_list;
@@ -742,15 +706,15 @@ static size_t serve_write_loose(struct fs_server *s, const uint8_t *data,
      * first part and the modem asserted on its checksum ([ID:0xE04A]). */
     is_list = (op_id == 0x1024u && count >= 3u && count <= 8u);
     is_plain = (op_id == 0x1004u && count >= 3u && len >= 20u &&
-                rd32(data + 4u) == 4u && rd32(data + 12u) > len - 16u);
+                fs_rd32(data + 4u) == 4u && fs_rd32(data + 12u) > len - 16u);
 
     if (is_plain) {
         /* [count][4][handle][declared][data cut by the frame edge] */
         bytes = data + 16u;
         nbytes = len - 16u;
-        s->plain_total = rd32(data + 12u);
+        s->plain_total = fs_rd32(data + 12u);
         s->plain_done = 0;
-        s->plain_handle = rd32(data + 8u);
+        s->plain_handle = fs_rd32(data + 8u);
         if (nbytes > s->plain_total)
             nbytes = s->plain_total;
     } else if (is_list) {
@@ -759,7 +723,7 @@ static size_t serve_write_loose(struct fs_server *s, const uint8_t *data,
         int listed = 0;
 
         for (i = 0; i < 2u && off + 4u <= len; i++) {
-            pl = rd32(data + off);
+            pl = fs_rd32(data + off);
             off += 4u;
             if (pl > len - off)
                 break;
@@ -842,13 +806,13 @@ static size_t serve_write_loose(struct fs_server *s, const uint8_t *data,
         bytes = NULL;
         nbytes = 0;
     }
-    fd = handle_fd(s, h);
+    fd = fs_handle_fd(s, h);
     if (is_plain) {
         /* The first packet is the handle this part continues - the file the
          * request before it opened. */
-        h = rd32(data + 8u);
+        h = fs_rd32(data + 8u);
         s->last_handle = h;
-        fd = handle_fd(s, h);
+        fd = fs_handle_fd(s, h);
     } else if (is_list) {
         /* A first part names the file, so the file - not the previous request -
          * decides the handle. A part that names a file already open is another
@@ -857,20 +821,20 @@ static size_t serve_write_loose(struct fs_server *s, const uint8_t *data,
          * and keeps the handle the last part established. */
         char modem[FS_PATH_MAX];
         char path[FS_PATH_MAX];
-        uint32_t name_len = len >= 8u ? rd32(data + 4) : 0u;
+        uint32_t name_len = len >= 8u ? fs_rd32(data + 4) : 0u;
 
         size_t name_padded = 0;
 
         if (name_len != 0 && padded_len(name_len, &name_padded) == 0 &&
             name_padded <= len - 8u &&
-            name_of(data + 8u, name_len, modem, sizeof modem) == 0 &&
+            fs_name_of(data + 8u, name_len, modem, sizeof modem) == 0 &&
             (fs_path_resolve(modem, path, sizeof path) == 0 ||
              fs_path_resolve_any(modem, path, sizeof path, NULL) == 0)) {
             uint32_t hh = handle_by_path(s, path);
 
             if (hh != 0) {
                 h = hh;
-                fd = handle_fd(s, h);
+                fd = fs_handle_fd(s, h);
             } else {
                 h = handle_for_path(s, path, 1, &fd);
                 fresh = 1;
@@ -1058,13 +1022,13 @@ static size_t serve_write(struct fs_server *s, struct pkt_iter it, uint8_t *repl
     int fd;
     ssize_t n = -1;
 
-    if (pkt_next(&it, &a, &la) != 0 || la < 4u)
+    if (fs_pkt_next(&it, &a, &la) != 0 || la < 4u)
         return 0;
-    h = rd32(a);
+    h = fs_rd32(a);
     s->last_handle = h;
-    if (pkt_next(&it, &a, &la) != 0)
+    if (fs_pkt_next(&it, &a, &la) != 0)
         return 0;
-    fd = handle_fd(s, h);
+    fd = fs_handle_fd(s, h);
     if (fd >= 0)
         n = write(fd, a, la);
     lg_ccci_wr32(written, n < 0 ? 0u : (uint32_t)n);
@@ -1083,383 +1047,12 @@ static size_t serve_close(struct fs_server *s, struct pkt_iter it, uint8_t *repl
     struct fs_packet out[1];
     uint8_t status[4] = { 0, 0, 0, 0 };
 
-    if (pkt_next(&it, &a, &la) != 0 || la < 4u)
+    if (fs_pkt_next(&it, &a, &la) != 0 || la < 4u)
         return 0;
-    handle_close(s, rd32(a), 1);
+    handle_close(s, fs_rd32(a), 1);
     out[0].len = 4;
     out[0].data = status;
     return fs_reply_packets(reply, cap, slot, 0x1005u, out, 1);
-}
-
-/* The vendor's own path converter (FUN_00405ca0), used by the two directory
- * ops. UTF-16LE to ASCII, "\\" to "/", and a ".." pair *ends the name there* -
- * its "can't use relative path for security" arm. Returns the length, or -1
- * when the name was cut at a pair (the caller decides what that means: CreateDir
- * carries on with the shorter name, RemoveDir answers -16). */
-static int convert_name(const uint8_t *p, uint32_t len, char *out, size_t cap)
-{
-    size_t i;
-    size_t n = 0;
-    int cut = 0;
-
-    if (len < 2u)
-        return -1;
-    for (i = 0; i + 1 < len; i += 2) {
-        char ch = (char)p[i];
-
-        if (p[i + 1] != 0)
-            break;
-        if (ch == '\0')
-            break;
-        if (n + 1 >= cap)
-            return -1;
-        if (ch == '\\')
-            ch = '/';
-        if (ch == '.' && n != 0 && out[n - 1] == '.') {
-            out[n++] = ch;                      /* the vendor keeps both dots */
-            cut = 1;
-            break;
-        }
-        out[n++] = ch;
-    }
-    out[n] = '\0';
-    if (n == 0)
-        return -1;
-    return cut ? -1 : (int)n;
-}
-
-/* 0x1007 CreateDir, from the vendor's own branch (FUN_00406218).
- *
- * One element, the path in UTF-16LE; the reply is one 4-byte code. Convert,
- * match the drive against the nine-row table, join the rest onto that root,
- * make the directory 0770, answer the code. Four answers are the vendor's own:
- * -19 when no row holds the path ("CreateDir: [error]file path not find"), -49
- * when the joined name does not fit the vendor's 0x1000 buffer, -2 when the
- * name does not convert at all, and the errno table's code when mkdir fails -
- * including -18 for "already there", because EEXIST is not one of the three
- * errors that table names. A ".." pair does not refuse here: the vendor
- * ignores its converter's return and creates the truncated name.
- *
- * The modem asks this once on every boot, "S:\mdota" (S: is /mnt/vendor, so
- * the directory is /mnt/vendor/mdota), in each of nine captured boots. Until
- * this round the daemon answered -2.
- */
-static size_t serve_create_dir(struct fs_server *s, struct pkt_iter it,
-                               uint8_t *reply, size_t cap, uint32_t slot)
-{
-    const uint8_t *a;
-    uint32_t la;
-    char modem[FS_PATH_MAX];
-    char path[FS_PATH_MAX];
-    struct fs_packet out[1];
-    uint8_t code[4];
-    int32_t ret = 0;
-    int got;
-
-    (void)s;
-    if (pkt_next(&it, &a, &la) != 0 || la < 2u)
-        return 0;
-    got = convert_name(a, la, modem, sizeof modem);
-    if (got == 0 || (got < 0 && modem[0] == '\0')) {
-        SAY("mdfs.err op=0x1007 empty name\n");
-        ret = -2;
-    } else {
-        if (fs_path_resolve(modem, path, sizeof path) != 0) {
-            SAY("mdfs.err op=0x1007 no root holds %s\n", modem);
-            ret = -19;                          /* file path not find */
-        } else if (strlen(path) + 1u >= 0x1000u) {
-            SAY("mdfs.err op=0x1007 path too long (%u)\n",
-                (unsigned)strlen(path));
-            ret = -49;
-        } else {
-            if (modem[0] == 'U') {
-                /* U: is /mnt/vendor/mdlpm, and the vendor makes sure that row's
-                 * own directory exists before it creates anything below it. */
-                char lpm[FS_PATH_MAX];
-
-                lpm[0] = '\0';
-                if (fs_path_resolve("U:", lpm, sizeof lpm) == 0) {
-                    struct stat st;
-
-                    if (stat(lpm, &st) != 0)
-                        (void)mkdir(lpm, 0770);
-                }
-            }
-            if (mkdir(path, 0770) != 0)
-                ret = (int32_t)errno_code(errno);
-            SAY("mdfs.createdir name=%s path=%s ret=%d\n", modem, path,
-                (int)ret);
-        }
-    }
-    lg_ccci_wr32(code, (uint32_t)ret);
-    out[0].len = 4;
-    out[0].data = code;
-    return fs_reply_packets(reply, cap, slot, 0x1007u, out, 1);
-}
-
-/* 0x1008 RemoveDir, the sibling (FUN_00406620). Same walk, rmdir instead of
- * mkdir - and one asymmetry that is the vendor's: it *checks* the converter's
- * return, so a ".." pair answers -16 where CreateDir would have carried on with
- * the cut name. No op ever asked for it on this board; it is here because the
- * pair was read out together and a refusal on the sibling would be the same
- * defect one op over. */
-static size_t serve_remove_dir(struct fs_server *s, struct pkt_iter it,
-                               uint8_t *reply, size_t cap, uint32_t slot)
-{
-    const uint8_t *a;
-    uint32_t la;
-    char modem[FS_PATH_MAX];
-    char path[FS_PATH_MAX];
-    struct fs_packet out[1];
-    uint8_t code[4];
-    int32_t ret = 0;
-
-    (void)s;
-    if (pkt_next(&it, &a, &la) != 0 || la < 2u)
-        return 0;
-    if (convert_name(a, la, modem, sizeof modem) < 0) {
-        SAY("mdfs.err op=0x1008 name does not convert\n");
-        ret = -16;                              /* the vendor's 0xfffffff0 */
-    } else if (fs_path_resolve(modem, path, sizeof path) != 0) {
-        SAY("mdfs.err op=0x1008 no root holds %s\n", modem);
-        ret = -19;
-    } else if (strlen(path) + 1u >= 0x1000u) {
-        SAY("mdfs.err op=0x1008 path too long (%u)\n", (unsigned)strlen(path));
-        ret = -49;
-    } else {
-        if (rmdir(path) != 0)
-            ret = (int32_t)errno_code(errno);
-        SAY("mdfs.removedir name=%s path=%s ret=%d\n", modem, path, (int)ret);
-    }
-    lg_ccci_wr32(code, (uint32_t)ret);
-    out[0].len = 4;
-    out[0].data = code;
-    return fs_reply_packets(reply, cap, slot, 0x1008u, out, 1);
-}
-static size_t serve_size(struct fs_server *s, struct pkt_iter it, uint8_t *reply,
-                         size_t cap, uint32_t slot)
-{
-    const uint8_t *a;
-    uint32_t la;
-    uint32_t h = 0;
-    struct fs_packet out[2];
-    uint8_t status[4] = { 0, 0, 0, 0 };
-    uint8_t size[4] = { 0, 0, 0, 0 };
-    struct stat st;
-    int fd;
-
-    if (pkt_next(&it, &a, &la) != 0 || la < 4u)
-        return 0;
-    h = rd32(a);
-    fd = handle_fd(s, h);
-    if (fd >= 0 && fstat(fd, &st) == 0)
-        lg_ccci_wr32(size, (uint32_t)st.st_size);
-    else
-        status[0] = 0xFF;
-    out[0].len = 4;
-    out[0].data = status;
-    out[1].len = 4;
-    out[1].data = size;
-    return fs_reply_packets(reply, cap, slot, 0x1009u, out, 2);
-}
-
-/* Copy one file onto another, truncating the destination. The two NVRAM views
- * are separate mounts, so a move between them is EXDEV and the vendor's daemon
- * moves the bytes itself (measured: X:\MC00_007 -> Y:\MC00_007 answered 0). */
-int fs_copy_path(const char *src, const char *dst)
-{
-    static uint8_t buf[16384];
-    int in;
-    int out;
-    int rc = 0;
-    ssize_t n;
-
-    in = open(src, O_RDONLY);
-    if (in < 0)
-        return -1;
-    out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (out < 0) {
-        close(in);
-        return -1;
-    }
-    while ((n = read(in, buf, sizeof buf)) > 0) {
-        if (write(out, buf, (size_t)n) != n) {
-            rc = -1;
-            break;
-        }
-    }
-    if (n < 0)
-        rc = -1;
-    close(in);
-    if (close(out) != 0)
-        rc = -1;
-    if (rc != 0)
-        (void)unlink(dst);
-    return rc;
-}
-
-/* Rename inside the source's own directory, keeping the destination's base
- * name. Used when the destination root is a drive letter we have not measured:
- * the file must survive the move even when we cannot place the target. */
-static int dst_beside_src(const char *src, const char *dst_modem, char *out,
-                          size_t cap)
-{
-    const char *base = dst_modem;
-    const char *p;
-    size_t n = 0;
-
-    for (p = dst_modem; *p != '\0'; p++) {
-        if (*p == '\\' || *p == '/')
-            base = p + 1;
-    }
-    if (*base == '\0')
-        return -1;
-    for (p = src; *p != '\0'; p++) {
-        if (n + 1 >= cap)
-            return -1;
-        out[n++] = *p;
-    }
-    while (n > 0 && out[n - 1] != '/')
-        n--;
-    if (n == 0)
-        return -1;
-    for (p = base; *p != '\0'; p++) {
-        if (n + 1 >= cap)
-            return -1;
-        out[n++] = *p;
-    }
-    out[n] = '\0';
-    return 0;
-}
-
-/* 0x100c carries three packets: the source name, the destination name and a
- * flag word. The vendor's FUN_00409990 reads the flag as
- *
- *   bit 0      copy the content from src to dst
- *   bit 1      delete the source afterwards (the real "move")
- *   bit 16     the destination may already exist: remove it before the copy
- *
- * and answers -2 ("Move: [error]invaid file flag") for any other bit. Without
- * bit 1 the source stays where it is: that is not a move, it is the copy the
- * modem's own read/move/re-read cycle needs. Measured 2026-11-14: all 509
- * moves of a cold cell carry 0x10001, and the vendor boot reads X:\MC09_000
- * again after moving it to Y:. A daemon that unlinked the source on every
- * cross-mount copy broke that cycle and the modem looped forever (round
- * thirty-nine). */
-#define MOVE_COPY 0x1u
-#define MOVE_DELETE_SRC 0x2u
-#define MOVE_DST_EXISTS 0x10000u
-
-/* Delete the destination if it is there, the way the flag's bit 16 asks for.
- * A destination that is not a regular file is left alone; creat(2) below then
- * fails on its own terms instead of removing a directory. */
-static void move_clear_dst(const char *dst, int *code)
-{
-    struct stat st;
-
-    if (lstat(dst, &st) != 0 || !S_ISREG(st.st_mode))
-        return;
-    if (unlink(dst) != 0 && errno != ENOENT) {
-        SAY("mdfs.move clear %s: %s\n", dst, strerror(errno));
-        *code = (int)errno_code(errno);
-    }
-}
-
-static size_t serve_move(struct fs_server *s, struct pkt_iter it, uint8_t *reply,
-                         size_t cap, uint32_t slot)
-{
-    const uint8_t *a;
-    uint32_t la;
-    struct fs_packet out[1];
-    uint8_t word[4];
-    char src_m[FS_PATH_MAX];
-    char dst_m[FS_PATH_MAX];
-    char src[FS_PATH_MAX];
-    char dst[FS_PATH_MAX];
-    int have_src;
-    int have_dst;
-    int have_flag = 0;
-    uint32_t flag = 0;
-    uint32_t code = 0;
-
-    (void)s; /* the move needs no handle table */
-    if (pkt_next(&it, &a, &la) != 0)
-        return 0;
-    have_src = name_of(a, la, src_m, sizeof src_m) == 0;
-    if (have_src && fs_path_resolve(src_m, src, sizeof src) != 0)
-        have_src = fs_path_resolve_any(src_m, src, sizeof src, NULL) == 0;
-    if (pkt_next(&it, &a, &la) != 0)
-        return 0;
-    have_dst = name_of(a, la, dst_m, sizeof dst_m) == 0;
-    if (have_dst && fs_path_resolve(dst_m, dst, sizeof dst) != 0)
-        have_dst = dst_beside_src(src, dst_m, dst, sizeof dst) == 0;
-    if (pkt_next(&it, &a, &la) == 0 && la == 4u) {
-        flag = rd32(a);
-        have_flag = 1;
-    }
-
-    if (!have_flag) {
-        /* The shape before the flag was read here. Keep it: a two-packet
-         * request still arrives with a name pair or a lone source, and
-         * silence is worse than the old behaviour. */
-        if (have_src && have_dst) {
-            if (strcmp(src, dst) != 0 && fs_copy_path(src, dst) != 0) {
-                SAY("mdfs.move fail %s -> %s\n", src, dst);
-                code = (uint32_t)errno_code(errno);
-            } else {
-                SAY("mdfs.move %s -> %s (no flag)\n", src, dst);
-            }
-        } else if (have_src) {
-            if (unlink(src) == 0)
-                SAY("mdfs.delete %s\n", src);
-            else if (errno != ENOENT)
-                code = (uint32_t)errno_code(errno);
-        } else {
-            code = ERR_NOTFOUND;
-        }
-    } else if ((flag & (MOVE_COPY | MOVE_DELETE_SRC)) == 0u ||
-               (flag & 0xfffefffcu) != 0u) {
-        SAY("mdfs.move %s -> %s: invalid flag 0x%x -> -2\n", src_m, dst_m, flag);
-        code = ERR_UNKNOWN;
-    } else if (!have_src || !have_dst) {
-        SAY("mdfs.move %s -> %s: no root holds it -> -19\n", src_m, dst_m);
-        code = ERR_NOTFOUND;
-    } else {
-        int rc = 0;
-
-        if (strcmp(src, dst) == 0) {
-            /* the vendor refuses this ("move to the same path") with -18 */
-            SAY("mdfs.move %s: move to the same path -> -18\n", src);
-            rc = 1;
-            code = 0xFFFFFFEEu;
-        }
-        if (rc == 0 && (flag & MOVE_DST_EXISTS) != 0u) {
-            int c = 0;
-
-            move_clear_dst(dst, &c);
-            if (c != 0) {
-                rc = 1;
-                code = (uint32_t)c;
-            }
-        }
-        if (rc == 0 && (flag & MOVE_COPY) != 0u && fs_copy_path(src, dst) != 0) {
-            SAY("mdfs.move fail %s -> %s: %s -> %d\n", src, dst,
-                strerror(errno), (int)errno_code(errno));
-            rc = 1;
-            code = errno_code(errno);
-        }
-        if (rc == 0 && (flag & MOVE_DELETE_SRC) != 0u && unlink(src) != 0) {
-            SAY("mdfs.move unlink %s: %s\n", src, strerror(errno));
-            rc = 1;
-            code = errno_code(errno);
-        }
-        if (rc == 0)
-            SAY("mdfs.move %s -> %s flag=0x%x\n", src, dst, flag);
-    }
-    lg_ccci_wr32(word, code);
-    out[0].len = 4;
-    out[0].data = word;
-    return fs_reply_packets(reply, cap, slot, 0x100cu, out, 1);
 }
 
 /* The parameter block, word for word as the modem sends it (measured on a
@@ -1478,11 +1071,11 @@ int fs_params_parse(const uint8_t *p, uint32_t len, struct fs_params *out)
 {
     if (len < 40u)
         return -1;
-    out->map = rd32(p);
-    out->flag = rd32(p + 12);
-    out->offset = rd32(p + 20);
-    out->whence = rd32(p + 24);
-    out->timestamp = rd32(p + 16);
+    out->map = fs_rd32(p);
+    out->flag = fs_rd32(p + 12);
+    out->offset = fs_rd32(p + 20);
+    out->whence = fs_rd32(p + 24);
+    out->timestamp = fs_rd32(p + 16);
     if (len >= 44u) {
         /* A write block is 44 bytes and is not the read block plus a tail:
          * every field before the length sits one word earlier. The vendor
@@ -1491,13 +1084,13 @@ int fs_params_parse(const uint8_t *p, uint32_t len, struct fs_params *out)
          * block's word (+20) yields 0 - which wrote the head of a record
          * instead of its body (measured: MTBT_000 differed at byte 1 where
          * the vendor's differed at byte 161). */
-        out->offset = rd32(p + 16);
-        out->whence = rd32(p + 20);
-        out->length = rd32(p + 28);
-        out->handle = rd32(p + 32);
-        out->timestamp = rd32(p + 40);
+        out->offset = fs_rd32(p + 16);
+        out->whence = fs_rd32(p + 20);
+        out->length = fs_rd32(p + 28);
+        out->handle = fs_rd32(p + 32);
+        out->timestamp = fs_rd32(p + 40);
     } else {
-        out->length = rd32(p + 32);
+        out->length = fs_rd32(p + 32);
         out->handle = 0;
     }
     /* A map of all ones is CCCI_MAGIC_NUM, not an opid_map. A block that
@@ -1692,11 +1285,11 @@ static size_t serve_cmpt_read(struct fs_server *s, struct pkt_iter it,
     ssize_t n = -1;
     uint32_t status = 0;
 
-    if (pkt_next(&it, &a, &la) != 0)
+    if (fs_pkt_next(&it, &a, &la) != 0)
         return 0;
-    if (name_of(a, la, modem, sizeof modem) != 0)
+    if (fs_name_of(a, la, modem, sizeof modem) != 0)
         return 0;
-    if (pkt_next(&it, &a, &la) != 0)
+    if (fs_pkt_next(&it, &a, &la) != 0)
         return 0;
     if (fs_params_parse(a, la, &par) != 0)
         return 0;
@@ -1742,7 +1335,7 @@ static size_t serve_cmpt_read(struct fs_server *s, struct pkt_iter it,
          * NV_ASSERT:[ID:0xF000] 18 ms later. The errno is the contract. */
         SAY("mdfs.cmpt fail %s: %s\n", path, strerror(errno));
         return cmpt_read_refuse(s, reply, cap, slot,
-                                (uint32_t)errno_code(errno), par.timestamp);
+                                (uint32_t)fs_errno_code(errno), par.timestamp);
     }
     if ((par.map & FS_CMPT_SEEK) != 0 &&
         lseek(fd, (off_t)par.offset,
@@ -1945,15 +1538,15 @@ static size_t serve_cmpt_write(struct fs_server *s, struct pkt_iter it,
     int fd = -1;
     uint32_t h = 0;
     ssize_t n = -1;
-    if (pkt_next(&it, &a, &la) != 0)
+    if (fs_pkt_next(&it, &a, &la) != 0)
         return 0;
-    if (name_of(a, la, modem, sizeof modem) != 0)
+    if (fs_name_of(a, la, modem, sizeof modem) != 0)
         return 0;
-    if (pkt_next(&it, &a, &la) != 0)
+    if (fs_pkt_next(&it, &a, &la) != 0)
         return 0;
     if (fs_params_parse(a, la, &par) != 0)
         return 0;
-    if (pkt_next(&it, &a, &la) != 0)
+    if (fs_pkt_next(&it, &a, &la) != 0)
         return 0;
     /* The vendor's own write trace, which prints the length it actually writes
      * (block+28) rather than the read block's word. */
@@ -2093,15 +1686,15 @@ static size_t serve_bulk(struct fs_server *s, struct pkt_iter it, uint8_t *reply
     ssize_t r;
     int fd;
 
-    if (pkt_next(&it, &a, &la) != 0 || la < 4u)
+    if (fs_pkt_next(&it, &a, &la) != 0 || la < 4u)
         return 0;
     /* The second packet is how many bytes this read wants (the vendor's own
      * request carries 0x4000 there and its answer declares 16,384). */
-    hd = rd32(a);
+    hd = fs_rd32(a);
     want = 0u;
-    if (pkt_next(&it, &a, &la) == 0 && la >= 4u)
-        want = rd32(a);
-    fd = handle_fd(s, hd);
+    if (fs_pkt_next(&it, &a, &la) == 0 && la >= 4u)
+        want = fs_rd32(a);
+    fd = fs_handle_fd(s, hd);
     if (fd < 0 || emit == NULL)
         return fs_reply_packets(reply, cap, 0, 0x1003u, NULL, 0);
     /* The vendor's own reader refuses more than 0x4000 in one call. */
@@ -2212,409 +1805,6 @@ static size_t fs_stream_packets(struct fs_server *s, uint32_t op_id,
  * is no longer the vendor's answer, and a listing had no implementation at
  * all - which is what the static substitution audit ranked with the missing
  * operator APN table (docs/investigations/substitution-audit-2026-11-30.md). */
-#define ERR_NOMORE 0xFFFFFFFAu   /* -6: "no more files", the end of a listing */
-#define ERR_TOOLONG 0xFFFFFFCFu  /* -49: a name past the vendor's buffer */
-
-/* What the vendor calls a path's attribute (FUN_004082ac over FUN_004081a0 and
- * FUN_00408238): the read-only bit for a path whose permission bits are read
- * bits (0444's 0x124) and nothing else - so 0444 is 1 and 0644, which has the
- * owner's write bit, is 0 - and the directory bit 0x10 beside it. A stat that
- * fails answers the errno table's code. */
-static uint32_t path_attribute(const char *path)
-{
-    struct stat st;
-    uint32_t attr;
-
-    if (stat(path, &st) != 0)
-        return errno_code(errno);
-    attr = ((st.st_mode & 0x124u) != 0u && (st.st_mode & 0xDBu) == 0u) ? 1u : 0u;
-    if ((st.st_mode & 0x4000u) != 0u)
-        attr |= 0x10u;
-    return attr;
-}
-
-/* FUN_00408300 (EntryLinuxToDos) packs a struct tm into one word per stamp, and
- * two of its details are its own rather than DOS's: the month field holds the
- * day of month again (bits 21-24 take tm_mday, not tm_mon) and the seconds are
- * masked, not halved. Both are kept as they are - an entry the modem can diff
- * against the vendor's is worth more than a correct one. The vendor asks
- * localtime(); its rootfs carries no zone, so that is UTC. */
-static uint32_t dos_stamp(time_t t)
-{
-    struct tm tv;
-    uint32_t v;
-
-    if (gmtime_r(&t, &tv) == NULL)
-        return 0;
-    v = (uint32_t)(tv.tm_sec & 0x1f);
-    v |= (uint32_t)(tv.tm_min & 0x3f) << 5;
-    v |= (uint32_t)(tv.tm_hour & 0x1f) << 11;
-    v |= (uint32_t)(tv.tm_mday & 0x1f) << 16;
-    v |= (uint32_t)(tv.tm_mday & 0x0f) << 21;
-    v |= (uint32_t)(tv.tm_year - 80) << 25;
-    return v;
-}
-
-/* The 52-byte entry of a listing reply, zeroed first as FUN_00408300 zeroes
- * it: the attribute at +0x0b, the access stamp at +0x0e, the modification
- * stamp at +0x16, the size at +0x1c. A path that will not stat stays zero -
- * the vendor reads its stack there. */
-#define FS_DOS_ENTRY 52u
-
-static void dos_entry(uint8_t *e, const char *path)
-{
-    struct stat st;
-    uint32_t attr;
-
-    memset(e, 0, FS_DOS_ENTRY);
-    if (stat(path, &st) != 0) {
-        SAY("mdfs.find stat fail %s: %s\n", path, strerror(errno));
-        return;
-    }
-    attr = path_attribute(path);
-    e[0x0b] = (uint8_t)attr;
-    lg_ccci_wr32(e + 0x0e, dos_stamp(st.st_atime));
-    lg_ccci_wr32(e + 0x16, dos_stamp(st.st_mtime));
-    lg_ccci_wr32(e + 0x1c, (uint32_t)st.st_size);
-}
-
-/* FUN_00408ca4: the entry's name in UTF-16LE, "/" written as "\\", at most
- * `max` units and a terminator after them - and a name that reaches the limit
- * gives its last unit up to the terminator. Returns the count the caller puts
- * on the wire, so the packet is (n + 1) * 2 bytes and nothing is a packet of
- * zero. */
-static size_t name_utf16(const char *name, uint32_t max, uint8_t *out, size_t cap)
-{
-    size_t i;
-    size_t n = 0;
-
-    while (name[n] != '\0' && (uint32_t)n < max)
-        n++;
-    if ((n + 1u) * 2u > cap)
-        return 0;
-    for (i = 0; i < n; i++) {
-        out[2u * i] = (uint8_t)(name[i] == '/' ? '\\' : name[i]);
-        out[2u * i + 1u] = 0;
-    }
-    out[2u * n] = 0;
-    out[2u * n + 1u] = 0;
-    if (n != 0u && (uint32_t)n == max) {
-        out[2u * (n - 1u)] = 0;
-        out[2u * (n - 1u) + 1u] = 0;
-    }
-    return n;
-}
-
-/* FUN_0040acf4: `*` and `?`, case-sensitive, the whole name. */
-static int wild_match(const char *p, const char *s)
-{
-    if (*p == '*')
-        return wild_match(p + 1, s) || (*s != '\0' && wild_match(p, s + 1));
-    if (*p == '?')
-        return *s != '\0' && wild_match(p + 1, s + 1);
-    if (*p == '\0')
-        return *s == '\0';
-    return *s == *p && wild_match(p + 1, s + 1);
-}
-
-/* One request's path: the converted name, and the host path it resolves to.
- * Returns 0 when both are had, -19 when no row of the root table holds the
- * drive - the vendor's "file path not find" arm of every one of these ops. */
-static int query_path(const uint8_t *a, uint32_t la, char *modem, char *path)
-{
-    int got;
-
-    modem[0] = '\0';
-    got = convert_name(a, la, modem, FS_NAME_MAX);
-    if ((got < 0 && modem[0] == '\0') || fs_path_resolve(modem, path, FS_NAME_MAX) != 0)
-        return -19;
-    return 0;
-}
-
-/* The listing reply both find ops send: the code, the entry, the name. On a
- * refusal the entry is the zeroed one, as in every refusal the vendor's frames
- * show (2026-11-15, four FindFirst on directories that were not mounted). */
-static size_t find_reply(uint8_t *reply, size_t cap, uint32_t slot, uint32_t op_id,
-                         int32_t code, const uint8_t *entry, size_t name_len,
-                         const uint8_t *name)
-{
-    struct fs_packet pk[3];
-    uint8_t word[4];
-
-    lg_ccci_wr32(word, (uint32_t)code);
-    pk[0].len = 4;
-    pk[0].data = word;
-    pk[1].len = FS_DOS_ENTRY;
-    pk[1].data = entry;
-    pk[2].len = (uint32_t)name_len;
-    pk[2].data = name_len != 0u ? name : NULL;
-    return fs_reply_packets(reply, cap, slot, op_id, pk, 3);
-}
-
-/* The next entry of `f` that matches - the vendor's readdir loop in both find
- * ops. "." and ".." are skipped, the name must match the handle's pattern, and
- * the path's attribute must carry every bit of `need` and none of `mask`
- * (bytes, as the vendor compares them: an entry that vanished between the
- * readdir and the stat is listed with the errno code in the attribute byte).
- * Fills `full` (the entry's path) and, when `entry` is not NULL, the entry and
- * the name packet from it. Returns 1 on a match, 0 at the end of the listing,
- * -49 when the joined name would not fit. */
-static int find_next_entry(struct fs_find *f, char *full, uint8_t *entry,
-                           uint8_t *name, size_t *name_len, uint32_t max)
-{
-    struct dirent *de;
-    uint8_t fa;
-    size_t dl = strlen(f->dir);
-    size_t nl;
-
-    while ((de = readdir(f->stream)) != NULL) {
-        nl = strlen(de->d_name);
-        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
-            continue;
-        if (!wild_match(f->pattern, de->d_name))
-            continue;
-        if (dl + 1u + nl + 1u > FS_NAME_MAX)
-            return -49;
-        memcpy(full, f->dir, dl);
-        full[dl] = '/';
-        memcpy(full + dl + 1u, de->d_name, nl + 1u);
-        fa = (uint8_t)path_attribute(full);
-        if ((f->need & (uint8_t)(fa ^ 0xffu)) != 0u || (f->mask & fa) != 0u)
-            continue;
-        if (entry != NULL) {
-            size_t n = name_utf16(de->d_name, max, name, 2u * FS_NAME_MAX);
-
-            dos_entry(entry, full);
-            /* +0x0c is the caller's, not the entry builder's: 1 while the whole
-             * name fitted in the length the modem asked for */
-            entry[0x0c] = (strlen(de->d_name) < max) ? 1u : 0u;
-            *name_len = (n != 0u) ? (n + 1u) * 2u : 0u;
-        }
-        return 1;
-    }
-    return 0;
-}
-
-/* 0x1010 GetAttributes: one UTF-16 path, and the attribute word is the whole
- * reply. Asked 27 times in one healthy vendor boot - nine RAWOTA names under
- * each of three directories - and once for the directory `T:\mtk_default`. */
-static size_t serve_get_attr(struct pkt_iter it, uint8_t *reply, size_t cap,
-                             uint32_t slot)
-{
-    static char modem[FS_NAME_MAX];
-    static char path[FS_NAME_MAX];
-    const uint8_t *a;
-    uint32_t la;
-    struct fs_packet out[1];
-    uint8_t code[4];
-    int32_t ret;
-
-    if (pkt_next(&it, &a, &la) != 0 || query_path(a, la, modem, path) != 0)
-        ret = -19;
-    else
-        ret = (int32_t)path_attribute(path);
-    SAY("mdfs.getattr name=%s -> %d\n", modem, (int)ret);
-    lg_ccci_wr32(code, (uint32_t)ret);
-    out[0].len = 4;
-    out[0].data = code;
-    return fs_reply_packets(reply, cap, slot, 0x1010u, out, 1);
-}
-
-/* 0x1012 FindFirst: four packets - the pattern in UTF-16, the attribute byte
- * every listed entry must have, the byte it must not have, and the name length
- * the modem has room for (measured 2026-11-30 on the running box:
- * `T:\misc_data\cacerts\tls\*.*`, 1, 0, 0x80). The pattern's last separator
- * splits it: everything before is the directory to read, everything after is
- * matched against each name. A match takes the lowest free handle of 128 and
- * the reply is [handle][52-byte entry][name in UTF-16]; a directory with no
- * matching entry is -6, one that will not open answers the errno table's code,
- * a table that is full is -5 (the vendor's "fail get handle index"). */
-static size_t serve_find_first(struct pkt_iter it, uint8_t *reply, size_t cap,
-                               uint32_t slot)
-{
-    static char modem[FS_NAME_MAX];
-    static char path[FS_NAME_MAX];
-    static char full[FS_NAME_MAX];
-    static uint8_t entry[FS_DOS_ENTRY];
-    static uint8_t name[2u * FS_NAME_MAX];
-    const uint8_t *a;
-    uint32_t la;
-    uint32_t need = 0;
-    uint32_t mask = 0;
-    uint32_t max = 0;
-    const char *slash;
-    size_t name_len = 0;
-    size_t dirlen;
-    unsigned i;
-    int32_t ret;
-    int hit;
-
-    memset(entry, 0, sizeof entry);
-    if (pkt_next(&it, &a, &la) != 0 || query_path(a, la, modem, path) != 0) {
-        ret = -19;
-        goto answer;
-    }
-    (void)pkt_next(&it, &a, &la);
-    if (la >= 1u)
-        need = a[0];
-    (void)pkt_next(&it, &a, &la);
-    if (la >= 1u)
-        mask = a[0];
-    if (pkt_next(&it, &a, &la) == 0 && la >= 4u)
-        max = rd32(a);
-    slash = strrchr(path, '/');
-    if (slash == NULL || slash == path) {
-        SAY("mdfs.findfirst name=%s -> -19 (no directory in the path)\n", modem);
-        ret = -19;
-        goto answer;
-    }
-    dirlen = (size_t)(slash - path);
-    if (strlen(slash + 1u) >= sizeof find_tab[0].pattern ||
-        dirlen + 1u > sizeof find_tab[0].dir) {
-        ret = -49;
-        goto answer;
-    }
-    for (i = 0; i < FS_FIND_HANDLES && find_tab[i].stream != NULL; i++)
-        ;
-    if (i == FS_FIND_HANDLES) {
-        SAY("mdfs.findfirst name=%s -> -5 (find handles full)\n", modem);
-        ret = -5;                           /* the errno table's EMFILE code */
-        goto answer;
-    }
-    memcpy(full, path, dirlen);
-    full[dirlen] = '\0';
-    find_tab[i].stream = opendir(full);
-    if (find_tab[i].stream == NULL) {
-        ret = (int32_t)errno_code(errno);
-        SAY("mdfs.findfirst name=%s dir=%s -> %d (opendir: %s)\n", modem, full,
-            (int)ret, strerror(errno));
-        goto answer;
-    }
-    memcpy(find_tab[i].dir, full, dirlen + 1u);
-    strcpy(find_tab[i].pattern, slash + 1u);
-    find_tab[i].need = (uint8_t)need;
-    find_tab[i].mask = (uint8_t)mask;
-    hit = find_next_entry(&find_tab[i], full, entry, name, &name_len, max);
-    if (hit == 1) {
-        ret = (int32_t)(i + 1u);
-        SAY("mdfs.findfirst name=%s dir=%s pattern=%s need=%u mask=%u -> handle %d (%s)\n",
-            modem, find_tab[i].dir, find_tab[i].pattern, need, mask, (int)ret, full);
-    } else {
-        closedir(find_tab[i].stream);
-        find_tab[i].stream = NULL;
-        ret = (hit == 0) ? (int32_t)ERR_NOMORE : (int32_t)ERR_TOOLONG;
-        SAY("mdfs.findfirst name=%s dir=%s pattern=%s need=%u mask=%u -> %d\n",
-            modem, find_tab[i].dir, slash + 1u, need, mask, (int)ret);
-    }
-answer:
-    return find_reply(reply, cap, slot, 0x1012u, ret, entry, name_len, name);
-}
-
-/* 0x1013 FindNext: [handle][name length]. The directory and the pattern stay
- * the handle's and each call resumes the same stream; the reply is FindFirst's
- * shape with 0 in front, -6 at the end of the listing and -10 for a handle
- * that is not a listing. */
-static size_t serve_find_next(struct pkt_iter it, uint8_t *reply, size_t cap,
-                              uint32_t slot)
-{
-    static char full[FS_NAME_MAX];
-    static uint8_t entry[FS_DOS_ENTRY];
-    static uint8_t name[2u * FS_NAME_MAX];
-    const uint8_t *a;
-    uint32_t la;
-    uint32_t h = 0;
-    uint32_t max = 0;
-    size_t name_len = 0;
-    int32_t ret;
-    int hit;
-
-    memset(entry, 0, sizeof entry);
-    if (pkt_next(&it, &a, &la) == 0 && la >= 4u)
-        h = rd32(a);
-    if (pkt_next(&it, &a, &la) == 0 && la >= 4u)
-        max = rd32(a);
-    if (h == 0u || h > FS_FIND_HANDLES || find_tab[h - 1u].stream == NULL) {
-        SAY("mdfs.findnext handle=%u -> -10 (not a listing)\n", h);
-        ret = (int32_t)ERR_BADHANDLE;
-        return find_reply(reply, cap, slot, 0x1013u, ret, entry, 0, NULL);
-    }
-    hit = find_next_entry(&find_tab[h - 1u], full, entry, name, &name_len, max);
-    ret = (hit == 1) ? 0 : (hit == 0 ? (int32_t)ERR_NOMORE : (int32_t)ERR_TOOLONG);
-    SAY("mdfs.findnext handle=%u -> %d (%s)\n", h, (int)ret, hit == 1 ? full : "-");
-    return find_reply(reply, cap, slot, 0x1013u, ret, entry, name_len, name);
-}
-
-/* 0x1014 FindClose: [handle]. 0 once the directory is closed and the slot is
- * free again, -10 for a handle that is not a listing. */
-static size_t serve_find_close(struct pkt_iter it, uint8_t *reply, size_t cap,
-                               uint32_t slot)
-{
-    const uint8_t *a;
-    uint32_t la;
-    uint32_t h = 0;
-    struct fs_packet out[1];
-    uint8_t code[4];
-    int32_t ret;
-
-    if (pkt_next(&it, &a, &la) == 0 && la >= 4u)
-        h = rd32(a);
-    if (h == 0u || h > FS_FIND_HANDLES || find_tab[h - 1u].stream == NULL) {
-        ret = (int32_t)ERR_BADHANDLE;
-    } else if (closedir(find_tab[h - 1u].stream) != 0) {
-        find_tab[h - 1u].stream = NULL;
-        ret = (int32_t)errno_code(errno);
-    } else {
-        find_tab[h - 1u].stream = NULL;
-        ret = 0;
-    }
-    SAY("mdfs.findclose handle=%u -> %d\n", h, (int)ret);
-    lg_ccci_wr32(code, (uint32_t)ret);
-    out[0].len = 4;
-    out[0].data = code;
-    return fs_reply_packets(reply, cap, slot, 0x1014u, out, 1);
-}
-
-static void wr64(uint8_t *p, uint64_t v)
-{
-    lg_ccci_wr32(p, (uint32_t)v);
-    lg_ccci_wr32(p + 4, (uint32_t)(v >> 32));
-}
-
-/* 0x1025 GetFileDetail (FUN_00408d34): one UTF-16 path; the reply is the code
- * and 24 bytes, the modification, access and change times as the kernel's
- * 64-bit seconds. Asked once a boot, for `T:\mtk_default`. */
-static size_t serve_file_detail(struct pkt_iter it, uint8_t *reply, size_t cap,
-                                uint32_t slot)
-{
-    static char modem[FS_NAME_MAX];
-    static char path[FS_NAME_MAX];
-    const uint8_t *a;
-    uint32_t la;
-    struct fs_packet out[2];
-    uint8_t code[4];
-    uint8_t times[24];
-    struct stat st;
-    int32_t ret;
-
-    memset(times, 0, sizeof times);
-    if (pkt_next(&it, &a, &la) != 0 || query_path(a, la, modem, path) != 0) {
-        ret = -19;
-    } else if (stat(path, &st) != 0) {
-        ret = (int32_t)errno_code(errno);
-    } else {
-        ret = 0;
-        wr64(times, (uint64_t)st.st_mtim.tv_sec);
-        wr64(times + 8, (uint64_t)st.st_atim.tv_sec);
-        wr64(times + 16, (uint64_t)st.st_ctim.tv_sec);
-    }
-    SAY("mdfs.filedetail name=%s -> %d\n", modem, (int)ret);
-    lg_ccci_wr32(code, (uint32_t)ret);
-    out[0].len = 4;
-    out[0].data = code;
-    out[1].len = 24;
-    out[1].data = times;
-    return fs_reply_packets(reply, cap, slot, 0x1025u, out, 2);
-}
 
 size_t fs_serve_emit(struct fs_server *s, const uint8_t *req, size_t req_len,
                      uint8_t *reply, size_t cap, fs_emit_fn emit, void *ctx)
@@ -2640,7 +1830,7 @@ size_t fs_serve_emit(struct fs_server *s, const uint8_t *req, size_t req_len,
      * its next composite write with hd:-1). */
     if ((v.op_id == 0x1004u || v.op_id == 0x1024u) &&
         (!packets_fit(v.data, v.data_len) ||
-         (v.data_len >= 4u && rd32(v.data) < 3u))) {
+         (v.data_len >= 4u && fs_rd32(v.data) < 3u))) {
         /* a write whose data crossed a frame edge; see serve_write_loose */
         out = serve_write_loose(s, v.data, v.data_len, reply, cap, v.slot,
                                 v.op_id);
@@ -2654,10 +1844,10 @@ size_t fs_serve_emit(struct fs_server *s, const uint8_t *req, size_t req_len,
     case 0x1002u: out = serve_seek(s, it, reply, cap, v.slot); break;
     case 0x1004u: out = serve_write(s, it, reply, cap, v.slot); break;
     case 0x1005u: out = serve_close(s, it, reply, cap, v.slot); break;
-    case 0x1007u: out = serve_create_dir(s, it, reply, cap, v.slot); break;
-    case 0x1008u: out = serve_remove_dir(s, it, reply, cap, v.slot); break;
-    case 0x1009u: out = serve_size(s, it, reply, cap, v.slot); break;
-    case 0x100cu: out = serve_move(s, it, reply, cap, v.slot); break;
+    case 0x1007u: out = fs_serve_create_dir(s, it, reply, cap, v.slot); break;
+    case 0x1008u: out = fs_serve_remove_dir(s, it, reply, cap, v.slot); break;
+    case 0x1009u: out = fs_serve_size(s, it, reply, cap, v.slot); break;
+    case 0x100cu: out = fs_serve_move(s, it, reply, cap, v.slot); break;
     case 0x1022u: out = serve_cmpt_read(s, it, reply, cap, v.slot, emit, ctx); break;
     case 0x1024u: out = serve_cmpt_write(s, it, reply, cap, v.slot); break;
     case 0x1003u:
@@ -2667,11 +1857,11 @@ size_t fs_serve_emit(struct fs_server *s, const uint8_t *req, size_t req_len,
          * handle instead of reading (measured 2026-11-12, MC04_010). */
         out = serve_bulk(s, it, reply, cap, emit, ctx);
         break;
-    case 0x1010u: out = serve_get_attr(it, reply, cap, v.slot); break;
-    case 0x1012u: out = serve_find_first(it, reply, cap, v.slot); break;
-    case 0x1013u: out = serve_find_next(it, reply, cap, v.slot); break;
-    case 0x1014u: out = serve_find_close(it, reply, cap, v.slot); break;
-    case 0x1025u: out = serve_file_detail(it, reply, cap, v.slot); break;
+    case 0x1010u: out = fs_serve_get_attr(it, reply, cap, v.slot); break;
+    case 0x1012u: out = fs_serve_find_first(it, reply, cap, v.slot); break;
+    case 0x1013u: out = fs_serve_find_next(it, reply, cap, v.slot); break;
+    case 0x1014u: out = fs_serve_find_close(it, reply, cap, v.slot); break;
+    case 0x1025u: out = fs_serve_file_detail(it, reply, cap, v.slot); break;
     case 0x1017u: out = serve_shutdown(s, reply, cap, v.slot); break;
     case 0x1021u: out = serve_restore(s, it, reply, cap, v.slot); break;
     case 0x1016u: { /* the wakeup/init message: one word, and the vendor's

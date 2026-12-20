@@ -11,6 +11,12 @@ int lg_atomic_write(const char *dir, const char *name, const char *data, size_t 
 int lg_json_escape(const char *in, char *out, size_t outsz);
 void lg_iso8601(char *out, size_t outsz);
 int lg_parse_size(const char *text, unsigned long long *out);
+/* Base-checked integer parse (accepts strtol leading whitespace, rejects
+ * trailing characters, invalid base, and values outside INT_MIN..INT_MAX). */
+int lg_parse_int(const char *text, int base, int *out);
+/* Leading decimal integer parse for AT/sysfs fields (stops at non-digit,
+ * rejects missing digits and overflow outside INT_MIN..INT_MAX). */
+int lg_parse_int_prefix(const char *text, int *out);
 
 /* P2 additions. All are additive; existing callers keep their semantics. */
 unsigned long long lg_now_ms(void);
@@ -69,8 +75,8 @@ int lg_boot_id(char *out, size_t outsz);
 
 /* The level a producer's unstructured text is recorded at: a line that says it
  * failed is a warn even when the daemon that wrote it has no levels (a
- * supervised child's stderr). Returns "warn" or "info", the closed vocabulary
- * lg_log_line uses. A counter at zero ("failed=0", "fail 0") is not a failure,
+ * supervised child's stderr). Returns "warn" or "info". A counter at zero
+ * ("failed=0", "fail 0") is not a failure,
  * and a line that only reports a session ending is not one either. */
 const char *lg_log_text_level(const char *line);
 

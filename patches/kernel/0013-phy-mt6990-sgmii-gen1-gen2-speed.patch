@@ -27,6 +27,9 @@ Provenance: the vendor kernel image (5.15.134, slot B) and its decompiled
 mtk_sgmii_phy_gen1/gen2; the change itself was made in the lab tree on
 2026-11-10 and had never been captured as a patch (kernel-config-audit,
 section 5.1).
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
 +++ b/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
 @@ -37,6 +37,7 @@

@@ -123,6 +123,7 @@ class V6ModemRpcdTests(unittest.TestCase):
     def _call(self, action: str, method: str = "", stdin_data: str = "", **extra: str) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env.update({
+            "LG_COMMON_SH": msys_path(ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "lib" / "lg6151m" / "common.sh"),
             "PATH": f"{msys_path(self.stubs)}:{env.get('PATH', '/usr/bin:/bin')}",
             "LG_RUN_DIR": msys_path(self.run_dir),
             "LG_MODEMD": msys_path(self.stubs / "modemd"),

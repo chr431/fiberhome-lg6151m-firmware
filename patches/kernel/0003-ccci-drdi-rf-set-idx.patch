@@ -25,6 +25,9 @@ Provenance:
 - vendor kernel 5.15.134: lg6851f_qraw_get_drdi_setidx() and the
   of_machine_is_compatible("fiberhome,lg6851f") gate in port_rpc.c
 - device: /dev/mmcblk0p42 bytes 0xc9..0xe0 read with dd (2026-11-10)
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 ---
 
 --- a/drivers/misc/mediatek/eccci/port/port_rpc.c

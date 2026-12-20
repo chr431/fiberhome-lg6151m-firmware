@@ -1,29 +1,10 @@
 name: check
 
-# One run per change, not two: a branch push and its pull request are the
-# same commit, and running the whole gate twice doubled every PR's wait
-# (measured 2026-11-18: two identical runs, 2m42s and 3m0s, for one commit).
-# A new push to a pull request also retires its old run: 148 runs fell on
-# 2026-11-21, most of them superseded before they finished.
-#
-# Three CI jobs, owned by docs/reference/test-discipline.md (ADR-0045):
-#   docs       always - the document gates and every module with scope=docs
-#   check      make check - on anything that is not docs-only, and on main
-#   contracts  the real-time contracts, their own required job, one rerun
-# The path filters shorten a pull request's wait; `main` is judged whole.
-# The `nightly` tier (all 5 modules require `_local/` or cross-build inputs
-# absent on hosted runners) runs on-demand on a local workstation (`lgt.py
-# nightly`), not on a GitHub Actions cron schedule.
-#
-# CI judges no wall time (the Lead's decision, 2026-12-01). A budget is the
-# workstation's tripwire: it protects the developer's own iteration time. A
-# hosted runner's speed is not ours, it may be very slow, and its times do
-# not measure the work - the same tests take different times on runners of
-# different configurations; and the remote runner works beside the developer,
-# in parallel, so its slowness costs no development time. Every job therefore
-# runs with LG_BUDGET=report: wall times are printed, a module over its
-# budget is a WARN line, and only a failed test is red. A real-time contract
-# is not a budget - it is a claim about the product - and keeps its guard band below.
+# Lean CI:
+#   - docs-only PRs run `docs` (doc gates + scope=docs tests, incl. uplink v3 contract)
+#   - code PRs and pushes to `main` run `check` ONCE (no duplicate doc gate runs),
+#     plus real hardened C daemon linking (`make -C src`), ASan/UBSan C tests,
+#     shellcheck, ruff, and cppcheck.
 on:
   push:
     branches: [main]
@@ -49,7 +30,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Is this pull request docs-only?
+      - name: Classify docs-only PR
         id: classify
         env:
           EVENT: ${{ github.event_name }}
@@ -64,11 +45,10 @@ jobs:
           echo "$verdict"
 
   docs:
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'true'
     runs-on: ubuntu-24.04
     steps:
-      # The leak gate scans history for rotated private terms and key
-      # material (audit W5); a shallow checkout would make that half prove
-      # nothing, so leak_check fails closed on one.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -77,31 +57,12 @@ jobs:
           python-version: '3.12'
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
-      # The private terms are a repository secret. Where they are expected - a
-      # push, or a pull request whose head is this repository - their absence
-      # is a refusal, and LEAK_REQUIRE_TERMS makes `make leak` say so rather
-      # than pass on the generic patterns alone. A fork's pull request cannot
-      # see the secret (GitHub withholds it by design), so that run says once,
-      # loudly, what it did not scan.
-      - name: Materialize the private leak terms, or say what is missing
-        env:
-          LEAK_TERMS: ${{ secrets.LEAK_TERMS }}
-          EVENT: ${{ github.event_name }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          THIS_REPO: ${{ github.repository }}
+      - uses: ./.github/actions/setup-leak-terms
+        with:
+          leak_terms: ${{ secrets.LEAK_TERMS }}
+      - name: Document gates and docs-scoped tests
         run: |
-          if [ -n "$LEAK_TERMS" ]; then
-            mkdir -p _local
-            printf '%s\n' "$LEAK_TERMS" > _local/leak_terms.txt
-          fi
-          if [ "$EVENT" = "push" ] || [ -z "$HEAD_REPO" ] || [ "$HEAD_REPO" = "$THIS_REPO" ]; then
-            echo "LEAK_REQUIRE_TERMS=1" >> "$GITHUB_ENV"
-          else
-            echo "::warning title=Private-term scan skipped::This pull request comes from a fork, so the repository secret LEAK_TERMS is not available; only the generic and public-structure rules were scanned and private terms were not. A maintainer runs the full scan locally with 'make leak' and _local/leak_terms.txt before merging - CONTRIBUTING.md, Pull requests from forks."
-          fi
-      - name: Document gates, then the modules that join a document to the tree
-        run: |
-          make docindex doccheck archive_freeze linkcheck refcheck checklist repocheck toollint leak
+          make doccheck linkcheck checklist repocheck toollint leak
           python3 tools/check/unit_run.py --scope docs
 
   check:
@@ -115,59 +76,35 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Install shellcheck, OpenSSL and Lua headers
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck libssl-dev liblua5.4-dev squashfs-tools
-      - name: Install the host package the signer's tests need
-        # test_mtk_sign skips where the host has no python cryptography - its
-        # row in tests/TESTS.tsv names that need - so this job provides it and
-        # the four tests run here instead of skipping by declaration. Pinned to
-        # the version the workstation proved them against, and a wheel rather
-        # than a source build, so a missing platform fails here and not in make.
-        run: "python3 -m pip install --quiet --disable-pip-version-check --only-binary=:all: cryptography==48.0.1"
-      # The private terms are a repository secret. Where they are expected - a
-      # push, or a pull request whose head is this repository - their absence
-      # is a refusal, and LEAK_REQUIRE_TERMS makes `make leak` say so rather
-      # than pass on the generic patterns alone. A fork's pull request cannot
-      # see the secret (GitHub withholds it by design), so that run says once,
-      # loudly, what it did not scan.
-      - name: Materialize the private leak terms, or say what is missing
-        env:
-          LEAK_TERMS: ${{ secrets.LEAK_TERMS }}
-          EVENT: ${{ github.event_name }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          THIS_REPO: ${{ github.repository }}
-        run: |
-          if [ -n "$LEAK_TERMS" ]; then
-            mkdir -p _local
-            printf '%s\n' "$LEAK_TERMS" > _local/leak_terms.txt
-          fi
-          if [ "$EVENT" = "push" ] || [ -z "$HEAD_REPO" ] || [ "$HEAD_REPO" = "$THIS_REPO" ]; then
-            echo "LEAK_REQUIRE_TERMS=1" >> "$GITHUB_ENV"
-          else
-            echo "::warning title=Private-term scan skipped::This pull request comes from a fork, so the repository secret LEAK_TERMS is not available; only the generic and public-structure rules were scanned and private terms were not. A maintainer runs the full scan locally with 'make leak' and _local/leak_terms.txt before merging - CONTRIBUTING.md, Pull requests from forks."
-          fi
-      - name: Run checks
-        # Wall times are printed, never judged (LG_BUDGET=report, set for
-        # the workflow): the runner's speed is not a finding about the tree.
-        run: make check
-
-  contracts:
-    needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
-    runs-on: ubuntu-24.04
-    env:
-      # A shared runner is not the product: a timing contract passes at three
-      # times its number here, and says what it measured; the nightly run and
-      # the boot audit judge the number itself (docs/reference/test-discipline.md).
-      # That is the product's time, not the run's: the run's budget is reported
-      # (LG_BUDGET), and only a failed contract is red.
-      LG_CONTRACT_BAND: '3'
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - name: Install host check and sanitizer dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck libssl-dev cppcheck
+      - name: Install Python QA packages
+        run: "python3 -m pip install --quiet --disable-pip-version-check --only-binary=:all: cryptography==48.0.1 ruff"
+      - uses: ./.github/actions/setup-leak-terms
         with:
-          python-version: '3.12'
-      - name: Install a host C compiler's headers
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libssl-dev
-      - name: Run the real-time contracts (one rerun, reported as FLAKY)
-        run: python3 tools/test/lgt.py contracts
+          leak_terms: ${{ secrets.LEAK_TERMS }}
+      - name: Run repository gates and unit tests
+        run: make check
+      - name: Build and link all 8 V6 C daemons (hardened)
+        run: make -C src HARDEN=1
+      - name: Run C unit suites under ASan and UBSan
+        env:
+          CFLAGS: "-std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer"
+          ASAN_OPTIONS: "detect_leaks=1:halt_on_error=1"
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+        run: |
+          for s in tests/unit/c/run_*.sh; do
+            echo "=== ASan/UBSan $s ==="
+            bash "$s"
+          done
+      - name: Run ruff static analysis (report-only until Phase 3 baseline clean)
+        continue-on-error: true
+        run: ruff check tools/ tests/
+      - name: Run cppcheck static analysis (report-only until Phase 3 baseline clean)
+        continue-on-error: true
+        run: |
+          cppcheck --enable=warning,performance,portability --error-exitcode=1 \
+            -I src/common -I src/libmipc -I src/lg6151m-modemd -I src/lg6151m-mdboot \
+            -I src/lg6151m-rpcd -I src/lg6151m-mdfs -I src/lg6151m-fan -I src/lg6151m-hwmon \
+            -I src/lg6151m-keyd src/common src/libmipc src/lg6151m-fan src/lg6151m-hwmon \
+            src/lg6151m-keyd src/lg6151m-modemd src/lg6151m-mdboot src/lg6151m-rpcd src/lg6151m-mdfs

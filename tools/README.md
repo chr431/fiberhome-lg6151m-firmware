@@ -17,7 +17,7 @@
 
 | Directory | Purpose |
 |---|---|
-| `check/` | `docindex`, `doccheck`, `linkcheck`, `toollint`, `repocheck`, `leak_check`, `hygiene`, etc. |
+| `check/` | `doccheck`, `linkcheck`, `toollint`, `repocheck`, `leak_check`, `hygiene`, etc. |
 | `build/` | build, package, sign, SBOM, release |
 | `devkit/` | lab device deploy, serial recovery, round-trip, and soak utilities |
 | `test/` | test runner front door (`lgt.py`), venue setup, service probing |

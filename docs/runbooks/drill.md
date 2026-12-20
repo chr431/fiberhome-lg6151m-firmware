@@ -2,10 +2,10 @@
 
 > **Since 2026-11-20 this is the exemption, not the loop.** A normal image goes
 > in through the signed symmetric A/B update chain ([deploy.py](../../tools/devkit/deploy.py),
-> ~75 s, 1 soft reboot, no serial port: [update.md](update.md)), and the drill
+> ~75 s, 1 soft reboot, no serial port: update.md), and the drill
 > is kept for the cases the chain cannot cover - disaster recovery when neither
 > V5 slot boots, bootstrapping pre-chain images, or testing LK recovery itself.
-> Since **2026-12-02 ([ADR-0050](../adr/0050-dual-v5-ab-slots.md))**,
+> Since **2026-12-02 (ADR-0050)**,
 > [`lk_flash.py`](../../tools/devkit/lk_flash.py) supports both `p25/p26` and
 > `p38/p39`, while `drill.py` itself continues to target Slot A (`p25`/`p26`).
 > It costs 9-16 min because it stages over SSH and then drives LK on COM6,
@@ -96,7 +96,7 @@ before the next session, not discovered by it.
 **Images are built outside the drill.** It flashes two files it is given; it does
 not run the rootfs recipe, the kernel build or the vendor signing step. A p25
 rebuild that skips signing boots nothing, and the recipe for that step is
-[boot-image-signing](../reference/boot-image-signing.md).
+boot-image-signing.
 
 ## What it does not prove
 

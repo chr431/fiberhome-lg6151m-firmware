@@ -11,7 +11,39 @@ if "$AUTH_BIN" check-rpc >/dev/null 2>&1; then
 fi
 
 urldecode() {
-	printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')"
+	URL_IN="$1" awk '
+		BEGIN {
+			s = ENVIRON["URL_IN"]
+			n = length(s)
+			out = ""
+			for (i = 1; i <= n; i++) {
+				c = substr(s, i, 1)
+				if (c == "+") {
+					out = out " "
+				} else if (c == "%" && i + 2 <= n) {
+					h = substr(s, i + 1, 2)
+					if (h ~ /^[0-9A-Fa-f][0-9A-Fa-f]$/) {
+						v = 0
+						for (k = 1; k <= 2; k++) {
+							d = tolower(substr(h, k, 1))
+							v = v * 16 + index("0123456789abcdef", d) - 1
+						}
+						if (v < 32 || v == 127) {
+							exit 1
+						}
+						out = out sprintf("%c", v)
+						i += 2
+					} else {
+						out = out "%"
+					}
+				} else if (c ~ /[[:cntrl:]]/) {
+					exit 1
+				} else {
+					out = out c
+				}
+			}
+			printf "%s", out
+		}'
 }
 
 init_lang="en"
@@ -30,6 +62,13 @@ create_luci_session() {
 		import { open } from "fs";
 		let pw = getenv("LG_AUTOLOGIN_PW");
 		if (!pw) exit(1);
+		let ur = open("/dev/urandom", "r");
+		let raw = ur ? ur.read(16) : null;
+		if (ur) ur.close();
+		if (!raw || length(raw) != 16) exit(1);
+		let tok = "";
+		for (let i = 0; i < 16; i++)
+			tok += sprintf("%02x", ord(raw, i));
 		let ubus = connect();
 		if (!ubus) exit(1);
 		let cfg = cursor();
@@ -41,16 +80,6 @@ create_luci_session() {
 		});
 		let sid = login?.ubus_rpc_session;
 		if (type(sid) != "string" || !length(sid)) exit(1);
-		let ur = open("/dev/urandom", "r");
-		let raw = ur ? ur.read(16) : null;
-		if (ur) ur.close();
-		let tok = "";
-		if (raw && length(raw) == 16) {
-			for (let i = 0; i < 16; i++)
-				tok += sprintf("%02x", ord(raw, i));
-		} else {
-			tok = sprintf("%016x%016x", time(), +sid);
-		}
 		ubus.call("session", "set", {
 			ubus_rpc_session: sid,
 			values: { token: tok }
@@ -61,27 +90,43 @@ create_luci_session() {
 
 err_code=""
 if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then
-	body=$(head -c "${CONTENT_LENGTH:-0}" 2>/dev/null || true)
+	clen=${CONTENT_LENGTH:-0}
+	case "$clen" in
+		''|*[!0-9]*) clen=0 ;;
+	esac
+	if [ "${#clen}" -gt 5 ] || [ "$clen" -gt 4096 ]; then
+		err_code="invalid_request"
+		body=""
+	else
+		body=$(head -c "$clen" 2>/dev/null || true)
+	fi
 	p1=""
 	p2=""
+	decode_bad=0
 	old_ifs=$IFS
 	IFS='&'
+	set -f
 	for kv in $body; do
 		k=${kv%%=*}
 		v=${kv#*=}
 		case "$k" in
-			pw1|password) p1=$(urldecode "$v") ;;
-			pw2|confirm) p2=$(urldecode "$v") ;;
+			pw1|password)
+				if ! p1=$(urldecode "$v"); then decode_bad=1; fi ;;
+			pw2|confirm)
+				if ! p2=$(urldecode "$v"); then decode_bad=1; fi ;;
 			lang)
-				case "$(urldecode "$v")" in
-					zh) init_lang="zh" ;;
-					en) init_lang="en" ;;
-				esac
+				if lv=$(urldecode "$v"); then
+					case "$lv" in
+						zh) init_lang="zh" ;;
+						en) init_lang="en" ;;
+					esac
+				fi
 				;;
 		esac
 	done
+	set +f
 	IFS=$old_ifs
-	if printf '%s\n%s\n' "$p1" "$p2" | LG_DEFER_UHTTPD_RELOAD=1 "$AUTH_BIN" set-password >/dev/null 2>&1; then
+	if [ "$decode_bad" -eq 0 ] && printf '%s\n%s\n' "$p1" "$p2" | LG_DEFER_UHTTPD_RELOAD=1 "$AUTH_BIN" set-password >/dev/null 2>&1; then
 		cookie_hdr=""
 		auto_logged="0"
 		sid=$(create_luci_session "$p1" || true)

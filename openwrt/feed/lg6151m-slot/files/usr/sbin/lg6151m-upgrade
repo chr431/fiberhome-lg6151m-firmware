@@ -57,59 +57,27 @@ EOF
     exit 2
 }
 
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf 'lg6151m-upgrade: missing %s\n' "$_lg_common" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$_lg_common"
+
 ver_key() {
-    [ -n "$1" ] || die "bad version: empty"
-    printf '%s' "$1" | awk -F'[.-]' '
-        $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ { exit 1 }
-        NF == 3 { printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, 3, 0, 1, 0; exit }
-        $4 != "alpha" && $4 != "beta" && $4 != "rc" { exit 1 }
-        $5 !~ /^[0-9]+$/ { exit 1 }
-        { s = ($4 == "alpha") ? 0 : ($4 == "beta") ? 1 : 2 }
-        NF == 5 { printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, s, $5, 1, 0; exit }
-        NF == 7 && $6 == "dev" && $7 ~ /^[0-9]+$/ {
-            printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, s, $5, 0, $7; exit }
-        { exit 1 }' || die "bad version: $1"
+    [ -n "${1:-}" ] || die "bad version: empty"
+    lg_ver_key "$1" || die "bad version: $1"
 }
 
 ver_cmp() {
     local a b
     a=$(ver_key "$1"); b=$(ver_key "$2")
     [ -n "$a" ] && [ -n "$b" ] || die "cannot order versions '$1' and '$2'"
-    awk -v a="$a" -v b="$b" \
-        'BEGIN { print (a "" == b "") ? 0 : ((a "") < (b "")) ? -1 : 1 }'
+    lg_ver_cmp "$1" "$2" || die "cannot order versions '$1' and '$2'"
 }
 
-manifest_get() {
-    awk -F= -v k="$2" '$1 == k { print substr($0, length($1) + 2); found = 1; exit }
-        END { exit found ? 0 : 1 }' "$1" | tr -d '\r'
-}
-
-running_version() {
-    local v
-    [ -f "$RELEASE" ] || return 1
-    v=$(awk -F'"' '/"version"/ { print $4; exit }' "$RELEASE" 2>/dev/null)
-    if [ -z "$v" ]; then
-        v=$(awk -F= '$1 == "version" { print substr($0, 9); exit }' "$RELEASE" 2>/dev/null | tr -d '"\r')
-    fi
-    [ -n "$v" ] || return 1
-    printf '%s\n' "$v"
-}
-
-active_slot() {
-    case " $(cat "$CMDLINE" 2>/dev/null) " in
-        *" bootslot=a "*) echo a ;;
-        *" bootslot=b "*) echo b ;;
-        *) return 1 ;;
-    esac
-}
-
-peer_of() {
-    case "$1" in
-        a) echo b ;;
-        b) echo a ;;
-        *) return 1 ;;
-    esac
-}
+manifest_get() { lg_manifest_get "$@"; }
+running_version() { lg_running_version "$RELEASE"; }
+active_slot() { lg_active_slot "$CMDLINE"; }
+peer_of() { lg_peer_of "$@"; }
 
 hash_extent() {
     local got

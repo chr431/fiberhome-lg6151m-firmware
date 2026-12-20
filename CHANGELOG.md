@@ -80,7 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [6.0.0-alpha.1.dev.1] - 2026-12-13
 
-- **`main` now builds V6, and only V6** ([ADR-0060](docs/adr/0060-v6-openwrt-base-and-platform-split.md),
+- **`main` now builds V6, and only V6** (ADR-0060,
   decision D11). The root `VERSION` names a V6 dev build; `release/5.0` remains the
   V5 line (`5.0.0-beta.1` there), so a `5.x` image comes from that branch and never
   from here. `openwrt/scripts/v6_build_fast.sh` reads this file, so an image's
@@ -97,9 +97,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [5.0.0-beta.1] - 2026-12-09
 
 - **First public beta release (`5.0.0-beta.1`).**
-  - From-zero bit-for-bit reproducible full-image build ([ADR-0059](docs/adr/0059-reproducible-from-zero-release-images.md)): `tools/build/image_build.py --from-zero` builds every userspace component, WiFi stack, and `/vendor/etc/md` from `sources.lock` pins and tracked sources without any prebuilt baseline image; `tools/build/verify_repro.py` verifies byte-identical `rootfs.squashfs` and `sbom.spdx.json` across independent builds; `tools/build/Dockerfile` provides a hermetic build environment.
+  - From-zero bit-for-bit reproducible full-image build (ADR-0059): `tools/build/image_build.py --from-zero` builds every userspace component, WiFi stack, and `/vendor/etc/md` from `sources.lock` pins and tracked sources without any prebuilt baseline image; `tools/build/verify_repro.py` verifies byte-identical `rootfs.squashfs` and `sbom.spdx.json` across independent builds; `tools/build/Dockerfile` provides a hermetic build environment.
   - Open-source modem operator data (`tools/build/md_data_build.py`): generates `/vendor/etc/md` (`apncfg`, `plmn/TS25`, DER `cacerts`) at build time from `lineage-apn-2842825e`, `mbpi-20261111`, and `ca-certificates` with all APN credentials stripped, eliminating runtime reliance on `vendor-md.sq` or stock `p39`.
-  - Release signing ([ADR-0058](docs/adr/0058-release-signing.md)): `release.py` signs `manifest.json` with `v5-release-2026` (`manifest.json.sig`); `repocheck --release` enforces signed manifests and annotated tags from `5.0.0-beta.1` onward; `tools/verify_release.py` verifies downloaded artifacts offline.
+  - Release signing (ADR-0058): `release.py` signs `manifest.json` with `v5-release-2026` (`manifest.json.sig`); `repocheck --release` enforces signed manifests and annotated tags from `5.0.0-beta.1` onward; `tools/verify_release.py` verifies downloaded artifacts offline.
   - Keyless release images: `prod` images carry no baked SSH login keys; operators configure their own `authorized_keys` at `/data/v5/etc/authorized_keys` (staged by `v5ssh-keys` or via the GUI **SSH access** page).
   - Source-first firmware stack: Linux `6.18.44-v5`, `mt7996e` WiFi 7 MLO + per-board factory EEPROM from `fh_data`, source-built modem control/RPC/FS stack (`v5modemd`, `v5rpcd`, `v5mdfs`, `v5mdboot`), `v5netd` + `nftables` SW flowtable offload + `v5statsd` ctnetlink accounting, `v5webd` GitHub Primer UI, and symmetric A/B signed OTA updates (`v5update`).
 

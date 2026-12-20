@@ -1,0 +1,41 @@
+[project]
+name = "fiberhome-lg6151m-tools"
+version = "6.0.0a2"
+description = "Host build, device tooling, and quality gates for FiberHome LG6151M V6 OpenWrt firmware"
+requires-python = ">=3.12"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 110
+src = ["tools", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP", "S"]
+ignore = [
+    "S603",  # subprocess calls intentionally use argv lists without shell=True
+    "S607",  # host tools intentionally resolve git/gcc/shellcheck via PATH
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S108", "S311", "E402"]
+"tools/check/**" = ["E402"]
+
+[tool.mypy]
+python_version = "3.12"
+warn_unused_ignores = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+check_untyped_defs = true
+files = ["tools/check", "tools/build", "tools/test"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+python_files = ["test_*.py"]
+addopts = "-q"
+markers = [
+    "docs: checks coupling documents or ledgers to the tree",
+    "slow: long-running or replay tests",
+    "requires_cc: requires host C compiler",
+    "requires_sh: requires POSIX shell",
+    "nightly: requires local _local/ artifacts absent on hosted CI",
+]

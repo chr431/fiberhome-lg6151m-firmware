@@ -52,7 +52,10 @@ size_t port_write_bounded(int fd, const uint8_t *buf, size_t len,
             p.fd = fd;
             p.events = POLLOUT;
             p.revents = 0;
-            if (poll(&p, 1, (int)left) <= 0)
+            int pr = poll(&p, 1, (int)left);
+            if (pr < 0 && errno == EINTR)
+                continue;
+            if (pr <= 0)
                 break;
             continue;
         }

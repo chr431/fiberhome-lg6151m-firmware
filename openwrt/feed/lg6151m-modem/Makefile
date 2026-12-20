@@ -33,35 +33,38 @@ LG_MODEM_INC := \
 	-I$(LG_REPO_ROOT)/src/lg6151m-rpcd \
 	-I$(LG_REPO_ROOT)/src/lg6151m-mdfs
 
-LG_MODEM_CFLAGS := -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DLG_SINK_V6
+LG_MODEM_CFLAGS := -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DLG_SINK_V6 $(TARGET_CPPFLAGS) $(TARGET_CFLAGS) -fPIE -fstack-protector-strong
+LG_MODEM_LDFLAGS := $(TARGET_LDFLAGS) -pie -Wl,--gc-sections -Wl,-z,relro,-z,now
 
 define Build/Compile
 	mkdir -p $(PKG_BUILD_DIR)
-	$(TARGET_CC) $(LG_MODEM_CFLAGS) $(LG_MODEM_INC) -Wl,--gc-sections \
+	$(TARGET_CC) $(LG_MODEM_CFLAGS) $(LG_MODEM_INC) $(LG_MODEM_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/lg6151m-modemd \
 		$(LG_REPO_ROOT)/src/common/lg_sink_v6.c $(LG_REPO_ROOT)/src/common/lg_util.c $(LG_REPO_ROOT)/src/common/lg_json.c \
 		$(LG_REPO_ROOT)/src/libmipc/mipc_ccci.c $(LG_REPO_ROOT)/src/libmipc/mipc_chan.c \
 		$(LG_REPO_ROOT)/src/libmipc/mipc_datacall.c $(LG_REPO_ROOT)/src/libmipc/mipc_frame.c \
 		$(LG_REPO_ROOT)/src/libmipc/mipc_port.c \
-		$(LG_REPO_ROOT)/src/lg6151m-modemd/lg6151m-modemd.c $(LG_REPO_ROOT)/src/lg6151m-modemd/modemd_query.c \
+		$(LG_REPO_ROOT)/src/lg6151m-modemd/lg6151m-modemd.c $(LG_REPO_ROOT)/src/lg6151m-modemd/modemd_doc_cli.c \
+		$(LG_REPO_ROOT)/src/lg6151m-modemd/modemd_sms.c $(LG_REPO_ROOT)/src/lg6151m-modemd/modemd_query.c \
 		$(LG_REPO_ROOT)/src/lg6151m-modemd/modem_fsm.c $(LG_REPO_ROOT)/src/lg6151m-modemd/modemdoc.c \
 		$(LG_REPO_ROOT)/src/lg6151m-modemd/netagent.c $(LG_REPO_ROOT)/src/lg6151m-modemd/netagent_run.c \
 		$(LG_REPO_ROOT)/src/lg6151m-modemd/mdsvc.c $(LG_REPO_ROOT)/src/lg6151m-modemd/sms.c $(LG_REPO_ROOT)/src/lg6151m-modemd/sms_pdu.c
-	$(TARGET_CC) $(LG_MODEM_CFLAGS) $(LG_MODEM_INC) -Wl,--gc-sections \
+	$(TARGET_CC) $(LG_MODEM_CFLAGS) $(LG_MODEM_INC) $(LG_MODEM_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/lg6151m-modem-nvram \
 		$(LG_REPO_ROOT)/src/lg6151m-modemd/nvram_ready.c $(LG_REPO_ROOT)/src/lg6151m-modemd/nvram_ready_main.c
-	$(TARGET_CC) $(LG_MODEM_CFLAGS) $(LG_MODEM_INC) -Wl,--gc-sections \
+	$(TARGET_CC) $(LG_MODEM_CFLAGS) $(LG_MODEM_INC) $(LG_MODEM_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/lg6151m-mdboot \
 		$(LG_REPO_ROOT)/src/lg6151m-mdboot/mdboot.c $(LG_REPO_ROOT)/src/lg6151m-mdboot/ccb.c \
 		$(LG_REPO_ROOT)/src/lg6151m-mdboot/monitor.c $(LG_REPO_ROOT)/src/lg6151m-mdboot/lg6151m-mdboot.c
-	$(TARGET_CC) $(LG_MODEM_CFLAGS) $(LG_MODEM_INC) -Wl,--gc-sections \
+	$(TARGET_CC) $(LG_MODEM_CFLAGS) -pthread $(LG_MODEM_INC) $(LG_MODEM_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/lg6151m-rpcd \
 		$(LG_REPO_ROOT)/src/common/lg_ccci.c $(LG_REPO_ROOT)/src/common/port_write.c \
 		$(LG_REPO_ROOT)/src/lg6151m-rpcd/rpc_msg.c $(LG_REPO_ROOT)/src/lg6151m-rpcd/drdi.c $(LG_REPO_ROOT)/src/lg6151m-rpcd/lg6151m-rpcd.c
-	$(TARGET_CC) $(LG_MODEM_CFLAGS) $(LG_MODEM_INC) -Wl,--gc-sections \
+	$(TARGET_CC) $(LG_MODEM_CFLAGS) -pthread $(LG_MODEM_INC) $(LG_MODEM_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/lg6151m-mdfs \
 		$(LG_REPO_ROOT)/src/common/lg_ccci.c $(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_msg.c \
-		$(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_serve.c $(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_binregion.c \
+		$(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_serve.c $(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_serve_dir.c \
+		$(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_serve_find.c $(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_binregion.c \
 		$(LG_REPO_ROOT)/src/common/port_write.c $(LG_REPO_ROOT)/src/lg6151m-mdfs/lg6151m-mdfs.c
 endef
 

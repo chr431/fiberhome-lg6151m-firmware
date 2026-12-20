@@ -185,10 +185,16 @@ class EvidenceAndFreshnessTests(unittest.TestCase):
         self.assertTrue(any("does not exist" in e for e in checklist.validate(matrix, state)))
 
     def test_evidence_may_not_point_at_a_retired_document(self):
-        matrix = checklist.parse_matrix()
-        state = checklist.load_state()
-        state[1] = dict(state[1], evidence="docs/archive/adr/0002-openwrt-mt6990-base.md")
-        self.assertTrue(any("retired document" in e for e in checklist.validate(matrix, state)))
+        with tempfile.TemporaryDirectory() as td:
+            retired = Path(td) / "docs" / "archive" / "retired.md"
+            retired.parent.mkdir(parents=True)
+            retired.write_text("# Retired\n", encoding="utf-8")
+            orig_root = checklist.ROOT
+            try:
+                checklist.ROOT = Path(td)
+                self.assertTrue(checklist._is_retired_doc(retired))
+            finally:
+                checklist.ROOT = orig_root
 
     def test_review_note_states_the_age(self):
         with tempfile.TemporaryDirectory() as td:

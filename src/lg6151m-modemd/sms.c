@@ -115,9 +115,13 @@ int sms_utf8_next(const unsigned char **p, uint32_t *cp)
     }
     if ((c0 & 0xF0) == 0xE0) {
         unsigned char c1 = s[1];
-        unsigned char c2 = s[2];
+        unsigned char c2;
         uint32_t v;
-        if ((c1 & 0xC0) != 0x80 || (c2 & 0xC0) != 0x80) {
+        if ((c1 & 0xC0) != 0x80) {
+            return -1;
+        }
+        c2 = s[2];
+        if ((c2 & 0xC0) != 0x80) {
             return -1;
         }
         v = ((uint32_t)(c0 & 0x0F) << 12) | ((uint32_t)(c1 & 0x3F) << 6) | (uint32_t)(c2 & 0x3F);
@@ -130,10 +134,18 @@ int sms_utf8_next(const unsigned char **p, uint32_t *cp)
     }
     if ((c0 & 0xF8) == 0xF0) {
         unsigned char c1 = s[1];
-        unsigned char c2 = s[2];
-        unsigned char c3 = s[3];
+        unsigned char c2;
+        unsigned char c3;
         uint32_t v;
-        if ((c1 & 0xC0) != 0x80 || (c2 & 0xC0) != 0x80 || (c3 & 0xC0) != 0x80) {
+        if ((c1 & 0xC0) != 0x80) {
+            return -1;
+        }
+        c2 = s[2];
+        if ((c2 & 0xC0) != 0x80) {
+            return -1;
+        }
+        c3 = s[3];
+        if ((c3 & 0xC0) != 0x80) {
             return -1;
         }
         v = ((uint32_t)(c0 & 0x07) << 18) | ((uint32_t)(c1 & 0x3F) << 12) |

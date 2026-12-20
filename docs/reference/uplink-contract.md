@@ -1,7 +1,7 @@
 # V6 Uplink Authentication Contract (`lg6151m.uplink.contract.v3`)
 
 > Status: **active (`ADR-0067`, `ADR-0068`)**. V6 replaces the V5 confined Lua
-> runner ([uplink-plugin-design.md](uplink-plugin-design.md)) with native
+> runner (uplink-plugin-design.md) with native
 > OpenWrt `netifd` protocol handlers packaged alongside a helper binary/script
 > and a LuCI protocol page.
 

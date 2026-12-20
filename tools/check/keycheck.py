@@ -148,19 +148,27 @@ def display(path: Path) -> str:
 
 
 def private_material(paths: list[Path]) -> list[str]:
-    """Tracked files that carry a private key (not a scanner's pattern)."""
+    """Tracked files that carry a private key (streamed, no size skip blind spot)."""
     hits = []
+    chunk_size = 1024 * 1024
+    overlap = 4096
     for path in paths:
         try:
-            data = path.read_bytes()
+            with path.open("rb") as fh:
+                prev = b""
+                while True:
+                    chunk = fh.read(chunk_size)
+                    if not chunk:
+                        break
+                    window = prev + chunk
+                    if (b"PRIVATE" in window or b"untrusted comment" in window) and (
+                        PEM_WITH_BODY.search(window) or USIGN_SECRET.search(window)
+                    ):
+                        hits.append(display(path))
+                        break
+                    prev = window[-overlap:]
         except OSError:
             continue
-        if len(data) > 4 * 1024 * 1024:
-            continue
-        if b"PRIVATE" not in data and b"untrusted comment" not in data:
-            continue
-        if PEM_WITH_BODY.search(data) or USIGN_SECRET.search(data):
-            hits.append(display(path))
     return hits
 
 

@@ -153,7 +153,7 @@ if [ -z "${LG_SKIP_CCCI_BOOT:-}" ]; then
 	say "csq=$(at 'AT+CSQ' | head -n 1)"
 fi
 
-APN=$(sed -n 's/^apn=//p' "$CONF" 2>/dev/null | head -n 1 | tr -d '\r')
+APN="${LG_APN:-$(sed -n 's/^apn=//p' "$CONF" 2>/dev/null | head -n 1 | tr -d '\r')}"
 AUTO=0
 case "$APN" in
 	''|auto) AUTO=1; APN="" ;;
@@ -197,7 +197,6 @@ if [ "$RC" != 0 ] && [ -f "$BEARER_STATE" ] && [ -d "$SYS_NET/wwan0" ]; then
 	RE_GW=$(read_bearer_state GW)
 	RE_MTU=$(read_bearer_state MTU)
 	RE_DNS1=$(read_bearer_state DNS1)
-	RE_DNS2=$(read_bearer_state DNS2)
 	[ -n "$RE_MTU" ] || RE_MTU=1500
 	if [ -n "$RE_ADDR" ] && [ -n "$RE_PREFIX" ]; then
 		REUSE=0
@@ -257,10 +256,12 @@ elif [ "$IF" != "wwan0" ]; then
 		ip addr flush dev wwan0 2>/dev/null || true
 		ip link set wwan0 name "${LAST_ORIG:-wwan-old}" 2>/dev/null || IF=wwan0
 	fi
-	if [ "$IF" != "wwan0" ] && ip link set "$IF" name wwan0 2>/dev/null; then
-		IF=wwan0
-	else
-		IF=wwan0
+	if [ "$IF" != "wwan0" ]; then
+		if ip link set "$IF" name wwan0 2>/dev/null; then
+			IF=wwan0
+		else
+			say "WARN could not rename $IF to wwan0; keeping $IF"
+		fi
 	fi
 fi
 

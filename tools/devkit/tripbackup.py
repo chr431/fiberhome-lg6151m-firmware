@@ -75,6 +75,11 @@ try:
 except ImportError:  # imported as part of a package (host tests, the orchestrators)
     from . import sshopts
 
+_TOOLS_DIR = str(Path(__file__).resolve().parents[1])
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from lglib.hashing import sha256_file  # noqa: E402
+
 # The write set ADR-0050 and ADR-0051 name: both V5 slots and the four
 # MediaTek mcf partitions the vendor script rewrites on its way back.
 PARTITIONS = OrderedDict([
@@ -236,15 +241,6 @@ def stream_upload(argv, in_path) -> int:
     if proc.returncode != 0:
         raise CommandError(argv, proc.returncode, proc.stderr.decode("utf-8", "replace"))
     return path.stat().st_size
-
-
-def sha256_file(path) -> str:
-    """The digest of a file's bytes, read in 1 MiB blocks."""
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as source:
-        for block in iter(lambda: source.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def padded_digest(path, size: int, algo: str = "sha256") -> str:

@@ -2,16 +2,16 @@
 
 [English](README.md) | 简体中文
 
-面向 **烽火 FiberHome LG6151M** 5G CPE（联发科 MT6990/T830、MT7992 Wi-Fi 7、eMMC）的源码优先 OpenWrt 替代固件。**`main` 分支构建 V6**（OpenWrt 基础树 + 声明式覆盖层 + 共享 Linux `6.18.44` 内核 + `src/` 平台守护进程）；已冻结的 **V5 Core（`5.0.1`）** 维护在 `release/5.0` 分支（[ADR-0060](docs/adr/0060-v6-openwrt-base-and-platform-split.md)、[ADR-0063](docs/adr/0063-generation-model-by-reference.md)）。
+面向 **烽火 FiberHome LG6151M** 5G CPE（联发科 MT6990/T830、MT7992 Wi-Fi 7、eMMC）的源码优先 OpenWrt 替代固件。**`main` 分支构建 V6**（OpenWrt 基础树 + 声明式覆盖层 + 共享 Linux `6.18.44` 内核 + `src/` 平台守护进程）；已冻结的 **V5 Core（`5.0.1`）** 维护在 `release/5.0` 分支（ADR-0060、ADR-0063）。
 
-> 当前版本：[VERSION](VERSION) · 兼容性矩阵：[COMPATIBILITY.md](COMPATIBILITY.md) · 项目状态：[project-state.md](docs/reference/project-state.md) · 完整文档索引：[docs/README.md](docs/README.md)
+> 当前版本：[VERSION](VERSION) · 兼容性矩阵：[COMPATIBILITY.md](COMPATIBILITY.md) · 项目状态：project-state.md · 完整文档索引：[docs/README.md](docs/README.md)
 
 ## 核心特性
 
-- **OpenWrt 基础与自研平台栈**：Linux `6.18.44`（[ADR-0065](docs/adr/0065-v6-kernel-profile.md)）、`mt7996e` Wi-Fi 7、`procd`/`netifd`/`fw4`、`lg6151m-*` 平台守护进程（`B2=0`）与 LuCI（`luci-app-lg6151m`）。
-- **对称 A/B OTA 升级**：签名 sysupgrade 升级包（`lg6151m-upgrade`）仅写入非活动槽位，支持 600 秒试运行与异常自动回滚（[ADR-0061](docs/adr/0061-v6-update-chain.md)）。
-- **可逆的原厂 ↔ V6 往返切换**：通过 `stocktrip.py` 在写入前强制完成全槽位校验备份，支持原厂 RP0103 与 V6 双向直切（[ADR-0068](docs/adr/0068-v6-lead-rulings-on-stock-return-portal-and-scope.md)）。
-- **默认安全**：默认 80 端口明文 HTTP（安装有效证书后自动切换 HTTPS + 600 秒 HSTS）、首次启动强制设置 root 口令、仅公钥 SSH，不硬编码公共 DNS（[ADR-0064](docs/adr/0064-v6-security-baseline.md)）。
+- **OpenWrt 基础与自研平台栈**：Linux `6.18.44`（ADR-0065）、`mt7996e` Wi-Fi 7、`procd`/`netifd`/`fw4`、`lg6151m-*` 平台守护进程（`B2=0`）与 LuCI（`luci-app-lg6151m`）。
+- **对称 A/B OTA 升级**：签名 sysupgrade 升级包（`lg6151m-upgrade`）仅写入非活动槽位，支持 600 秒试运行与异常自动回滚（ADR-0061）。
+- **可逆的原厂 ↔ V6 往返切换**：通过 `stocktrip.py` 在写入前强制完成全槽位校验备份，支持原厂 RP0103 与 V6 双向直切（ADR-0068）。
+- **默认安全**：默认 80 端口明文 HTTP（安装有效证书后自动切换 HTTPS + 600 秒 HSTS）、首次启动强制设置 root 口令、仅公钥 SSH，不硬编码公共 DNS（ADR-0064）。
 - **可复现与可验证**：外部源码、OpenWrt feeds、交叉工具链及 B0 固件摘要均锁定在 `sources.lock`、`openwrt/feeds.lock`、`toolchain.lock` 与 `firmware.lock`。
 
 ## 与原厂固件功能对照
@@ -27,7 +27,7 @@
 | **硬件外设** | LED、风扇、RESET/POWER 按键、USB-C | `lg6151m-hw`（LED、温控风扇、hwmon、按键）、USB-C NCM/ECM 网卡 |
 | **主动精简项** | VoIP/SIP、DDNS、云管理、TR-069 | 按架构设计主动移除 |
 
-V6 能力基线矩阵见 [V6_PARITY_MATRIX.md](docs/reference/V6_PARITY_MATRIX.md)；V5 历史 104 项实测对照表见 [capability-inventory.md](docs/archive/reference/capability-inventory.md)。
+V6 能力基线矩阵见 [V6_PARITY_MATRIX.md](docs/reference/V6_PARITY_MATRIX.md)；V5 历史 104 项实测对照表见 capability-inventory.md。
 
 ## 开始之前
 
@@ -44,7 +44,7 @@ V6 能力基线矩阵见 [V6_PARITY_MATRIX.md](docs/reference/V6_PARITY_MATRIX.m
 |---|---|
 | **Web 管理界面** | `http://192.168.9.1/`（`br-lan` 上的 LuCI，默认明文 HTTP，安装有效证书后自动切换 HTTPS）· USB-C OOB `169.254.9.1`（`usb0`） |
 | **默认 Wi-Fi** | `LG6151M-2.4G`（2.4 GHz）与 `LG6151M-5G`（5 GHz），首次通过有线 LAN 设置 root 密码前保持关闭；之后启用并使用每机独立随机 PSK（WPA2/WPA3），可在 **网络 → 无线** 查看 |
-| **Root / LuCI 密码** | 首次启动强制设置管理员口令（[ADR-0064](docs/adr/0064-v6-security-baseline.md)） |
+| **Root / LuCI 密码** | 首次启动强制设置管理员口令（ADR-0064） |
 | **SSH 接入** | `root@192.168.9.1`，仅公钥认证（禁用密码登录） |
 
 ## 快速开始

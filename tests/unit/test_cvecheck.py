@@ -54,7 +54,7 @@ def build_venue(root: Path, sources: dict, components: str = "", advisories: str
     (root / "packages" / "cve-components.tsv").write_text(
         "# components\n" + COMPONENT_HEADER + components, encoding="utf-8")
     (root / "packages" / "cve-advisories.tsv").write_text(
-        "# advisories\n" + ADVISORY_HEADER + advisories, encoding="utf-8")
+        "# advisories\n# refreshed: %s\n" % TODAY.isoformat() + ADVISORY_HEADER + advisories, encoding="utf-8")
     (root / "packages" / "cve-exceptions.tsv").write_text(
         "# exceptions\n" + EXCEPTION_HEADER + exceptions, encoding="utf-8")
     return root
@@ -312,6 +312,11 @@ class RecordAndDraftTests(unittest.TestCase):
                 self.assertEqual(cve_refresh.severity_band(vector), band, vector)
             self.assertEqual(cve_refresh.severity_band(None), "unknown")
             self.assertEqual(cve_refresh.severity_band("CVSS:4.0/AV:N"), "unknown")
+        with self.subTest(case="an empty advisory table without refreshed date fails stale"):
+            with venue() as root:
+                (root / "packages" / "cve-advisories.tsv").write_text(
+                    "# advisories\n" + ADVISORY_HEADER, encoding="utf-8")
+                self.assertIn("advisory-stale", rules(refused(root)))
 
 
 if __name__ == "__main__":

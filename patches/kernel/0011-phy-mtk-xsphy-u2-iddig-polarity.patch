@@ -18,6 +18,8 @@ vendor control boot that enumerates the same port through the same cable
  drivers/phy/mediatek/phy-mtk-xsphy.c | 18 ++++++++++++++----
  1 file changed, 14 insertions(+), 4 deletions(-)
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/drivers/phy/mediatek/phy-mtk-xsphy.c
 +++ b/drivers/phy/mediatek/phy-mtk-xsphy.c
 @@ -313,13 +313,24 @@

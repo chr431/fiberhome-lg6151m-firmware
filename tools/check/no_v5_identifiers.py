@@ -64,7 +64,6 @@ ALLOWED_TOKENS = {
 EXEMPT = {
     "tools/check/no_v5_identifiers.py": "the gate names what it refuses",
     "tests/unit/test_no_v5_identifiers.py": "the gate's test names what it refuses",
-    "tools/check/archive_freeze.tsv": "the frozen archive's manifest names the archived files as they are",
     "tools/devkit/tripbackup.py": "genuine cross-generation operator-backup interoperability (V5 and V6 settings/state)",
 }
 

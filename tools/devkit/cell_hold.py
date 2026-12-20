@@ -54,6 +54,11 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    import sshopts
+except ImportError:  # imported as tools.devkit.cell_hold (host tests)
+    from . import sshopts
+
 # The boot signal the modem acceptance rests on: /sys/kernel/ccci/boot reads
 # "md1:4" when the modem has reached its ready state.
 CCCI_BOOT = "sys/kernel/ccci/boot"
@@ -524,7 +529,7 @@ def ssh_runner(host: str, options, timeout: float):
     done)"). stdin carries the bytes unaltered, which is also what makes a
     marker containing a space or a bracket safe.
     """
-    argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+    argv = ["ssh"] + sshopts.options(10)
     argv += list(options)
     argv += [host, "sh", "-s"]
 

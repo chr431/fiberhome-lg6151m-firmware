@@ -1,3 +1,4 @@
+# shellcheck shell=dash
 # Stage per-board MT7992 factory EEPROM after preinit mounts /data (ADR-0062).
 
 lg6151m_stage_wifi_eeprom() {

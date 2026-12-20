@@ -9,7 +9,7 @@
 The modem work kept rediscovering the same thing: a vendor component was
 "gone" in someone's notes while it was still in the boot path, or a log said
 one binary was running when another one was. Two of those cost a boot each
-([investigation](../investigations/ccci-rpcd-fsd.md)). The only defence is a
+(investigation). The only defence is a
 registry that names each component by hash and states its replacement status in
 one place, checked against the device rather than against memory.
 
@@ -20,8 +20,8 @@ one place, checked against the device rather than against memory.
 | Userspace vendor components: role and **replacement status** | **this file** |
 | Identity of any binary that ships in the stock rootfs | [binary-inventory.tsv](binary-inventory.tsv) |
 | Partition images and firmware blobs (modem, WiFi, LK, TEE, ...) | [firmware.lock](../../firmware.lock) |
-| Why a component may be used at all | [ADR-0010](../archive/adr/0010-attended-vendor-first.md) |
-| What "source-built" forbids | [ADR-0012](../adr/0012-source-built-implementation-boundary.md) |
+| Why a component may be used at all | ADR-0010 |
+| What "source-built" forbids | ADR-0012 |
 
 Where the two inventories overlap - the daemons and the client are in both -
 the byte count and hash below mirror the bundle's own `SHA256SUMS`, and must
@@ -37,7 +37,7 @@ with a firmware blob, the blob's row lives in `firmware.lock`.
 All userspace components below come from one place on the device:
 `/data/v5/p5bundle`, installed to `/data/v5/modem`. The bundle describes
 itself as `not_for_shipping` and is the attended vendor-first set of
-[ADR-0010](../archive/adr/0010-attended-vendor-first.md). It is **not** part of any
+ADR-0010. It is **not** part of any
 release image, and no row here grants permission to ship it.
 
 Its own manifest is the source of the rows below; the device carries
@@ -87,12 +87,12 @@ lib/libuci.so	67496	a4b4bfb9cfa987727c079077c93174ceab65b760427fe77604fe9f80eeaf
 ```
 
 The vendor rootfs itself is a separate thing: kernel 5.15.134 with rootfs `p39`.
-Since [ADR-0050](../adr/0050-dual-v5-ab-slots.md) both slots carry V5, so it is
+Since ADR-0050 both slots carry V5, so it is
 not resident in normal operation - a round trip
-([ADR-0051](../adr/0051-stock-v5-round-trip.md)) writes it into a slot and back
+(ADR-0051) writes it into a slot and back
 again. Its one boot-path read is the modem's operator data: `/vendor/etc/md` is
 served from `/data/v5/firmware/vendor-md.sq`, and `p39` is mounted only when
-that archive is absent ([ADR-0049](../archive/adr/0049-modem-operator-data.md), amended
+that archive is absent (ADR-0049, amended
 by ADR-0050 section 2). It is **not** a retirement target.
 
 ## What "retired" means
@@ -120,12 +120,12 @@ the source component covers.
 Compare with the row. **Never** identify a running component from its log file:
 the logs under `/data/v5/logs` are appended across boots and survive the daemon
 that wrote them, so a log can name a binary that has not run for days. That
-mistake is recorded in [the investigation](../investigations/ccci-rpcd-fsd.md)
+mistake is recorded in the investigation
 and cost a wrong conclusion about which RPC daemon was being tested.
 
 ## Current picture
 
-- **B2 is 0** (2026-12-03, [ADR-0053](../adr/0053-modem-vendor-exception-ends.md)).
+- **B2 is 0** (2026-12-03, ADR-0053).
   Measured on `5.0.0-alpha.43.dev.4`: no process of the boot runs a vendor
   binary (every executable is in the read-only rootfs, judged by `argv`
   tokens), the image carries none, and `md1:4` with the bearer is served.
@@ -141,12 +141,12 @@ and cost a wrong conclusion about which RPC daemon was being tested.
     configuration being promoted (`V5_RPCD_IMPL=v5`, `V5_MDFS_IMPL=vendor`):
     `md1:4`, the DRDI window `crc=91250b18`, the bearer, 0 % packet loss, and a
     twenty-sample hold sixty seconds apart with both roles alive and every
-    failure marker flat ([round forty-seven](../investigations/ccci-rpcd-fsd.md)).
+    failure marker flat (round forty-seven).
     Its three proof parts are contract, replay (45 exchanges, none unexplained)
     and that hold.
 - **Instrument (1):** `ccci_fsd`'s counterpart `v5mdfs` serves the whole measured
   file-service contract and its replay is green, but part three of
-  [the protocol](../archive/reference/substitution-protocol.md) is **open**: a cold boot
+  the protocol is **open**: a cold boot
   with it never reaches `md1:4`. Two vendor control boots from one restored state
   agree for **206 reply ops** with 0 shape differences, and round forty-eight
   measured the last comparison that was missing - the modem's **request** stream -
@@ -157,7 +157,7 @@ and cost a wrong conclusion about which RPC daemon was being tested.
   `NV_ASSERT:[result:0x228B]` on ours). Latency is eliminated by measurement
   (2,229 us against 288 us, and pacing it changes nothing), so the remaining
   difference is the modem's own `dev_fs.c` branch - firmware, not this daemon
-  ([rounds forty-six and forty-eight](../investigations/ccci-rpcd-fsd.md)). The
+  (rounds forty-six and forty-eight). The
   vendor binary is still the control a promoted `v5mdfs` has to beat, and it is
   what the substitution cell selects (`V5_MDFS_IMPL=vendor`); it is **not** what
   the image runs. `SHIPPED_MDFS=v5` in
@@ -171,7 +171,7 @@ and cost a wrong conclusion about which RPC daemon was being tested.
   Their counterpart `v5wifid` does the three nl80211 calls `S35lan` needs, and
   it was proved on the device: netdevs created and deleted in both directions
   against the vendor tool, then the live AP itself rebuilt with it
-  ([the investigation](../investigations/iw-replacement.md)). It stays
+  (the investigation). It stays
   `instrument` for one reason only - the image that ships it has not booted
   yet. Alpha.23 still carries `iw`: the overlay stopped staging it on
   2026-11-16, but the base was the previous image, which still carried both

@@ -57,9 +57,9 @@ it; an invented order is worse than an open field.
 <!-- BOARD-IO:BOTTOM -->
 | # | Name | Physical position | Function | Control / what proves it |
 |---:|---|---|---|---|
-| 6 | `SIM` | bottom edge | The modem's SIM slot. The card is the cellular identity: `v5modemd` asks `AT+CPIN?` every keep pass and publishes `modem.sim` (`ready`/`absent`/`locked`/`unknown`). A card that is out or locked reds both signal lamps at once, ahead of any stale bearer (a pulled card leaves `wwan0`'s old address in place). The supervised redial (`v5modem-up.sh`, at most 6 an hour) rebuilds the bearer when the modem allows it; re-inserting a card at runtime is not a tested gesture. | `AT+CPIN?` on the AT channel, `modem.sim` on the bus - `src/lg6151m-modemd/lg6151m-modemd.c`, `src/lg6151m-modemd/modemd_query.h`, `src/lg6151m-led/lg6151m-led_core.c` |
-| 7 | `USB-C` | bottom edge | Device-mode LAN + OOB link. Early in boot `lg6151m_usb` binds one gadget (`ncm ecm` by default) and `usb0` carries `169.254.9.1/16` protected by firewall zone (`usb`) (ICMP and key-only SSH). Once `br-lan` is ready, `lg6151m-usb-apply` can bridge `usb0` onto `br-lan`. | `lg6151m_usb` (`LG_USB_FUNCS`), `lg6151m-usb-setup`, firewall zone `usb` - `openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-usb-setup`, `openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults`, `docs/adr/0016-usb-device-mode.md` |
-| 8 | `RESET` | bottom edge, recessed hole (needs a pin) | Hardware reset key managed by `lg6151m-keyd` / procd (`KEY_RESTART`). | pio 110, `KEY_RESTART` - `src/lg6151m-keyd/lg6151m-keyd.c`, `src/lg6151m-keyd/key_core.h`, `openwrt/feed/lg6151m-hw/files/lg6151m_keyd.init`, `docs/adr/0043-reset-key.md` |
+| 6 | `SIM` | bottom edge | The modem's SIM slot. The card is the cellular identity: `lg6151m-modemd` asks `AT+CPIN?` every keep pass and publishes `modem.sim` (`ready`/`absent`/`locked`/`unknown`). A card that is out or locked reds both signal lamps at once, ahead of any stale bearer (a pulled card leaves `wwan0`'s old address in place). The supervised redial (`lg6151m-modem-up`, at most 6 an hour) rebuilds the bearer when the modem allows it; re-inserting a card at runtime is not a tested gesture. | `AT+CPIN?` on the AT channel, `modem.sim` on the bus - `src/lg6151m-modemd/lg6151m-modemd.c`, `src/lg6151m-modemd/modemd_query.h`, `src/lg6151m-led/lg6151m-led_core.c` |
+| 7 | `USB-C` | bottom edge | Device-mode LAN + OOB link. Early in boot `lg6151m_usb` binds one gadget (`ncm ecm` by default) and `usb0` carries `169.254.9.1/16` protected by firewall zone (`usb`) (ICMP and key-only SSH). Once `br-lan` is ready, `lg6151m-usb-apply` can bridge `usb0` onto `br-lan`. | `lg6151m_usb` (`LG_USB_FUNCS`), `lg6151m-usb-setup`, firewall zone `usb` - `openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-usb-setup`, `openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults`, `docs/architecture.md` |
+| 8 | `RESET` | bottom edge, recessed hole (needs a pin) | Hardware reset key managed by `lg6151m-keyd` / procd (`KEY_RESTART`). | pio 110, `KEY_RESTART` - `src/lg6151m-keyd/lg6151m-keyd.c`, `src/lg6151m-keyd/key_core.h`, `openwrt/feed/lg6151m-hw/files/lg6151m_keyd.init`, `docs/architecture.md` |
 <!-- /BOARD-IO:BOTTOM -->
 
 ### 2.3 Back panel, top to bottom: five items
@@ -67,11 +67,11 @@ it; an invented order is worse than an open field.
 <!-- BOARD-IO:BACK -->
 | # | Name | Physical position | Function | Control / what proves it |
 |---:|---|---|---|---|
-| 9 | `POWER` | back panel, item 1 of 5 (top) | **Held 4 s it shuts the box down cleanly** (`--power-hold-ms`, 4000 -> `/bin/poweroff`); PMIC hard cut past about 8 s ([ADR-0044](../adr/0044-power-key.md)). | `src/lg6151m-pmic/mt6361-pwrkey.c` (bit 4 of MT6361 `0x0c0`, 0 = pressed) -> `KEY_POWER` -> `src/lg6151m-keyd/lg6151m-keyd.c` (`--power-hold-ms`, 4000) -> `/bin/poweroff`; `openwrt/feed/lg6151m-hw/files/lg6151m_keyd.init` |
-| 10 | `WPS` | back panel, item 2 of 5 | **Physical slot switch (`ADR-0050`).** pio 1 `KEY_WPS_BUTTON` handled by `lg6151m-keyd` (`--boot-check`) using `lg6151m-slot switch <peer> --yes`. | pio 1, `KEY_WPS_BUTTON` - `src/lg6151m-keyd/lg6151m-keyd.c`, `openwrt/feed/lg6151m-slot/files/usr/sbin/lg6151m-slot`, `docs/adr/0050-dual-v5-ab-slots.md` |
-| 11 | `LAN1/WAN` | back panel, item 3 of 5, 2.5G jack | The uplink jack (`eth1`, RTL8221B, 2.5G) assigned to `wan` in OpenWrt board defaults. | `eth1` - `openwrt/feed/lg6151m-base-files/files/etc/board.d/03_lg6151m_network`, `docs/reference/board-facts.md` section 6 |
-| 12 | `LAN2` | back panel, item 4 of 5, 1G jack | The LAN jack (`eth0`, RTL8211F, 1G) assigned to `lan` in OpenWrt board defaults. | `eth0` - `openwrt/feed/lg6151m-base-files/files/etc/board.d/03_lg6151m_network`, `docs/reference/board-facts.md` section 6 |
-| 13 | `DC` | back panel, item 5 of 5 (bottom) | The DC power input - the box's supply. No V5 code reads or controls it, and the voltage and current are not recorded in this repository. It is the input the box is powered from; the `USB-C` jack is not claimed as one. | no software path; the case is the evidence for the jack, and no file in the tree names its rating |
+| 9 | `POWER` | back panel, item 1 of 5 (top) | **Held 4 s it shuts the box down cleanly** (`--power-hold-ms`, 4000 -> `/bin/poweroff`); PMIC hard cut past about 8 s (ADR-0044). | `src/lg6151m-pmic/mt6361-pwrkey.c` (bit 4 of MT6361 `0x0c0`, 0 = pressed) -> `KEY_POWER` -> `src/lg6151m-keyd/lg6151m-keyd.c` (`--power-hold-ms`, 4000) -> `/bin/poweroff`; `openwrt/feed/lg6151m-hw/files/lg6151m_keyd.init` |
+| 10 | `WPS` | back panel, item 2 of 5 | **Physical slot switch (`ADR-0050`).** pio 1 `KEY_WPS_BUTTON` handled by `lg6151m-keyd` (`--boot-check`) using `lg6151m-slot switch <peer> --yes`. | pio 1, `KEY_WPS_BUTTON` - `src/lg6151m-keyd/lg6151m-keyd.c`, `openwrt/feed/lg6151m-slot/files/usr/sbin/lg6151m-slot`, `docs/architecture.md` |
+| 11 | `LAN1/WAN` | back panel, item 3 of 5, 2.5G jack | The uplink jack (`eth1`, RTL8221B, 2.5G) assigned to `wan` in OpenWrt board defaults. | `eth1` - `openwrt/feed/lg6151m-base-files/files/etc/board.d/03_lg6151m_network`, `docs/reference/board-io-registry.md` |
+| 12 | `LAN2` | back panel, item 4 of 5, 1G jack | The LAN jack (`eth0`, RTL8211F, 1G) assigned to `lan` in OpenWrt board defaults. | `eth0` - `openwrt/feed/lg6151m-base-files/files/etc/board.d/03_lg6151m_network`, `docs/reference/board-io-registry.md` |
+| 13 | `DC` | back panel, item 5 of 5 (bottom) | The DC power input - the box's supply. No software reads or controls it, and the voltage and current are not recorded in this repository. It is the input the box is powered from; the `USB-C` jack is not claimed as one. | no software path; the case is the evidence for the jack, and no file in the tree names its rating |
 <!-- /BOARD-IO:BACK -->
 
 ## 3. What this register refuses to claim
@@ -82,7 +82,7 @@ An open field is recorded as open, not filled with the likeliest answer:
 |---|---|---|
 | `LED-PWR`'s control path | no DT node, no driver, no fact | a bench probe of the three unused stock channels while the box is powered, or the schematic |
 | `POWER`'s hardware path | closed 2026-11-27: the case key is the MT6361 `PWRKEY`, read through SPMI on a running box | - |
-| which pad the `RESET` hole is on | the DT names pio 110 and keeps the EVB's pio 6 | the press probe in the [reset runbook](../runbooks/reset-key.md) step 1 |
+| which pad the `RESET` hole is on | the DT names pio 110 and keeps the EVB's pio 6 | the press probe in the reset runbook step 1 |
 | the left-to-right order of the bottom three | not recorded | reading it off the case |
 | the `DC` jack's voltage and current | not recorded in the tree | the label on the supplied adapter, recorded with the model |
 | whether `5g_evb_sim`, `5g_evb_wifi_mesh`, `5g_evb_net_mode` are wired at all | no case lamp is left for them; unmeasured | the same bench probe as `LED-PWR` |
@@ -93,11 +93,11 @@ Position claims that were wrong, and the pages that carried them:
 
 | Was | Is | Where it was fixed |
 |---|---|---|
-| the WAN lamp was "the top panel's wired-egress lamp" | it is the front panel's top lamp (`LED-WAN`) | [board-facts](board-facts.md) 4, [health-plane](../archive/reference/health-plane.md) 7, [hw-surface-bringup](../investigations/hw-surface-bringup.md) 2, `src/lg6151m-led/lg6151m-led.c`, `src/lg6151m-led/lg6151m-led_core.h` |
-| the two device-tree keys were "front-panel keys" | `RESET` is on the bottom edge, `WPS` on the back panel | [board-facts](board-facts.md) 4.1, [config-matrix](config-matrix.md) |
-| "four LAN ports" were ordered by "the front panel" | this board has no switch, and its LAN jacks are on the back panel | [dsa-an8855](../investigations/dsa-an8855.md) E3, Risks, Open questions |
-| the front panel was "eleven GPIO LEDs" | it is **five lamps**; eleven channels exist in the DT, eight of which drive four of the lamps | `src/lg6151m-led/lg6151m-led_core.h`, [hw-surface-bringup](../investigations/hw-surface-bringup.md) 1 |
-| `LED-WIFI` blinked "at 1 Hz" | it did, at one toggle per 2 s pass (a 4 s period), while `health.overall` was `down` - until 2026-12-01, when the lamp stopped being the panel's beacon and the blink with it | [health-plane](../archive/reference/health-plane.md) 7, [hw-surface-bringup](../investigations/hw-surface-bringup.md) 2, `src/lg6151m-led/lg6151m-led_core.h` |
+| the WAN lamp was "the top panel's wired-egress lamp" | it is the front panel's top lamp (`LED-WAN`) | board-facts 4, health-plane 7, hw-surface-bringup 2, `src/lg6151m-led/lg6151m-led.c`, `src/lg6151m-led/lg6151m-led_core.h` |
+| the two device-tree keys were "front-panel keys" | `RESET` is on the bottom edge, `WPS` on the back panel | board-facts 4.1, [config-matrix](config-matrix.md) |
+| "four LAN ports" were ordered by "the front panel" | this board has no switch, and its LAN jacks are on the back panel | dsa-an8855 E3, Risks, Open questions |
+| the front panel was "eleven GPIO LEDs" | it is **five lamps**; eleven channels exist in the DT, eight of which drive four of the lamps | `src/lg6151m-led/lg6151m-led_core.h`, hw-surface-bringup 1 |
+| `LED-WIFI` blinked "at 1 Hz" | it did, at one toggle per 2 s pass (a 4 s period), while `health.overall` was `down` - until 2026-12-01, when the lamp stopped being the panel's beacon and the blink with it | health-plane 7, hw-surface-bringup 2, `src/lg6151m-led/lg6151m-led_core.h` |
 | the hold bar lit "one lamp per second" | one **channel** per 2 s pass, six at most | `src/lg6151m-keyd/key_core.h`, `src/lg6151m-led/lg6151m-led_core.h` |
 
 Dated release notes keep their original wording (they are records of what

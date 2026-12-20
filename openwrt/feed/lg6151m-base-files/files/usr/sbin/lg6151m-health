@@ -6,16 +6,17 @@ set -u
 
 UBUS_BIN="${LG_UBUS_BIN:-ubus}"
 JSONFILTER_BIN="${LG_JSONFILTER_BIN:-jsonfilter}"
-UCI_BIN="${LG_UCI_BIN:-uci}"
 RUN_DIR="${LG_RUN_DIR:-/run/lg6151m}"
 WATCHDOG_ROOT="${LG_WATCHDOG_ROOT:-/sys/class/watchdog/watchdog0}"
 LEDS_ROOT="${LG_LEDS_ROOT:-/sys/class/leds}"
-UPGRADE_BIN="${LG_UPGRADE_BIN:-lg6151m-upgrade}"
 TIME_BIN="${LG_TIME_BIN:-lg6151m-time}"
 
-json_escape() {
-	printf '%s' "$1" | tr '\r\n' '  ' | sed 's/\\/\\\\/g; s/"/\\"/g'
-}
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf 'lg6151m-health: missing %s\n' "$_lg_common" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$_lg_common"
+
+json_escape() { lg_json_escape "$@"; }
 
 is_uint() {
 	case "${1:-}" in
@@ -50,7 +51,6 @@ eval_all() {
 	WDT_UBUS=$("$UBUS_BIN" call system watchdog 2>/dev/null || printf '{}')
 	WWAN_JSON=$("$UBUS_BIN" call network.interface.wwan status 2>/dev/null || printf '{}')
 	WAN_JSON=$("$UBUS_BIN" call network.interface.wan status 2>/dev/null || printf '{}')
-	UPG_ST=$("$UPGRADE_BIN" status 2>/dev/null || printf '')
 
 	# 1. service.procd_lg6151m (instance-exact judgment: running=true, pid>0, cmd[0])
 	local down_svcs="" ok_cnt=0 s res st
@@ -243,11 +243,18 @@ cmd_status() {
 }
 
 cmd_state() {
+	local zones_num=0 temp_num=0
 	eval_all
+	if printf '%s' "${HW_ZONES:-0}" | grep -Eq '^(0|[1-9][0-9]*)$'; then
+		zones_num=$HW_ZONES
+	fi
+	if printf '%s' "${HW_TEMP_MAX:-0}" | grep -Eq '^-?(0|[1-9][0-9]*)$'; then
+		temp_num=$HW_TEMP_MAX
+	fi
 	printf '{"schema":"lg6151m.state.v1","bus":"ubus","epoch":%s,"watchdog":{"state":"%s","status":"%s"},"hwmon":{"temp_ok":"%s","zones":%s,"temp_max":%s},"time":{"state":"%s"},"wanprobe":{"primary_state":"%s","active_uplink":"%s"},"wwan_up":%s,"wan_up":%s}\n' \
 		"$EPOCH" \
 		"$(json_escape "${WDT_STATE:-unknown}")" "$(json_escape "${WDT_STATUS:-unknown}")" \
-		"$(json_escape "${HW_TEMP_OK:-0}")" "${HW_ZONES:-0}" "${HW_TEMP_MAX:-0}" \
+		"$(json_escape "${HW_TEMP_OK:-0}")" "$zones_num" "$temp_num" \
 		"$(json_escape "$T_STATE")" \
 		"$(json_escape "${WP_PSTATE:-down}")" "$(json_escape "${WP_UPLINK:-none}")" \
 		"$WWAN_UP_B" "$WAN_UP_B"

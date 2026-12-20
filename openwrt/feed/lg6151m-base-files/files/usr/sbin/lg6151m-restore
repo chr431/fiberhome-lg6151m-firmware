@@ -33,29 +33,14 @@ die() {
 	exit 1
 }
 
-manifest_get() {
-	awk -F= -v k="$2" '$1 == k { print substr($0, length($1) + 2); found = 1; exit }
-		END { exit found ? 0 : 1 }' "$1" | tr -d '\r'
-}
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf 'lg6151m-restore: missing %s\n' "$_lg_common" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$_lg_common"
 
-active_slot() {
-	case " $(cat "$CMDLINE" 2>/dev/null) " in
-		*" bootslot=a "*) echo a ;;
-		*" bootslot=b "*) echo b ;;
-		*) return 1 ;;
-	esac
-}
-
-running_version() {
-	local v
-	[ -f "$RELEASE" ] || return 1
-	v=$(awk -F'"' '/"version"/ { print $4; exit }' "$RELEASE" 2>/dev/null)
-	if [ -z "$v" ]; then
-		v=$(awk -F= '$1 == "version" { print substr($0, 9); exit }' "$RELEASE" 2>/dev/null | tr -d '"\r')
-	fi
-	[ -n "$v" ] || return 1
-	printf '%s\n' "$v"
-}
+manifest_get() { lg_manifest_get "$@"; }
+active_slot() { lg_active_slot "$CMDLINE"; }
+running_version() { lg_running_version "$RELEASE"; }
 
 [ -f "$BACKUP" ] || exit 0
 [ -f "$PENDING" ] || die "no pending job for $BACKUP"

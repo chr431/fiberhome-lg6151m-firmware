@@ -22,6 +22,8 @@ Two changes to the board DT, both measured on the device on 2026-11-16.
 arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts | 11 ++++++++++-
  1 file changed, 10 insertions(+), 1 deletions(-)
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts
 @@ -4422,6 +4422,15 @@

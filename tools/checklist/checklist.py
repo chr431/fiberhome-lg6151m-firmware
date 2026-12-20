@@ -714,15 +714,9 @@ def summary(items: list[dict], measured: set[int] | None = None) -> str:
 # section 3 is three pointers and no figures, because a figure in the front door
 # goes stale on somebody else's commit. If a figure is ever written back into
 # it, add the pattern here rather than trusting it.
-FIGURES = [
-    (ROOT / "docs" / "reference" / "project-state.md", [
-        (r"\*\*Capability status:\*\*\s*(\d+) of (\d+) rows done \(([\d.]+)%\)",
-         ("done", "total", "done_ratio")),
-        (r"weighted ([\d.]+)%", ("weighted",)),
-        (r"(\d+) partial,\s*(\d+) todo,\s*(\d+) must rows open",
-         ("partial", "todo", "must_open")),
-    ]),
-]
+# Figures are computed by `make checklist` / `checklist.py summary` and never
+# hand-copied into prose files.
+FIGURES: list = []
 
 
 def quoted_figures(items: list[dict], figures=None) -> list[str]:

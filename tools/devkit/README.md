@@ -89,9 +89,9 @@ to discover.
 
 ## Stock ↔ V5 round trip
 
-[ADR-0051](../../docs/adr/0051-stock-v5-round-trip.md) decides what each
-direction writes; the procedure is the
-[round-trip runbook](../../docs/runbooks/stock-v5-round-trip.md). One rule
+`stocktrip.py` and `tripbackup.py` enforce what each direction writes
+(see [docs/architecture.md](../../docs/architecture.md) for the high-level
+constraint). One rule
 above both: **the forced backup** - no partition is written until a verified
 copy of every byte it destroys exists on the PC, hashed on the box and again
 on the PC, and the tools refuse when the two ends disagree. The vendor
@@ -151,4 +151,4 @@ Rules that keep these safe (learned the hard way):
   /dev/mmcblk0p25` must equal the local file before any reboot;
 * `p39` is read-only; only `sha256sum`/`cmp` style reads are allowed there;
 * build ethernet kernels with the **release** config profile, not the lab
-  instrument one (see `docs/archive/runbooks/p1-build.md` section 10.1).
+  instrument one.

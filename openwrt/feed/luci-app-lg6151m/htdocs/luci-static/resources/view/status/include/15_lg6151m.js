@@ -1,36 +1,12 @@
 'use strict';
 'require baseclass';
-'require rpc';
+'require lg6151m.rpc as lgRpc';
 
-var callSlotStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'slot_status',
-	expect: {}
-});
-
-var callThermalFan = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'thermal_fan',
-	expect: {}
-});
-
-var callModemStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'modem_status',
-	expect: {}
-});
-
-var callUpgradeStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'upgrade_status',
-	expect: {}
-});
-
-var callUsbStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'usb_status',
-	expect: {}
-});
+var callSlotStatus = lgRpc.slotStatus;
+var callThermalFan = lgRpc.thermalFan;
+var callModemStatus = lgRpc.modemStatus;
+var callUpgradeStatus = lgRpc.upgradeStatus;
+var callUsbStatus = lgRpc.usbStatus;
 
 return baseclass.extend({
 	title: _('LG6151M 5G Gateway'),

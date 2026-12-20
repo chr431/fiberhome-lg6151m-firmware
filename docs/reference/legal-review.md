@@ -16,7 +16,7 @@ as names, sizes and SHA-256 in [firmware.lock](../../firmware.lock) and
 | Question | Answer |
 |---|---|
 | Vendor firmware, bootloader, modem or WiFi blobs in git? | **No** - 37 rows in `firmware.lock`, all `redistributable=no`, hashes only |
-| Vendor userspace binaries or libraries? | **No** - 270 inventory rows, metadata only; B2 is 0 since [ADR-0053](../adr/0053-modem-vendor-exception-ends.md) |
+| Vendor userspace binaries or libraries? | **No** - 270 inventory rows, metadata only; B2 is 0 since ADR-0053 |
 | Vendor SDK, signing tool or private keys? | **No** - they live in the pinned upstream tarball, not here (P1-3) |
 | Credentials, private keys or baked SSH login keys? | **No** - `keycheck` tier 1; every account in `shadow` is locked |
 | Personal data (MAC, IMEI, serial, real name)? | **No** - `leak_check --history` clean; the author identity is a GitHub noreply address |
@@ -93,7 +93,7 @@ Current state:
 - `packages/p4-firmware-inventory.tsv` lists 12 files from official
   `linux-firmware` 2026-03-10 as `redistributable=yes`. They are **not** in
   git; the row is a licence fact for a file the user may stage.
-- B2 reached zero on 2026-12-03 ([ADR-0053](../adr/0053-modem-vendor-exception-ends.md));
+- B2 reached zero on 2026-12-03 (ADR-0053);
   `rootfs_release.py` deletes the banned vendor binaries from the assembled
   tree and fails the build when the packed image still lists one.
 
@@ -178,7 +178,7 @@ SPDX line says `GPL-2.0-or-later OR MIT`, but the MIT option is that community
 repository's assertion over a DTS decompiled from the stock `boot_b` DTB, not a
 grant from the silicon vendor. The GPL-2.0-or-later option is safe because the
 file is kernel board data; the MIT option is not independently proved. A
-provenance note now records this in [ADR-0023](../adr/0023-board-dts-in-git.md).
+provenance note now records this in ADR-0023.
 Decision D7 was taken on 2026-12-09: the dual licence stays as recorded, and the
 project relies on GPL-2.0-or-later.
 
@@ -209,7 +209,7 @@ implementation" and keep the narrower fact (no vendor source or binary copied);
 `git grep -i clean-room src` is empty.
 
 **GitHub Primer (P3-1).** The GUI is a pure-CSS reimplementation of Primer
-tokens and primitives ([ADR-0057](../archive/adr/0057-gui-primer-design-system.md)); no
+tokens and primitives (ADR-0057); no
 `@primer/css` file, icon font or CDN asset is present, and the two SVGs in
 `index.html` are hand-drawn strokes, not Octicons. Primer is MIT; `NOTICE`
 records the attribution (P3-1 closed 2026-12-09).
@@ -320,7 +320,7 @@ source-publication blocker remains.
 4. **Vendor bootloader/modem redistribution permission.** None assumed and none
    needed: hashes only, `redistributable=no` on every row.
 5. **Private uplink plugin as a derivative work.** The plugin is a Lua script
-   loaded over a documented socket interface ([ADR-0054](../adr/0054-uplink-plugin-is-a-script-on-a-link.md));
+   loaded over a documented socket interface (ADR-0054);
    it is a separate process and a separate repository, and no GPL code is
    linked into it. Keep it that way.
 
@@ -363,7 +363,7 @@ pinned official `openwrt/openwrt` snapshot
 `openwrt-upstream`) combined with the declarative target overlay
 (`openwrt/target/overlay.tsv`) and kernel patch series
 (`openwrt/kernel/series.map`). Any legacy `openwrt-mt6990` archive retains the
-exclusion list from [ADR-0066](../adr/0066-base-tree-pin-and-declarative-overlay.md)
+exclusion list from ADR-0066
 decision 3 (`lg6851f_sign_tool/`, `private-key.pem`, `public-key.pem`, and
 `*成功包*`) stripped prior to redistribution (`ADR-0068` decision 4). The base
 pin and tree hash are enforced by `tools/check/v6_pin_check.py` and
@@ -384,11 +384,10 @@ image inventories are checked by `tools/build/v6_image_audit.py`.
    - `lg6851f_sign_tool/` remains local-only (`NOASSERTION`, proprietary MediaTek
      signing tool and test keys), never committed to git and never included in
      public source offers or releases; used solely in the lab `p25` boot-image
-     signing step ([boot-image-signing.md](boot-image-signing.md)).
+     signing step (boot-image-signing.md).
 3. **V6 WiFi driver & firmware inventory (from `v6-image-audit.json`)**:
    - `kmod-mt76-core` (`6.18.44.2026.09.01~be5ce791-r1`) — GPL-2.0
    - `kmod-mt76-connac` (`6.18.44.2026.09.01~be5ce791-r1`) — GPL-2.0
    - `kmod-mt7996e` (`6.18.44.2026.09.01~be5ce791-r1`) — GPL-2.0
-   - `kmod-mt7990-firmware` (`6.18.44.2026.09.01~be5ce791-r1`) — MediaTek redistributable firmware (`LICENCE.mediatek`)
    - `kmod-mt7992-firmware` (`6.18.44.2026.09.01~be5ce791-r1`) — MediaTek redistributable firmware (`LICENCE.mediatek`)
    - `kmod-mt7992-23-firmware` (`6.18.44.2026.09.01~be5ce791-r1`) — MediaTek redistributable firmware (`LICENCE.mediatek`)

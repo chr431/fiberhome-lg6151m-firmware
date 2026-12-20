@@ -7,7 +7,7 @@ PKG_LICENSE:=MIT
 
 include $(INCLUDE_DIR)/package.mk
 
-LG_V6_VERSION ?= 6.0.0-alpha.1
+LG_V6_VERSION ?= 6.0.0-alpha.2
 
 define Package/lg6151m-base-files
   SECTION:=base
@@ -33,6 +33,8 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/etc/board.d/03_lg6151m_network $(1)/etc/board.d/03_lg6151m_network
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/etc/config/lg6151m $(1)/etc/config/lg6151m
+	$(INSTALL_DIR) $(1)/lib/lg6151m
+	$(INSTALL_DATA) ./files/lib/lg6151m/common.sh $(1)/lib/lg6151m/common.sh
 	$(INSTALL_DIR) $(1)/lib/preinit
 	$(INSTALL_DATA) ./files/lib/preinit/82_lg6151m_wifi_eeprom $(1)/lib/preinit/82_lg6151m_wifi_eeprom
 	$(INSTALL_DIR) $(1)/etc/uci-defaults

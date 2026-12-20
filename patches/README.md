@@ -46,6 +46,5 @@ reconciliation got the first one wrong (roadmap PR-4.4):
   the V5 userspace. On V6 the driver is built by the kernel's mt76 package, whose
   `999-mt7996-skip-cal-free-efuse-for-default-bin.patch` owns that decision path.
   The two `dev_info` lines are diagnostics no V6 run asked for, so they are not
-  carried. The file stays tracked because
-  [p4-wifi.md](../docs/investigations/p4-wifi.md) links it as the record of what
-  the V5 module stack logged.
+  carried. The file stays tracked as the historical record of what the V5 module
+  stack logged.

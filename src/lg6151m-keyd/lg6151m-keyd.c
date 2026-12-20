@@ -293,40 +293,54 @@ struct published {
 static int publish(struct published *p, int stuck, unsigned long long presses,
                    const char *panel, const char *power)
 {
-    char text[24];
-    int pending = 0;
+    char stuck_text[16];
+    char presses_text[24];
+    const char *keys[4];
+    const char *vals[4];
+    size_t n = 0;
+    int upd_power = 0, upd_stuck = 0, upd_presses = 0, upd_panel = 0;
 
     if (power != NULL && strcmp(power, p->power) != 0) {
-        if (lg_sink_state_push(p->sink, "power.state", power, 400) == 0) {
-            snprintf(p->power, sizeof(p->power), "%s", power);
-        } else {
-            pending = 1;
-        }
+        keys[n] = "power.state";
+        vals[n++] = power;
+        upd_power = 1;
     }
-    snprintf(text, sizeof(text), "%d", stuck);
-    if (strcmp(text, p->stuck) != 0) {
-        if (lg_sink_state_push(p->sink, "key.stuck", text, 400) == 0) {
-            snprintf(p->stuck, sizeof(p->stuck), "%s", text);
-        } else {
-            pending = 1;
-        }
+    snprintf(stuck_text, sizeof(stuck_text), "%d", stuck);
+    if (strcmp(stuck_text, p->stuck) != 0) {
+        keys[n] = "key.stuck";
+        vals[n++] = stuck_text;
+        upd_stuck = 1;
     }
-    snprintf(text, sizeof(text), "%llu", presses);
-    if (strcmp(text, p->presses) != 0) {
-        if (lg_sink_state_push(p->sink, "key.presses", text, 400) == 0) {
-            snprintf(p->presses, sizeof(p->presses), "%s", text);
-        } else {
-            pending = 1;
-        }
+    snprintf(presses_text, sizeof(presses_text), "%llu", presses);
+    if (strcmp(presses_text, p->presses) != 0) {
+        keys[n] = "key.presses";
+        vals[n++] = presses_text;
+        upd_presses = 1;
     }
     if (strcmp(panel, p->panel) != 0) {
-        if (lg_sink_state_push(p->sink, "key.panel", panel, 400) == 0) {
-            snprintf(p->panel, sizeof(p->panel), "%s", panel);
-        } else {
-            pending = 1;
-        }
+        keys[n] = "key.panel";
+        vals[n++] = panel;
+        upd_panel = 1;
     }
-    return pending;
+    if (n == 0) {
+        return 0;
+    }
+    if (lg_sink_state_push_many(p->sink, keys, vals, n, 400) != 0) {
+        return 1;
+    }
+    if (upd_power) {
+        snprintf(p->power, sizeof(p->power), "%s", power);
+    }
+    if (upd_stuck) {
+        snprintf(p->stuck, sizeof(p->stuck), "%s", stuck_text);
+    }
+    if (upd_presses) {
+        snprintf(p->presses, sizeof(p->presses), "%s", presses_text);
+    }
+    if (upd_panel) {
+        snprintf(p->panel, sizeof(p->panel), "%s", panel);
+    }
+    return 0;
 }
 
 static void pause_ms(unsigned long long ms)
@@ -674,6 +688,8 @@ int main(int argc, char **argv)
                         }
                     }
                 }
+            } else {
+                pause_ms(100);
             }
         }
         now = lg_mono_ms();

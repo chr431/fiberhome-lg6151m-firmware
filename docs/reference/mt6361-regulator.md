@@ -4,8 +4,8 @@
 > no driver for, and the register map had to be recovered from the vendor
 > kernel. It records what is known, how it was established, and the parts that
 > are still guesses. The modem chain that consumes these rails is
-> [p5-modem.md](../investigations/p5-modem.md); the board facts are
-> [board-facts.md](board-facts.md).
+> p5-modem.md; the board facts are
+> board-facts.md.
 
 ## 1. Why the MT6361 matters
 
@@ -113,7 +113,7 @@ So the failed `md_reg_table` lookup in the kernel leaves nothing unpowered: the
 MD drives these rails itself, and they follow its functional level. That
 retires the "unpowered RF section" explanation for `+CSQ: 99,99`; the evidence
 and the remaining explanations are in
-[p5-modem.md](../investigations/p5-modem.md).
+p5-modem.md.
 
 ## 5. Still open
 

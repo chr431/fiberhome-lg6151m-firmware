@@ -1,7 +1,7 @@
 # Release signing: the key, the manifest, and how a user verifies a download
 
-> The decision is [ADR-0058](../adr/0058-release-signing.md). The device-side
-> update signature is [ADR-0025](../adr/0025-update-chain.md); key custody is
+> The decision is ADR-0058. The device-side
+> update signature is ADR-0025; key custody is
 > [key-custody.md](key-custody.md). This page is the operating design: the
 > three roles, the signed object, the commands, the distribution boundary and
 > the key lifecycle.
@@ -21,9 +21,9 @@ This page covers the signature a person checks on a downloaded release. It
 does not cover:
 
 - the device's OTA signature: `v5update` verifies the `.v5u` manifest with the
-  update key ([update.md](../runbooks/update.md));
+  update key (update.md);
 - the MediaTek boot signature LK checks on p25
-  ([boot-image-signing.md](boot-image-signing.md));
+  (boot-image-signing.md);
 - reproducible builds. The rootfs is deterministic; the boot image is not
   bit-identical because the vendor signer salts RSA-PSS. The signature attests
   the artifact, and the recipe is published so a user can rebuild the rootfs
@@ -385,11 +385,11 @@ new key) is next. The fingerprint table above carries the generated identity.
 
 ## 14. References
 
-- [ADR-0058](../adr/0058-release-signing.md) - the decision.
-- [ADR-0037](../adr/0037-key-custody.md) - key custody and the open items this
+- ADR-0058 - the decision.
+- ADR-0037 - key custody and the open items this
   design closes.
-- [ADR-0025](../adr/0025-update-chain.md) - the device update signature.
+- ADR-0025 - the device update signature.
 - [key-custody.md](key-custody.md) - the archive and the restore drill.
-- [release.md](../runbooks/release.md) - the release procedure.
-- [boot-image-signing.md](boot-image-signing.md) - the MTK chain.
-- [update.md](../runbooks/update.md) - the device-side update path.
+- release.md - the release procedure.
+- boot-image-signing.md - the MTK chain.
+- update.md - the device-side update path.

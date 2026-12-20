@@ -60,8 +60,13 @@ ssize_t ccci_frame_read(int fd, uint8_t *buf, size_t cap)
                 continue;
             return -1;
         }
-        if (r == 0)
-            return n == 0 ? 0 : -1;
+        if (r == 0) {
+            if (n == 0) {
+                return 0;
+            }
+            errno = EPROTO;
+            return -1;
+        }
         n += (size_t)r;
     }
     want = lg_ccci_rd32(buf + 4);

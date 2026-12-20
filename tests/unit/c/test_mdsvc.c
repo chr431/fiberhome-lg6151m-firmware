@@ -335,12 +335,27 @@ static void test_ims_failures(void)
     CHECK(mdsvc_ims_next(&m, 20020) == MDSVC_IMS_WRITE_CONFIG, "and written");
 }
 
+static void test_sms_read_short_tlv(void)
+{
+    uint8_t pay[64];
+    uint8_t rec8[8] = { 1, 0, 0, 1, 0, 0, 0, 0 };
+    size_t off = 0;
+    uint32_t result = 1;
+    int count = -1;
+    struct mdsvc_sms_record rec;
+
+    CHECK(mipc_tlv_put(pay, sizeof pay, 0, 0x8104u, rec8, sizeof rec8, &off) == 0, "short 8-byte record TLV");
+    CHECK(mdsvc_sms_read_parse(pay, off, &result, &count, &rec) == 0, "short record parses safely");
+    CHECK(rec.index == -1 && rec.pdu_len == 0, "8-byte 0x8104 TLV does not read past end");
+}
+
 int main(void)
 {
     test_ims_codecs();
     test_clock_codec();
     test_at_final();
     test_sms_codecs();
+    test_sms_read_short_tlv();
     test_ims_cold_start();
     test_ims_already_on();
     test_ims_failures();

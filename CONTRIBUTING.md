@@ -4,20 +4,20 @@ Thank you for contributing to `fiberhome-lg6151m-firmware`.
 
 ## Workflow and rules
 
-- Read [AGENTS.md](AGENTS.md) and [docs/charter.md](docs/charter.md) before opening a pull request.
-- Work on short-lived branches (`feat/`, `fix/`, `docs/`, `chore/`, `release/`) with one concern per pull request; direct commits to `main` are not accepted.
-- Feature pull requests target `main`. A fix for V5 targets `release/5.0`: that line is frozen and accepts only the three classes in [SECURITY.md](SECURITY.md), under the policy in `docs/reference/v5-maintenance.md` on branch `release/5.0`.
-- Run `make check` locally (Linux or WSL2 Ubuntu 24.04) before pushing. Every pull request must pass all CI gates (`doccheck`, `linkcheck`, `repocheck`, `leak_check`, `keycheck`, `cvecheck`, `unit`, and `contracts` where applicable).
-- Architecture, partition, update, or security changes require an ADR under `docs/adr/` first.
+- Read [AGENTS.md](AGENTS.md) and [docs/architecture.md](docs/architecture.md) before opening a pull request.
+- Use short-lived branches (`feat/`, `fix/`, `docs/`, `chore/`, `release/`) with one concern per PR and Conventional Commit titles. Direct commits to `main` are not accepted.
+- Explain **What**, **Why** (including alternatives rejected for non-trivial design choices), and **Verified** (exact commands/tests run) in the PR / squash commit message. There is no separate ADR directory; irreversible constraints live in [docs/architecture.md](docs/architecture.md).
+- Fixes for frozen V5 (`5.0.1`) target `release/5.0` and are limited to the classes in [SECURITY.md](SECURITY.md).
+- Before pushing, run `make check` and `make -C src HARDEN=1` on Linux or WSL2 Ubuntu 24.04 (plus C unit tests under ASan/UBSan when touching `src/`).
 
 ## Prohibited content
 
-Never commit vendor binaries, firmware/EEPROM blobs, personal credentials, SSH private keys, baked login keys, APNs, MAC addresses, or anything under `_local/` (`leak_check` and `keycheck` fail closed on both tracked and untracked files).
+Never commit vendor binaries, firmware/EEPROM blobs, personal credentials, SSH private keys, baked login keys, APNs, MAC addresses, or anything under `_local/`.
 
 ## Pull requests from forks
 
-A pull request from a fork does not get the private-term scan: `LEAK_TERMS` is a repository secret, GitHub does not pass secrets to a run triggered by a fork's pull request, and CI therefore scans with the generic and public-structure checks only. Before merging one, the maintainer runs the leak gate locally with the private terms file in place - `make leak`, which reads `_local/leak_terms.txt` and scans the history as well as the worktree.
+GitHub withholds `LEAK_TERMS` from fork PRs, so CI runs generic and public-structure checks only. Before merging a fork PR, a maintainer runs `make leak` locally with `_local/leak_terms.txt`.
 
 ## Inbound licensing
 
-This project does not require a CLA or DCO. By submitting a pull request, you agree that your contribution is licensed under the repository's [MIT License](LICENSE), except changes to `patches/`, which are licensed under [GPL-2.0](LICENSES/GPL-2.0) as documented in [patches/README.md](patches/README.md) (see [docs/reference/legal-review.md](docs/reference/legal-review.md), decision D4).
+No CLA or DCO is required. Contributions are licensed under the [MIT License](LICENSE), except changes to `patches/`, which are licensed under [GPL-2.0](LICENSES/GPL-2.0) as documented in [patches/README.md](patches/README.md).

@@ -49,17 +49,17 @@ KERNEL_MODULE_SOURCES = {
     "src/lg6151m-pmic/mt6685-peek.c": (
         "out-of-tree kernel module (linux/module.h, insmod/rmmod per its "
         "header comment); built against the same kernel tree, see "
-        "docs/investigations/rtc-hardware.md"
+        "docs/hardware/mt6990-errata.md"
     ),
     "src/lg6151m-pmic/mt6361-keys-peek.c": (
         "out-of-tree kernel module (linux/module.h, insmod/rmmod per its "
         "header comment); built against the same kernel tree, see "
-        "docs/adr/0044-power-key.md"
+        "docs/hardware/mt6990-errata.md"
     ),
     "src/lg6151m-pmic/mt6361-pwrkey.c": (
         "out-of-tree kernel module (linux/module.h, insmod/rmmod per its "
         "header comment); built against the same kernel tree, see "
-        "docs/adr/0044-power-key.md"
+        "docs/hardware/mt6990-errata.md"
     ),
 }
 

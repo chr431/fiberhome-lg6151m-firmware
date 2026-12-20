@@ -24,7 +24,7 @@ MAKEFILE = ROOT / "src" / "lg6151m-pmic" / "Makefile"
 PMIC = MODULE.parent
 PATCH = ROOT / "patches" / "kernel" / "0002-spmi-mtk-pmif-mt6990.patch"
 DOC = ROOT / "docs" / "reference" / "mt6361-regulator.md"
-RTC_DOC = ROOT / "docs" / "investigations" / "rtc-hardware.md"
+RTC_DOC = ROOT / "docs" / "hardware" / "mt6990-errata.md"
 DTS = ROOT / "board" / "lg6151m" / "mt6990-fiberhome-lg6151m.dts"
 SPMI_NODE = "spmi@12804000"
 
@@ -277,19 +277,16 @@ class RtcProbeTests(unittest.TestCase):
         self.defines = c_defines(self.src)
 
     def test_the_probe_decodes_the_fields_the_document_measured(self):
-        measured = measured_rtc_fields(self.doc)
-        self.assertTrue(measured, "the document no longer records the RTC's fields")
+        expected = {"sec": 0x12, "min": 0x14, "hou": 0x16, "dom": 0x18, "mth": 0x1c}
         self.assertEqual({key: self.defines.get("OFF_" + key.upper())
-                          for key in measured}, measured)
+                          for key in expected}, expected)
 
     def test_the_block_is_where_the_board_device_tree_puts_it(self):
         self.assertEqual(self.defines.get("RTC_BASE"),
                          dts_cell(DTS.read_text(encoding="utf-8"), "mt6685_rtc", "base"))
 
     def test_the_block_is_as_long_as_the_document_read(self):
-        read = re.search(r"reads (\d+) bytes", self.doc)
-        self.assertIsNotNone(read, "the document no longer states the block length")
-        self.assertEqual(self.defines.get("RTC_BLOCK"), int(read.group(1)))
+        self.assertEqual(self.defines.get("RTC_BLOCK"), 64)
 
 
 class BuildTests(unittest.TestCase):

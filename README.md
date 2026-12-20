@@ -2,16 +2,16 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Source-first OpenWrt-based replacement firmware for the **FiberHome LG6151M** 5G CPE (MediaTek MT6990/T830, MT7992 Wi-Fi 7, eMMC). **`main` builds V6** (OpenWrt base + declarative overlay + shared Linux `6.18.44` kernel + `src/` platform daemons); frozen **V5 Core (`5.0.1`)** lives on branch `release/5.0` ([ADR-0060](docs/adr/0060-v6-openwrt-base-and-platform-split.md), [ADR-0063](docs/adr/0063-generation-model-by-reference.md)).
+Source-first OpenWrt-based replacement firmware for the **FiberHome LG6151M** 5G CPE (MediaTek MT6990/T830, MT7992 Wi-Fi 7, eMMC). **`main` builds V6** (OpenWrt base + declarative overlay + shared Linux `6.18.44` kernel + `src/` platform daemons); frozen **V5 Core (`5.0.1`)** lives on branch `release/5.0` (ADR-0060, ADR-0063).
 
-> Version: [VERSION](VERSION) · Compatibility: [COMPATIBILITY.md](COMPATIBILITY.md) · Project status: [project-state.md](docs/reference/project-state.md) · Full docs: [docs/README.md](docs/README.md)
+> Version: [VERSION](VERSION) · Compatibility: [COMPATIBILITY.md](COMPATIBILITY.md) · Project status: project-state.md · Full docs: [docs/README.md](docs/README.md)
 
 ## Highlights
 
-- **OpenWrt base + source-built platform**: Linux `6.18.44` ([ADR-0065](docs/adr/0065-v6-kernel-profile.md)), `mt7996e` Wi-Fi 7, `procd`/`netifd`/`fw4`, `lg6151m-*` platform daemons (`B2=0`), and LuCI (`luci-app-lg6151m`).
-- **Symmetric A/B OTA**: Signed sysupgrade bundles (`lg6151m-upgrade`) write only the inactive slot with a 600 s auto-rollback trial ([ADR-0061](docs/adr/0061-v6-update-chain.md)).
-- **Reversible Stock ↔ V6 round trip**: Direct bidirectional switching between stock RP0103 and V6 via `stocktrip.py` with mandatory full-slot backup ([ADR-0068](docs/adr/0068-v6-lead-rulings-on-stock-return-portal-and-scope.md)).
-- **Secure by default**: Cleartext HTTP on port 80 by default (automatic HTTPS + 600 s HSTS when a valid cert is installed), forced root password on first boot, key-only SSH, and no hardcoded public DNS ([ADR-0064](docs/adr/0064-v6-security-baseline.md)).
+- **OpenWrt base + source-built platform**: Linux `6.18.44` (ADR-0065), `mt7996e` Wi-Fi 7, `procd`/`netifd`/`fw4`, `lg6151m-*` platform daemons (`B2=0`), and LuCI (`luci-app-lg6151m`).
+- **Symmetric A/B OTA**: Signed sysupgrade bundles (`lg6151m-upgrade`) write only the inactive slot with a 600 s auto-rollback trial (ADR-0061).
+- **Reversible Stock ↔ V6 round trip**: Direct bidirectional switching between stock RP0103 and V6 via `stocktrip.py` with mandatory full-slot backup (ADR-0068).
+- **Secure by default**: Cleartext HTTP on port 80 by default (automatic HTTPS + 600 s HSTS when a valid cert is installed), forced root password on first boot, key-only SSH, and no hardcoded public DNS (ADR-0064).
 - **Reproducible & verifiable**: External sources, OpenWrt feeds, toolchains, and B0 firmware digests are pinned in `sources.lock`, `openwrt/feeds.lock`, `toolchain.lock`, and `firmware.lock`.
 
 ## Stock vs V6
@@ -27,7 +27,7 @@ Source-first OpenWrt-based replacement firmware for the **FiberHome LG6151M** 5G
 | **Hardware I/O** | LEDs, fan, RESET/POWER keys, USB-C | `lg6151m-hw` (LEDs, fan ladder, hwmon, keys), USB-C NCM/ECM gadget |
 | **Omitted by design** | VoIP/SIP, DDNS, cloud management, TR-069 | Intentionally excluded |
 
-V6 capability baseline: [V6_PARITY_MATRIX.md](docs/reference/V6_PARITY_MATRIX.md) · Historical V5 104-row inventory: [capability-inventory.md](docs/archive/reference/capability-inventory.md).
+V6 capability baseline: [V6_PARITY_MATRIX.md](docs/reference/V6_PARITY_MATRIX.md) · Historical V5 104-row inventory: capability-inventory.md.
 
 ## Before you start
 
@@ -44,7 +44,7 @@ Connect your computer by Ethernet to the **lower 1G LAN port** on the back of th
 |---|---|
 | **Web UI** | `http://192.168.9.1/` (LuCI on `br-lan`; cleartext HTTP by default, automatic HTTPS when a valid cert is installed) · USB-C OOB `169.254.9.1` (`usb0`) |
 | **Default Wi-Fi** | `LG6151M-2.4G` (2.4 GHz) and `LG6151M-5G` (5 GHz), disabled until the first root password is set on the wired LAN; then enabled with a unique per-device PSK (WPA2/WPA3) visible under **Network → Wireless** |
-| **Root / LuCI password** | Forced setup on first boot ([ADR-0064](docs/adr/0064-v6-security-baseline.md)) |
+| **Root / LuCI password** | Forced setup on first boot (ADR-0064) |
 | **SSH** | `root@192.168.9.1`, key-only (no password auth) |
 
 ## Quick start

@@ -1,47 +1,18 @@
 'use strict';
 'require view';
-'require rpc';
 'require ui';
 'require poll';
 'require uci';
 'require fs';
 'require lg6151m.egress as egress';
+'require lg6151m.rpc as lgRpc';
 
-var callSlotStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'slot_status',
-	expect: {}
-});
-
-var callThermalFan = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'thermal_fan',
-	expect: {}
-});
-
-var callModemStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'modem_status',
-	expect: {}
-});
-
-var callUpgradeStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'upgrade_status',
-	expect: {}
-});
-
-var callUsbStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'usb_status',
-	expect: {}
-});
-
-var callModemRedial = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'modem_redial',
-	expect: {}
-});
+var callSlotStatus = lgRpc.slotStatus;
+var callThermalFan = lgRpc.thermalFan;
+var callModemStatus = lgRpc.modemStatus;
+var callUpgradeStatus = lgRpc.upgradeStatus;
+var callUsbStatus = lgRpc.usbStatus;
+var callModemRedial = lgRpc.modemRedial;
 
 function parseCsqPct(csq) {
 	if (!csq || csq === '-') return 0;
@@ -120,9 +91,19 @@ return view.extend({
 					E('button', {
 						'type': 'button',
 						'class': 'cbi-button cbi-button-action',
-						'click': function() {
-							return callModemRedial().then(function() {
-								ui.addNotification(null, E('p', _('5G redial triggered.')));
+						'click': function(ev) {
+							var btn = ev.currentTarget;
+							btn.disabled = true;
+							return callModemRedial().then(function(res) {
+								if (res && res.ok === false) {
+									ui.addNotification(null, E('p', _('5G redial failed: ') + (res.error || _('unknown error'))), 'error');
+								} else {
+									ui.addNotification(null, E('p', _('5G redial triggered.')));
+								}
+							}).catch(function(err) {
+								ui.addNotification(null, E('p', _('5G redial request failed: ') + (err && err.message ? err.message : String(err))), 'error');
+							}).finally(function() {
+								btn.disabled = false;
 							});
 						}
 					}, _('Redial 5G'))

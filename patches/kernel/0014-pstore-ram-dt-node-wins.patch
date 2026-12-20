@@ -1,3 +1,6 @@
+From: FiberHome LG6151M V6 Maintainers <maintainers@local>
+Subject: [PATCH] pstore: ram: prefer DT ramoops node over module parameters
+
 # V5 kernel patch: a board-declared ramoops region owns the crash record
 #
 # The V5 board's bootloader appends `ramoops.mem_address=0x9c100000
@@ -23,6 +26,9 @@
 #
 # Kept as one hunk in fs/pstore/ram.c so a 6.18.y rebase finds it again.
 #
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/fs/pstore/ram.c
 +++ b/fs/pstore/ram.c
 @@ -918,6 +918,18 @@ static void __init ramoops_register_dummy(void)

@@ -67,6 +67,7 @@ class V6RestoreTests(unittest.TestCase):
     def _run(self) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env.update({
+            "LG_COMMON_SH": msys_path(ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "lib" / "lg6151m" / "common.sh"),
             "LG_UPDATE_DIR": msys_path(self.upd),
             "LG_CMDLINE": msys_path(self.cmdline),
             "LG_RELEASE": msys_path(self.release),

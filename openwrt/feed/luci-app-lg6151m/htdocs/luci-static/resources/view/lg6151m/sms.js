@@ -1,27 +1,11 @@
 'use strict';
 'require view';
-'require rpc';
 'require ui';
+'require lg6151m.rpc as lgRpc';
 
-var callSmsList = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'sms_list',
-	expect: {}
-});
-
-var callSmsSend = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'sms_send',
-	params: [ 'number', 'text' ],
-	expect: {}
-});
-
-var callSmsDelete = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'sms_delete',
-	params: [ 'indices' ],
-	expect: {}
-});
+var callSmsList = lgRpc.smsList;
+var callSmsSend = lgRpc.smsSend;
+var callSmsDelete = lgRpc.smsDelete;
 
 function isGsm7Plain(str) {
 	for (var i = 0; i < str.length; i++) {
@@ -34,7 +18,7 @@ function isGsm7Plain(str) {
 
 return view.extend({
 	load: function() {
-		return callSmsList();
+		return L.resolveDefault(callSmsList(), {});
 	},
 
 	render: function(res) {
@@ -98,9 +82,11 @@ return view.extend({
 						E('button', {
 							'type': 'button',
 							'class': 'cbi-button cbi-button-negative',
-							'click': function() {
+							'click': function(ev) {
+								var btn = ev.currentTarget;
 								if (!confirm(_('Delete SMS slot(s) ') + idxs.join(',') + '?'))
 									return;
+								btn.disabled = true;
 								return callSmsDelete(idxs).then(function(delRes) {
 									if (delRes && delRes.ok) {
 										ui.addNotification(null, E('p', _('Deleted SMS slot(s): ') + idxs.join(',')));
@@ -108,6 +94,10 @@ return view.extend({
 									} else {
 										ui.addNotification(null, E('p', _('Delete failed: ') + ((delRes && delRes.error) || _('unknown error'))), 'error');
 									}
+								}).catch(function(err) {
+									ui.addNotification(null, E('p', _('Delete request failed: ') + (err && err.message ? err.message : String(err))), 'error');
+								}).finally(function() {
+									btn.disabled = false;
 								});
 							}
 						}, _('Delete'))
@@ -132,9 +122,11 @@ return view.extend({
 					E('button', {
 						'type': 'button',
 						'class': 'cbi-button cbi-button-save',
-						'click': function() {
+						'click': function(ev) {
+							var btn = ev.currentTarget;
 							var num = (numInput.value || '').trim();
 							var txt = textInput.value || '';
+							var maxLen = isGsm7Plain(txt) ? 160 : 70;
 							if (!/^\+?[0-9]{3,20}$/.test(num)) {
 								ui.addNotification(null, E('p', _('Invalid recipient number (3-20 digits, optional leading +).')), 'error');
 								return;
@@ -143,6 +135,15 @@ return view.extend({
 								ui.addNotification(null, E('p', _('Message text cannot be empty.')), 'error');
 								return;
 							}
+							if (txt.charAt(0) === '-') {
+								ui.addNotification(null, E('p', _('Message text cannot begin with -.')), 'error');
+								return;
+							}
+							if (txt.length > maxLen) {
+								ui.addNotification(null, E('p', _('Message exceeds maximum length (') + maxLen + ').'), 'error');
+								return;
+							}
+							btn.disabled = true;
 							return callSmsSend(num, txt).then(function(sendRes) {
 								if (sendRes && sendRes.ok) {
 									ui.addNotification(null, E('p', _('SMS sent via ') + (sendRes.via || 'modem') + ' (' + (sendRes.encoding || '') + ').'));
@@ -150,6 +151,10 @@ return view.extend({
 								} else {
 									ui.addNotification(null, E('p', _('Send failed: ') + ((sendRes && sendRes.error) || _('unknown error'))), 'error');
 								}
+							}).catch(function(err) {
+								ui.addNotification(null, E('p', _('Send request failed: ') + (err && err.message ? err.message : String(err))), 'error');
+							}).finally(function() {
+								btn.disabled = false;
 							});
 						}
 					}, _('Send SMS'))

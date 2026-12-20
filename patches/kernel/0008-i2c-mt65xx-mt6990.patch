@@ -18,6 +18,8 @@ by talking to the HD3SS3220 on bus 4.
  drivers/i2c/busses/i2c-mt65xx.c | 6 ++++++
  1 file changed, 6 insertions(+)
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/drivers/i2c/busses/i2c-mt65xx.c
 +++ b/drivers/i2c/busses/i2c-mt65xx.c
 @@ -534,6 +534,12 @@

@@ -247,7 +247,6 @@ int main(int argc, char **argv)
         long long temps[HW_MON_ZONES_MAX];
         size_t zones;
         long long pwm = -1, rpm = -1;
-        char text[32];
 
         if (last_pass != 0 && now - last_pass < interval_ms) {
             struct timespec req = {0, 50 * 1000 * 1000};
@@ -259,33 +258,32 @@ int main(int argc, char **argv)
         zones = read_temps(thermal_root, temps, HW_MON_ZONES_MAX);
         if (zones > 0) {
             long long tmax = lg_hwmon_max_temp(temps, zones);
-            /* The band is the producer's judgement (the plane judges the
-             * eq:1 fact): 90 C degraded, 105 C critical, both owned here and
-             * recorded in docs/archive/reference/health-plane.md. */
             int band = lg_hwmon_temp_band(tmax, 90000, 105000);
-            snprintf(text, sizeof(text), "%lld", tmax);
-            (void)lg_sink_state_push(&sink, "hw.temp_max", text, 400);
-            snprintf(text, sizeof(text), "%zu", zones);
-            (void)lg_sink_state_push(&sink, "hw.zones", text, 400);
-            snprintf(text, sizeof(text), "%d", band == 0 ? 1 : 0);
-            (void)lg_sink_state_push(&sink, "hw.temp_ok", text, 400);
+            char tmax_text[32];
+            char zones_text[32];
+            char ok_text[8];
+            const char *keys[3] = { "hw.temp_max", "hw.zones", "hw.temp_ok" };
+            const char *vals[3] = { tmax_text, zones_text, ok_text };
+
+            snprintf(tmax_text, sizeof(tmax_text), "%lld", tmax);
+            snprintf(zones_text, sizeof(zones_text), "%zu", zones);
+            snprintf(ok_text, sizeof(ok_text), "%d", band == 0 ? 1 : 0);
+            (void)lg_sink_state_push_many(&sink, keys, vals, 3, 400);
         }
         if (read_fan(hwmon_root, &pwm, &rpm) == 0) {
             int ok = lg_hwmon_fan_ok(pwm >= 0, (int)pwm, rpm >= 0, (int)rpm, FAN_MIN_RPM);
             char pwm_text[32];
             char rpm_text[32];
             char ok_text[8];
+            const char *keys[3] = { "hw.fan_pwm", "hw.fan_rpm", "hw.fan_ok" };
+            const char *vals[3] = { pwm_text, rpm_text, ok_text };
 
             snprintf(pwm_text, sizeof(pwm_text), "%lld", pwm);
             snprintf(rpm_text, sizeof(rpm_text), "%lld", rpm);
             snprintf(ok_text, sizeof(ok_text), "%d", ok);
-            (void)lg_sink_state_push(&sink, "hw.fan_pwm", pwm_text, 400);
-            (void)lg_sink_state_push(&sink, "hw.fan_rpm", rpm_text, 400);
-            /* fan_ok is -1 when nothing is measurable; the honest value then
-             * is no fact, not a zero the plane would read as a fault. */
-            if (ok >= 0) {
-                (void)lg_sink_state_push(&sink, "hw.fan_ok", ok_text, 400);
-            }
+            /* fan_ok is -1 when nothing is measurable; omit it rather than
+             * publishing a zero the health plane would read as a fault. */
+            (void)lg_sink_state_push_many(&sink, keys, vals, ok >= 0 ? 3 : 2, 400);
         }
         publish_slot_facts(&sink, cmdline_path, fallback_path, trial_path);
     }

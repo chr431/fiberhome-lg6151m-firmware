@@ -27,6 +27,9 @@ Provenance:
 - hook_ext.c: int (*ppe_hook_rx_modem)(...) = NULL; nothing in this tree
   assigns it (checked with grep over drivers/ and net/)
 - device: /proc/kallsyms has the symbol in .bss, no HW NAT module loaded
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 ---
 
 --- a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c

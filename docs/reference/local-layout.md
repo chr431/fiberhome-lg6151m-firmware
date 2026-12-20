@@ -24,11 +24,11 @@ because a spelled path is wrong the moment the clone is renamed.
 | What | Where | The tracked fact that owns it |
 |---|---|---|
 | Agent SSH key, known_hosts | `_local/keys/<key>`, `_local/known_hosts` | [access.md](../access.md) §3-4 |
-| Update signing key pair | `_local/keys/v5-update/update.key` + `.pub` | [ADR-0025](../adr/0025-update-chain.md) |
-| **Key backup archive** | `_local/backup/<archive>.7z` | [ADR-0037](../adr/0037-key-custody.md) and [key-custody](key-custody.md): header-encrypted offline backup |
+| Update signing key pair | `_local/keys/v5-update/update.key` + `.pub` | ADR-0025 |
+| **Key backup archive** | `_local/backup/<archive>.7z` | ADR-0037 and [key-custody](key-custody.md): header-encrypted offline backup |
 | **Release signing key pair** | `_local/keys/release_ed25519` + `.pub` | `tools/build/release.py` (`--signing-key` default); beta+ signed tags and `manifest.json.sig` |
 | WiFi passphrase + PSK hex | `_local/secrets/wifi_passphrase.txt`, `_local/secrets/wifi_psk_V5-WiFi-2G.hex` | leak terms (`_local/leak_terms.txt`, gated by `leak_check`) |
-| Local flash state | `_local/flash-state.tsv` | [ADR-0015](../adr/0015-image-provenance.md); per-workstation device slot state |
+| Local flash state | `_local/flash-state.tsv` | ADR-0015; per-workstation device slot state |
 | GUI test password (rotated by `_local/verify-pages.py`) | `_local/secrets/gui-test-password.txt` | this page (moved from `_local/` root 2026-11-21: a password does not live in a scratch dir) |
 | Device lock | `_local/device.lock*`, `device.lock.history.log` | [access.md](../access.md) §5 |
 | External source trees | `_local/src/<name>` | [sources.lock](../../sources.lock) |
@@ -41,7 +41,7 @@ because a spelled path is wrong the moment the clone is renamed.
 | **Captured device state** | `_local/state/` (a running kernel config, `power-last.json`, `prod.cfg`) | cited by investigations; this page owns the location, the capture owns the content |
 | **Legal correspondence and frozen copies** | `_local/archive/` | this page: kept out of git, and neither evidence nor scratch |
 | Local firmware copies (staging) | `_local/firmware/` | [firmware.lock](../../firmware.lock) owns the *device* paths; local staging copies live only here |
-| Build output (host tests, images, sysroot) | `_local/build/**` | consumed by `make p1-*`, `make image` ([image-build](../runbooks/image-build.md)), `build_services.sh`, `rootfs_release.py`; `_local/build/p1-g<N>/boot-g<N>.img` is what `deploy.py` derives from flash-state |
+| Build output (host tests, images, sysroot) | `_local/build/**` | consumed by `make p1-*`, `make image` (image-build), `build_services.sh`, `rootfs_release.py`; `_local/build/p1-g<N>/boot-g<N>.img` is what `deploy.py` derives from flash-state |
 | Evidence | `_local/evidence/<date>-<topic>/` | AGENTS §4 rule 9; a raw log is never the deliverable |
 | One-off scripts and drafts | `_local/*.py`, `_local/pr*.md` | unregistered on purpose: scratch. If a script earns a second use, it moves to `tools/` and gets a TOOLS.tsv row |
 

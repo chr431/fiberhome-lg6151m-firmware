@@ -39,50 +39,71 @@ conf_get() {
 }
 
 write_conf() {
-	local tmp=${CONF}.tmp
+	local tmp
 	mkdir -p "${CONF%/*}" || die "cannot create ${CONF%/*}"
-	{
-		printf 'force_https=%s\n' "$1"
-		printf 'sticky_https=%s\n' "$2"
-		printf 'hsts_max_age=%s\n' "$HSTS_MAX_AGE"
-		printf 'cert=%s\n' "$3"
-		printf 'key=%s\n' "$4"
-		printf 'host=%s\n' "$5"
-	} > "$tmp" || die "cannot write $tmp"
-	mv "$tmp" "$CONF" || die "cannot install $CONF"
+	tmp=$(mktemp "${CONF}.tmp.XXXXXX") || die "cannot allocate temp conf"
+	if ! printf 'force_https=%s\nsticky_https=%s\nhsts_max_age=%s\ncert=%s\nkey=%s\nhost=%s\n' \
+		"$1" "$2" "$HSTS_MAX_AGE" "$3" "$4" "$5" > "$tmp"; then
+		rm -f "$tmp"
+		die "cannot write $tmp"
+	fi
+	chmod 0644 "$tmp" 2>/dev/null || true
+	mv "$tmp" "$CONF" || { rm -f "$tmp"; die "cannot install $CONF"; }
 }
 
 write_status() {
-	local tmp=${STATUS_FILE}.tmp
+	local tmp
 	mkdir -p "${STATUS_FILE%/*}" 2>/dev/null || true
-	{
-		printf 'mode=%s\n' "$1"
-		printf 'sticky=%s\n' "$2"
-		printf 'cert_valid=%s\n' "$3"
-		printf 'hsts_max_age=%s\n' "$4"
-		printf 'cert_error=%s\n' "$5"
-	} > "$tmp" 2>/dev/null && mv "$tmp" "$STATUS_FILE" 2>/dev/null || true
+	tmp=$(mktemp "${STATUS_FILE}.tmp.XXXXXX" 2>/dev/null) || return 0
+	if printf 'mode=%s\nsticky=%s\ncert_valid=%s\nhsts_max_age=%s\ncert_error=%s\n' \
+		"$1" "$2" "$3" "$4" "$5" > "$tmp" 2>/dev/null && chmod 0644 "$tmp" 2>/dev/null && mv "$tmp" "$STATUS_FILE" 2>/dev/null; then
+		return 0
+	fi
+	rm -f "$tmp" 2>/dev/null || true
 }
 
 cert_covers_host() {
-	local cert=$1 host=$2 sans subj cn h_l san_l
+	local cert=$1 host=$2 sans subj cn h_l
 	[ -n "$host" ] || return 1
 	h_l=$(printf '%s' "$host" | tr 'A-Z' 'a-z')
+	# Strip RFC 3986 brackets from IPv6 literals to match OpenSSL SAN output.
+	case "$h_l" in
+		\[*\]) h_l=${h_l#\[}; h_l=${h_l%\]} ;;
+	esac
 	sans=$("$OPENSSL" x509 -in "$cert" -noout -ext subjectAltName 2>/dev/null || true)
 	if [ -n "$sans" ]; then
-		san_l=$(printf '%s' "$sans" | tr 'A-Z' 'a-z')
-		if printf '%s\n' "$san_l" | grep -Eq "(dns|ip address):[[:space:]]*${h_l}([,[:space:]]|$)"; then
+		if printf '%s\n' "$sans" | awk -v h="$h_l" '
+			BEGIN {
+				matched = 0
+				is_ip = (h ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || index(h, ":") > 0)
+				dom = ""
+				if (!is_ip && index(h, ".") > 0) {
+					parent = substr(h, index(h, ".") + 1)
+					if (index(parent, ".") > 0) {
+						dom = "*." parent
+					}
+				}
+			}
+			{
+				n = split($0, parts, ",")
+				for (i = 1; i <= n; i++) {
+					entry = tolower(parts[i])
+					gsub(/^[[:space:]]+|[[:space:]]+$/, "", entry)
+					if (index(entry, "dns:") == 1) {
+						val = substr(entry, 5)
+						gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+						if (!is_ip && val == h) matched = 1
+						if (dom != "" && val == dom) matched = 1
+					} else if (index(entry, "ip address:") == 1) {
+						val = substr(entry, 12)
+						gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+						if (val == h) matched = 1
+					}
+				}
+			}
+			END { exit matched ? 0 : 1 }'; then
 			return 0
 		fi
-		# Check wildcard SAN (*.domain) for a hostname label.
-		case "$h_l" in
-			*.*)
-				local dom="*.${h_l#*.}"
-				if printf '%s\n' "$san_l" | grep -Fq "dns:${dom}" || printf '%s\n' "$san_l" | grep -Fq "dns: ${dom}"; then
-					return 0
-				fi
-				;;
-		esac
 		return 1
 	fi
 	subj=$("$OPENSSL" x509 -in "$cert" -noout -subject 2>/dev/null || true)

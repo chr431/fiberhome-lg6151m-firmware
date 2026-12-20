@@ -33,38 +33,14 @@ gate_fail() {
     exit 0
 }
 
-ver_key() {
-    [ -n "$1" ] || return 1
-    printf '%s' "$1" | awk -F'[.-]' '
-        $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ { exit 1 }
-        NF == 3 { printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, 3, 0, 1, 0; exit }
-        $4 != "alpha" && $4 != "beta" && $4 != "rc" { exit 1 }
-        $5 !~ /^[0-9]+$/ { exit 1 }
-        { s = ($4 == "alpha") ? 0 : ($4 == "beta") ? 1 : 2 }
-        NF == 5 { printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, s, $5, 1, 0; exit }
-        NF == 7 && $6 == "dev" && $7 ~ /^[0-9]+$/ {
-            printf "%04d%04d%04d%d%08d%d%08d", $1, $2, $3, s, $5, 0, $7; exit }
-        { exit 1 }'
-}
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf 'lg6151m_boot_done: missing %s\n' "$_lg_common" >&2; exit 0; }
+# shellcheck source=/dev/null
+. "$_lg_common"
 
-ver_cmp() {
-    local a b
-    a=$(ver_key "$1") || return 2
-    b=$(ver_key "$2") || return 2
-    awk -v a="$a" -v b="$b" \
-        'BEGIN { print (a "" == b "") ? 0 : ((a "") < (b "")) ? -1 : 1 }'
-}
-
-running_version() {
-    local v
-    [ -f "$RELEASE" ] || return 1
-    v=$(awk -F'"' '/"version"/ { print $4; exit }' "$RELEASE" 2>/dev/null)
-    if [ -z "$v" ]; then
-        v=$(awk -F= '$1 == "version" { print substr($0, 9); exit }' "$RELEASE" 2>/dev/null | tr -d '"\r')
-    fi
-    [ -n "$v" ] || return 1
-    printf '%s\n' "$v"
-}
+ver_key() { lg_ver_key "$@"; }
+ver_cmp() { lg_ver_cmp "$@"; }
+running_version() { lg_running_version "$RELEASE"; }
 
 case "$P1" in
     /dev/mmcblk0) gate_fail "refusing raw whole-disk device $P1" ;;

@@ -1,50 +1,15 @@
 'use strict';
 'require view';
-'require rpc';
 'require ui';
+'require lg6151m.rpc as lgRpc';
 
-var callSlotStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'slot_status',
-	expect: {}
-});
-
-var callThermalFan = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'thermal_fan',
-	expect: {}
-});
-
-var callUpgradeStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'upgrade_status',
-	expect: {}
-});
-
-var callUsbStatus = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'usb_status',
-	expect: {}
-});
-
-var callSlotCommit = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'slot_commit',
-	expect: {}
-});
-
-var callSlotRollback = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'slot_rollback',
-	expect: {}
-});
-
-var callUsbModeSet = rpc.declare({
-	object: 'luci.lg6151m',
-	method: 'usb_mode_set',
-	params: [ 'lan_bridge' ],
-	expect: {}
-});
+var callSlotStatus = lgRpc.slotStatus;
+var callThermalFan = lgRpc.thermalFan;
+var callUpgradeStatus = lgRpc.upgradeStatus;
+var callUsbStatus = lgRpc.usbStatus;
+var callSlotCommit = lgRpc.slotCommit;
+var callSlotRollback = lgRpc.slotRollback;
+var callUsbModeSet = lgRpc.usbModeSet;
 
 return view.extend({
 	load: function() {
@@ -109,7 +74,9 @@ return view.extend({
 						'type': 'button',
 						'class': 'cbi-button cbi-button-apply',
 						'disabled': upg.can_commit ? null : true,
-						'click': function() {
+						'click': function(ev) {
+							var btn = ev.currentTarget;
+							btn.disabled = true;
 							return callSlotCommit().then(function(res) {
 								if (res && res.ok) {
 									ui.addNotification(null, E('p', _('Active slot committed: ') + (res.message || 'OK')));
@@ -117,6 +84,10 @@ return view.extend({
 								} else {
 									ui.addNotification(null, E('p', _('Commit refused: ') + ((res && res.message) || _('unknown error'))), 'error');
 								}
+							}).catch(function(err) {
+								ui.addNotification(null, E('p', _('Commit request failed: ') + (err && err.message ? err.message : String(err))), 'error');
+							}).finally(function() {
+								btn.disabled = false;
 							});
 						}
 					}, _('Commit Active Slot')),
@@ -125,15 +96,21 @@ return view.extend({
 						'type': 'button',
 						'class': 'cbi-button cbi-button-negative',
 						'disabled': upg.can_rollback ? null : true,
-						'click': function() {
+						'click': function(ev) {
+							var btn = ev.currentTarget;
 							if (!confirm(_('Roll back to the previous slot now?')))
 								return;
+							btn.disabled = true;
 							return callSlotRollback().then(function(res) {
 								if (res && res.ok) {
 									ui.addNotification(null, E('p', _('Rollback triggered: ') + (res.message || 'OK')));
 								} else {
 									ui.addNotification(null, E('p', _('Rollback failed: ') + ((res && res.message) || _('unknown error'))), 'error');
 								}
+							}).catch(function(err) {
+								ui.addNotification(null, E('p', _('Rollback request failed: ') + (err && err.message ? err.message : String(err))), 'error');
+							}).finally(function() {
+								btn.disabled = false;
 							});
 						}
 					}, _('Rollback Upgrade'))
@@ -164,8 +141,10 @@ return view.extend({
 					E('button', {
 						'type': 'button',
 						'class': 'cbi-button cbi-button-neutral',
-						'click': function() {
+						'click': function(ev) {
+							var btn = ev.currentTarget;
 							var nextBridge = !usb.lan_bridge;
+							btn.disabled = true;
 							return callUsbModeSet(nextBridge).then(function(res) {
 								if (res && res.ok) {
 									ui.addNotification(null, E('p', _('USB-C mode updated: ') + (res.mode || 'OK')));
@@ -173,6 +152,10 @@ return view.extend({
 								} else {
 									ui.addNotification(null, E('p', _('USB-C mode change failed: ') + ((res && res.error) || _('unknown error'))), 'error');
 								}
+							}).catch(function(err) {
+								ui.addNotification(null, E('p', _('USB-C mode request failed: ') + (err && err.message ? err.message : String(err))), 'error');
+							}).finally(function() {
+								btn.disabled = false;
 							});
 						}
 					}, usb.lan_bridge ? _('Switch USB-C to OOB Only (169.254.9.1)') : _('Switch USB-C to LAN Bridge (Internet)'))

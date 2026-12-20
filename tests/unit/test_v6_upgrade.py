@@ -235,6 +235,7 @@ class V6UpgradeTests(unittest.TestCase):
     def _env(self, **extra: str) -> dict[str, str]:
         env = os.environ.copy()
         env.update({
+            "LG_COMMON_SH": msys_path(ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "lib" / "lg6151m" / "common.sh"),
             "LG_CMDLINE": msys_path(self.cmdline),
             "LG_MOUNTS": msys_path(self.mounts),
             "LG_UPTIME": msys_path(self.uptime),

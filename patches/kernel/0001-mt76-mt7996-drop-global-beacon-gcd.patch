@@ -23,6 +23,8 @@ Provenance:
 This patch supersedes the older ADHOC-limit deletion proposal for 6.12.
 It is a source-only text patch; no module or vendor artifact is included.
 
+Upstream-Status: Backport [upstream removes global beacon_int_min_gcd]
+
 --- a/drivers/net/wireless/mediatek/mt76/mt7996/init.c
 +++ b/drivers/net/wireless/mediatek/mt76/mt7996/init.c
 @@ -34,7 +34,6 @@ static const struct ieee80211_iface_combination if_comb_global = {

@@ -33,17 +33,31 @@ LIB_MODULES = {
     "tools/devkit/rawshell.py",
     "tools/devkit/serialio.py",
     "tools/devkit/sshopts.py",
+    "tools/lglib/__init__.py",
+    "tools/lglib/hashing.py",
 }
 SHELL_SHEBANG = re.compile(rb"^#!.*\b(?:ba|a|da)?sh\b")
 EXPIRY_RE = re.compile(r"(?:^|[\s;])expiry=([^\s;]+)", re.IGNORECASE)
 ISSUE_RE = re.compile(r"(?:^|[\s;])issue=([^\s;]+)", re.IGNORECASE)
 
 
+SHELL_SCRIPT_DIRS = (
+    "/lib/preinit/",
+    "/etc/hotplug.d/",
+    "/etc/uci-defaults/",
+    "/etc/init.d/",
+    "/lib/upgrade/",
+)
+
+
 def is_shell_script(path: Path) -> bool:
-    """A shell script: a .sh suffix, or a shebang that runs a shell."""
+    """A shell script: a .sh suffix, a shell shebang, or an OpenWrt runtime hook dir."""
     if not path.is_file():
         return False
     if path.suffix == ".sh":
+        return True
+    posix = path.as_posix()
+    if path.suffix in {"", ".init", ".defaults"} and "/keep.d/" not in posix and any(d in posix for d in SHELL_SCRIPT_DIRS):
         return True
     try:
         with path.open("rb") as fh:

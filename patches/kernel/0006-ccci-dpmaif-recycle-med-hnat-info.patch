@@ -24,6 +24,8 @@ Only a reboot cleared it; a fresh data call on the same modem did not.
 Recycle the record on both paths that skip the PPE (delivery and drop) when no
 hook is registered.  With a PPE hook present nothing changes.
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
 +++ b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
 @@ -2226,6 +2226,9 @@

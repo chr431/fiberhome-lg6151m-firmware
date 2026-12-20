@@ -1,13 +1,13 @@
 # Cutting a V6 release: build, CVE view, signed manifest, and tag
 
 > **Scope.** The step-by-step operator procedure by which a V6 (`6.x`) build on
-> `main` becomes a signed release under [the charter](../charter.md) sections
+> `main` becomes a signed release under the charter sections
 > 5.1–5.3. For frozen `5.0.x` releases on `release/5.0`, see
-> [release.md](release.md).
+> release.md.
 
 ## 1. Preconditions
 
-- Stage entry criteria in [the charter](../charter.md) 5.1 and
+- Stage entry criteria in the charter 5.1 and
   [checklist-state.tsv](../reference/checklist-state.tsv) are satisfied
   (`python3 tools/checklist/checklist.py check`).
 - The release candidate image has been deployed to hardware via
@@ -49,9 +49,8 @@ python3 tools/check/keycheck.py --strict
 
 ## 3. Release Commit and `releases/<version>/`
 
-Update `VERSION`, `CHANGELOG.md` (`## [<version>] - <date>`),
-`VERSIONS.tsv`, `docs/releases/v<version>.md`, and `docs/README.md`
-(`python3 tools/check/docindex.py --write`) in the release-prep commit.
+Update `VERSION`, `CHANGELOG.md` (`## [<version>] - <date>`), and
+`VERSIONS.tsv` in the release-prep commit.
 The `VERSIONS.tsv` rows for this version carry the three V6 deploy artifacts
 (`boot`, `rootfs`, `sysupgrade`), their sha256 and exact byte count in the
 optional `bytes` column, and the reviewed `redistributable=yes` value in
@@ -85,8 +84,8 @@ all three V6 kinds are present. `--sbom` is mandatory for strict manifests.
 
 ## 4. Merge, Tag, and Verify
 
-1. Open the PR to `main`, wait for CI (`check`, `contracts`, `docs`) to pass,
-   and squash-merge to `main` (charter 5.4).
+1. Open the PR to `main`, wait for CI (`check`, `docs`) to pass,
+   and squash-merge to `main`.
 2. On `main` at the squash-merged commit, create and push the signed tag, then
    run the release gate and independent verifier:
 
@@ -100,7 +99,7 @@ python3 tools/check/repocheck.py --release --generation v6
 verify_dir=$(mktemp -d)
 cp releases/<version>/manifest.json releases/<version>/manifest.json.sig \
    releases/<version>/SHA256SUMS releases/<version>/sbom.spdx.json "$verify_dir/"
-cp VERSION CHANGELOG.md "docs/releases/v<version>.md" "$verify_dir/"
+cp VERSION CHANGELOG.md "$verify_dir/"
 cp _local/work/v6-stage/boot-v6.img \
    _local/work/v6-stage/rootfs-v6.squashfs \
    _local/work/v6-stage/lg6151m-v6-sysupgrade.tar "$verify_dir/"

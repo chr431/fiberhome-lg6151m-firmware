@@ -1025,6 +1025,7 @@ esac
         time_stub.chmod(0o755)
 
         hl_env = {
+            "LG_COMMON_SH": msys_path(ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "lib" / "lg6151m" / "common.sh"),
             "LG_UBUS_BIN": msys_path(ubus_stub),
             "LG_JSONFILTER_BIN": msys_path(jf_stub),
             "LG_RUN_DIR": msys_path(hl_run),

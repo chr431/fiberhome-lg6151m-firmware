@@ -11,7 +11,7 @@ define Package/lg6151m-slot
   SECTION:=utils
   CATEGORY:=Base system
   TITLE:=LG6151M A/B slot control, boot-done handshake, trial rollback, and per-slot overlay
-  DEPENDS:=@(TARGET_mediatek_mt6990)
+  DEPENDS:=@(TARGET_mediatek_mt6990) +lg6151m-base-files +usign +e2fsprogs
 endef
 
 define Package/lg6151m-slot/description

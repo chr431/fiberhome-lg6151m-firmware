@@ -6,12 +6,12 @@ This runbook defines the V6 device acceptance drills (**DR-1** through **DR-10**
 and the asymmetric generation migration paths on `main`:
 
 - **V5 -> V6**: serial `drill.py` only (one-way bootstrap into the inactive slot;
-  no bridge OTA release exists per [ADR-0061](../adr/0061-v6-update-chain.md)).
+  no bridge OTA release exists per ADR-0061).
 - **V6 <-> Stock (RP0103)**: direct bidirectional switching via `stocktrip.py`
-  without a V5 intermediate hop ([ADR-0068](../adr/0068-v6-lead-rulings-on-stock-return-portal-and-scope.md)),
+  without a V5 intermediate hop (ADR-0068),
   gated by mandatory full-slot backups.
 - **V6 -> V6**: signed sysupgrade bundle via `deploy.py --v6 --sysupgrade ...`
-  and `lg6151m-upgrade` ([ADR-0061](../adr/0061-v6-update-chain.md)).
+  and `lg6151m-upgrade` (ADR-0061).
 
 ## Preconditions
 
@@ -51,11 +51,11 @@ python3 tools/devkit/stocktrip.py to-stock --backup <dir>
 | **DR-2** | Bad / uncommitted image trial rollback | `deploy.py --v6 --sysupgrade <tar> --no-commit` + wait 600 s (or `lg6151m-upgrade rollback`) | Box returns to original slot automatically on trial expiry or explicit rollback; original slot hashes unchanged |
 | **DR-3** | Power loss during inactive-slot write | Cut controllable outlet mid-write to inactive slot, restore power | Box boots back into original active slot; original slot hashes unchanged |
 | **DR-4** | Cross-slot config restore | Modify UCI config, run DR-1 upgrade, then run DR-2 rollback | `99-lg6151m-restore` restores bounded config onto new slot; rollback leaves old slot's config unpolluted |
-| **DR-5** | Factory reset | Hold `RESET` key or trigger factory reset per [ADR-0043](../adr/0043-reset-key.md) | Box returns to first-boot state (HTTP 80, forced root password prompt, no stale SSH/operator keys) |
+| **DR-5** | Factory reset | Hold `RESET` key or trigger factory reset per ADR-0043 | Box returns to first-boot state (HTTP 80, forced root password prompt, no stale SSH/operator keys) |
 | **DR-6** | V5 -> V6 serial `drill.py` | `drill.py` from V5 host into inactive slot | V6 boots in target slot, `boot_audit --v6` passes, peer V5 slot hashes remain unchanged |
 | **DR-7** | V6 -> V5 / stock return without serial | `stocktrip.py to-stock` (or `v5slot` switch to peer V5 slot) | Target firmware boots cleanly without UART; its own update chain remains functional |
 | **DR-8** | 10 cold starts | 10 sequential power-off/on cycles via controllable outlet | 10/10 cold boots reach committed state with zero procd `lg6151m*` failures |
-| **DR-9** | 30 fault injections | Controlled daemon kills / link drops per [reliability.md](../reference/reliability.md) | `procd` respawns within budget; no uncommanded reboot or slot corruption |
+| **DR-9** | 30 fault injections | Controlled daemon kills / link drops per reliability.md | `procd` respawns within budget; no uncommanded reboot or slot corruption |
 | **DR-10** | Long-run soak & throughput | 24 h stability (`soak_poll.py`), 20-client WiFi 24 h, modem 24 h, NAT throughput, 30-day soak | Aligns with [V6_PARITY_MATRIX.md](../reference/V6_PARITY_MATRIX.md) measurement rows (`2, 31, 32, 42, 43, 55, 69, 70, 71`) |
 
 ## Abort conditions
