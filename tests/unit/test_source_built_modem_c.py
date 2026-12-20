@@ -4,6 +4,10 @@ Runs tests/unit/c/run_source_built_modem_tests.sh and requires zero failures:
 NVRAM readiness and the data-call codec, each with its own summary line, and
 the read-only NVRAM tool's default stated on its command line.
 """
+
+import pytest
+pytestmark = pytest.mark.needs('cc')
+
 import unittest
 
 from _c_suite import CSuite

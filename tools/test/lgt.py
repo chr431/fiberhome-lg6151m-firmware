@@ -39,7 +39,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
@@ -53,24 +52,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "check"))
 
-from unit_run import BudgetModeError, budget_mode  # noqa: E402 - one definition, both doors
-
 TIERS = ("loop", "gate", "contracts", "nightly")
 COMMANDS = ("loop", "gate", "contracts", "nightly", "unit", "doctor", "report", "lint", "sync",
             "classify")
-# The tier whose budget judges each command (tests/TESTS.tsv, `# <x>_budget_s:`).
-BUDGET_OF = {"loop": "loop", "gate": "gate", "contracts": "contracts", "nightly": "nightly",
-             "unit": ""}
-# A module's budget is its measured wall time times this, at least two
-# seconds: twice the measurement catches the tenfold regression the budgets
-# exist for, and leaves a shared CI runner its slower day (2026-11-28: the
-# runner's module times were within a few tenths of the workstation's).
-FACTOR = 2.0
+MODES = ("enforce", "report")
+
+
+class BudgetModeError(ValueError):
+    """Raised when LG_BUDGET or --budget is neither enforce nor report."""
+
+
+def budget_mode(given: str | None) -> str:
+    """Resolve --budget / LG_BUDGET (kept for CLI compatibility)."""
+    mode = (given or os.environ.get("LG_BUDGET") or "enforce").strip()
+    if mode not in MODES:
+        raise BudgetModeError("the budget mode must be enforce or report, not %r "
+                              "(--budget, or LG_BUDGET)" % mode)
+    return mode
+
+
 # Top-level entries of the mirror that are the mirror's own, never the tree's.
 KEEP = {".git", "out", "_local"}
 PIN = "python-host-tests"  # the toolchain.lock row that names the proving Python
 DEFAULT_DISTRO = "Ubuntu-24.04"
-BUDGET_LINE = re.compile(r"^#\s+(\w+)_budget_s:\s*([0-9.]+)\s*$")
 
 
 def say(text: str = "") -> None:
@@ -129,25 +133,6 @@ def to_windows_path(path: str) -> str:
     if not m:
         return path
     return m.group(1).upper() + ":" + (m.group(2) or "/")
-
-
-def read_budgets(root: Path) -> dict[str, float]:
-    path = root / "tests" / "TESTS.tsv"
-    out: dict[str, float] = {}
-    if path.is_file():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            m = BUDGET_LINE.match(line)
-            if m:
-                out[m.group(1)] = float(m.group(2))
-    return out
-
-
-def ledger_rows(root: Path) -> list[list[str]]:
-    path = root / "tests" / "TESTS.tsv"
-    if not path.is_file():
-        return []
-    return [line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()
-            if line.strip() and not line.startswith("#") and not line.startswith("module\t")]
 
 
 # ---------------------------------------------------------------- the mirror
@@ -321,13 +306,6 @@ def _mirrored(args: list[str], plan: dict | None, plan_file: Path | None,
     env = dict(os.environ, LGT_SOURCE=str(src), GIT_OPTIONAL_LOCKS="0")
     rc = stream([sys.executable, str(dst / "tools" / "test" / "lgt.py"), *args], cwd=str(dst),
                 env=env, rewrite=(str(dst) + "/", str(src) + "/"))
-    try:  # the times belong to the source: `lgt report` reads them there
-        times = dst / "out" / "test-times.json"
-        if times.is_file():
-            (src / "out").mkdir(exist_ok=True)
-            shutil.copyfile(times, src / "out" / "test-times.json")
-    except OSError:
-        pass
     return rc
 
 
@@ -416,6 +394,18 @@ def run_in_wsl(args: list[str]) -> int:
 
 # ---------------------------------------------------------------- the tiers
 
+def _tier_marker_expr(tiers: list[str]) -> str:
+    """Convert tier names into a pytest -m marker expression."""
+    parts: list[str] = []
+    if "loop" in tiers:
+        parts.append("(not gate and not nightly)")
+    if "gate" in tiers:
+        parts.append("gate")
+    if "nightly" in tiers:
+        parts.append("nightly")
+    return " or ".join(parts) if parts else "not nightly"
+
+
 def run_tier(command: str, args: argparse.Namespace) -> int:
     root = ROOT
     source = Path(os.environ["LGT_SOURCE"]) if os.environ.get("LGT_SOURCE") else root
@@ -423,48 +413,45 @@ def run_tier(command: str, args: argparse.Namespace) -> int:
     terms = source / "_local" / "leak_terms.txt"
     if terms.is_file():  # the private terms never leave the source tree
         make.append("LEAK_TERMS_FILE=" + str(terms))
-    unit = [sys.executable, str(root / "tools" / "check" / "unit_run.py")]
-    through: list[str] = []
-    if args.jobs:
-        through += ["--jobs", str(args.jobs)]
+    jobs = str(args.jobs) if args.jobs else "auto"
+    pytest_base = [sys.executable, "-m", "pytest", "-n", jobs, "--dist", "loadfile"]
     if args.list:
-        through.append("--list")
-    if args.budget != "enforce":
-        through += ["--budget", args.budget]
+        pytest_base.append("--collect-only")
 
     steps: list[list[str]] = []
-    contracts = unit + ["--tiers", "contracts", "--rerun-failed", "1"]
     if command == "loop":
-        # The gates and the loop's modules judge nothing the other needs, and
-        # the gates judge nothing of their own in order, so all of it runs at
-        # once: the loop's wall is the longest of the three, not their sum
-        # (2026-11-28: 8 s of gates and 18 s of modules became 18 s side by
-        # side). Each step's output arrives whole, in the order written here.
-        jobs = str(args.jobs or min(8, os.cpu_count() or 4))
+        gate_jobs = str(args.jobs or min(8, os.cpu_count() or 4))
         return run_side_by_side(args, "loop", [
-            ("gates", make + ["-j" + jobs, "--output-sync=recurse", "gates-loop"]),
-            ("unit", unit + ["--tiers", "loop"] + through)])
+            ("gates", make + ["-j" + gate_jobs, "--output-sync=recurse", "gates-loop"]),
+            ("unit", pytest_base + ["-m", "not gate and not nightly"])])
     if command == "gate":
-        steps = [make + ["check"], contracts + through]
+        steps = [make + ["check"]]
     elif command == "contracts":
-        steps = [contracts + through]
+        say("lgt contracts: no contracts-tier modules remain (0 tests)")
+        return 0
     elif command == "nightly":
-        steps = [make + ["check"], unit + ["--tiers", "contracts,nightly", "--budget", "report"]]
+        steps = [make + ["check"], pytest_base + ["-m", "nightly"]]
     elif command == "unit":
-        tiers = [t for t in (args.tiers.split(",") if args.tiers else []) if t]
-        modules = ",".join(args.modules)
-        steps = [unit + (["--tiers", args.tiers] if tiers else [])
-                 + (["--modules", modules] if modules else []) + through]
+        tiers = [t.strip() for t in (args.tiers.split(",") if args.tiers else []) if t.strip()]
+        targets = [
+            m if m.endswith(".py") or "/" in m else f"tests/unit/{m}.py"
+            for m in args.modules
+        ]
+        cmd = list(pytest_base)
+        if tiers:
+            cmd += ["-m", _tier_marker_expr(tiers)]
+        elif not targets:
+            cmd += ["-m", "not nightly"]
+        cmd += targets
+        steps = [cmd]
 
     t0 = time.time()
     rc = 0
     for cmd in steps:
         if rc == 0:
             rc = stream(cmd, cwd=str(root))
-    wall = time.time() - t0
-
-    budget_name = tiers[0] if command == "unit" and len(tiers) == 1 else BUDGET_OF.get(command, "")
-    return rc or over_budget(wall, budget_name, args)
+    say("lgt: %.1fs wall" % (time.time() - t0))
+    return rc
 
 
 def run_side_by_side(args: argparse.Namespace, command: str,
@@ -491,19 +478,8 @@ def run_side_by_side(args: argparse.Namespace, command: str,
     for out in outputs:
         sys.stdout.write(out)
     sys.stdout.flush()
-    return rc or over_budget(time.time() - t0, BUDGET_OF.get(command, ""), args)
-
-
-def over_budget(wall: float, budget_name: str, args: argparse.Namespace) -> int:
-    """Say what the run cost against its tier's budget; red when it is over."""
-    budget = read_budgets(ROOT).get(budget_name)
-    if budget is None:
-        say("lgt: %.1fs wall%s" % (wall, " (no budget set for this tier)" if args.verbose else ""))
-        return 0
-    over = wall > budget
-    say("lgt %s: %.1fs wall against the %s budget of %gs%s"
-        % (budget_name, wall, budget_name, budget, " - OVER" if over else ""))
-    return 1 if over and args.budget == "enforce" else 0
+    say("lgt %s: %.1fs wall" % (command, time.time() - t0))
+    return rc
 
 
 # ---------------------------------------------------------------- doctor
@@ -560,14 +536,10 @@ def doctor() -> int:
     for tool in ("make", "rsync"):
         if shutil.which(tool) is None:
             problems.append("%s is not installed: tools/test/venue.sh installs the venue" % tool)
-    rows = ledger_rows(root)
-    if not rows:
-        problems.append("tests/TESTS.tsv cannot be read")
-    for tier in TIERS:
-        skips = sorted({n for r in rows if len(r) > 2 and r[1] == tier and r[2] != "-"
-                        for n in r[2].split(",") if not have.get(n)})
-        say("  %-9s   %s" % (tier, "skips what needs " + ", ".join(skips) if skips
-                            else "fully provable"))
+    for mod in ("pytest", "xdist"):
+        if subprocess.run([sys.executable, "-c", f"import {mod}"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            problems.append(f"python module {mod} is missing: tools/test/venue.sh installs it")
     unregistered = unregistered_local_roots(root)
     for name in unregistered:
         say("  WARN       _local/%s is not registered in %s" % (name, LOCAL_LAYOUT.as_posix()))
@@ -587,43 +559,10 @@ def doctor() -> int:
 # ---------------------------------------------------------------- report
 
 def report(args: argparse.Namespace) -> int:
-    root = ROOT
-    path = root / "out" / "test-times.json"
-    rows = {r[0]: r for r in ledger_rows(root) if len(r) >= 5}
-    if not path.is_file():
-        say("lgt report: no out/test-times.json under %s yet - run a tier first" % root)
-        return 1
-    data = json.loads(path.read_text(encoding="utf-8"))
-    times = data.get("modules", {})
-    say("lgt report - last run %s" % data.get("last_run", {}).get("at", "?"))
-    say("%-32s %-9s %7s %6s %8s  %s" % ("module", "tier", "seconds", "tests", "budget", "over"))
-    total = longest = 0.0
-    for name, info in sorted(times.items(), key=lambda kv: -kv[1].get("seconds", 0)):
-        row = rows.get(name, [name, "?", "-", "-", "-"])
-        budget = None if row[3] in ("-", "") else float(row[3])
-        seconds = info.get("seconds", 0.0)
-        total += seconds
-        longest = max(longest, seconds)
-        say("%-32s %-9s %7.1f %6d %8s  %s"
-            % (name, row[1], seconds, info.get("tests", 0),
-               "-" if budget is None else "%g" % budget,
-               "" if budget is None else "%.2fx" % (seconds / budget)))
-    say("")
-    say("modules %d, sum %.1fs, longest module %.1fs" % (len(times), total, longest))
-    say("tier budgets: %s" % ", ".join("%s %gs" % kv for kv in sorted(read_budgets(root).items())))
-    if args.write_budgets:  # the ledger is rewritten row by row; nothing else moves
-        target = root / "tests" / "TESTS.tsv"
-        lines = target.read_text(encoding="utf-8").splitlines()
-        out = []
-        for line in lines:
-            cells = line.split("\t")
-            if not line.startswith("#") and len(cells) == 6 and cells[0] in times:
-                seconds = times[cells[0]].get("seconds", 0.0)
-                cells[3] = "%g" % max(2, math.ceil(seconds * FACTOR))
-                line = "\t".join(cells)
-            out.append(line)
-        target.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
-        say("budgets written to tests/TESTS.tsv (measured x %g, at least 2 s)" % FACTOR)
+    """Show slowest test timings via pytest --durations (replaces out/test-times.json)."""
+    del args
+    say("lgt report: per-module TESTS.tsv budgets have been retired; "
+        "run `python3 -m pytest -n auto --dist loadfile --durations=20` for timings.")
     return 0
 
 

@@ -230,6 +230,8 @@ class DevputTests(unittest.TestCase):
 
             t = threading.Thread(target=accept_late, daemon=True)
             t.start()
+            # Join before addCleanup(srv.close) runs (LIFO) so accept() cannot throw EBADF.
+            self.addCleanup(t.join, 2.0)
             nbytes, digest = devput.push("127.0.0.1", port, path, connect_deadline=10.0)
             self.assertEqual(nbytes, len(payload))
             self.assertEqual(digest, hashlib.sha256(payload).hexdigest())

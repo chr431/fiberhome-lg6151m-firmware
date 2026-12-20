@@ -9,6 +9,10 @@ costs nothing, what a tach that disagrees with its command means, and which
 NTP answers may never move the clock - so the device only has to be trusted
 with the hardware itself.
 """
+
+import pytest
+pytestmark = pytest.mark.needs('cc')
+
 import unittest
 
 from _c_suite import CSuite

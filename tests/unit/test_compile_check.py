@@ -18,6 +18,10 @@ The first four refusals are the gate's whole point; the last is the
 failure. Two methods need a host C compiler and skip without one (the ledger's
 `needs=cc`); the fail-closed ones never do.
 """
+
+import pytest
+pytestmark = pytest.mark.needs('cc')
+
 import contextlib
 import io
 import sys

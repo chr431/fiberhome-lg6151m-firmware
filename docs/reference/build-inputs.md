@@ -103,8 +103,10 @@ baseline makes the declared inputs installable, not built here.
   CI runs `LG_BUDGET=report`. A WSL host can exceed a 2 s budget while every
   test passes; record the measurement and either raise the budget or use the
   CI mode, do not ignore a red gate.
-- **Test ledger.** Every `tests/unit/*.py` needs a row in
-  [`tests/TESTS.tsv`](../../tests/TESTS.tsv); `unit_run` fails closed otherwise.
+- **Test discovery and markers.** Host unit tests run under `pytest` with
+  declarative per-module markers (`docs`, `gate`, `nightly`, `needs(...)`)
+  configured in [`pyproject.toml`](../../pyproject.toml); `tests/conftest.py`
+  fails closed on undeclared skips.
 - **Device tools on Windows.** `ssh` rejects a key with inherited Windows ACLs.
   Run `deploy.py` / `boot_audit.py` from WSL with a 0600 key, or fix the key's
   ACL; do not copy a private key into the tree.

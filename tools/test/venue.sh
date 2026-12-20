@@ -11,7 +11,7 @@ set -eu
 # liblua5.4-dev: the plugin host's interpreter for the suites that link it
 # (ADR-0054); a workstation may build the pinned release instead
 # (sh tools/build/lua_build.sh host), and lua_flags.sh prefers that one.
-PACKAGES="make rsync git shellcheck patch squashfs-tools libssl-dev liblua5.4-dev gcc python3 python3-venv"
+PACKAGES="make rsync git shellcheck patch squashfs-tools libssl-dev liblua5.4-dev gcc python3 python3-venv python3-pytest python3-pytest-xdist"
 OPTIONAL="python3-pil"
 
 have() { command -v "$1" >/dev/null 2>&1; }

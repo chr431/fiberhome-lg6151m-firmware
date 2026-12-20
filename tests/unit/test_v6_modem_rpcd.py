@@ -1,6 +1,10 @@
 """Unit, ACL, validation-refusal, and first-boot-gate tests for luci.lg6151m RPCD (ADR-0064)."""
 from __future__ import annotations
 
+import pytest
+pytestmark = pytest.mark.needs('sh')
+
+
 import json
 import os
 import re

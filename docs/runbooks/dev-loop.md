@@ -46,7 +46,7 @@ first.
 
 | operation | measured | notes |
 |---|---|---|
-| `lgt` (the loop) | 18 s on 2026-11-28 after the remediation (15 s before it; 78 s at the start of the day) | the loop gates and every module of tier `loop`, side by side: the gates in flight, the modules in flight. 984 tests over 98 modules. This table is the one owner of gate-cost figures, re-read from `lgt report` at every release; the budgets themselves are [tests/TESTS.tsv](../../tests/TESTS.tsv)'s (the loop's is 20 s). What made the difference is test-discipline: the P2 suite's real-time scenarios, the GUI daemon's slow-applier section and the waitpid() grace are the `contracts` tier's now, the compile gate reads its OpenSSL sysroot from a copy instead of the mount, and the remediation that followed replaced the source-text pins with venues that run the artifact |
+| `lgt` (the loop) | ~18–25 s | the loop gates and pytest (`-n auto --dist loadfile -m "not gate and not nightly"`), side by side. Per-module markers live in each test file (`docs`, `gate`, `nightly`, `needs(...)`); `tests/conftest.py` enforces anti-silent-skip |
 | `make check` | ~58 s | the gate: both gate lists and every module of tier `loop` and `gate` (the modules in 47 s). CI runs it on every pull request that is not docs-only and on every push to `main`; the contracts are their own job |
 | `lgt contracts` | ~66 s | the scenarios that wait for real seconds - a key held four, a respawn within five, a slow applier served beside, a child that will not die - each measurement printed on a `MEASURE` line against its contract |
 | `compile_check` | 7.3 s on 2026-12-05 (3.5 s on 2026-11-28, with 86 files; 107 now) | in the venue, a Linux filesystem, compiling every `src/**/*.c` on the host cc. On the 9p mount the same gate had not finished after five minutes, which is why `lgt` mirrors the tree first; and the headers outside `src/` - the OpenSSL sysroot's, and the plugin host's Lua (ADR-0054) - are read from a copy beside the venue, because on the mount each one cost every include of every file a round trip (26.6 s on 2026-12-05, before Lua's copy). Warnings are shown, not fatal, because host gcc and the pinned cross gcc do not warn identically; the image's own `-Werror` build stays in `build_services.sh`, and the only exemption is the out-of-tree kernel module, named with its reason |
@@ -63,8 +63,8 @@ this workstation reported 261 and none - and the failing assertion was a
 *daemon* rule that had not changed. **One venue is a proof** - Linux, on a
 Linux filesystem, with the Python `toolchain.lock` pins - and `lgt` finds it
 from any shell, mirroring a tree that sits on a 9p mount. What the venue
-cannot provide is declared per module (`needs` in
-[tests/TESTS.tsv](../../tests/TESTS.tsv)), and a skip without such a need is
+cannot provide is declared per module (`pytest.mark.needs(...)` validated by
+`tests/conftest.py`), and a skip without such a need is
 a red run. Windows-native Python is not a venue: its reds are not chased.
 
 ## Procedure (rung 2 - measured 2026-11-19, candidate v5fw)

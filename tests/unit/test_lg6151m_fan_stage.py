@@ -7,6 +7,10 @@ level, the two measured levels are the ladder's top, every duty is read
 back, a clean stop restores the kernel's boot speed, and a board without a
 tach fan is left alone and says so. The ladder's own decision is test_lg6151m_fan_c's.
 """
+
+import pytest
+pytestmark = [pytest.mark.gate, pytest.mark.needs('cc')]
+
 import unittest
 
 from _c_suite import CSuite

@@ -17,7 +17,7 @@ the syntax tree of every module under tests/unit/:
       out/. A test builds its venue and leaves nothing behind.
 
 and two additional checks: a module that reads a document or a ledger without
-`scope=docs` (R5), and a Windows-only branch (Windows is not a venue).
+`pytest.mark.docs` (R5), and a Windows-only branch (Windows is not a venue).
 
 A finding is refused unless its line carries a marker with its reason:
 
@@ -356,16 +356,42 @@ class Module:
             self.flag(call, "R7 write-in-tree", "%s(<fixed path>)" % (attr or "open"), "evidence-ok")
 
 
+def _marks_from_ast(path: pathlib.Path) -> set[str]:
+    """Extract pytest.mark.<name> names from a module-level pytestmark assignment."""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+    except (SyntaxError, ValueError, OSError):
+        return set()
+    names: set[str] = set()
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        if not any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets):
+            continue
+        items = node.value.elts if isinstance(node.value, (ast.List, ast.Tuple)) else [node.value]
+        for item in items:
+            if isinstance(item, ast.Call):
+                item = item.func
+            if (isinstance(item, ast.Attribute)
+                    and isinstance(item.value, ast.Attribute)
+                    and isinstance(item.value.value, ast.Name)
+                    and item.value.value.id == "pytest"
+                    and item.value.attr == "mark"):
+                names.add(item.attr)
+    return names
+
+
 def ledger(root: pathlib.Path) -> dict[str, tuple[str, str]]:
-    """module -> (tier, scope), from tests/TESTS.tsv."""
+    """module -> (tier, scope), derived from declarative pytestmark markers."""
     rows: dict[str, tuple[str, str]] = {}
-    path = root / "tests" / "TESTS.tsv"
-    if path.is_file():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if line.strip() and not line.startswith("#"):
-                cells = line.split("	")
-                if len(cells) >= 5 and cells[0] != "module":
-                    rows[cells[0]] = (cells[1], cells[4])
+    unit_dir = root / "tests" / "unit"
+    if not unit_dir.is_dir():
+        return rows
+    for path in sorted(unit_dir.glob("test_*.py")):
+        marks = _marks_from_ast(path)
+        tier = "nightly" if "nightly" in marks else ("gate" if "gate" in marks else "loop")
+        scope = "docs" if "docs" in marks else "-"
+        rows[path.stem] = (tier, scope)
     return rows
 
 
@@ -388,7 +414,7 @@ def audit(root: pathlib.Path, ledger_rows: dict[str, tuple[str, str]] | None = N
         if module.reads_ledger and "docs" not in scope.split(","):
             module.findings.append(Finding(
                 module.name, 0, "R5 ledger-read",
-                "reads a document or a ledger; its ledger row must say scope=docs", ""))
+                "reads a document or a ledger; add pytestmark = pytest.mark.docs", ""))
         for finding in module.findings:
             total[finding.rule.split()[0]] += 1
         findings.extend(module.findings)

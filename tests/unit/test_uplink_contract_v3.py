@@ -2,6 +2,10 @@
 """Contracts test for Uplink v3 (ADR-0067, ADR-0068)."""
 from __future__ import annotations
 
+import pytest
+pytestmark = [pytest.mark.gate, pytest.mark.docs]
+
+
 import re
 import unittest
 from pathlib import Path

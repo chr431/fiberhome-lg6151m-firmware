@@ -1,3 +1,6 @@
+import pytest
+pytestmark = pytest.mark.docs
+
 import sys
 import unittest
 from pathlib import Path

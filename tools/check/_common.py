@@ -131,7 +131,7 @@ def fail(msg: str) -> None:
     raise SystemExit(msg)
 
 
-# What a test module may name under `needs` in tests/TESTS.tsv, and the probe
+# What a test module may name under pytest.mark.needs(...), and the probe
 # that says whether this venue meets one (ADR-0045). A module skips only on a
 # need it names, and only when the venue does not meet it.
 NEEDS = ("sh", "cc", "pty", "git", "patch", "squashfs", "pillow", "cryptography",

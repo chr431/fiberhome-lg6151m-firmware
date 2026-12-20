@@ -74,12 +74,10 @@ cve-refresh:
 leak:
 	$(PYTHON) tools/check/leak_check.py --terms-file $(LEAK_TERMS_FILE) $(if $(filter 1,$(LEAK_REQUIRE_TERMS)),--require-terms) $(LEAK_ARGS) --history
 
-# One process per module, modules in flight: the critical path is the slowest
-# module, not the sum. The set is tests/TESTS.tsv: every module of tier `loop`
-# and `gate` runs here, and a module names the needs it may skip on, its
-# budget and its tier there.
+# Run host unit tests via pytest + xdist (one module per worker via loadfile);
+# tests/conftest.py enforces anti-silent-skip against tools/check/_common.py NEEDS.
 unit:
-	$(PYTHON) tools/check/unit_run.py
+	$(PYTHON) -m pytest -n auto --dist loadfile -m "not nightly"
 
 # The real-time contracts, a job of their own: real daemons, real seconds.
 contracts:
