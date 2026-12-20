@@ -45,7 +45,6 @@ unparseable (argparse also exits 2 on bad usage).
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -55,6 +54,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+_TOOLS_DIR = str(Path(__file__).resolve().parents[1])
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from lglib.hashing import sha256_bytes, sha256_file  # noqa: E402
 
 SCHEMA = "v6.image.audit.v1"
 LICENSE_SUFFIX = ".licenses.manifest"
@@ -85,18 +89,6 @@ INODE_TYPES = {
 
 class AuditError(Exception):
     """An input named on the command line could not be read as its format."""
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def canonical_json(obj) -> str:

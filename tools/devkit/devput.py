@@ -39,6 +39,11 @@ import time
 
 import sshopts
 
+_TOOLS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from lglib.hashing import sha256_file  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERIAL_CMD = os.path.join(HERE, "serial_cmd.py")
 DEFAULT_HOST = sshopts.HOST
@@ -56,14 +61,6 @@ PORT_OWNER_CMD = ("{ grep -q '\"web.transport\":\"http\"' /run/v5/state.json || 
                   "grep -q '\"web.redirect\":\"1\"' /run/v5/state.json; } 2>/dev/null "
                   "&& echo GUI_OWNS_80 || echo GUI_FREE")
 CHUNK = 1 << 16
-
-
-def sha256_file(path: str) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def send_stream(fp, sock, progress=None) -> tuple[int, str]:

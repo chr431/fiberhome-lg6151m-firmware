@@ -33,6 +33,8 @@ LIB_MODULES = {
     "tools/devkit/rawshell.py",
     "tools/devkit/serialio.py",
     "tools/devkit/sshopts.py",
+    "tools/lglib/__init__.py",
+    "tools/lglib/hashing.py",
 }
 SHELL_SHEBANG = re.compile(rb"^#!.*\b(?:ba|a|da)?sh\b")
 EXPIRY_RE = re.compile(r"(?:^|[\s;])expiry=([^\s;]+)", re.IGNORECASE)

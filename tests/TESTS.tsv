@@ -35,6 +35,7 @@ test_hw_surface_c	loop	cc	2	-	Host unit test for the hardware-surface cores: lg6
 test_kernel_patches	loop	-	2	-	Every kernel patch is well formed and applies with plain -p1.
 test_keycheck	loop	-	2	-	tools/check/keycheck.py - the key-custody gate (ADR-0037, audit W12).
 test_leak_check	loop	-	8	-	The terms file is half the gate; losing it silently is not a mode, and CI's flag through the Makefile refuses the absence.
+test_lglib	loop	-	2	-	Host tests for tools/lglib shared helpers.
 test_libmipc_c	loop	cc	3	-	Host unit tests for the C MIPC/modem skeleton.
 test_lk_bootctrl	loop	-	2	docs	Checks bootctrl command builders and tracked flash-state.tsv digest rows.
 test_lk_console	loop	-	2	-	Host-only tests for lk_console's BREAK / SysRq reset path, and its raw-shell /dev: a tmpfs where the kernel has no devtmpfs, a background job as the proof, a refusal when no job can run.

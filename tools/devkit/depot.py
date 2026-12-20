@@ -75,6 +75,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+_TOOLS_DIR = str(Path(__file__).resolve().parents[1])
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from lglib.hashing import md5_file as _lg_md5_file, sha256_file as _lg_sha256_file  # noqa: E402
+
 CHUNK = 1 << 16
 NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 HEX_RE = {
@@ -112,20 +117,12 @@ def digest_of(data: bytes, algo: str) -> str:
     return ctor(data).hexdigest()
 
 
-def _file_digest(path, ctor) -> str:
-    hasher = ctor()
-    with open(path, "rb") as fh:
-        for block in iter(lambda: fh.read(CHUNK), b""):
-            hasher.update(block)
-    return hasher.hexdigest()
-
-
 def sha256_file(path) -> str:
-    return _file_digest(path, hashlib.sha256)
+    return _lg_sha256_file(path, CHUNK)
 
 
 def md5_file(path) -> str:
-    return _file_digest(path, hashlib.md5)
+    return _lg_md5_file(path, CHUNK)
 
 
 def _split(target: str) -> tuple[str, str]:

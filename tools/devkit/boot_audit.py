@@ -42,7 +42,6 @@ meet the bar inside its window (a tail to re-judge, not a bad flash); 2 usage.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import pathlib
 import re
@@ -55,6 +54,11 @@ try:
     import sshopts
 except ImportError:  # imported as tools.devkit.boot_audit (host tests)
     from . import sshopts
+
+_TOOLS_DIR = str(pathlib.Path(__file__).resolve().parents[1])
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from lglib.hashing import sha256_file  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HOST = sshopts.HOST
@@ -119,14 +123,6 @@ def sh(cmd, log, timeout=None):
 def ssh(cmd, log, timeout=30.0, host=None):
     target = host or HOST
     return sh(["ssh"] + sshopts.options(8) + ["-i", str(KEY), "root@" + target, cmd], log, timeout)
-
-
-def sha256_file(path):
-    h = hashlib.sha256()
-    with pathlib.Path(path).open("rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def health_snapshot(log, tries=4, host=None):
