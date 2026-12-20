@@ -219,39 +219,31 @@ def venue_needs(root: Path = ROOT) -> dict[str, bool]:
     # a kernel that takes a seccomp filter. Measured by trying, in a child
     # that reports and leaves - never by platform name.
     sandbox = False
-    if sys.platform.startswith("linux") and hasattr(os, "fork"):
-        r, w = os.pipe()
+    if sys.platform.startswith("linux"):
+        # Probe in a clean subprocess rather than os.fork() so multithreaded
+        # callers (such as pytest-xdist workers) do not trigger fork warnings.
+        probe_code = (
+            "import ctypes, os, sys\n"
+            "try:\n"
+            "    libc = ctypes.CDLL(None, use_errno=False)\n"
+            "    ok = libc.unshare(0x00020000 | 0x04000000 | 0x08000000 | "
+            "0x20000000 | 0x40000000) == 0\n"
+            "    with open('/proc/sys/kernel/seccomp/actions_avail', 'rb') as f:\n"
+            "        ok = ok and b'allow' in f.read()\n"
+            "    ok = ok and os.geteuid() == 0\n"
+            "    sys.exit(0 if ok else 1)\n"
+            "except Exception:\n"
+            "    sys.exit(1)\n"
+        )
         try:
-            import ctypes
-
-            libc = ctypes.CDLL(None, use_errno=False)
-            pid = os.fork()
-            if pid == 0:
-                try:
-                    os.close(r)
-                    made = libc.unshare(0x00020000 | 0x04000000 | 0x08000000 |
-                                        0x20000000 | 0x40000000) == 0
-                    with open("/proc/sys/kernel/seccomp/actions_avail", "rb") as avail:
-                        made = made and b"allow" in avail.read()
-                    made = made and os.geteuid() == 0
-                    os.write(w, b"1" if made else b"0")
-                except BaseException:
-                    pass
-                finally:
-                    os._exit(0)
-            os.close(w)
-            w = None
-            os.waitpid(pid, 0)
-            sandbox = os.read(r, 2) == b"1"
-        except (OSError, AttributeError, ImportError, ValueError, TypeError):
+            proc = subprocess.run(
+                [sys.executable, "-c", probe_code],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=10, check=False,
+            )
+            sandbox = proc.returncode == 0
+        except (OSError, subprocess.SubprocessError):
             sandbox = False
-        finally:
-            for fd in (r, w):
-                if fd is not None:
-                    try:
-                        os.close(fd)
-                    except OSError:
-                        pass
     # The address sanitizer, for a suite that needs freed memory to fault as
     # it does on the box's libc (ADR-0054's package check): measured by
     # linking a program of no content with it, never by a compiler's name.

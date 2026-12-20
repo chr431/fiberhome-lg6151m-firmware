@@ -12,6 +12,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.needs('sh')
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "openwrt/feed/lg6151m-modem/files/lg6151m-modem-up"
 SH = shutil.which("sh")

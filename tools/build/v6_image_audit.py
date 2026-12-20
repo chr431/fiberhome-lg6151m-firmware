@@ -1073,19 +1073,25 @@ def _has_canary_in_dynamic(data: bytes, endian: str,
     symtab_va = dyn_tags.get(DT_SYMTAB)
     syment = dyn_tags.get(DT_SYMENT, 0)
     hash_va = dyn_tags.get(DT_HASH)
-    if symtab_va is not None and syment >= 24 and hash_va is not None:
+    if hash_va is not None:
+        # DT_HASH is present: validate and scan DT_SYMTAB strictly (fail closed
+        # on malformed tables instead of falling through to DT_STRTAB).
+        if symtab_va is None or syment < 24:
+            return False
         sym_off = _vaddr_to_offset(loads, symtab_va)
         hash_off = _vaddr_to_offset(loads, hash_va)
-        if sym_off is not None and hash_off is not None and hash_off + 8 <= len(data):
-            _nbucket, nchain = struct.unpack_from(endian + "II", data, hash_off)
-            if sym_off + nchain * syment <= len(data):
-                for i in range(nchain):
-                    st_name = struct.unpack_from(endian + "I", data, sym_off + i * syment)[0]
-                    if st_name < len(strtab):
-                        end = strtab.find(b"\x00", st_name)
-                        if end != -1 and strtab[st_name:end] == b"__stack_chk_fail":
-                            return True
-                return False
+        if sym_off is None or hash_off is None or hash_off + 8 > len(data):
+            return False
+        _nbucket, nchain = struct.unpack_from(endian + "II", data, hash_off)
+        if sym_off + nchain * syment > len(data):
+            return False
+        for i in range(nchain):
+            st_name = struct.unpack_from(endian + "I", data, sym_off + i * syment)[0]
+            if st_name < len(strtab):
+                end = strtab.find(b"\x00", st_name)
+                if end != -1 and strtab[st_name:end] == b"__stack_chk_fail":
+                    return True
+        return False
 
     # GNU-hash-only sstrip'd binary: check exact NUL-delimited entries in DT_STRTAB.
     return b"__stack_chk_fail" in strtab.split(b"\x00")
