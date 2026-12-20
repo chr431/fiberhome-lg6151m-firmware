@@ -42,11 +42,8 @@ class ReleaseRefused(Exception):
 
 
 def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
+    from lglib.hashing import sha256_file
+    return sha256_file(path)
 
 
 def git(*args: str) -> str:

@@ -10,10 +10,15 @@ import datetime as _dt
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
+_TOOLS_DIR = str(ROOT / "tools")
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from lglib.tsv import read_tsv_rows as _lg_read_tsv_rows  # noqa: E402
 
 # Suffixes the hygiene and registry checks refuse to treat as text.
 BIN_EXT = {".img", ".squashfs", ".ko", ".so", ".bin", ".zip", ".tar", ".gz", ".xz", ".log"}
@@ -78,24 +83,11 @@ def read_tsv_rows(path: Path, header: tuple[str, ...] | None = None) -> list[lis
     With `header`, the first data row must equal it and is consumed; a file
     that does not have it is an error, not a table with no rows.
     """
-    rows: list[list[str]] = []
-    seen_header = header is None
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip() or line.startswith("#"):
-            continue
-        cells = [cell.strip() for cell in line.split("\t")]
-        if not seen_header:
-            if tuple(cells) != tuple(header):
-                raise ValueError(
-                    f"{rel(path)}:{number}: header must be {'/'.join(header)}, "
-                    f"got {'/'.join(cells)}"
-                )
-            seen_header = True
-            continue
-        rows.append(cells)
-    if not seen_header:
-        raise ValueError(f"{rel(path)}: no header row")
-    return rows
+    try:
+        display = rel(path)
+    except ValueError:
+        display = str(path)
+    return _lg_read_tsv_rows(path, header=header, display_name=display)
 
 
 def rel(path: Path) -> str:

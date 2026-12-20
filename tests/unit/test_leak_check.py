@@ -124,8 +124,10 @@ class MakefileFlagTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.venue = Path(self.tmp.name)
         (self.venue / "tools" / "check").mkdir(parents=True)
+        (self.venue / "tools" / "lglib").mkdir(parents=True)
         for name in ("Makefile", ".gitignore", "tools/check/leak_check.py",
-                     "tools/check/_common.py"):
+                     "tools/check/_common.py", "tools/lglib/__init__.py",
+                     "tools/lglib/tsv.py"):
             shutil.copy2(ROOT / name, self.venue / name)
         git(self.venue, "init", "-q")
         git(self.venue, "add", ".")

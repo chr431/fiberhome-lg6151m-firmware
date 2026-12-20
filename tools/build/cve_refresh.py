@@ -22,10 +22,10 @@ Owner: docs/reference/cve-gate.md.
 from __future__ import annotations
 
 import argparse
-import csv
 import datetime as dt
 import json
 import math
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -152,9 +152,11 @@ def osv_query(name: str, ecosystem: str, version: str, timeout: float) -> list[d
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
-    with path.open(encoding="utf-8", newline="") as fh:
-        lines = [line for line in fh.read().splitlines() if line and not line.startswith("#")]
-    return list(csv.DictReader(lines, delimiter="\t"))
+    tools_dir = str(Path(__file__).resolve().parents[1])
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from lglib.tsv import read_tsv_dicts
+    return read_tsv_dicts(path)
 
 
 def read_components(path: Path) -> dict[str, dict[str, str]]:

@@ -41,7 +41,6 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime
-import hashlib
 import json
 import os
 import pathlib
@@ -95,8 +94,11 @@ def boot_generation(boot) -> str | None:
 
 
 def file_sha256(path) -> str:
-    with open(path, "rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
+    tools_dir = str(pathlib.Path(__file__).resolve().parents[1])
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from lglib.hashing import sha256_file
+    return sha256_file(path)
 
 
 # The generation registry (ADR-0046) binds a label to its recipe and to its
