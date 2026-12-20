@@ -17,16 +17,6 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 UPSTREAM_STATUS = re.compile(
     r"^Upstream-Status:\s+(Pending|Backport|Submitted|Accepted|Inappropriate)(?:\s+\[.+\])?$"
 )
-# Frozen legacy MT6990 hand-edited hunk-count mismatches discovered when
-# test_kernel_patches was extended to mt6990/patches-6.18/. Cleared in Step 3.
-LEGACY_HUNK_MISMATCHES = frozenset({
-    "9811-pmdomain-mediatek-mt6990-enable-sgmii-domains.patch",
-    "9812-pmdomain-mediatek-mt6990-add-sgmii-subdomains.patch",
-    "9840-net-add-mt6990-vendor-hwnat-hook-core.patch",
-    "9841-net-mt6990-hwnat-preserve-skb-metadata-lifecycle.patch",
-    "9842-net-ethernet-mediatek-add-mt6990-support.patch",
-    "9857-net-pcs-mtk-lynxi-add-mt6990-variant.patch",
-})
 
 
 def read_lines(path: Path) -> list[str]:
@@ -130,8 +120,6 @@ class KernelPatchTest(unittest.TestCase):
 
     def test_every_hunk_declares_the_lines_it_carries(self):
         for patch in self.patches():
-            if patch.name in LEGACY_HUNK_MISMATCHES:
-                continue
             for old, _, body in sections(read_lines(patch)):
                 path = old[4:].split("\t")[0]
                 counts = self._declared(body, patch.name, path)

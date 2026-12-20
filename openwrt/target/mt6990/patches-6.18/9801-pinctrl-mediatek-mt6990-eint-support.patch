@@ -1,16 +1,33 @@
-From: OpenWrt MT6990 repair <mt6990@local>
-Subject: [PATCH] pinctrl: mediatek: add MT6990 SDK four-instance EINT map
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] pinctrl: mediatek: add MT6990 external EINT map and sparse sizing
 
-Port the complete 237-entry AP-EINT coordinate map from the MT6990 SDK.
-Entries not enabled by the vendor table use instance 4 as an explicit
-sentinel, outside the four real hardware instances.
+Consolidated from legacy 9801..9803.
 
-Upstream-Status: Inappropriate [mt6990 vendor integration]
+- [PATCH] pinctrl: mediatek: support vendor external EINT resources
+- [PATCH] pinctrl: mediatek: add MT6990 SDK four-instance EINT map
+- [PATCH] pinctrl: mediatek: size sparse EINT instances by index
 
+Upstream-Status: Pending [MT6990 external EINT]
+
+diff --git a/drivers/pinctrl/mediatek/mtk-eint.c b/drivers/pinctrl/mediatek/mtk-eint.c
+index 5f12af5..54ec740 100644
+--- a/drivers/pinctrl/mediatek/mtk-eint.c
++++ b/drivers/pinctrl/mediatek/mtk-eint.c
+@@ -523,7 +523,8 @@ int mtk_eint_do_init(struct mtk_eint *eint, struct mtk_eint_pin *eint_pin)
+ 			inst = eint->pins[i].instance;
+ 			if (inst >= eint->nbase)
+ 				continue;
+-			eint->base_pin_num[inst]++;
++			eint->base_pin_num[inst] = max_t(u16,
++				eint->base_pin_num[inst], eint->pins[i].index + 1);
+ 		}
+ 	} else {
+ 		size = eint->hw->ap_num * sizeof(struct mtk_eint_pin);
+diff --git a/drivers/pinctrl/mediatek/pinctrl-mt69xx.c b/drivers/pinctrl/mediatek/pinctrl-mt69xx.c
+index e228442..f0f3e7b 100644
 --- a/drivers/pinctrl/mediatek/pinctrl-mt69xx.c
 +++ b/drivers/pinctrl/mediatek/pinctrl-mt69xx.c
-@@ -1019,7 +1019,254 @@ static const char * const mt69xx_pinctrl
- 	"gpio", "iocfg_rt_8", "iocfg_rt_9", "iocfg_bm_4", "iocfg_bm_5",
+@@ -1021,6 +1021,253 @@ static const char * const mt69xx_pinctrl_register_base_names[] = {
  	"iocfg_bm_6", "iocfg_bm_7", "iocfg_lt_0", "iocfg_lt_1", "iocfg_lt_3",
  };
  
@@ -264,7 +281,7 @@ Upstream-Status: Inappropriate [mt6990 vendor integration]
  static const struct mtk_pin_soc mt69xx_data = {
  	.reg_cal = mt69xx_reg_cals,
  	.pins = mtk_pins_mt69xx,
-@@ -1030,6 +1277,8 @@ static const struct mtk_pin_soc mt69xx_da
+@@ -1030,6 +1277,8 @@ static const struct mtk_pin_soc mt69xx_data = {
  	.gpio_m = 0,
  	.ies_present = true,
  	.base_names = mt69xx_pinctrl_register_base_names,
@@ -273,3 +290,93 @@ Upstream-Status: Inappropriate [mt6990 vendor integration]
  	.nbase_names = ARRAY_SIZE(mt69xx_pinctrl_register_base_names),
  	.bias_set_combo = mtk_pinconf_bias_set_combo,
  	.bias_get_combo = mtk_pinconf_bias_get_combo,
+diff --git a/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c b/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c
+index 4918d38..fb864e3 100644
+--- a/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c
++++ b/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c
+@@ -368,7 +368,10 @@ static const struct mtk_eint_xt mtk_eint_xt = {
+ int mtk_build_eint(struct mtk_pinctrl *hw, struct platform_device *pdev)
+ {
+ 	struct device_node *np = pdev->dev.of_node;
++	struct device_node *eint_np;
+ 	int ret, i, j, count_reg_names;
++	u32 instance_num;
++	bool external_eint;
+ 
+ 	if (!IS_ENABLED(CONFIG_EINT_MTK))
+ 		return 0;
+@@ -380,13 +383,27 @@ int mtk_build_eint(struct mtk_pinctrl *hw, struct platform_device *pdev)
+ 	if (!hw->eint)
+ 		return -ENOMEM;
+ 
+-	count_reg_names = of_property_count_strings(np, "reg-names");
+-	if (count_reg_names < 0)
+-		return -EINVAL;
++	eint_np = of_parse_phandle(np, "mediatek,eint", 0);
++	external_eint = !!eint_np;
++	if (!eint_np)
++		eint_np = of_node_get(np);
++
++	if (external_eint) {
++		ret = of_property_read_u32(eint_np, "mediatek,instance-num",
++					   &instance_num);
++		if (ret)
++			goto err_put_node;
++		count_reg_names = instance_num;
++	} else {
++		count_reg_names = of_property_count_strings(eint_np, "reg-names");
++		if (count_reg_names < 0)
++			goto err_put_node;
++	}
+ 
+-	hw->eint->nbase = count_reg_names - (int)hw->soc->nbase_names;
++	hw->eint->nbase = external_eint ? count_reg_names :
++		count_reg_names - (int)hw->soc->nbase_names;
+ 	if (hw->eint->nbase <= 0)
+-		return -EINVAL;
++		goto err_put_node;
+ 
+ 	hw->eint->base = devm_kmalloc_array(&pdev->dev, hw->eint->nbase,
+ 					    sizeof(*hw->eint->base), GFP_KERNEL | __GFP_ZERO);
+@@ -395,15 +412,16 @@ int mtk_build_eint(struct mtk_pinctrl *hw, struct platform_device *pdev)
+ 		goto err_free_base;
+ 	}
+ 
+-	for (i = hw->soc->nbase_names, j = 0; i < count_reg_names; i++, j++) {
+-		hw->eint->base[j] = of_iomap(np, i);
++	i = external_eint ? 0 : hw->soc->nbase_names;
++	for (j = 0; i < count_reg_names; i++, j++) {
++		hw->eint->base[j] = of_iomap(eint_np, i);
+ 		if (IS_ERR(hw->eint->base[j])) {
+ 			ret = PTR_ERR(hw->eint->base[j]);
+ 			goto err_free_eint;
+ 		}
+ 	}
+ 
+-	hw->eint->irq = irq_of_parse_and_map(np, 0);
++	hw->eint->irq = irq_of_parse_and_map(eint_np, 0);
+ 	if (!hw->eint->irq) {
+ 		ret = -EINVAL;
+ 		goto err_free_eint;
+@@ -423,6 +441,7 @@ int mtk_build_eint(struct mtk_pinctrl *hw, struct platform_device *pdev)
+ 	if (ret)
+ 		goto err_free_eint;
+ 
++	of_node_put(eint_np);
+ 	return 0;
+ 
+ err_free_eint:
+@@ -432,9 +451,13 @@ int mtk_build_eint(struct mtk_pinctrl *hw, struct platform_device *pdev)
+ 	}
+ 	devm_kfree(hw->dev, hw->eint->base);
+ err_free_base:
++	of_node_put(eint_np);
+ 	devm_kfree(hw->dev, hw->eint);
+ 	hw->eint = NULL;
+ 	return ret;
++err_put_node:
++	of_node_put(eint_np);
++	return -EINVAL;
+ }
+ EXPORT_SYMBOL_GPL(mtk_build_eint);
+ 

@@ -1,36 +1,19 @@
-From: V5 <build@local>
-Subject: [PATCH] ccci: dpmaif: fix MED DL IPI lost-wakeup race and add HW wr_idx watchdog
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] misc: mediatek: eccci: DPMAIF PPE-free delivery, HNAT recycle, and DL IPI wakeup fix
 
-In MT6990 MED downlink mode (med_rx_isr -> dpmaif_ipi_rx_request ->
-dpmaif_rxq0_tasklet), the IPI handshake had three stall-inducing defects:
-1. Lost wakeup race: dpmaif_rxq0_tasklet() and dpmaif_rxq0_work() checked
-   should_ipi_re_process == 0 before clearing ipi_processing = 0.  An IRQ
-   landing in that window saw ipi_processing == 1, set should_ipi_re_process,
-   and returned without scheduling the tasklet.
-2. Permanent ipi_processing=1 leak: if rxq->que_started was false (or
-   ERROR_STOP occurred), the tasklet/work returned without clearing
-   ipi_processing, causing every subsequent MEDHW DL IRQ to be absorbed.
-3. Blind monitor: dpmaif_traffic_monitor_func() printed only the cached
-   rxq->pit_wr_idx (which stops updating when the tasklet stops running),
-   hiding unread descriptors in hardware.
+Consolidated from legacy 9893, 9894, and 9896.
 
-Fix all three:
-- Use atomic_cmpxchg() with a Dekker barrier re-check in dpmaif_ipi_rx_request()
-  and atomic_xchg()/cmpxchg() in dpmaif_rxq0_tasklet()/work(), keeping
-  rx_wakelock balanced across re-schedules.
-- Clear should_ipi_re_process and ipi_processing (and relax rx_wakelock) on
-  the que_started==false and ERROR_STOP paths.
-- In dpmaif_traffic_monitor_func(), read the live hardware write index via
-  drv_dpmaif_dl_get_med_wridx(0), log it, and kick dpmaif_ipi_rx_request() if
-  unread PIT entries sit idle in hardware.
+- [PATCH] ccci: deliver downlink frames when no PPE hook is registered
+- [PATCH] ccci: recycle the MEDMCU HNAT_INFO_HOST record when no PPE hook exists
+- [PATCH] ccci: dpmaif: fix MED DL IPI lost-wakeup race and add HW wr_idx watchdog
 
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
----
-
+diff --git a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
+index dbe43b2..d8a55f7 100755
 --- a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
 +++ b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
-@@ -567,10 +567,28 @@
+@@ -567,10 +567,28 @@ static void dpmaif_traffic_monitor_func(struct timer_list *t)
  	}
  #if defined(_DPMAIF_GEN98_CODA_V2) && defined(_DPMAIF_MED_SUPPORT_) && \
  	defined(DPMAIF_MEDHW_RXIRQ)
@@ -63,7 +46,46 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  #endif
  
  	mod_timer(&hif_ctrl->traffic_monitor,
-@@ -2934,17 +2952,18 @@
+@@ -2226,6 +2244,9 @@ extern struct eth_pdu_info_t get_eth_pdu_info(void);
+ #if defined(_DPMAIF_MED_SUPPORT_)
+ #if defined(CONFIG_HW_NAT)
+ extern int (*ppe_hook_rx_modem)(struct sk_buff *skb, u8 drop, u8 channel);
++#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
++extern void ccmni_recycle_med_hnat_info(void);
++#endif
+ #elif defined(CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD)
+ extern void ccmni_set_ppe_rx_info(struct sk_buff *skb, u8 drop, u8 channel);
+ #elif defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
+@@ -2270,6 +2291,11 @@ static int dpmaif_send_med_skb_to_net(struct dpmaif_rx_queue *rxq,
+ #if defined(CONFIG_HW_NAT)
+ 		if (ppe_hook_rx_modem) {
+ 			ppe_hook_rx_modem(new_skb, 1, 255);
++		} else {
++#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
++			/* no PPE hook: hand the HNAT_INFO_HOST record back */
++			ccmni_recycle_med_hnat_info();
++#endif
+ 		}
+ #elif defined(CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD)
+ 		ccmni_set_ppe_rx_info(new_skb, 1, 255);
+@@ -2296,6 +2322,16 @@ static int dpmaif_send_med_skb_to_net(struct dpmaif_rx_queue *rxq,
+ 		else
+ #endif
+ 			ppe_result = ppe_hook_rx_modem(new_skb, 0, rxq->cur_chn_idx);
++	} else {
++		/* No PPE is registered (this image ships no HW NAT module),
++		 * so nothing will consume the frame: deliver it to the stack.
++		 * Return its MEDMCU HNAT_INFO_HOST record as well, or that
++		 * ring fills and the downlink stops after ~5.7k packets.
++		 */
++#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
++		ccmni_recycle_med_hnat_info();
++#endif
++		ppe_result = 1;
+ 	}
+ #elif defined(CONFIG_NETFILTER_XT_TARGET_FLOWOFFLOAD)
+ 	ccmni_set_ppe_rx_info(new_skb, 0, rxq->cur_chn_idx);
+@@ -2916,17 +2952,18 @@ void dpmaif_ipi_rx_request(int id, void *data, unsigned int len)
  	/* debug information colloect */
  	dpmaif_ctrl->traffic_info.latest_q_rx_isr_time[0] = local_clock();
  
@@ -89,7 +111,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	smp_mb(); /* for cpu exec. */
  
  	/*to-do, hold wake lock*/
-@@ -3083,6 +3102,12 @@
+@@ -3065,6 +3102,12 @@ static void dpmaif_rxq0_work(struct work_struct *work)
  	smp_mb(); /* for cpu exec. */
  	if (rxq->que_started != true) {
  		ret = ALL_CLEAR;
@@ -102,7 +124,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  		atomic_set(&rxq->rx_processing, 0);
  		return;
  	}
-@@ -3101,6 +3126,12 @@
+@@ -3083,6 +3126,12 @@ static void dpmaif_rxq0_work(struct work_struct *work)
  		queue_work(rxq->worker,
  			&rxq->dpmaif_rxq0_work);
  	} else if (unlikely(ret == ERROR_STOP)) {
@@ -115,7 +137,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  		ret = ccci_md_force_assert(dpmaif_ctrl->md_id,
  			MD_FORCE_ASSERT_BY_AP_Q0_BLOCKED,
  			NULL, 0);
-@@ -3110,8 +3141,8 @@
+@@ -3092,8 +3141,8 @@ static void dpmaif_rxq0_work(struct work_struct *work)
  		drv_dpmaif_clear_ip_busy();
  		drv_dpmaif_unmask_dl_interrupt(rxq->index);
  #else
@@ -126,7 +148,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  			smp_mb(); /* for cpu exec. */
  			tasklet_hi_schedule(&rxq->dpmaif_rxq0_task);
  #ifdef DPMAIF_DEBUG_LOG
-@@ -3119,9 +3150,17 @@
+@@ -3101,9 +3150,17 @@ static void dpmaif_rxq0_work(struct work_struct *work)
  #endif
  		} else {
  			atomic_set(&rxq->ipi_processing, 0);
@@ -146,7 +168,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  #endif
  	}
  	atomic_set(&rxq->rx_processing, 0);
-@@ -3140,6 +3179,12 @@
+@@ -3122,6 +3179,12 @@ static void dpmaif_rxq0_tasklet(unsigned long data)
  	smp_mb(); /* for cpu exec. */
  	if (rxq->que_started != true) {
  		ret = ALL_CLEAR;
@@ -159,7 +181,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  		atomic_set(&rxq->rx_processing, 0);
  		return;
  	}
-@@ -3157,6 +3202,12 @@
+@@ -3139,6 +3202,12 @@ static void dpmaif_rxq0_tasklet(unsigned long data)
  		queue_work(rxq->worker,
  			&rxq->dpmaif_rxq0_work);
  	} else if (unlikely(ret == ERROR_STOP)) {
@@ -172,7 +194,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  		ret = ccci_md_force_assert(dpmaif_ctrl->md_id,
  			MD_FORCE_ASSERT_BY_AP_Q0_BLOCKED,
  			NULL, 0);
-@@ -3166,9 +3217,8 @@
+@@ -3148,9 +3217,8 @@ static void dpmaif_rxq0_tasklet(unsigned long data)
  		drv_dpmaif_clear_ip_busy();
  		drv_dpmaif_unmask_dl_interrupt(rxq->index);
  #else
@@ -183,7 +205,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  			smp_mb(); /* for cpu exec. */
  			tasklet_hi_schedule(&rxq->dpmaif_rxq0_task);
  #ifdef DPMAIF_DEBUG_LOG
-@@ -3176,12 +3226,20 @@
+@@ -3158,12 +3226,20 @@ static void dpmaif_rxq0_tasklet(unsigned long data)
  #endif
  		} else {
  			atomic_set(&rxq->ipi_processing, 0);

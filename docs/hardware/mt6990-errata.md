@@ -28,7 +28,7 @@
   (`netsys_v1`) under wired congestion. TX GIC IRQ must be rearmed across
   `mtk_stop`/`mtk_open`, and lost-completion reclaim must run in the poll loop
   with accurate linked-list `free_count`.
-- **Patches**: Maintained under `openwrt/target/mt6990/patches-6.18/` (`9865..9871`).
+- **Patches**: Maintained in `openwrt/target/mt6990/patches-6.18/9865-net-ethernet-mediatek-mt6990-tx-reclaim-and-ppe-fixes.patch`.
 
 ## 3. MT6685 RTC has no battery retention
 

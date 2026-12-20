@@ -1,38 +1,50 @@
-From: V5 <v5@localhost>
-Subject: [PATCH] phy: mediatek: sgmii: pick the gen1/gen2 table by line rate
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] phy: mediatek: add MT6990 SGMII PHY and Gen1/Gen2 speed handling
 
-The MT6990 SGMII driver in the base tree hard-codes the 3.125G (gen2) analog
-table and caches "configured" with no notion of speed, so a port that comes up
-at 1.25G keeps the gen2 SerDes settings. The board has both rates in use: the
-2.5G lane (gmac1, forced 2500base-x) and the 1G lane (gmac0, now SGMII
-in-band, patch 0005), and the vendor 5.15.134 kernel selects between two
-tables - mtk_sgmii_phy_gen1() at offset 0x86d8d4 and mtk_sgmii_phy_gen2() at
-0x86dc80 of the vendor Image - on the resolved speed.
+Consolidated from legacy 9856 and 9864.
 
-The two routines share every register except the rows this patch makes
-conditional: 0x50ec (gen1 only), the 0x3014/0x3018/0x301c drive strengths,
-the four 0x223c..0x2248 writes, 0x50f8's upper half, 0x90d0, and the PLL
-settle delays (the vendor's gen1 path waits 644 us/43 us where gen2 uses
-150 us/10 us). The cache now remembers the speed as well, so a port that
-re-negotiates reprograms the analog block instead of reusing the other rate's
-table, and phy_reset() drops the remembered speed.
+- [PATCH] phy: mediatek: add MT6990 SGMII analog PHY
+- [PATCH] phy: mediatek: sgmii: pick the gen1/gen2 table by line rate
 
-The LynxI PCS passes the resolved speed down as the PHY submode (patch 0005
-made mode_set pass it), which is where submode comes from here.
+Upstream-Status: Pending [MT6990 SGMII PHY]
 
-Measured on the 1G lane after this change: link up at 1 Gbps with the gen1
-table applied (docs/investigations/eth-1g-port-open.md).
-
-Provenance: the vendor kernel image (5.15.134, slot B) and its decompiled
-mtk_sgmii_phy_gen1/gen2; the change itself was made in the lab tree on
-2026-11-10 and had never been captured as a patch (kernel-config-audit,
-section 5.1).
-
-Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
-
+diff --git a/drivers/phy/mediatek/Kconfig b/drivers/phy/mediatek/Kconfig
+index ba64613..56755eb 100644
+--- a/drivers/phy/mediatek/Kconfig
++++ b/drivers/phy/mediatek/Kconfig
+@@ -13,6 +13,15 @@ config PHY_MTK_PCIE
+ 	  callback for PCIe GEN3 port, it supports software efuse
+ 	  initialization.
+ 
++config PHY_MTK_MT6990_SGMII
++	tristate "MediaTek MT6990 SGMII PHY driver"
++	depends on ARCH_MEDIATEK || COMPILE_TEST
++	depends on OF && HAS_IOMEM
++	select GENERIC_PHY
++	help
++	  Say Y here to enable the analog SerDes PHY used by the two
++	  2500BASE-X SGMII ports in MT6990.
++
+ config PHY_MTK_XFI_TPHY
+ 	tristate "MediaTek 10GE SerDes XFI T-PHY driver"
+ 	depends on ARCH_MEDIATEK || COMPILE_TEST
+diff --git a/drivers/phy/mediatek/Makefile b/drivers/phy/mediatek/Makefile
+index 1b8088d..0b99275 100644
+--- a/drivers/phy/mediatek/Makefile
++++ b/drivers/phy/mediatek/Makefile
+@@ -5,6 +5,7 @@
+ 
+ obj-$(CONFIG_PHY_MTK_DP)		+= phy-mtk-dp.o
+ obj-$(CONFIG_PHY_MTK_PCIE)		+= phy-mtk-pcie.o
++obj-$(CONFIG_PHY_MTK_MT6990_SGMII)	+= phy-mtk-mt6990-sgmii.o
+ obj-$(CONFIG_PHY_MTK_TPHY)		+= phy-mtk-tphy.o
+ obj-$(CONFIG_PHY_MTK_UFS)		+= phy-mtk-ufs.o
+ obj-$(CONFIG_PHY_MTK_XSPHY)		+= phy-mtk-xsphy.o
+diff --git a/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c b/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
+index 598f9c8..890e5b8 100755
 --- a/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
 +++ b/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
-@@ -37,6 +37,7 @@
+@@ -37,6 +37,7 @@ struct mt6990_sgmii_phy {
  	u32 top_ctl;
  	u32 top_sta_mask;
  	bool configured;
@@ -40,7 +52,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  };
  
  static int mt6990_sgmii_top_cycle(struct mt6990_sgmii_phy *priv)
-@@ -103,73 +104,84 @@
+@@ -103,73 +104,84 @@ static void mt6990_sgmii_rmw(struct mt6990_sgmii_phy *priv, u32 reg,
  	writel(tmp, priv->base + reg);
  }
  
@@ -157,7 +169,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  
  	return 0;
  }
-@@ -194,8 +206,10 @@
+@@ -194,8 +206,10 @@ static int mt6990_sgmii_phy_set_mode(struct phy *phy, enum phy_mode mode,
  	if (mode != PHY_MODE_ETHERNET)
  		return -EINVAL;
  
@@ -170,7 +182,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  }
  
  static int mt6990_sgmii_phy_reset(struct phy *phy)
-@@ -216,6 +230,7 @@
+@@ -216,6 +230,7 @@ static int mt6990_sgmii_phy_reset(struct phy *phy)
  		return ret;
  
  	priv->configured = false;

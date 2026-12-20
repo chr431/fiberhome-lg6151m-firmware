@@ -3,9 +3,11 @@ Subject: [PATCH] mmc mtk sd add mt6990 compatible
 
 Upstream-Status: Pending [MT6990 msdc compatible]
 
+diff --git a/drivers/mmc/host/mtk-sd.c b/drivers/mmc/host/mtk-sd.c
+index 7907429..db256e5 100644
 --- a/drivers/mmc/host/mtk-sd.c
 +++ b/drivers/mmc/host/mtk-sd.c
-@@ -660,6 +660,21 @@ static const struct mtk_mmc_compatible m
+@@ -661,6 +661,21 @@ static const struct mtk_mmc_compatible mt8183_compat = {
  	.support_64g = true,
  };
  
@@ -27,7 +29,7 @@ Upstream-Status: Pending [MT6990 msdc compatible]
  static const struct mtk_mmc_compatible mt8516_compat = {
  	.clk_div_bits = 12,
  	.recheck_sdio_irq = true,
-@@ -702,6 +716,7 @@ static const struct of_device_id msdc_of
+@@ -700,6 +715,7 @@ static const struct of_device_id msdc_of_ids[] = {
  	{ .compatible = "mediatek,mt7622-mmc", .data = &mt7622_compat},
  	{ .compatible = "mediatek,mt7986-mmc", .data = &mt7986_compat},
  	{ .compatible = "mediatek,mt7988-mmc", .data = &mt7986_compat},
@@ -35,9 +37,9 @@ Upstream-Status: Pending [MT6990 msdc compatible]
  	{ .compatible = "mediatek,mt8135-mmc", .data = &mt8135_compat},
  	{ .compatible = "mediatek,mt8173-mmc", .data = &mt8173_compat},
  	{ .compatible = "mediatek,mt8183-mmc", .data = &mt8183_compat},
-@@ -3042,6 +3057,12 @@ static int msdc_drv_probe(struct platform
- 	mmc->caps |= MMC_CAP_CMD23;
- 	mmc->caps2 |= MMC_CAP2_NO_PRESCAN_POWERUP;
+@@ -2990,6 +3006,12 @@ static int msdc_drv_probe(struct platform_device *pdev)
+ 			return PTR_ERR(host->top_base);
+ 	}
  
 +	/* The LG6851F board has fixed rails; preserve the MT6990 SDK OCR. */
 +	if (of_device_is_compatible(pdev->dev.of_node,
@@ -47,4 +49,4 @@ Upstream-Status: Pending [MT6990 msdc compatible]
 +
  	ret = mmc_regulator_get_supply(mmc);
  	if (ret)
- 		goto release_mem;
+ 		return ret;

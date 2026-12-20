@@ -7,8 +7,9 @@ instead of the removed vendor port_num field, retain the existing common
 power-up path, and add the MT6990 OF match.
 
 Upstream-Status: Pending [MT6990 PCIe Gen3]
----
 
+diff --git a/drivers/pci/controller/pcie-mediatek-gen3.c b/drivers/pci/controller/pcie-mediatek-gen3.c
+index b8a7692..93da543 100644
 --- a/drivers/pci/controller/pcie-mediatek-gen3.c
 +++ b/drivers/pci/controller/pcie-mediatek-gen3.c
 @@ -137,6 +137,18 @@
@@ -30,7 +31,7 @@ Upstream-Status: Pending [MT6990 PCIe Gen3]
  struct mtk_gen3_pcie;
  
  #define PCIE_CONF_LINK2_CTL_STS		(PCIE_CFG_OFFSET_ADDR + 0xb0)
-@@ -1358,6 +1370,57 @@ static const struct dev_pm_ops mtk_pcie_
+@@ -1358,6 +1370,57 @@ static const struct dev_pm_ops mtk_pcie_pm_ops = {
  				  mtk_pcie_resume_noirq)
  };
  
@@ -88,7 +89,7 @@ Upstream-Status: Pending [MT6990 PCIe Gen3]
  static const struct mtk_gen3_pcie_pdata mtk_pcie_soc_mt8192 = {
  	.power_up = mtk_pcie_power_up,
  	.phy_resets = {
-@@ -1390,6 +1453,7 @@ static const struct of_device_id mtk_pci
+@@ -1390,6 +1453,7 @@ static const struct of_device_id mtk_pcie_of_match[] = {
  	{ .compatible = "airoha,en7581-pcie", .data = &mtk_pcie_soc_en7581 },
  	{ .compatible = "mediatek,mt8192-pcie", .data = &mtk_pcie_soc_mt8192 },
  	{ .compatible = "mediatek,mt8196-pcie", .data = &mtk_pcie_soc_mt8196 },

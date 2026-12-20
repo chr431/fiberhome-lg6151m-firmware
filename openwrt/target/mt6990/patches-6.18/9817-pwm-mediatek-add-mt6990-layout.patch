@@ -6,9 +6,11 @@ vendor kernel shows channel registers starting at 0x80 with a 0x40 stride.
 
 Upstream-Status: Pending [MT6990 PWM layout]
 
+diff --git a/drivers/pwm/pwm-mediatek.c b/drivers/pwm/pwm-mediatek.c
+index 64ae12f..14727ef 100644
 --- a/drivers/pwm/pwm-mediatek.c
 +++ b/drivers/pwm/pwm-mediatek.c
-@@ -525,6 +525,13 @@ static const struct pwm_mediatek_of_data
+@@ -524,6 +524,13 @@ static const struct pwm_mediatek_of_data mt8516_pwm_data = {
  	.chanreg_width = 0x40,
  };
  
@@ -22,7 +24,7 @@ Upstream-Status: Pending [MT6990 PWM layout]
  static const struct pwm_mediatek_of_data mt6991_pwm_data = {
  	.num_pwms = 4,
  	.pwm45_fixup = false,
-@@ -535,6 +542,7 @@ static const struct of_device_id pwm_med
+@@ -535,6 +542,7 @@ static const struct pwm_mediatek_of_data mt6991_pwm_data = {
  static const struct of_device_id pwm_mediatek_of_match[] = {
  	{ .compatible = "mediatek,mt2712-pwm", .data = &mt2712_pwm_data },
  	{ .compatible = "mediatek,mt6795-pwm", .data = &mt6795_pwm_data },

@@ -33,11 +33,11 @@ Provenance:
 
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
----
-
+diff --git a/drivers/spmi/spmi-mtk-pmif.c b/drivers/spmi/spmi-mtk-pmif.c
+index 160d36f..90462ac 100644
 --- a/drivers/spmi/spmi-mtk-pmif.c
 +++ b/drivers/spmi/spmi-mtk-pmif.c
-@@ -57,6 +57,33 @@
+@@ -57,6 +57,33 @@ static const char * const pmif_clock_names[] = {
  	"pmif_sys_ck", "pmif_tmr_ck", "spmimst_clk_mux",
  };
  
@@ -71,7 +71,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  enum pmif_regs {
  	PMIF_INIT_DONE,
  	PMIF_INF_EN,
-@@ -450,7 +477,7 @@
+@@ -450,7 +477,7 @@ static int mtk_spmi_probe(struct platform_device *pdev)
  {
  	struct pmif *arb;
  	struct spmi_controller *ctrl;
@@ -80,7 +80,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	u32 chan_offset;
  
  	ctrl = devm_spmi_controller_alloc(&pdev->dev, sizeof(*arb));
-@@ -472,20 +499,29 @@
+@@ -472,20 +499,29 @@ static int mtk_spmi_probe(struct platform_device *pdev)
  	if (IS_ERR(arb->spmimst_base))
  		return PTR_ERR(arb->spmimst_base);
  
@@ -122,7 +122,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	}
  
  	ctrl->cmd = pmif_arb_cmd;
-@@ -510,9 +546,8 @@
+@@ -510,9 +546,8 @@ static int mtk_spmi_probe(struct platform_device *pdev)
  	return 0;
  
  err_domain_remove:
@@ -134,7 +134,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	return err;
  }
  
-@@ -522,8 +557,8 @@
+@@ -522,8 +557,8 @@ static void mtk_spmi_remove(struct platform_device *pdev)
  	struct pmif *arb = spmi_controller_get_drvdata(ctrl);
  
  	spmi_controller_remove(ctrl);
@@ -145,16 +145,16 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  }
  
  static const struct of_device_id mtk_spmi_match_table[] = {
-@@ -534,6 +569,12 @@
+@@ -533,6 +568,12 @@ static const struct of_device_id mtk_spmi_match_table[] = {
+ 	}, {
  		.compatible = "mediatek,mt8195-spmi",
  		.data = &mt8195_pmif_arb,
- 	}, {
++	}, {
 +		/* MT6990 PMIF: register map and channel count match mt8195,
 +		 * verified against the vendor kernel's own tables.
 +		 */
 +		.compatible = "mediatek,mt6990-spmi",
 +		.data = &mt8195_pmif_arb,
-+	}, {
+ 	}, {
  		/* sentinel */
  	},
- };

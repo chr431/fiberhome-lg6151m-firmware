@@ -9,13 +9,13 @@ Log the task identity, CPU, stack bounds and observed marker, then dump the
 task stack before panicking.  Keep the existing fail-stop behaviour.
 
 Upstream-Status: Inappropriate [diagnostic aid for stack corruption]
----
- kernel/sched/core.c | 10 +++++++++-
- 1 file changed, 9 insertions(+), 1 deletion(-)
 
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+index 45d7ea4..cc0319c 100644
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
-@@ -5896,7 +5896,15 @@ static inline void schedule_debug(struct
+@@ -5896,8 +5896,16 @@ static noinline void __schedule_bug(struct task_struct *prev)
+ static inline void schedule_debug(struct task_struct *prev, bool preempt)
  {
  #ifdef CONFIG_SCHED_STACK_END_CHECK
 -	if (task_stack_end_corrupted(prev))

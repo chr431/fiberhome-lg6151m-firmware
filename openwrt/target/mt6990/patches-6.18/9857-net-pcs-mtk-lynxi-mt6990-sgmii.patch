@@ -1,0 +1,284 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] net: pcs: mtk-lynxi: add MT6990 SGMII PCS variant and link handling
+
+Consolidated from legacy 9857 and 9859..9863.
+
+- [PATCH] net: pcs: mtk-lynxi: add MT6990 variant
+- [PATCH] net: pcs: mtk-lynxi: keep MT6990 SDK force mode at link up
+- [PATCH] net: pcs: mtk-lynxi: bind MT6990 PCS to analog SerDes
+- [PATCH] net: pcs: mtk-lynxi: stop polling MT6990 fixed links
+- [PATCH] net: pcs: mtk-lynxi: do not run fallback poll on MT6990
+- [PATCH] net: pcs: mtk-lynxi: enable SGMII in-band AN on MT6990 1G lane
+
+Upstream-Status: Pending [MT6990 LynxI PCS]
+
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+index bf77235..486e61b 100644
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -5794,6 +5794,12 @@ static int mtk_sgmii_init(struct mtk_eth *eth)
+ 							 regmap,
+ 							 eth->soc->ana_rgc3);
+ 		of_node_put(np);
++		if (IS_ERR(eth->sgmii_pcs[i])) {
++			int err = PTR_ERR(eth->sgmii_pcs[i]);
++
++			eth->sgmii_pcs[i] = NULL;
++			return dev_err_probe(eth->dev, err, "failed to create SGMII PCS %d\n", i);
++		}
+ 	}
+ 
+ 	return 0;
+@@ -5894,7 +5900,8 @@ static int mtk_probe(struct platform_device *pdev)
+ 	}
+ 
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SGMII) &&
+-	    !mtk_is_netsys_v3_or_greater(eth)) {
++	    !mtk_is_netsys_v3_or_greater(eth) &&
++	    !MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
+ 		err = mtk_sgmii_init(eth);
+ 
+ 		if (err)
+@@ -5986,6 +5993,15 @@ static int mtk_probe(struct platform_device *pdev)
+ 	if (err)
+ 		goto err_wed_exit;
+ 
++	/* MT6990 SGMIISYS is clock and power gated. Create its PCS only after
++	 * mtk_hw_init() has enabled all acquired SGMII clocks.
++	 */
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
++		err = mtk_sgmii_init(eth);
++		if (err)
++			goto err_deinit_hw;
++	}
++
+ 	eth->hwlro = MTK_HAS_CAPS(eth->soc->caps, MTK_HWLRO);
+ 
+ 	for_each_child_of_node(pdev->dev.of_node, mac_np) {
+diff --git a/drivers/net/pcs/pcs-mtk-lynxi.c b/drivers/net/pcs/pcs-mtk-lynxi.c
+index fdd41e9..6450527 100644
+--- a/drivers/net/pcs/pcs-mtk-lynxi.c
++++ b/drivers/net/pcs/pcs-mtk-lynxi.c
+@@ -42,6 +42,9 @@
+ #define SGMSYS_PCS_SCRATCH		0x14
+ #define SGMII_DEV_VERSION		GENMASK(31, 16)
+ 
++#define MT6990_SGMSYS_RESERVED		0x24
++#define MT6990_SGMSYS_RESERVED_VAL	0x001000fa
++
+ /* Register to programmable link timer, the unit in 2 * 8ns */
+ #define SGMSYS_PCS_LINK_TIMER		0x18
+ #define SGMII_LINK_TIMER_MASK		GENMASK(19, 0)
+@@ -80,6 +83,7 @@
+ #define SGMII_PN_SWAP_TX		BIT(0)
+ 
+ #define MTK_SGMII_FLAG_PHYA_TRX_CK	BIT(2)
++#define MTK_SGMII_FLAG_MT6990		BIT(3)
+ 
+ #define MTK_NETSYS_V3_AMA_RGC3		0x128
+ 
+@@ -192,6 +196,95 @@ static void mtk_sgmii_reset(struct mtk_pcs_lynxi *mpcs)
+ 	mdelay(1);
+ }
+ 
++/* Vendor mtk_sgmii_setup_mode_force(): the MT6990 PCS is always driven in
++ * forced SGMII mode (SGMII_IF_MODE, 0x31120009) and the analog SerDes table
++ * follows the resolved line rate: 1.25G (gen1) below 2.5G, 3.125G (gen2) for
++ * 2.5G.  The stock 5.15.134 kernel applies exactly this at link-up time.
++ */
++static int mtk_pcs_mt6990_mode_set(struct mtk_pcs_lynxi *mpcs, int speed,
++				   bool do_reset, bool inband, int advertise)
++{
++	u32 rgc3 = (speed >= SPEED_2500) ? SGMII_PHY_SPEED_3_125G :
++					   SGMII_PHY_SPEED_1_25G;
++	int ret;
++
++	if (do_reset && mpcs->xfi_tphy) {
++		/* SDK: PLL on, then cycle only the per-port SGMII TOP domain. */
++		ret = phy_reset(mpcs->xfi_tphy);
++		if (ret)
++			return ret;
++	}
++
++	regmap_update_bits(mpcs->regmap, mpcs->ana_rgc3,
++			   SGMII_PHY_SPEED_MASK, rgc3);
++	if (inband) {
++		/* Vendor mtk_sgmii_setup_mode_an(): the 1G PHY on lane 0 latches
++		 * its MAC-side rate from the SGMII config word.  In forced mode
++		 * the word is never exchanged, the RTL8211F falls back to its
++		 * 10M default and no frame crosses the SerDes although the link
++		 * reads up (measured 2026-11-11).  Bits 16 and 30 are MTK's own
++		 * advertise extension; the vendor's working state reads
++		 * 0x40014001 there, i.e. this value plus the ACK set by HW.
++		 */
++		regmap_write(mpcs->regmap, SGMSYS_PCS_ADVERTISE,
++			     advertise | 0x40010000);
++		regmap_set_bits(mpcs->regmap, SGMSYS_PCS_CONTROL_1,
++				BMCR_ANENABLE);
++		regmap_write(mpcs->regmap, SGMSYS_SGMII_MODE, 0x3112000b);
++	} else {
++		regmap_clear_bits(mpcs->regmap, SGMSYS_PCS_CONTROL_1,
++				  BMCR_ANENABLE);
++		regmap_write(mpcs->regmap, SGMSYS_SGMII_MODE, 0x31120009);
++	}
++	regmap_clear_bits(mpcs->regmap, SGMSYS_QPHY_PWR_STATE_CTRL,
++			  SGMII_PHYA_PWD);
++
++	/* mtk_sgmii_phy_gen*() starts with this reserved PCS write and releases
++	 * PHYA again immediately afterwards; preserve that write ordering.
++	 */
++	regmap_write(mpcs->regmap, MT6990_SGMSYS_RESERVED,
++		     MT6990_SGMSYS_RESERVED_VAL);
++	regmap_clear_bits(mpcs->regmap, SGMSYS_QPHY_PWR_STATE_CTRL,
++			  SGMII_PHYA_PWD);
++
++	if (mpcs->xfi_tphy) {
++		ret = phy_set_mode_ext(mpcs->xfi_tphy, PHY_MODE_ETHERNET, speed);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
++static int mtk_pcs_mt6990_config(struct mtk_pcs_lynxi *mpcs,
++				 phy_interface_t interface,
++				 unsigned int neg_mode, int advertise)
++{
++	bool changed = mpcs->interface != interface;
++	int speed, ret;
++
++	switch (interface) {
++	case PHY_INTERFACE_MODE_2500BASEX:
++		speed = SPEED_2500;
++		break;
++	case PHY_INTERFACE_MODE_SGMII:
++	case PHY_INTERFACE_MODE_1000BASEX:
++		speed = SPEED_1000;
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	ret = mtk_pcs_mt6990_mode_set(mpcs, speed, true,
++				      neg_mode == PHYLINK_PCS_NEG_INBAND_ENABLED,
++				      advertise);
++	if (ret)
++		return ret;
++
++	mpcs->interface = interface;
++	return changed;
++}
++
+ static int mtk_pcs_lynxi_config(struct phylink_pcs *pcs, unsigned int neg_mode,
+ 				phy_interface_t interface,
+ 				const unsigned long *advertising,
+@@ -217,6 +310,12 @@ static int mtk_pcs_lynxi_config(struct phylink_pcs *pcs, unsigned int neg_mode,
+ 	 * we assume that fixes it's speed at bitrate = line rate (in
+ 	 * other words, 1000Mbps or 2500Mbps).
+ 	 */
++	if (mpcs->flags & MTK_SGMII_FLAG_MT6990) {
++		mpcs->neg_mode = neg_mode;
++		return mtk_pcs_mt6990_config(mpcs, interface, neg_mode,
++					     advertise);
++	}
++
+ 	if (interface == PHY_INTERFACE_MODE_SGMII)
+ 		sgm_mode = SGMII_IF_MODE_SGMII;
+ 	else
+@@ -353,6 +452,20 @@ static void mtk_pcs_lynxi_link_up(struct phylink_pcs *pcs,
+ {
+ 	struct mtk_pcs_lynxi *mpcs = pcs_to_mtk_pcs_lynxi(pcs);
+ 	unsigned int sgm_mode;
++	int adv;
++
++	if (mpcs->flags & MTK_SGMII_FLAG_MT6990) {
++		/* The stock driver resolves the line rate here and re-runs the
++		 * complete force-mode + analog sequence for that rate, so the
++		 * gen1/gen2 table always matches the negotiated speed.
++		 */
++		adv = phylink_mii_c22_pcs_encode_advertisement(interface,
++							       mpcs->advertising);
++		mtk_pcs_mt6990_mode_set(mpcs, speed, false,
++					neg_mode == PHYLINK_PCS_NEG_INBAND_ENABLED,
++					adv < 0 ? 0 : adv);
++		return;
++	}
+ 
+ 	/* In force mode the PCS provides no link status feedback,
+ 	 * so re-init the T-PHY here as the only chance to recover
+@@ -425,7 +538,8 @@ static int mtk_pcs_lynxi_enable(struct phylink_pcs *pcs)
+ 
+ 	if (mpcs->xfi_tphy) {
+ 		phy_power_on(mpcs->xfi_tphy);
+-		schedule_delayed_work(&mpcs->link_poll, HZ);
++		if (!(mpcs->flags & MTK_SGMII_FLAG_MT6990))
++			schedule_delayed_work(&mpcs->link_poll, HZ);
+ 	}
+ 
+ 	return 0;
+@@ -465,14 +579,18 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+ 					      struct mtk_pcs_lynxi *prealloc)
+ {
+ 	struct mtk_pcs_lynxi *mpcs;
++	struct phy *serdes_phy = NULL;
++	bool is_mt6990;
+ 	u32 id, ver, flags = 0;
+ 	int ret;
+ 
++	is_mt6990 = fwnode_device_is_compatible(fwnode,
++						"mediatek,mt6990-sgmiisys");
+ 	ret = regmap_read(regmap, SGMSYS_PCS_DEVICE_ID, &id);
+ 	if (ret < 0)
+ 		return ERR_PTR(ret);
+ 
+-	if (id != SGMII_LYNXI_DEV_ID) {
++	if (!is_mt6990 && id != SGMII_LYNXI_DEV_ID) {
+ 		dev_err(dev, "unknown PCS device id %08x\n", id);
+ 		return ERR_PTR(-ENODEV);
+ 	}
+@@ -482,7 +600,7 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+ 		return ERR_PTR(ret);
+ 
+ 	ver = FIELD_GET(SGMII_DEV_VERSION, ver);
+-	if (ver != 0x1) {
++	if (!is_mt6990 && ver != 0x1) {
+ 		dev_err(dev, "unknown PCS device version %04x\n", ver);
+ 		return ERR_PTR(-ENODEV);
+ 	}
+@@ -490,6 +608,22 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+ 	if (fwnode_device_is_compatible(fwnode, "mediatek,mt7987-sgmii"))
+ 		flags |= MTK_SGMII_FLAG_PHYA_TRX_CK;
+ 
++	if (is_mt6990) {
++		flags |= MTK_SGMII_FLAG_MT6990;
++
++		serdes_phy = devm_of_phy_optional_get(dev, to_of_node(fwnode), NULL);
++		if (IS_ERR(serdes_phy))
++			return ERR_CAST(serdes_phy);
++		if (serdes_phy) {
++			ret = phy_init(serdes_phy);
++			if (ret)
++				return ERR_PTR(ret);
++		}
++
++		dev_info(dev, "MT6990 PCS detected (id %08x, version %04x)\n",
++			 id, ver);
++	}
++
+ 	dev_dbg(dev, "MediaTek LynxI SGMII PCS (id 0x%08x, ver 0x%04x)\n", id,
+ 		ver);
+ 
+@@ -502,9 +636,11 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+ 	};
+ 
+ 	mpcs->ana_rgc3 = ana_rgc3;
++	mpcs->dev = dev;
++	mpcs->xfi_tphy = serdes_phy;
+ 	mpcs->regmap = regmap;
+ 	mpcs->pcs.ops = &mtk_pcs_lynxi_ops;
+-	mpcs->pcs.poll = true;
++	mpcs->pcs.poll = !is_mt6990;
+ 	mpcs->interface = PHY_INTERFACE_MODE_NA;
+ 	mpcs->flags = flags;
+ 	mpcs->fwnode = fwnode_handle_get(fwnode);

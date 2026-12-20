@@ -3,6 +3,8 @@ Subject: [PATCH] thermal mediatek build mt6980 vendor lvts
 
 Upstream-Status: Inappropriate [mt6990 vendor integration]
 
+diff --git a/drivers/thermal/mediatek/Makefile b/drivers/thermal/mediatek/Makefile
+index 1c6daa1..57f198b 100644
 --- a/drivers/thermal/mediatek/Makefile
 +++ b/drivers/thermal/mediatek/Makefile
 @@ -1,2 +1,3 @@

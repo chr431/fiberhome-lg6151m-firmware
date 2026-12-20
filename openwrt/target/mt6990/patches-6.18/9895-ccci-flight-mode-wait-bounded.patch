@@ -40,9 +40,32 @@ call so the absence stays visible.
 
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
+diff --git a/drivers/misc/mediatek/ccci_util/ccci_vendor_compat_stubs.c b/drivers/misc/mediatek/ccci_util/ccci_vendor_compat_stubs.c
+index 8041d24..0b1de6f 100755
+--- a/drivers/misc/mediatek/ccci_util/ccci_vendor_compat_stubs.c
++++ b/drivers/misc/mediatek/ccci_util/ccci_vendor_compat_stubs.c
+@@ -19,8 +19,14 @@
+ 
+ bool __weak spm_is_md1_sleep(void)
+ {
+-	pr_notice("[ccci/dummy] %s is not supported!\n", __func__);
+-	return 0;
++	/* "is MD1 asleep?" cannot be answered without the SPM hook.  Saying
++	 * "awake" (0) is a lie that makes the caller wait for a transition that
++	 * nothing will ever report; say "asleep" instead, which makes the wait a
++	 * no-op, and say so once per call so the absence stays visible.
++	 */
++	pr_notice("[ccci/dummy] %s is not supported, reporting asleep\n",
++		__func__);
++	return 1;
+ }
+ int __weak switch_sim_mode(int id, char *buf, unsigned int len)
+ {
+diff --git a/drivers/misc/mediatek/eccci/modem_sys1.c b/drivers/misc/mediatek/eccci/modem_sys1.c
+index 4e1e90d..ea8729d 100755
 --- a/drivers/misc/mediatek/eccci/modem_sys1.c
 +++ b/drivers/misc/mediatek/eccci/modem_sys1.c
-@@ -568,42 +568,51 @@
+@@ -568,42 +568,51 @@ static void debug_in_flight_mode(struct ccci_modem *md)
  	}
  	md_dbg_dump_flag = per_md_data->md_dbg_dump_flag;
  
@@ -127,23 +150,4 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 +		md1_sleep_timeout_proc();
  }
  static int md_cd_stop(struct ccci_modem *md, unsigned int stop_type)
- {
---- a/drivers/misc/mediatek/ccci_util/ccci_vendor_compat_stubs.c
-+++ b/drivers/misc/mediatek/ccci_util/ccci_vendor_compat_stubs.c
-@@ -19,8 +19,14 @@
- 
- bool __weak spm_is_md1_sleep(void)
- {
--	pr_notice("[ccci/dummy] %s is not supported!\n", __func__);
--	return 0;
-+	/* "is MD1 asleep?" cannot be answered without the SPM hook.  Saying
-+	 * "awake" (0) is a lie that makes the caller wait for a transition that
-+	 * nothing will ever report; say "asleep" instead, which makes the wait a
-+	 * no-op, and say so once per call so the absence stays visible.
-+	 */
-+	pr_notice("[ccci/dummy] %s is not supported, reporting asleep\n",
-+		__func__);
-+	return 1;
- }
- int __weak switch_sim_mode(int id, char *buf, unsigned int len)
  {

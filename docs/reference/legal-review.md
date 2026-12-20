@@ -54,7 +54,7 @@ classification, radio certification, or the law of any particular jurisdiction.
 |---|---|---|---|
 | Original V5 code | `src/`, `tools/`, `rootfs/`, docs, tests | MIT ([LICENSE](../../LICENSE)) | yes, source |
 | Board DTS | `board/lg6151m/mt6990-fiberhome-lg6151m.dts` | `GPL-2.0-or-later OR MIT` (SPDX line 17) | yes, source |
-| Kernel patches | `openwrt/target/mt6990/patches-6.18/` (72); `openwrt/target/mt76/patches/` (3) | GPL-2.0 by derivation; directory rule in `openwrt/README.md` | yes, diff text |
+| Kernel patches | `openwrt/target/mt6990/patches-6.18/` (31); `openwrt/target/mt76/patches/` (3) | GPL-2.0 by derivation; directory rule in `openwrt/README.md` | yes, diff text |
 | PMIC kernel modules | `src/lg6151m-pmic/*.c` (4) | GPL-2.0, `MODULE_LICENSE("GPL")` | yes, source |
 | Third-party sources | `sources.lock` | GPL-2.0, GPL-2.0-or-later, LGPL-2.1, BSD-3-Clause, Apache-2.0, ISC, MIT | no, fetched by pin |
 | Vendor B0 firmware | LK, modem, WiFi firmware/EEPROM | proprietary | no, hashes only |

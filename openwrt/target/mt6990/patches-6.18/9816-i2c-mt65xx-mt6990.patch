@@ -20,9 +20,11 @@ by talking to the HD3SS3220 on bus 4.
 
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
+diff --git a/drivers/i2c/busses/i2c-mt65xx.c b/drivers/i2c/busses/i2c-mt65xx.c
+index e30baf2..1379219 100644
 --- a/drivers/i2c/busses/i2c-mt65xx.c
 +++ b/drivers/i2c/busses/i2c-mt65xx.c
-@@ -534,6 +534,12 @@
+@@ -534,6 +534,12 @@ static const struct of_device_id mtk_i2c_of_match[] = {
  	{ .compatible = "mediatek,mt8186-i2c", .data = &mt8186_compat },
  	{ .compatible = "mediatek,mt8188-i2c", .data = &mt8188_compat },
  	{ .compatible = "mediatek,mt8192-i2c", .data = &mt8192_compat },

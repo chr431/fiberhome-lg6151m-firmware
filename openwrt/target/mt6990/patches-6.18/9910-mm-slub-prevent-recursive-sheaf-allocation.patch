@@ -8,11 +8,9 @@ implementation.  A sheaf is itself allocated from kmalloc and must not
 recursively try to create another sheaf from the same allocation path.
 
 Upstream-Status: Backport [upstream recursion guard for 6.18 sheaf implementation]
----
- include/linux/gfp_types.h |  6 ------
- mm/slub.c                 | 36 ++++++++++++++++++++++++++----------
- 2 files changed, 26 insertions(+), 16 deletions(-)
 
+diff --git a/include/linux/gfp_types.h b/include/linux/gfp_types.h
+index 63bee08..c51e295 100644
 --- a/include/linux/gfp_types.h
 +++ b/include/linux/gfp_types.h
 @@ -55,9 +55,7 @@ enum {
@@ -37,9 +35,11 @@ Upstream-Status: Backport [upstream recursion guard for 6.18 sheaf implementatio
  
  /*
   * Physical address zone modifiers (see linux/mmzone.h - low four bits)
+diff --git a/mm/slub.c b/mm/slub.c
+index 5ddd2a5..a8c4ce9 100644
 --- a/mm/slub.c
 +++ b/mm/slub.c
-@@ -2031,6 +2031,14 @@ static bool freelist_corrupted(struct km
+@@ -2029,6 +2029,14 @@ static bool freelist_corrupted(struct kmem_cache *s, struct slab *slab,
  }
  #endif /* CONFIG_SLUB_DEBUG */
  
@@ -54,7 +54,7 @@ Upstream-Status: Backport [upstream recursion guard for 6.18 sheaf implementatio
  #ifdef CONFIG_SLAB_OBJ_EXT
  
  #ifdef CONFIG_MEM_ALLOC_PROFILING_DEBUG
-@@ -2081,14 +2089,6 @@ static inline void handle_failed_objexts
+@@ -2083,14 +2091,6 @@ static inline void handle_failed_objexts_alloc(unsigned long obj_exts,
  
  #endif /* CONFIG_MEM_ALLOC_PROFILING_DEBUG */
  
@@ -69,7 +69,7 @@ Upstream-Status: Backport [upstream recursion guard for 6.18 sheaf implementatio
  static inline void init_slab_obj_exts(struct slab *slab)
  {
  	slab->obj_exts = 0;
-@@ -2596,8 +2596,24 @@ static void *setup_object(struct kmem_ca
+@@ -2609,8 +2609,24 @@ static void *setup_object(struct kmem_cache *s, void *object)
  
  static struct slab_sheaf *alloc_empty_sheaf(struct kmem_cache *s, gfp_t gfp)
  {
@@ -96,4 +96,3 @@ Upstream-Status: Backport [upstream recursion guard for 6.18 sheaf implementatio
  
  	if (unlikely(!sheaf))
  		return NULL;
-

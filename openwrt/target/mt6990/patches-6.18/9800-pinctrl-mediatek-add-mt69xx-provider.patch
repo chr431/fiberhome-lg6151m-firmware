@@ -12,6 +12,8 @@ Adapt the SDK 5.15 driver to the current 6.18 MediaTek Paris pinctrl API:
 
 Upstream-Status: Pending [MT6990 pinctrl provider]
 
+diff --git a/drivers/pinctrl/mediatek/Kconfig b/drivers/pinctrl/mediatek/Kconfig
+index 9c33e4e..5f424c2 100644
 --- a/drivers/pinctrl/mediatek/Kconfig
 +++ b/drivers/pinctrl/mediatek/Kconfig
 @@ -191,6 +191,16 @@ config PINCTRL_MT6893
@@ -31,14 +33,19 @@ Upstream-Status: Pending [MT6990 pinctrl provider]
  config PINCTRL_MT7622
  	bool "MediaTek MT7622 pin control"
  	depends on OF
+diff --git a/drivers/pinctrl/mediatek/Makefile b/drivers/pinctrl/mediatek/Makefile
+index 4dab263..dab6e9f 100644
 --- a/drivers/pinctrl/mediatek/Makefile
 +++ b/drivers/pinctrl/mediatek/Makefile
-@@ -42,3 +42,5 @@ obj-$(CONFIG_PINCTRL_MT8196)		+= pinctrl
+@@ -43,3 +43,5 @@ obj-$(CONFIG_PINCTRL_MT8196)		+= pinctrl-mt8196.o
  obj-$(CONFIG_PINCTRL_MT8365)		+= pinctrl-mt8365.o
  obj-$(CONFIG_PINCTRL_MT8516)		+= pinctrl-mt8516.o
  obj-$(CONFIG_PINCTRL_MT6397)		+= pinctrl-mt6397.o
 +
 +obj-$(CONFIG_PINCTRL_MT69XX)	+= pinctrl-mt69xx.o
+diff --git a/drivers/pinctrl/mediatek/pinctrl-mt69xx.c b/drivers/pinctrl/mediatek/pinctrl-mt69xx.c
+new file mode 100644
+index 0000000..e228442
 --- /dev/null
 +++ b/drivers/pinctrl/mediatek/pinctrl-mt69xx.c
 @@ -0,0 +1,1071 @@
@@ -1113,6 +1120,9 @@ Upstream-Status: Pending [MT6990 pinctrl provider]
 +MODULE_LICENSE("GPL v2");
 +MODULE_DESCRIPTION("MediaTek MT69xx Pinctrl Driver");
 +
+diff --git a/drivers/pinctrl/mediatek/pinctrl-mtk-mt69xx.h b/drivers/pinctrl/mediatek/pinctrl-mtk-mt69xx.h
+new file mode 100644
+index 0000000..c2824e7
 --- /dev/null
 +++ b/drivers/pinctrl/mediatek/pinctrl-mtk-mt69xx.h
 @@ -0,0 +1,2354 @@

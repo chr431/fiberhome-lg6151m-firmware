@@ -3,9 +3,11 @@ Subject: [PATCH] misc mediatek eccci handle optional md regulators
 
 Upstream-Status: Inappropriate [mt6990 vendor integration]
 
+diff --git a/drivers/misc/mediatek/eccci/platform/md_sys1_platform.c b/drivers/misc/mediatek/eccci/platform/md_sys1_platform.c
+index 535d6f6..0464e4e 100755
 --- a/drivers/misc/mediatek/eccci/platform/md_sys1_platform.c
 +++ b/drivers/misc/mediatek/eccci/platform/md_sys1_platform.c
-@@ -616,18 +616,21 @@ static int md1_pmic_setting_init(struct
+@@ -618,18 +618,21 @@ static int md1_pmic_setting_init(struct platform_device *plat_dev)
  			md_reg_table[idx].reg_name);
  		if (IS_ERR(md_reg_table[idx].reg_ref)) {
  			ret = PTR_ERR(md_reg_table[idx].reg_ref);
@@ -35,7 +37,7 @@ Upstream-Status: Inappropriate [mt6990 vendor integration]
  		} else
  			CCCI_NORMAL_LOG(-1, TAG,
  					"get regulator(%s) successfully\n",
-@@ -644,6 +647,9 @@ static void md1_pmic_setting_on(void)
+@@ -646,6 +649,9 @@ static void md1_pmic_setting_on(void)
  	CCCI_NORMAL_LOG(-1, TAG, "[POWER ON]%s start\n", __func__);
  
  	for (idx = 0; idx < ARRAY_SIZE(md_reg_table); idx++) {

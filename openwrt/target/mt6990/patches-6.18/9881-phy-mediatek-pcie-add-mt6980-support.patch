@@ -3,6 +3,8 @@ Subject: phy: mediatek: pcie: add MT6980 PHY used by MT6990
 
 Upstream-Status: Pending [MT6980/MT6990 PCIe PHY]
 
+diff --git a/drivers/phy/mediatek/phy-mtk-pcie.c b/drivers/phy/mediatek/phy-mtk-pcie.c
+index a2f69d6..43201ad 100644
 --- a/drivers/phy/mediatek/phy-mtk-pcie.c
 +++ b/drivers/phy/mediatek/phy-mtk-pcie.c
 @@ -5,11 +5,14 @@
@@ -20,7 +22,7 @@ Upstream-Status: Pending [MT6980/MT6990 PCIe PHY]
  #include <linux/slab.h>
  
  #include "phy-mtk-io.h"
-@@ -32,4 +35,29 @@
+@@ -32,6 +35,31 @@
  
  #define PEXTP_ANA_LANE_OFFSET		0x100
  
@@ -50,19 +52,26 @@ Upstream-Status: Pending [MT6980/MT6990 PCIe PHY]
 +#define PCIE_PHY2_ID			2
 +
  /**
-@@ -54,4 +82,5 @@ struct mtk_pcie_lane_efuse {
+  * struct mtk_pcie_lane_efuse - eFuse data for each lane
+  * @tx_pmos: TX PMOS impedance selection data
+@@ -54,6 +82,7 @@ struct mtk_pcie_lane_efuse {
  struct mtk_pcie_phy_data {
  	int num_lanes;
  	bool sw_efuse_supported;
 +	int (*phy_init)(struct phy *phy);
  };
-@@ -70,4 +99,5 @@ struct mtk_pcie_phy {
+ 
+ /**
+@@ -70,6 +99,7 @@ struct mtk_pcie_phy {
  	struct device *dev;
  	struct phy *phy;
  	void __iomem *sif_base;
 +	int id;
  	const struct mtk_pcie_phy_data *data;
-@@ -110,3 +140,9 @@ static int mtk_pcie_phy_init(struct phy *phy)
+ 
+ 	bool sw_efuse_en;
+@@ -110,7 +140,13 @@ static void mtk_pcie_efuse_set_lane(struct mtk_pcie_phy *pcie_phy,
+ static int mtk_pcie_phy_init(struct phy *phy)
  {
  	struct mtk_pcie_phy *pcie_phy = phy_get_drvdata(phy);
 -	int i;
@@ -73,7 +82,10 @@ Upstream-Status: Pending [MT6980/MT6990 PCIe PHY]
 +		if (ret)
 +			return ret;
 +	}
-@@ -125,9 +161,98 @@ static int mtk_pcie_phy_init(struct phy *phy)
+ 
+ 	if (!pcie_phy->sw_efuse_en)
+ 		return 0;
+@@ -125,11 +161,100 @@ static int mtk_pcie_phy_init(struct phy *phy)
  	return 0;
  }
  
@@ -172,7 +184,9 @@ Upstream-Status: Pending [MT6980/MT6990 PCIe PHY]
 +}
 +
  static int mtk_pcie_efuse_read_for_lane(struct mtk_pcie_phy *pcie_phy,
-@@ -220,4 +345,7 @@ static int mtk_pcie_phy_probe(struct platform_device *pdev)
+ 					unsigned int lane)
+ {
+@@ -220,6 +345,9 @@ static int mtk_pcie_phy_probe(struct platform_device *pdev)
  	pcie_phy->data = of_device_get_match_data(dev);
  	if (!pcie_phy->data)
  		return dev_err_probe(dev, -EINVAL, "Failed to get phy data\n");
@@ -180,8 +194,9 @@ Upstream-Status: Pending [MT6980/MT6990 PCIe PHY]
 +		pcie_phy->id = -1;
 +	pm_runtime_enable(dev);
  
-@@ -245,9 +371,16 @@ static const struct mtk_pcie_phy_data mt8195_data = {
- 	.num_lanes = 2,
+ 	if (pcie_phy->data->sw_efuse_supported) {
+ 		/*
+@@ -246,8 +374,15 @@ static const struct mtk_pcie_phy_data mt8195_data = {
  	.sw_efuse_supported = true,
  };
  

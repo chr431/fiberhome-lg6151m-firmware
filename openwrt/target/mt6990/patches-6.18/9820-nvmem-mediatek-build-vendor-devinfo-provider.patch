@@ -3,6 +3,8 @@ Subject: [PATCH] nvmem mediatek build vendor devinfo provider
 
 Upstream-Status: Inappropriate [mt6990 vendor integration]
 
+diff --git a/drivers/nvmem/Makefile b/drivers/nvmem/Makefile
+index b0bb3e1..d4f9d88 100644
 --- a/drivers/nvmem/Makefile
 +++ b/drivers/nvmem/Makefile
 @@ -48,6 +48,7 @@ obj-$(CONFIG_NVMEM_MESON_MX_EFUSE)	+= nvmem_meson_mx_efuse.o

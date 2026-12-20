@@ -29,6 +29,8 @@ Subject: [PATCH] pstore: ram: prefer DT ramoops node over module parameters
 
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
+diff --git a/fs/pstore/ram.c b/fs/pstore/ram.c
+index bc68b4d..67bada2 100644
 --- a/fs/pstore/ram.c
 +++ b/fs/pstore/ram.c
 @@ -918,6 +918,18 @@ static void __init ramoops_register_dummy(void)
