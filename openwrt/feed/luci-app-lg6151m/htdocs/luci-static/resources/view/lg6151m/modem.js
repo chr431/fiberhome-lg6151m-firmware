@@ -68,8 +68,8 @@ function actName(act) {
 return view.extend({
 	load: function() {
 		return Promise.all([
-			callModemCells(),
-			callModemConfigGet()
+			L.resolveDefault(callModemCells(), {}),
+			L.resolveDefault(callModemConfigGet(), {})
 		]);
 	},
 
@@ -338,7 +338,8 @@ return view.extend({
 					E('button', {
 						'type': 'button',
 						'class': 'cbi-button cbi-button-save',
-						'click': function() {
+						'click': function(ev) {
+							var btn = ev.currentTarget;
 							var mode = lockSel.value;
 							var bandLock = { enabled: false };
 							var cellLock = { enabled: false };
@@ -361,6 +362,7 @@ return view.extend({
 								}
 								cellLock = { enabled: true, cells: cellsPayload };
 							}
+							btn.disabled = true;
 							return callModemConfigSet(netSel.value, nrSel.value, bandLock, cellLock).then(function(res) {
 								if (res && res.ok) {
 									var msg = _('Modem configuration applied.');
@@ -370,6 +372,10 @@ return view.extend({
 								} else {
 									ui.addNotification(null, E('p', _('Apply failed: ') + ((res && res.error) || _('unknown error'))), 'error');
 								}
+							}).catch(function(err) {
+								ui.addNotification(null, E('p', _('Apply request failed: ') + (err && err.message ? err.message : String(err))), 'error');
+							}).finally(function() {
+								btn.disabled = false;
 							});
 						}
 					}, _('Apply & Save')),
@@ -377,15 +383,21 @@ return view.extend({
 					E('button', {
 						'type': 'button',
 						'class': 'cbi-button cbi-button-negative',
-						'click': function() {
+						'click': function(ev) {
+							var btn = ev.currentTarget;
 							if (!confirm(_('Run CFUN=0/1 modem reattach and re-dial 5G now?')))
 								return;
+							btn.disabled = true;
 							return callModemReattach().then(function(res) {
 								if (res && res.ok) {
 									ui.addNotification(null, E('p', res.message || _('Modem reattach started.')));
 								} else {
 									ui.addNotification(null, E('p', _('Reattach failed: ') + ((res && res.error) || _('unknown error'))), 'error');
 								}
+							}).catch(function(err) {
+								ui.addNotification(null, E('p', _('Reattach request failed: ') + (err && err.message ? err.message : String(err))), 'error');
+							}).finally(function() {
+								btn.disabled = false;
 							});
 						}
 					}, _('Reattach Modem (CFUN Cycle)'))

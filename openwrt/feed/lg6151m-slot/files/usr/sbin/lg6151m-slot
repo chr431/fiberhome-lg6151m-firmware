@@ -144,6 +144,14 @@ check_rootfs_gate() {
     assert_safe_dev "$target"
     rootfs_extent "$target" >/dev/null 2>&1 || die "rootfs $target is not a valid squashfs"
     mkdir -p "$MNT_BASE" 2>/dev/null || die "cannot mkdir $MNT_BASE"
+    cleanup_gate_mount() {
+        umount "$MNT_BASE" 2>/dev/null || true
+        [ -n "${lodev:-}" ] && losetup -d "$lodev" 2>/dev/null || true
+        rmdir "$MNT_BASE" 2>/dev/null || true
+    }
+    trap 'trap "" INT TERM HUP; cleanup_gate_mount; exit 130' INT
+    trap 'trap "" INT TERM HUP; cleanup_gate_mount; exit 143' TERM
+    trap 'trap "" INT TERM HUP; cleanup_gate_mount; exit 129' HUP
     if [ "$is_file" = "1" ]; then
         if [ -b /dev/loop0 ] && command -v losetup >/dev/null 2>&1; then
             for dev in /dev/loop0 /dev/loop1 /dev/loop2 /dev/loop3 /dev/loop4 /dev/loop5 /dev/loop6 /dev/loop7; do
@@ -154,14 +162,20 @@ check_rootfs_gate() {
                     break
                 fi
             done
-            [ -n "$lodev" ] || die "no free /dev/loop[0-7] device for $target"
+            if [ -z "$lodev" ]; then
+                trap '' INT TERM HUP
+                cleanup_gate_mount
+                trap - INT TERM HUP
+                die "no free /dev/loop[0-7] device for $target"
+            fi
         else
             opts="ro,loop"
         fi
     fi
     if ! mount -n -t squashfs -o "$opts" "$src" "$MNT_BASE" 2>/dev/null; then
-        [ -n "$lodev" ] && losetup -d "$lodev" 2>/dev/null || true
-        rmdir "$MNT_BASE" 2>/dev/null || true
+        trap '' INT TERM HUP
+        cleanup_gate_mount
+        trap - INT TERM HUP
         die "cannot mount $target read-only for rootfs gate"
     fi
 
@@ -184,9 +198,9 @@ check_rootfs_gate() {
         rc=1
     fi
 
-    umount "$MNT_BASE" 2>/dev/null || true
-    [ -n "$lodev" ] && losetup -d "$lodev" 2>/dev/null || true
-    rmdir "$MNT_BASE" 2>/dev/null || true
+    trap '' INT TERM HUP
+    cleanup_gate_mount
+    trap - INT TERM HUP
     [ "$rc" = "0" ] || die "rootfs gate failed for $target"
 }
 

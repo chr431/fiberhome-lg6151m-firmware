@@ -120,9 +120,19 @@ return view.extend({
 					E('button', {
 						'type': 'button',
 						'class': 'cbi-button cbi-button-action',
-						'click': function() {
-							return callModemRedial().then(function() {
-								ui.addNotification(null, E('p', _('5G redial triggered.')));
+						'click': function(ev) {
+							var btn = ev.currentTarget;
+							btn.disabled = true;
+							return callModemRedial().then(function(res) {
+								if (res && res.ok === false) {
+									ui.addNotification(null, E('p', _('5G redial failed: ') + (res.error || _('unknown error'))), 'error');
+								} else {
+									ui.addNotification(null, E('p', _('5G redial triggered.')));
+								}
+							}).catch(function(err) {
+								ui.addNotification(null, E('p', _('5G redial request failed: ') + (err && err.message ? err.message : String(err))), 'error');
+							}).finally(function() {
+								btn.disabled = false;
 							});
 						}
 					}, _('Redial 5G'))

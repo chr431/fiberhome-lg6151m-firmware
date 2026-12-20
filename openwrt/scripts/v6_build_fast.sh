@@ -1,5 +1,5 @@
 #!/bin/bash
-set -eu
+set -euo pipefail
 # Fast incremental V6 OpenWrt builder, auditor, and deterministic sysupgrade packer.
 # Usage:
 #   bash openwrt/scripts/v6_build_fast.sh --pkg <name>
@@ -27,7 +27,7 @@ if [ -f "$TOOLCHAIN_LOCK" ]; then
         --lock "$TOOLCHAIN_LOCK" --dir-name 2>/dev/null || true)
 fi
 export PATH="${TOOLCHAIN_DIR_NAME:+$OWRT_DIR/staging_dir/$TOOLCHAIN_DIR_NAME/bin:}$OWRT_DIR/staging_dir/host/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-JOBS="${JOBS:-12}"
+JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 # ccache sits beside the tree, not inside it, so cleaning the tree does not
 # throw the cache away (v2.3 decision 2). The build reads it from the
 # environment; a caller may point CCACHE_DIR anywhere.
@@ -159,13 +159,15 @@ pack_sysupgrade() {
     [ -x "$USIGN_BIN" ] || { echo "error: missing host usign at $USIGN_BIN" >&2; exit 1; }
     [ -f "$SIGN_KEY" ] || { echo "error: missing signing key at $SIGN_KEY" >&2; exit 1; }
     [ -f "$PUB_KEY" ] || { echo "error: missing public key at $PUB_KEY" >&2; exit 1; }
-    local work boot_sz rootfs_sz boot_sha rootfs_sha tar_sha
-    work=$(mktemp -d)
-    boot_sz=$(stat -c '%s' "$boot_img")
-    rootfs_sz=$(stat -c '%s' "$rootfs_img")
-    boot_sha=$(sha256sum "$boot_img" | cut -d' ' -f1)
-    rootfs_sha=$(sha256sum "$rootfs_img" | cut -d' ' -f1)
-    cat > "$work/CONTROL" <<EOF
+    local tar_sha
+    (
+        work=$(mktemp -d)
+        trap 'rm -rf -- "$work"' EXIT
+        boot_sz=$(stat -c '%s' "$boot_img")
+        rootfs_sz=$(stat -c '%s' "$rootfs_img")
+        boot_sha=$(sha256sum "$boot_img" | cut -d' ' -f1)
+        rootfs_sha=$(sha256sum "$rootfs_img" | cut -d' ' -f1)
+        cat > "$work/CONTROL" <<EOF
 format=lg6151m-sysupgrade-v1
 board=fiberhome,lg6151m
 version=$LG_V6_VERSION
@@ -174,14 +176,14 @@ rootfs_size=$rootfs_sz
 boot_sha256=$boot_sha
 rootfs_sha256=$rootfs_sha
 EOF
-    "$USIGN_BIN" -S -m "$work/CONTROL" -s "$SIGN_KEY" -x "$work/CONTROL.sig"
-    "$USIGN_BIN" -V -q -p "$PUB_KEY" -m "$work/CONTROL" -x "$work/CONTROL.sig"
-    ln -s "$boot_img" "$work/boot.img"
-    ln -s "$rootfs_img" "$work/rootfs.squashfs"
-    mkdir -p "$(dirname "$out_tar")"
-    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
-        -chf "$out_tar" -C "$work" CONTROL CONTROL.sig boot.img rootfs.squashfs
-    rm -rf "$work"
+        "$USIGN_BIN" -S -m "$work/CONTROL" -s "$SIGN_KEY" -x "$work/CONTROL.sig"
+        "$USIGN_BIN" -V -q -p "$PUB_KEY" -m "$work/CONTROL" -x "$work/CONTROL.sig"
+        ln -s "$boot_img" "$work/boot.img"
+        ln -s "$rootfs_img" "$work/rootfs.squashfs"
+        mkdir -p "$(dirname "$out_tar")"
+        tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+            -chf "$out_tar" -C "$work" CONTROL CONTROL.sig boot.img rootfs.squashfs
+    )
     tar_sha=$(sha256sum "$out_tar" | cut -d' ' -f1)
     echo "SYSUPGRADE_PACKED path=$out_tar version=$LG_V6_VERSION bytes=$(stat -c '%s' "$out_tar") sha256=$tar_sha signed=usign"
 }
