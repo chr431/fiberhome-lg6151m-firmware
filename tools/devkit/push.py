@@ -64,17 +64,8 @@ DEFAULT_USER = "toor"
 DEFAULT_KEY = str(sshopts.KEY)
 REMOTE_RE = re.compile(r"/[A-Za-z0-9_./+-]*")
 CHUNK = 900 * 1024
-# The system ssh's own words for this tool's rules: no password path, no agent,
-# no key the caller did not name, and a known_hosts file this tool owns (a box
-# that changes identity is a new decision, not a silent continuation).
-SSH_OPTS = [
-    "-o", "BatchMode=yes",
-    "-o", "PasswordAuthentication=no",
-    "-o", "KbdInteractiveAuthentication=no",
-    "-o", "IdentitiesOnly=yes",
-    "-o", "StrictHostKeyChecking=accept-new",
-]
-KNOWN_HOSTS = REPO / "_local" / "known_hosts"
+# Host-key, batch, and key-only rules are owned by sshopts.options().
+KNOWN_HOSTS = sshopts.KNOWN_HOSTS
 # The transfer audit trail access.md section 4 item 4 asks for: what connected,
 # what was written, what was read back, and the outcome - never a credential or
 # a key byte. One row per invocation, append-only, beside the evidence it
@@ -274,9 +265,8 @@ def native_ssh_argv(cfg: dict, remote: str) -> list[str]:
     One command and one identity: `cat > path` runs as the named user with the
     named key, and the file arrives on that channel's stdin.
     """
-    return (["ssh"] + SSH_OPTS +
-            ["-o", "UserKnownHostsFile=%s" % KNOWN_HOSTS,
-             "-i", str(cfg["key"]),
+    return (["ssh"] + sshopts.options() +
+            ["-i", str(cfg["key"]),
              "%s@%s" % (cfg["user"], cfg["host"]),
              "cat > %s" % remote])
 

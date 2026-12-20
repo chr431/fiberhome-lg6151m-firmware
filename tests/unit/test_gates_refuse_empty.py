@@ -53,6 +53,10 @@ def venue(gate: str, root: Path) -> Path:
     check.mkdir(parents=True)
     for name in (gate + ".py", "_common.py"):
         shutil.copy2(ROOT / "tools" / "check" / name, check / name)
+    lglib = root / "tools" / "lglib"
+    lglib.mkdir(parents=True)
+    for name in ("__init__.py", "tsv.py"):
+        shutil.copy2(ROOT / "tools" / "lglib" / name, lglib / name)
     if gate == "repocheck":
         shutil.copy2(ROOT / "tools" / "_release_contract.py",
                      root / "tools" / "_release_contract.py")

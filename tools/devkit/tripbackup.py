@@ -185,15 +185,11 @@ def ssh_program() -> list[str]:
 def ssh_argv(host: str, key, remote_cmd: str) -> list[str]:
     """The argv that runs one command on the box as root, key-only.
 
-    sshopts.options() is the repository's host-key policy (trust on first use
-    against `_local/known_hosts`); the four extra options and -i close the
-    other ways `ssh` could authenticate. There is no password path, no agent
-    and no second key: a refused key ends the attempt.
+    sshopts.options() owns the repository's host-key, batch, and key-only
+    policy against `_local/known_hosts`; -i pins the key so a refused key
+    ends the attempt.
     """
     return (ssh_program() + list(sshopts.options()) + [
-        "-o", "IdentitiesOnly=yes",
-        "-o", "PasswordAuthentication=no",
-        "-o", "KbdInteractiveAuthentication=no",
         "-i", str(key),
         "%s@%s" % (DEFAULT_USER, host),
         remote_cmd,

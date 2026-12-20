@@ -37,6 +37,9 @@ def options(connect_timeout: int = 8) -> list[str]:
     KNOWN_HOSTS.parent.mkdir(parents=True, exist_ok=True)
     return [
         "-o", "BatchMode=yes",
+        "-o", "PasswordAuthentication=no",
+        "-o", "KbdInteractiveAuthentication=no",
+        "-o", "IdentitiesOnly=yes",
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", "UserKnownHostsFile=%s" % KNOWN_HOSTS,
         "-o", "ConnectTimeout=%d" % int(connect_timeout),

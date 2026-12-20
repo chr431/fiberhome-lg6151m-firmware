@@ -42,9 +42,6 @@ class ReleaseRefused(Exception):
 
 
 def sha256(path: Path) -> str:
-    tools_dir = str(Path(__file__).resolve().parents[1])
-    if tools_dir not in sys.path:
-        sys.path.insert(0, tools_dir)
     from lglib.hashing import sha256_file
     return sha256_file(path)
 

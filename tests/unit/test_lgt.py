@@ -59,6 +59,9 @@ def venue(case: unittest.TestCase, modules: dict[str, str]) -> pathlib.Path:
     write(tmp / "tests" / "unit" / "__init__.py", "")
     write(tmp / "tools" / "check" / "_common.py",
           (ROOT / "tools" / "check" / "_common.py").read_text(encoding="utf-8"))
+    for name in ("__init__.py", "tsv.py"):
+        write(tmp / "tools" / "lglib" / name,
+              (ROOT / "tools" / "lglib" / name).read_text(encoding="utf-8"))
     for name, body in modules.items():
         write(tmp / "tests" / "unit" / (name + ".py"), body)
     return tmp

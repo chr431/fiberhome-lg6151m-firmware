@@ -119,8 +119,12 @@ def toollint_venue(root: Path, tracked: bool) -> Path:
         encoding="utf-8")
     # The internal helpers the gate requires to exist, none of them shell.
     for lib_rel in sorted(toollint.LIB_MODULES):
-        (root / lib_rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / lib_rel).write_text("", encoding="utf-8")
+        dst = root / lib_rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if lib_rel in ("tools/lglib/__init__.py", "tools/lglib/tsv.py"):
+            shutil.copy2(ROOT / lib_rel, dst)
+        else:
+            dst.write_text("", encoding="utf-8")
     # A shellcheck on PATH, so the empty set reaches the worker count.
     bin_dir = root / "bin"
     bin_dir.mkdir()
