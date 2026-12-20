@@ -286,14 +286,14 @@ def compare(expect, got):
         return False, "unparsable"
     if len(want) != len(have):
         return False, "frame count %d vs %d" % (len(want), len(have))
-    for f, (a, b) in enumerate(zip(want, have)):
+    for f, (a, b) in enumerate(zip(want, have, strict=True)):
         if a[0] != b[0]:
             return False, "frame %d answers op 0x%04x, not 0x%04x" % (f, b[0], a[0])
         if a[1] != b[1]:
             return False, "frame %d: %d elements, not %d" % (f, b[1], a[1])
         if a[2] != b[2]:
             return False, "frame %d: element lengths %s, not %s" % (f, b[2], a[2])
-        for idx, (x, y) in enumerate(zip(a[3], b[3])):
+        for idx, (x, y) in enumerate(zip(a[3], b[3], strict=False)):
             if explained_value(a[0], idx, x, y):
                 continue
             if x != y:

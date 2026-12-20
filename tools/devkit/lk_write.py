@@ -232,6 +232,12 @@ def selftest() -> int:
     return 0
 
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from lk_console import Console
+
+
 # ---------------------------------------------------------------- console side
 def attach(port: str, log_dir: Path, resume: bool, trap_timeout: float,
            extra_cmdline: str = "", at_lk: bool = False,

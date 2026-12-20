@@ -99,11 +99,9 @@ jobs:
             echo "=== ASan/UBSan $s ==="
             bash "$s"
           done
-      - name: Run ruff static analysis (report-only until Phase 3 baseline clean)
-        continue-on-error: true
-        run: ruff check tools/ tests/
-      - name: Run cppcheck static analysis (report-only until Phase 3 baseline clean)
-        continue-on-error: true
+      - name: Run ruff static analysis (high-signal bug rules)
+        run: ruff check --select F,B,W tools/ tests/
+      - name: Run cppcheck static analysis
         run: |
           cppcheck --enable=warning,performance,portability --error-exitcode=1 \
             -I src/common -I src/libmipc -I src/lg6151m-modemd -I src/lg6151m-mdboot \

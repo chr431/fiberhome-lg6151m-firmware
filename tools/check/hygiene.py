@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-from pathlib import Path
 
 from _common import BIN_EXT, ROOT, TrackedSetRefused, tracked_files_or_refuse
 

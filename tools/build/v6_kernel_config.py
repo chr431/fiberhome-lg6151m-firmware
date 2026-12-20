@@ -300,7 +300,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         exp_lines = expected.decode("utf-8").splitlines()
         act_lines = actual.decode("utf-8", errors="replace").splitlines()
         hint = "length mismatch"
-        for idx, (e_ln, a_ln) in enumerate(zip(exp_lines, act_lines), 1):
+        for idx, (e_ln, a_ln) in enumerate(zip(exp_lines, act_lines, strict=False), 1):
             if e_ln != a_ln:
                 hint = f"line {idx}: expected {e_ln!r}, got {a_ln!r}"
                 break

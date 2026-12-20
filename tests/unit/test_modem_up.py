@@ -134,7 +134,7 @@ class ModemUpTest(unittest.TestCase):
         self.assertIn("MTU=1500", state)
         self.assertTrue((self.run_dir / "modem.keep").exists())
         self.assertIn("== done", self.log_text())
-        self.assertIn(f"ip link set wwan0 mtu 1500 up", self.calls_text())
+        self.assertIn("ip link set wwan0 mtu 1500 up", self.calls_text())
 
     def test_direct_path_applies_address_only_when_netifd_does_not_manage(self) -> None:
         res = self.run_script(LG_NETIFD_MANAGED="0")
@@ -151,7 +151,7 @@ class ModemUpTest(unittest.TestCase):
         self.assertEqual(calls.count("--dial "), 2)
         self.assertIn("--dial --apn  --ip-type 1", calls)
         self.assertIn("AT+CGDCONT?", calls)
-        self.assertIn(f"--dial --apn operator.apn --ip-type 1", calls)
+        self.assertIn("--dial --apn operator.apn --ip-type 1", calls)
 
     def test_manual_apn_is_not_retried_after_refusal(self) -> None:
         self.calls.write_text("", encoding="utf-8")

@@ -20,9 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from _common import BIN_EXT, ROOT, TrackedSetRefused, read_tsv_rows, tracked_files_or_refuse
 from _release_contract import (
     ALLOWED_DEPLOY_KINDS,
-    LEGACY_SCHEMAS,
     REQUIRED_DEPLOY_KINDS,
-    STRICT_SCHEMAS,
     load_versions,
     load_versions_text,
     manifest_policy,
@@ -334,7 +332,7 @@ def _controlled_veto_problem(ref, image_sha: str, root) -> str | None:
         for line in lines[1:]:
             cells = line.split(chr(9))
             cells += [""] * (len(header) - len(cells))
-            row = dict(zip(header, [cell.strip() for cell in cells]))
+            row = dict(zip(header, [cell.strip() for cell in cells], strict=False))
             if (row.get("sha256") or "").lower() == image_sha and (row.get("redistributable") or "").lower() == "no":
                 return f"deploy artifact {image_sha} matches redistributable=no in {rel}"
     return None
@@ -566,7 +564,7 @@ def generation_registry(root=None):
     if not path.is_file():
         return [], [f"{ki.REGISTRY}: missing - every kernel generation is a row of it (ADR-0046)"]
     try:
-        rows = [dict(zip(ki.REGISTRY_HEADER, cells))
+        rows = [dict(zip(ki.REGISTRY_HEADER, cells, strict=False))
                 for cells in read_tsv_rows(path, header=ki.REGISTRY_HEADER)]
     except ValueError as exc:
         return [], [str(exc)]

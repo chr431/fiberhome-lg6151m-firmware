@@ -198,7 +198,7 @@ def main() -> int:
                                   capture_output=True, text=True)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(shell_files))) as pool:
-            checked = dict(zip(shell_files, pool.map(check, shell_files)))
+            checked = dict(zip(shell_files, pool.map(check, shell_files), strict=True))
     for path in shell_files:
         rel = path.relative_to(ROOT).as_posix()
         data = path.read_bytes()

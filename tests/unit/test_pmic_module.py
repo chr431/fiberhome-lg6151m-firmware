@@ -16,8 +16,6 @@ pytestmark = [pytest.mark.docs, pytest.mark.needs('sh')]
 
 
 import re
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
 
@@ -227,7 +225,7 @@ class Mt6361ProbeTests(unittest.TestCase):
     def test_the_ldo_table_is_in_address_order(self):
         """Device tree order: each rail is one stride, or one slot, further on."""
         addresses = table_regs(self.src, "ldo_regs")
-        strides = [later - earlier for earlier, later in zip(addresses, addresses[1:])]
+        strides = [later - earlier for earlier, later in zip(addresses, addresses[1:], strict=False)]
         self.assertFalse([stride for stride in strides if stride not in (0x20, 0x40)],
                          "the LDO addresses are not walkable: %s" % strides)
 

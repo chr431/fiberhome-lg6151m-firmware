@@ -23,7 +23,6 @@ pytestmark = [pytest.mark.gate, pytest.mark.docs]
 
 
 import hashlib
-import json
 import re
 import unittest
 from pathlib import Path

@@ -552,7 +552,7 @@ size_t lg_utf8_prefix(const char *text, size_t max)
     if (text == NULL) {
         return 0;
     }
-    while (text[i] != '\0' && i < max) {
+    while (i < max && text[i] != '\0') {
         unsigned char c = (unsigned char)text[i];
         size_t need;
 

@@ -78,7 +78,7 @@ static int bands_strict(const char *text, int maxband, char *dst, size_t dstsz, 
         }
         if (used > 0) {
             if (used + 1 >= dstsz) {
-                snprintf(err, errsz, "band list is too long (max %u entries)", MODEM_DOC_BANDS_MAX);
+                snprintf(err, errsz, "band list is too long (max %d entries)", MODEM_DOC_BANDS_MAX);
                 return -1;
             }
             dst[used++] = ',';
@@ -86,7 +86,7 @@ static int bands_strict(const char *text, int maxband, char *dst, size_t dstsz, 
         {
             int n = snprintf(dst + used, dstsz - used, "%ld", b);
             if (n < 0 || (size_t)n >= dstsz - used) {
-                snprintf(err, errsz, "band list is too long (max %u entries)", MODEM_DOC_BANDS_MAX);
+                snprintf(err, errsz, "band list is too long (max %d entries)", MODEM_DOC_BANDS_MAX);
                 return -1;
             }
             used += (size_t)n;
