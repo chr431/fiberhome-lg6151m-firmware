@@ -20,8 +20,10 @@
  */
 #define _POSIX_C_SOURCE 200809L
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -266,6 +268,27 @@ static int add_ops(const char *list, uint32_t *ops, size_t *n, size_t cap)
     return 1;
 }
 
+static int parse_ulong_arg(const char *flag, const char *s,
+                           unsigned long max_val, unsigned long *out)
+{
+    char *end = NULL;
+    unsigned long v;
+
+    if (s == NULL || s[0] == '\0' || s[0] == '-' || s[0] == '+' ||
+        isspace((unsigned char)s[0])) {
+        fprintf(stderr, "lg6151m-mdfs: invalid %s: %s\n", flag, s ? s : "(null)");
+        return 0;
+    }
+    errno = 0;
+    v = strtoul(s, &end, 0);
+    if (errno == ERANGE || end == s || *end != '\0' || v > max_val) {
+        fprintf(stderr, "lg6151m-mdfs: invalid %s: %s\n", flag, s);
+        return 0;
+    }
+    *out = v;
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     /* The modem times a request out in a fraction of a millisecond (its own
@@ -328,10 +351,18 @@ int main(int argc, char **argv)
                 return 5;
             }
         } else if (!strcmp(argv[i], "--dump") && i + 1 < argc) {
-            dump = (size_t)strtoul(argv[++i], NULL, 0);
+            unsigned long v = 0;
+
+            if (!parse_ulong_arg("--dump", argv[++i], ULONG_MAX, &v))
+                return 5;
+            dump = (size_t)v;
         } else if (!strcmp(argv[i], "--refuse-delay-us") && i + 1 < argc) {
             /* An instrument, not a behaviour: see fs_set_refuse_delay. */
-            fs_set_refuse_delay((unsigned)strtoul(argv[++i], NULL, 0));
+            unsigned long v = 0;
+
+            if (!parse_ulong_arg("--refuse-delay-us", argv[++i], UINT_MAX, &v))
+                return 5;
+            fs_set_refuse_delay((unsigned)v);
         } else if (!strcmp(argv[i], "--delay-us") && i + 1 < argc) {
             /* Hold every reply back by this much. The vendor daemon is about
              * 3 ms slower per request than this one, and a modem boot that
@@ -339,7 +370,11 @@ int main(int argc, char **argv)
              * different branch there; this makes the pace match so a cell can
              * say whether the branch depends on it. Zero is the shipping
              * value. */
-            reply_delay_us = (unsigned)strtoul(argv[++i], NULL, 0);
+            unsigned long v = 0;
+
+            if (!parse_ulong_arg("--delay-us", argv[++i], UINT_MAX, &v))
+                return 5;
+            reply_delay_us = (unsigned)v;
         } else if (!strcmp(argv[i], "--reuse-handles")) {
             /* Number handles the vendor's way - slot + 1, reused on close. This
              * is the shipped rule now, so the flag only states it explicitly;
@@ -359,7 +394,11 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--once")) {
             once = 1;
         } else if (!strcmp(argv[i], "--exit-after") && i + 1 < argc) {
-            exit_after = strtol(argv[++i], NULL, 0);
+            unsigned long v = 0;
+
+            if (!parse_ulong_arg("--exit-after", argv[++i], (unsigned long)LONG_MAX, &v))
+                return 5;
+            exit_after = (long)v;
         } else {
             fprintf(stderr,
                     "usage: lg6151m-mdfs [--node PATH] [--roots DIR] "

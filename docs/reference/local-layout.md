@@ -37,6 +37,7 @@ because a spelled path is wrong the moment the clone is renamed.
 | Toolchains | `_local/toolchains/<name>` | [toolchain.lock](../../toolchain.lock) |
 | **V6 base tree** (the OpenWrt checkout the build compiles) | `$OWRT_DIR`, default `/root/v6-openwrt/openwrt` on the WSL filesystem | [v6_prepare_tree.sh](../../openwrt/scripts/v6_prepare_tree.sh) creates it from the pin and refuses a `/mnt` destination, where every kernel target takes minutes (v2.3 decision 2) |
 | **Build work trees and staging** | `_local/work/**`; the sysupgrade staging directory is `_local/work/v6-stage` | [v6_build_fast.sh](../../openwrt/scripts/v6_build_fast.sh) (`STAGE_DIR`, `CCACHE_DIR`); [v6_prepare_tree.sh](../../openwrt/scripts/v6_prepare_tree.sh) `--dest` for a tree kept outside WSL |
+| **Temporary git worktrees** | `_local/worktrees/**` | isolated PR/fix worktrees created during remediation or parallel debugging; delete on closure |
 | **Vendor signing material** | `_local/mtk/` (cert1 and cert2 blocks, the IMAGE key) | [build-inputs](build-inputs.md); read by `v6_build_fast.sh` as `MTK_DIR`, never committed or republished |
 | **Captured device state** | `_local/state/` (a running kernel config, `power-last.json`, `prod.cfg`) | cited by investigations; this page owns the location, the capture owns the content |
 | **Legal correspondence and frozen copies** | `_local/archive/` | this page: kept out of git, and neither evidence nor scratch |

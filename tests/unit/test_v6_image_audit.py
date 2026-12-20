@@ -577,10 +577,14 @@ class AuditTests(unittest.TestCase):
             self.assertIn("truncated PT_DYNAMIC", err)
 
             # sstrip'd ELF64 (e_shnum == 0) detects canary via PT_DYNAMIC + DT_HASH.
-            for has_c in (True, False):
-                s_str = b"\x00__stack_chk_fail\x00" if has_c else b"\x00main\x00"
-                s_sym = struct.pack("<IBBHQQ", 0, 0, 0, 0, 0, 0) + struct.pack("<IBBHQQ", 1, 0, 0, 0, 0, 0)
-                s_hash = struct.pack("<II", 1, 2) + struct.pack("<III", 0, 0, 0)
+            for case in ("ok", "no_canary", "unreferenced_str", "corrupt_hash"):
+                s_str = b"\x00main\x00" if case == "no_canary" else b"\x00__stack_chk_fail\x00"
+                # unreferenced_str has __stack_chk_fail in DT_STRTAB, but symtab never points to it.
+                sym_name_idx = 0 if case == "unreferenced_str" else 1
+                s_sym = (struct.pack("<IBBHQQ", 0, 0, 0, 0, 0, 0)
+                         + struct.pack("<IBBHQQ", sym_name_idx, 0, 0, 0, 0, 0))
+                s_hash = (struct.pack("<II", 1, 99999) if case == "corrupt_hash"
+                          else struct.pack("<II", 1, 2) + struct.pack("<III", 0, 0, 0))
                 s_dyn = b"".join([
                     struct.pack("<qQ", 24, 0),
                     struct.pack("<qQ", 0x6FFFFFFB, 0x08000000),
@@ -608,14 +612,14 @@ class AuditTests(unittest.TestCase):
                 sbuf[0x300:0x300 + len(s_str)] = s_str
                 sbuf[0x380:0x380 + len(s_sym)] = s_sym
                 sbuf[0x3C0:0x3C0 + len(s_hash)] = s_hash
-                sp = Path(td) / ("sstrip_ok" if has_c else "sstrip_no_canary")
+                sp = Path(td) / f"sstrip_{case}"
                 sp.write_bytes(bytes(sbuf))
                 code, out, err = self.run_audit("--elf-hardening", str(sp))
-                if has_c:
+                if case == "ok":
                     self.assertEqual(code, 0, out + err)
                     self.assertIn("CANARY", out)
                 else:
-                    self.assertEqual(code, 1, out)
+                    self.assertEqual(code, 1, f"{case}: {out}")
                     self.assertIn("no-canary", out)
 
 
