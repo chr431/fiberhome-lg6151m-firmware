@@ -72,7 +72,7 @@ $(OUT)/lg6151m-mdboot: lg6151m-mdboot/mdboot.c lg6151m-mdboot/ccb.c lg6151m-mdbo
 $(OUT)/lg6151m-rpcd: common/lg_ccci.c common/port_write.c lg6151m-rpcd/rpc_msg.c lg6151m-rpcd/drdi.c lg6151m-rpcd/lg6151m-rpcd.c | $(OUT)
 	$(CC) $(BASE_CFLAGS) -pthread $(INC_MD) $(BASE_LDFLAGS) -o $@ $^
 
-$(OUT)/lg6151m-mdfs: common/lg_ccci.c lg6151m-mdfs/fs_msg.c lg6151m-mdfs/fs_serve.c lg6151m-mdfs/fs_binregion.c common/port_write.c lg6151m-mdfs/lg6151m-mdfs.c | $(OUT)
+$(OUT)/lg6151m-mdfs: common/lg_ccci.c lg6151m-mdfs/fs_msg.c lg6151m-mdfs/fs_serve.c lg6151m-mdfs/fs_serve_dir.c lg6151m-mdfs/fs_serve_find.c lg6151m-mdfs/fs_binregion.c common/port_write.c lg6151m-mdfs/lg6151m-mdfs.c | $(OUT)
 	$(CC) $(BASE_CFLAGS) -pthread $(INC_MD) $(BASE_LDFLAGS) -o $@ $^
 
 clean:

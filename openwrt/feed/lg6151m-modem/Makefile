@@ -62,7 +62,8 @@ define Build/Compile
 	$(TARGET_CC) $(LG_MODEM_CFLAGS) -pthread $(LG_MODEM_INC) $(LG_MODEM_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/lg6151m-mdfs \
 		$(LG_REPO_ROOT)/src/common/lg_ccci.c $(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_msg.c \
-		$(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_serve.c $(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_binregion.c \
+		$(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_serve.c $(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_serve_dir.c \
+		$(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_serve_find.c $(LG_REPO_ROOT)/src/lg6151m-mdfs/fs_binregion.c \
 		$(LG_REPO_ROOT)/src/common/port_write.c $(LG_REPO_ROOT)/src/lg6151m-mdfs/lg6151m-mdfs.c
 endef
 

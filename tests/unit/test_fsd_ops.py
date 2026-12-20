@@ -45,7 +45,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "tests" / "unit" / "c" / "run_libmipc_tests.sh"
 HARNESS = "tests/unit/c/test_lg6151m_mdfs.c"
-DAEMON_SOURCES = {"src/lg6151m-mdfs/fs_serve.c", "src/lg6151m-mdfs/fs_msg.c",
+DAEMON_SOURCES = {"src/lg6151m-mdfs/fs_serve.c", "src/lg6151m-mdfs/fs_serve_dir.c",
+                  "src/lg6151m-mdfs/fs_serve_find.c", "src/lg6151m-mdfs/fs_msg.c",
                   "src/lg6151m-mdfs/fs_binregion.c"}
 
 

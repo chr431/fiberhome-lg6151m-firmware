@@ -91,6 +91,8 @@ class V6HwModemTests(unittest.TestCase):
                     str(ROOT / "src" / "common" / "lg_ccci.c"),
                     str(ROOT / "src" / "lg6151m-mdfs" / "fs_msg.c"),
                     str(ROOT / "src" / "lg6151m-mdfs" / "fs_serve.c"),
+                    str(ROOT / "src" / "lg6151m-mdfs" / "fs_serve_dir.c"),
+                    str(ROOT / "src" / "lg6151m-mdfs" / "fs_serve_find.c"),
                     str(ROOT / "src" / "lg6151m-mdfs" / "fs_binregion.c"),
                     str(ROOT / "src" / "common" / "port_write.c"),
                     str(ROOT / "src" / "lg6151m-mdfs" / "lg6151m-mdfs.c"),

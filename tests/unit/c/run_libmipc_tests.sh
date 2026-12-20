@@ -138,6 +138,8 @@ rm -f "$OUT"/lg6151m-rpcd "$OUT"/lg6151m-mdfs "$OUT"/test_lg6151m_mdfs
     "$ROOT/src/common/lg_ccci.c" \
     "$ROOT/src/lg6151m-mdfs/fs_msg.c" \
     "$ROOT/src/lg6151m-mdfs/fs_serve.c" \
+    "$ROOT/src/lg6151m-mdfs/fs_serve_dir.c" \
+    "$ROOT/src/lg6151m-mdfs/fs_serve_find.c" \
     "$ROOT/src/lg6151m-mdfs/fs_binregion.c" \
     "$ROOT/src/common/port_write.c" \
     "$ROOT/src/lg6151m-mdfs/lg6151m-mdfs.c" \
@@ -148,6 +150,8 @@ rm -f "$OUT"/lg6151m-rpcd "$OUT"/lg6151m-mdfs "$OUT"/test_lg6151m_mdfs
     "$ROOT/src/common/lg_ccci.c" \
     "$ROOT/src/lg6151m-mdfs/fs_msg.c" \
     "$ROOT/src/lg6151m-mdfs/fs_serve.c" \
+    "$ROOT/src/lg6151m-mdfs/fs_serve_dir.c" \
+    "$ROOT/src/lg6151m-mdfs/fs_serve_find.c" \
     "$ROOT/src/lg6151m-mdfs/fs_binregion.c" \
     "$ROOT/src/common/port_write.c" \
     "$ROOT/tests/unit/c/test_lg6151m_mdfs.c" \
