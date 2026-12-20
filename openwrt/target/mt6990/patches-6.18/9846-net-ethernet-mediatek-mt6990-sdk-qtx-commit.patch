@@ -1,3 +1,8 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] net ethernet mediatek mt6990 sdk qtx commit
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -1993,7 +1993,9 @@ static int mtk_tx_map(struct sk_buff *skb

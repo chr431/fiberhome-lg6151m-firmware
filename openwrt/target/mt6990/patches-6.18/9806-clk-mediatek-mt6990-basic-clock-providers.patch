@@ -5,6 +5,8 @@ Subject: [PATCH] clk: mediatek: add MT6990 basic clock provider build
 
 Build MT6990 topckgen/apmixedsys/infracfg_ao and pericfg_ao providers.
 
+Upstream-Status: Pending [MT6990 basic clocks]
+
 --- a/drivers/clk/mediatek/Kconfig
 +++ b/drivers/clk/mediatek/Kconfig
 @@ -426,6 +426,21 @@ config COMMON_CLK_MT7629_HIFSYS

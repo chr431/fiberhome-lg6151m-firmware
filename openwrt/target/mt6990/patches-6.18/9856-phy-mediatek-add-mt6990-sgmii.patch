@@ -5,6 +5,8 @@ Model each MT6990 SGMII analog register bank as a Generic PHY. This lets the
 PCS own its SerDes power sequencing without adding PHY programming to the
 frame-engine driver.
 
+Upstream-Status: Pending [MT6990 SGMII PHY]
+
 --- a/drivers/phy/mediatek/Kconfig
 +++ b/drivers/phy/mediatek/Kconfig
 @@ -12,5 +12,14 @@ config PHY_MTK_PCIE

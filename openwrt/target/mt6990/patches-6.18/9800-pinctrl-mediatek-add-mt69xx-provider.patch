@@ -10,6 +10,8 @@ Adapt the SDK 5.15 driver to the current 6.18 MediaTek Paris pinctrl API:
 - call mtk_paris_pinctrl_probe(pdev)
 - use pm_sleep_ptr(&mtk_paris_pinctrl_pm_ops)
 
+Upstream-Status: Pending [MT6990 pinctrl provider]
+
 --- a/drivers/pinctrl/mediatek/Kconfig
 +++ b/drivers/pinctrl/mediatek/Kconfig
 @@ -191,6 +191,16 @@ config PINCTRL_MT6893

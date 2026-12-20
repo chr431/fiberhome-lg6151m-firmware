@@ -6,7 +6,9 @@ set its bit in each health round.  An incomplete round gets a second recovery
 window before all-CPU backtraces convert an otherwise opaque hardware-WDT
 reset into a ramoops-captured panic.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
 ---
+
 --- a/drivers/watchdog/Kconfig
 +++ b/drivers/watchdog/Kconfig
 @@ -191,6 +191,16 @@ config WATCHDOG_CORE

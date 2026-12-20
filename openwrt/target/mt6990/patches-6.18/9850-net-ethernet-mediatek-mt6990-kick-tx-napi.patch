@@ -6,6 +6,8 @@ then follows txd2 and frees the next descriptor.  Mainline follows txd2 first
 and tests the next descriptor, which is one entry too late for this hardware.
 Replicate the SDK ordering for MT6990 and keep every other SoC unchanged.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -2871,3 +2871,10 @@ static int mtk_poll_tx_qdma(struct mtk_eth *eth, int budget,

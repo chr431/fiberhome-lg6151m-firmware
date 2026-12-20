@@ -1,3 +1,8 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] mt6990 add vendor tinysys ipi framework
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/soc/mediatek/Kconfig
 +++ b/drivers/soc/mediatek/Kconfig
 @@ -10,5 +10,16 @@ menu "MediaTek SoC drivers"

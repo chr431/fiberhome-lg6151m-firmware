@@ -6,7 +6,9 @@ MediaTek Gen3 PCIe driver. Use the standard linux,pci-domain property
 instead of the removed vendor port_num field, retain the existing common
 power-up path, and add the MT6990 OF match.
 
+Upstream-Status: Pending [MT6990 PCIe Gen3]
 ---
+
 --- a/drivers/pci/controller/pcie-mediatek-gen3.c
 +++ b/drivers/pci/controller/pcie-mediatek-gen3.c
 @@ -137,6 +137,18 @@

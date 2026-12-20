@@ -7,6 +7,8 @@ hunk, so OpenWrt's plaintext patch helper silently ignored this tail while
 applying the earlier MT6990 PCS callbacks.  Without this part xfi_tphy stays
 NULL and the SDK Gen2 analog register sequence is never executed.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/pcs/pcs-mtk-lynxi.c
 +++ b/drivers/net/pcs/pcs-mtk-lynxi.c
 @@ -528,14 +528,18 @@ static struct phylink_pcs *mtk_pcs_lynxi

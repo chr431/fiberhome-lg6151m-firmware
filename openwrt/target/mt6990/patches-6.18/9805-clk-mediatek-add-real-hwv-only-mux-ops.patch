@@ -10,6 +10,8 @@ that macro requires FENC monitor offsets/shifts that the MT6990 vendor
 table does not provide. Add a HWV-only clk_ops variant and macro family
 instead.
 
+Upstream-Status: Pending [HWV-only mux ops]
+
 --- a/drivers/clk/mediatek/clk-mux.h
 +++ b/drivers/clk/mediatek/clk-mux.h
 @@ -85,6 +85,7 @@ extern const struct clk_ops mtk_mux_clr_

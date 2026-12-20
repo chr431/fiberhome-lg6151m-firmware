@@ -1,6 +1,8 @@
 From: OpenWrt MT6990 enablement
 Subject: phy: mediatek: pcie: add MT6980 PHY used by MT6990
 
+Upstream-Status: Pending [MT6980/MT6990 PCIe PHY]
+
 --- a/drivers/phy/mediatek/phy-mtk-pcie.c
 +++ b/drivers/phy/mediatek/phy-mtk-pcie.c
 @@ -5,11 +5,14 @@

@@ -1,3 +1,8 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] net ethernet mediatek mt6990 sdk tx completion
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -2945,15 +2945,25 @@ static void mtk_handle_status_irq(struct

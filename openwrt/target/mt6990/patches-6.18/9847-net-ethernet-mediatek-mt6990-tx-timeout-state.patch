@@ -1,3 +1,8 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] net ethernet mediatek mt6990 tx timeout state
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -3732,6 +3732,28 @@ static void mtk_tx_timeout(struct net_de

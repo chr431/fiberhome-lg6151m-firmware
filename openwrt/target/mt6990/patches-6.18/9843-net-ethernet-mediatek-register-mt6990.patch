@@ -4,6 +4,8 @@ Subject: [PATCH] net: ethernet: mediatek: register MT6990 frame engine
 Keep the MT6990 SoC data and OF match in an independent patch so the
 compiled driver is guaranteed to bind mediatek,mt6990-eth.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -6237,6 +6237,41 @@ static const struct mtk_soc_data mt7988_data = {

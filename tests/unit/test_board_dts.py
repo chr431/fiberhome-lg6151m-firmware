@@ -19,7 +19,7 @@ V6_OVERLAY = ROOT / "openwrt" / "kernel" / "dts" / "v6-overlay.patch"
 SUBPATH = Path("arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts")
 DTS_HEADER = "+++ b/" + SUBPATH.as_posix()
 # The file V6 builds from: the converged tracked base (with root=/dev/mmcblk0p24
-# placeholder for dual-slot A/B, ADR-0050, ADR-0065) + the two DT patches.
+# placeholder for dual-slot A/B) + openwrt/kernel/dts/v6-overlay.patch.
 AS_BUILT = "b72913d2874716370149086d7ab85a0d62a2e0387e8cb40f9961f35cc759ecc8"
 
 
@@ -50,10 +50,8 @@ class BoardDtsTest(unittest.TestCase):
                          "board DT changes belong in board/lg6151m/ or openwrt/kernel/dts/v6-overlay.patch")
 
     def test_the_v6_overlay_composes_to_the_same_dt(self):
-        """The V6 tree gets the board DT through one overlay patch instead of the
-        two DTS patches (roadmap PR-4.2), and the result is the same DT the box
-        runs: the composition hash is the one above, so moving the change from a
-        patch series to an overlay changed no byte of the tree's DT."""
+        """The V6 tree gets the board DT through one overlay patch, and its
+        composition hash matches AS_BUILT."""
         if shutil.which("patch") is None:
             self.skipTest("no patch(1) on this host: the composition needs it")
         self.assertTrue(V6_OVERLAY.is_file(), "the V6 DT overlay is missing")

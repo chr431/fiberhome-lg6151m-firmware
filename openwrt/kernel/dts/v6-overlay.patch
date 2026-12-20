@@ -1,10 +1,8 @@
 # The V6 board DT: the authority, plus what two V5 patches used to do to it.
 #
 # board/lg6151m/mt6990-fiberhome-lg6151m.dts is the single source of the board
-# DT (ADR-0023, ADR-0062 decision 5) and the prepared tree receives it. Two
-# patches under patches/kernel/ changed it on the way into the V5 kernel; their
-# effect is this file, expressed as a diff against the authority so the DT is
-# still composed from one tracked source (roadmap PR-4.2):
+# DT and the prepared tree receives it. Two historical board-DT adjustments are
+# expressed as this single overlay diff against the authority:
 #
 #   0012  pwmleds: the vendor string `mediatek,pwm-leds` matches no upstream
 #         binding; the pwm-leds driver binds on `pwm-leds`. The three stock

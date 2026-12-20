@@ -6,6 +6,8 @@ index.  Resource zero is reserved; the non-HWRSS data path requests resource
 one for TX and resource two for RX.  Preserve that layout instead of routing
 MT6990 through the upstream fe1/fe2 name lookup.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 @@ -689,6 +689,11 @@

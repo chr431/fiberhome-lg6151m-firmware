@@ -5,6 +5,8 @@ MT6990 uses the SDK's 32-byte DMAD TX descriptor even though it must not
 select any MT798x NETSYS-v2 hardware path.  Add an explicit MT6990 encoder
 using the SDK bit positions and keep the SoC version isolated at v1.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -1690,6 +1690,43 @@ static void mtk_tx_set_dma_desc_v2(struct net_device *dev, void *txd,

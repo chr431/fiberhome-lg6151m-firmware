@@ -8,6 +8,8 @@ must not be used as a proxy for MT798x-compatible hardware behaviour.
 Keep the new capability MT6990-specific.  This leaves all existing MediaTek
 networking platforms unchanged.
 
+Upstream-Status: Pending [MT6990 frame engine]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 @@ -817,6 +817,12 @@ enum mtk_clks_map {

@@ -6,6 +6,8 @@ GMAC1 and GMAC2 SGMII paths when either SGMII path is requested.  Do not
 reuse the per-MAC mainline mux sequencing for MT6990: reproduce the SDK
 write and restrict its mask to the two bits defined by that SDK.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_path.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_path.c
 @@ -245,6 +245,21 @@ static int set_mux_gmac123_to_gephy_sgmii

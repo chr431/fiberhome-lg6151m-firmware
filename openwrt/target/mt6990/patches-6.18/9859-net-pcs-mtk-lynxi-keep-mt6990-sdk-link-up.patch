@@ -5,6 +5,8 @@ MT6990 config uses the SDK force-2.5G sequence, but the generic LynxI
 pcs_link_up callback still runs afterwards.  Keep MT6990 isolated from that
 generic force-mode tail and reproduce the SDK's final 0x31120009 mode write.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/pcs/pcs-mtk-lynxi.c
 +++ b/drivers/net/pcs/pcs-mtk-lynxi.c
 @@ -411,6 +411,14 @@ static void mtk_pcs_lynxi_link_up(struct

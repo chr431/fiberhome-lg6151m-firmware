@@ -17,7 +17,8 @@
 3. **Declarative base-tree overlay.** The OpenWrt base tree is pinned in
    `sources.lock` and `openwrt/feeds.lock`, prepared from zero via
    `openwrt/scripts/v6_prepare_tree.sh`, and overlaid from
-   `openwrt/target/overlay.tsv` and `openwrt/kernel/series.map`.
+   `openwrt/target/overlay.tsv`, `openwrt/target/mt6990/patches-6.18/`, and
+   `openwrt/target/mt76/patches/`.
 4. **No hidden write paths.** Active rootfs and B0 partitions stay read-only;
    routine updates touch only the inactive slot (`p38`/`p39` from A, `p25`/`p26`
    from B) plus `p1[2060..2069]`.
@@ -36,7 +37,8 @@ L3  packages     OpenWrt feed packages (openwrt/feed/lg6151m-*):
                    lg6151m-fan, lg6151m-hwmon, lg6151m-keyd, libmipc, common
 L2  rootfs       OpenWrt base: musl, BusyBox, procd, netifd, fw4, dnsmasq-full,
                  odhcpd, dropbear (key-only), uhttpd, wpad-openssl
-L1  kernel       Linux 6.18.44 + openwrt/kernel/series.map + board/lg6151m/ DTS
+L1  kernel       Linux 6.18.44 + openwrt/target/mt6990/patches-6.18/ (9800..9999)
+                 + openwrt/target/mt76/patches/ + board/lg6151m/ DTS
                  + openwrt/kernel/dts/v6-overlay.patch + field config fragments
 L0  firmware     LK, modem md1img/md1dsp, WiFi firmware/EEPROM, coprocessor (B0)
 ```

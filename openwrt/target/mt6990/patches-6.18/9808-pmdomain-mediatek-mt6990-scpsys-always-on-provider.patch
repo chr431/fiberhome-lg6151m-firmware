@@ -1,3 +1,8 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] pmdomain mediatek mt6990 scpsys always on provider
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/pmdomain/mediatek/mtk-scpsys.c
 +++ b/drivers/pmdomain/mediatek/mtk-scpsys.c
 @@ -16,6 +16,7 @@

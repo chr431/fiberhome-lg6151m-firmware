@@ -6,6 +6,8 @@ the forced PCS status does not expose BMSR_LSTATUS, so this worker resets and
 reconfigures the analog SerDes every second forever. MT6990 has a fixed
 2500base-x link and must not start this recovery worker.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/pcs/pcs-mtk-lynxi.c
 +++ b/drivers/net/pcs/pcs-mtk-lynxi.c
 @@ -487,8 +487,9 @@ static int mtk_pcs_lynxi_enable(struct p

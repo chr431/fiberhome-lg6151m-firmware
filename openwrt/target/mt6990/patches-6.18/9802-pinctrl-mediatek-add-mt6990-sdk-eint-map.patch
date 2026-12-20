@@ -5,6 +5,8 @@ Port the complete 237-entry AP-EINT coordinate map from the MT6990 SDK.
 Entries not enabled by the vendor table use instance 4 as an explicit
 sentinel, outside the four real hardware instances.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/pinctrl/mediatek/pinctrl-mt69xx.c
 +++ b/drivers/pinctrl/mediatek/pinctrl-mt69xx.c
 @@ -1019,7 +1019,254 @@ static const char * const mt69xx_pinctrl

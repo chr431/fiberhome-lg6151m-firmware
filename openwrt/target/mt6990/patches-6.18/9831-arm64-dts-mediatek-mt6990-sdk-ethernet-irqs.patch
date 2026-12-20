@@ -6,6 +6,8 @@ are GPIO controller interrupts, not invented PHY child nodes.  Restore the
 vendor interrupts-extended table verbatim so the raw-index SDK IRQ model can
 probe and retain indices 6 and 7.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/arch/arm64/boot/dts/mediatek/mt6990.dtsi
 +++ b/arch/arm64/boot/dts/mediatek/mt6990.dtsi
 @@ -374,12 +374,15 @@

@@ -1,3 +1,8 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] mmc mtk sd add mt6990 compatible
+
+Upstream-Status: Pending [MT6990 msdc compatible]
+
 --- a/drivers/mmc/host/mtk-sd.c
 +++ b/drivers/mmc/host/mtk-sd.c
 @@ -660,6 +660,21 @@ static const struct mtk_mmc_compatible m

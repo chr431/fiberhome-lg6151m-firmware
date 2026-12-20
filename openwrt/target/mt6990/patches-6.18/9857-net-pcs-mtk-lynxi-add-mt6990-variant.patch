@@ -7,6 +7,8 @@ program the MT6990-required reserved register and require an exact readback
 before creating the PCS. This distinguishes this hardware variant from an
 unpowered, clock-gated or incorrectly mapped register bank.
 
+Upstream-Status: Pending [MT6990 LynxI PCS]
+
 --- a/drivers/net/pcs/pcs-mtk-lynxi.c
 +++ b/drivers/net/pcs/pcs-mtk-lynxi.c
 @@ -42,6 +42,9 @@

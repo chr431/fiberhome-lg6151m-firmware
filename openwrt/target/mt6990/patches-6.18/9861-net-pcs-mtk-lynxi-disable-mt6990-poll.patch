@@ -6,6 +6,8 @@ PCS variant does not expose causes phylink to reconfigure and reset the
 analog SerDes every second. Keep polling for all existing variants and turn
 it off only for MT6990.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/pcs/pcs-mtk-lynxi.c
 +++ b/drivers/net/pcs/pcs-mtk-lynxi.c
 @@ -589,7 +589,7 @@ static struct phylink_pcs *mtk_pcs_lynxi

@@ -4,6 +4,8 @@ Subject: input: misc: add MT6361 polled PWRKEY driver
 Add Kconfig and Makefile entries for the read-only MT6361 SPMI polled
 power key driver (ADR-0044), whose source lives in files-6.18.
 
+Upstream-Status: Pending [MT6361 power key]
+
 --- a/drivers/input/misc/Kconfig
 +++ b/drivers/input/misc/Kconfig
 @@ -948,4 +948,11 @@ config INPUT_STPMIC1_ONKEY

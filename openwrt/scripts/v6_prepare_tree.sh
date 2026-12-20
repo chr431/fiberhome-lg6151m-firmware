@@ -437,12 +437,6 @@ apply_row() {
             [ -f "$src" ] || fail "source patch does not exist: $src"
             patch -p1 -s -d "$dest" -i "$src" || fail "patch failed to apply: $source"
             ;;
-        copy-strip-prefix)
-            src=$(file_source "$source")
-            [ -f "$src" ] || fail "source does not exist: $src"
-            mkdir -p "$(dirname -- "$dest/$path")"
-            sed 's#drivers/net/wireless/mediatek/mt76/##g' "$src" > "$dest/$path"
-            ;;
         merge-config-fail-closed)
             if [ "$KCFG_APPLIED" = 0 ]; then
                 apply_kconfig "$dest"
@@ -540,12 +534,6 @@ verify_row() {
         apply-patch)
             src=$(file_source "$source")
             patch -p1 -s -R --dry-run -d "$dest" -i "$src" >/dev/null 2>&1 || fail "$path does not carry $source"
-            ;;
-        copy-strip-prefix)
-            src=$(file_source "$source")
-            expected=$WORK/expected
-            sed 's#drivers/net/wireless/mediatek/mt76/##g' "$src" > "$expected"
-            cmp -s "$expected" "$dest/$path" || fail "$path does not equal the rewritten $source"
             ;;
         merge-config-fail-closed)
             if [ "$KCFG_VERIFIED" = 0 ]; then

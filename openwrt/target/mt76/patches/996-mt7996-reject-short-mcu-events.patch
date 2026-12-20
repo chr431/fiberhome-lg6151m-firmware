@@ -7,6 +7,8 @@ that the skb contains a complete descriptor. Reject and consume truncated
 events before dispatching them to legacy or unified handlers.
 
 Signed-off-by: LG6851F MT6990 maintenance <local@lg6851f>
+
+Upstream-Status: Pending [mt7996 short MCU event guard]
 ---
  mt7996/mcu.c | 5 +++++
  1 file changed, 5 insertions(+)

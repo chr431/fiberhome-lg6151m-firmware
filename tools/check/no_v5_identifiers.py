@@ -2,7 +2,7 @@
 """Refuse V5 identifiers in the V6 tree (ADR-0062 and the naming ruling).
 
 The scope (PR-6.6):
-- File and directory names under openwrt/, patches/, board/, tools/, tests/,
+- File and directory names under openwrt/, board/, tools/, tests/,
   .github/, the Makefile and the platform src/ directories must not carry a
   `v5` token (case-insensitive; a build generation like `dev5` is not one).
 - Code under openwrt/ (excluding prose README.md and registered
@@ -102,7 +102,7 @@ def check_tree(root: Path) -> list[str]:
     findings: list[str] = []
     platform = load_platform_paths(root)
     src_platform = [p for p in platform if p.startswith("src/")]
-    name_checked = tuple(["openwrt", "patches", "board", "tools", "tests", ".github",
+    name_checked = tuple(["openwrt", "board", "tools", "tests", ".github",
                           "Makefile", *src_platform])
     code_checked = tuple(["openwrt", "tools", "tests", ".github", "Makefile", *src_platform])
 
@@ -173,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         if len(findings) > 30:
             sys.stderr.write(f"no_v5_identifiers: ... and {len(findings) - 30} more\n")
         return 1
-    print("no_v5_identifiers: OK (openwrt/, patches/, board/, platform layer, tools/,"
+    print("no_v5_identifiers: OK (openwrt/, board/, platform layer, tools/,"
           " tests/, Makefile, .github/)")
     return 0
 

@@ -4,6 +4,8 @@ Subject: [PATCH] pwm: mediatek: add MT6990 register layout
 The MT6990 PWM block has seven channels.  Live register capture from the
 vendor kernel shows channel registers starting at 0x80 with a 0x40 stride.
 
+Upstream-Status: Pending [MT6990 PWM layout]
+
 --- a/drivers/pwm/pwm-mediatek.c
 +++ b/drivers/pwm/pwm-mediatek.c
 @@ -525,6 +525,13 @@ static const struct pwm_mediatek_of_data

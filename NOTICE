@@ -38,7 +38,7 @@ redistributed). V6 images carry per-package OpenWrt licence manifests and
 - Apache-2.0: [LICENSES/Apache-2.0](LICENSES/Apache-2.0).
 - MPL-2.0: [LICENSES/MPL-2.0](LICENSES/MPL-2.0).
 - CC0-1.0: public domain dedication (`mbpi-20261111` data input).
-- The kernel patch series under `patches/` is GPL-2.0; see [patches/README.md](patches/README.md).
+- The kernel and mt76 patch series under `openwrt/target/mt6990/patches-6.18/` and `openwrt/target/mt76/patches/` are GPL-2.0; see [openwrt/README.md](openwrt/README.md).
 
 ## Design references
 

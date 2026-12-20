@@ -1,3 +1,8 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] mtk ccci persistent integration
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/misc/Makefile
 +++ b/drivers/misc/Makefile
 @@ -75,3 +75,6 @@ obj-$(CONFIG_MCHP_LAN966X_PCI)	+= lan966

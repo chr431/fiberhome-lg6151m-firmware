@@ -1,4 +1,13 @@
-From: OpenWrt MT6990 repair <local@mt6990>\nSubject: [PATCH] usb: mtu3: add MT6990 CPE gadget compatibility\n\nRestore the vendor PHY power sequence, clock-managed role transition,\nforced VBUS handling and original QMU GPD layout required by LG6851F.\nAll non-generic behavior is selected explicitly through DT properties.\n\n--- a/drivers/usb/mtu3/mtu3_core.c
+From: OpenWrt MT6990 repair <local@mt6990>
+Subject: [PATCH] usb: mtu3: add MT6990 CPE gadget compatibility
+
+Restore the vendor PHY power sequence, clock-managed role transition,
+forced VBUS handling and original QMU GPD layout required by LG6851F.
+All non-generic behavior is selected explicitly through DT properties.
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
+--- a/drivers/usb/mtu3/mtu3_core.c
 +++ b/drivers/usb/mtu3/mtu3_core.c
 @@ -93,7 +93,7 @@
  }
@@ -25,6 +34,7 @@ From: OpenWrt MT6990 repair <local@mt6990>\nSubject: [PATCH] usb: mtu3: add MT69
  
 	value = mtu3_readl(mtu->ippc_base, U3D_SSUSB_IP_DEV_CAP);
 	mtu->u3_capable = !!SSUSB_IP_DEV_U3_PORT_NUM(value);
+
 --- a/drivers/usb/mtu3/mtu3_qmu.c
 +++ b/drivers/usb/mtu3/mtu3_qmu.c
 @@ -68,5 +68,26 @@

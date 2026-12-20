@@ -9,6 +9,7 @@ description reconstructed from the running LG6851F device FDT.
 This describes SoC-level blocks only; board-level hardware is kept in
 the FiberHome LG6851F board DTS.
 
+Upstream-Status: Pending [MT6990 base SoC DTSI]
 ---
  arch/arm64/boot/dts/mediatek/mt6990.dtsi | 422 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
  1 file changed, 422 insertions(+)

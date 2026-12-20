@@ -10,6 +10,8 @@ descriptor address.
 This restores the two completion rules previously validated on MT6990 and
 keeps the generic QDMA path unchanged for all other SoCs.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -2844,13 +2844,17 @@ static int mtk_poll_tx_qdma(struct mtk_eth *eth, int budget,

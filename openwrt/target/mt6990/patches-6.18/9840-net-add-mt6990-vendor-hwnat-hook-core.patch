@@ -1,3 +1,8 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] net add mt6990 vendor hwnat hook core
+
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/net/Kconfig
 +++ b/net/Kconfig
 @@ -467,6 +467,19 @@ config SOCK_VALIDATE_XMIT

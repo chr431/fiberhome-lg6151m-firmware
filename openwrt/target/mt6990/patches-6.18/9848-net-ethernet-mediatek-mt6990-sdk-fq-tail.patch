@@ -6,6 +6,8 @@ zero.  The generic implementation links the final entry one descriptor past
 the allocated ring.  Preserve the generic behaviour for existing SoCs and
 replicate the SDK's terminated FQ chain for MT6990.
 
+Upstream-Status: Inappropriate [mt6990 vendor integration]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -1488,9 +1488,12 @@ static int mtk_init_fq_dma(struct mtk_eth *eth)

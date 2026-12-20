@@ -1,14 +1,10 @@
-"""Every kernel patch is well formed and applies with plain -p1.
+"""Every kernel and mt76 patch is well formed, carries metadata, and applies with -p1.
 
-The 2026-11-24 kernel-config audit found four patches that could not be applied
-to the base tree at all: 0008 declared hunk line counts that did not match its
-body, and 0002-0004 carried absolute paths (so the documented `patch -p1` found
-no file), while 0005/0009/0011 no longer matched the sources they claimed. None
-of that failed a gate - it surfaced as a rebuild that silently dropped driver
-changes. These tests are the gate: they parse the same series `patch` parses.
-
-They do not apply the patches (that needs a kernel tree); they prove each one is
-applicable in principle, with relative headers and honest hunk counts.
+These host-only tests prove every patch in `openwrt/target/mt6990/patches-6.18/`
+and `openwrt/target/mt76/patches/` carries `From:`, `Subject:`, and
+`Upstream-Status:` headers, uses unique collision-free numeric prefixes, has no
+CRLF, uses relative `a/`/`b/` (or `/dev/null`) paths, and declares honest hunk
+counts. They do not apply the patches (that requires the OpenWrt kernel tree).
 """
 import re
 import unittest
@@ -18,8 +14,11 @@ ROOT = Path(__file__).resolve().parents[2]
 MT6990_PATCHES = ROOT / "openwrt" / "target" / "mt6990" / "patches-6.18"
 MT76_PATCHES = ROOT / "openwrt" / "target" / "mt76" / "patches"
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+UPSTREAM_STATUS = re.compile(
+    r"^Upstream-Status:\s+(Pending|Backport|Submitted|Accepted|Inappropriate)(?:\s+\[.+\])?$"
+)
 # Frozen legacy MT6990 hand-edited hunk-count mismatches discovered when
-# test_kernel_patches was extended beyond patches/kernel/. Cleared in Step 3.
+# test_kernel_patches was extended to mt6990/patches-6.18/. Cleared in Step 3.
 LEGACY_HUNK_MISMATCHES = frozenset({
     "9811-pmdomain-mediatek-mt6990-enable-sgmii-domains.patch",
     "9812-pmdomain-mediatek-mt6990-add-sgmii-subdomains.patch",
@@ -77,6 +76,33 @@ class KernelPatchTest(unittest.TestCase):
                 num = m.group(1)
                 self.assertNotIn(num, seen, f"{label}/{p.name}: collides with {seen.get(num)}")
                 seen[num] = p.name
+
+    def test_every_patch_has_standard_headers(self):
+        for patch in self.patches():
+            text = patch.read_text(encoding="utf-8")
+            marker = re.search(r"^(?:diff --git |--- (?:a/|/dev/null)|---$)",
+                               text, flags=re.MULTILINE)
+            self.assertIsNotNone(marker, f"{patch.name}: no diff or commit separator")
+            preamble = text[:marker.start()]
+            with self.subTest(patch=patch.name):
+                self.assertNotIn("\\n", preamble,
+                                 f"{patch.name}: literal \\n escape in header preamble")
+                self.assertNotIn("--- a/", preamble,
+                                 f"{patch.name}: embedded diff header in preamble")
+                header_lines = preamble.splitlines()
+                self.assertTrue(
+                    any(ln.startswith("From: ") and ln[6:].strip() for ln in header_lines),
+                    f"{patch.name}: missing From: header",
+                )
+                self.assertTrue(
+                    any(ln.startswith("Subject: ") and ln[9:].strip() for ln in header_lines),
+                    f"{patch.name}: missing Subject: header",
+                )
+                status_lines = [ln for ln in header_lines if ln.startswith("Upstream-Status:")]
+                self.assertEqual(len(status_lines), 1,
+                                 f"{patch.name}: expected exactly one Upstream-Status: line before ---")
+                self.assertIsNotNone(UPSTREAM_STATUS.match(status_lines[0]),
+                                     f"{patch.name}: invalid Upstream-Status: {status_lines[0]!r}")
 
     def test_no_patch_carries_crlf(self):
         for patch in self.patches():

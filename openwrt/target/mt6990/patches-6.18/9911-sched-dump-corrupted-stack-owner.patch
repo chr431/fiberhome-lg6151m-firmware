@@ -8,6 +8,7 @@ when the corruption is detected long after it happened.
 Log the task identity, CPU, stack bounds and observed marker, then dump the
 task stack before panicking.  Keep the existing fail-stop behaviour.
 
+Upstream-Status: Inappropriate [diagnostic aid for stack corruption]
 ---
  kernel/sched/core.c | 10 +++++++++-
  1 file changed, 9 insertions(+), 1 deletion(-)

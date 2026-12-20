@@ -14,8 +14,8 @@
 | Every change the overlay makes to the base tree | [`target/overlay.tsv`](target/overlay.tsv) |
 | The board DT | [`board/lg6151m/mt6990-fiberhome-lg6151m.dts`](../board/lg6151m/mt6990-fiberhome-lg6151m.dts) |
 | The two changes the V6 tree makes to it | [`kernel/dts/v6-overlay.patch`](kernel/dts/v6-overlay.patch) |
-| The board kernel patches | [`patches/kernel/`](../patches/kernel/) |
-| The kernel series the tree receives, and where each patch goes | [`kernel/series.map`](kernel/series.map) |
+| The MT6990/board kernel patches (`9800..9999`, GPL-2.0) | [`target/mt6990/patches-6.18/`](target/mt6990/patches-6.18/) |
+| The mt76 wireless driver patches (`NNN`, GPL-2.0) | [`target/mt76/patches/`](target/mt76/patches/) |
 | The sysupgrade platform hooks | [`target/base-files/lib/upgrade/platform.sh`](target/base-files/lib/upgrade/platform.sh) |
 | The SoC & platform kernel config fragment | [`target/config-6.18-mt6990.fragment`](target/config-6.18-mt6990.fragment) |
 | The board peripheral kernel config fragment | [`target/config-6.18-lg6151m.fragment`](target/config-6.18-lg6151m.fragment) |
@@ -27,16 +27,30 @@
 
 `openwrt/VERSION` and `openwrt/target/dts/` are not tracked: the first is a
 generated value, and the second was a copy of the board DT this repository
-already holds. `openwrt/target/patches-6.18/` does not exist any more: the
-kernel series is declared once in `openwrt/kernel/series.map`, and every patch
-in it is a copy of a file under `patches/kernel/`. The board DT is composed the
-same way: the entry point copies `board/lg6151m/*.dts` and applies
+already holds. All kernel patches live under `openwrt/target/mt6990/patches-6.18/`
+(using unique 4-digit `9800..9999` prefixes so they sort strictly after upstream
+OpenWrt `001..977`) and all mt76 patches live under `openwrt/target/mt76/patches/`
+(`NNN` prefixes). Both patch directories are **GPL-2.0 by derivation** from Linux
+6.18.44 and OpenWrt; the full license text is in [../LICENSES/GPL-2.0](../LICENSES/GPL-2.0).
+Domain ranges inside `target/mt6990/patches-6.18/` (gaps allowed, duplicate
+prefixes and letter suffixes forbidden):
+
+- `9800–9829`: SoC base (pinctrl, clk, pmdomain, spmi, i2c, pwm, mmc, thermal, nvmem, watchdog, input, ipi)
+- `9830–9839`: SoC DTS (`mt6990.dtsi`; board DT stays in `board/lg6151m/` + `v6-overlay.patch`)
+- `9840–9879`: Ethernet / PCS / SGMII PHY / HWNAT hook
+- `9880–9889`: PCIe / USB (`mtu3`, `phy-mtk-xsphy`)
+- `9890–9909`: Modem / CCCI / DPMAIF
+- `9910–9919`: Generic kernel fixes (`mm`, `sched`, `pstore`)
+- `9920–9999`: Reserved / temporary diagnostics (with explicit removal criteria)
+
+The board DT is composed by copying `board/lg6151m/*.dts` and applying
 `kernel/dts/v6-overlay.patch`, which carries the two changes the V5 kernel made
-with `0010` and `0012` (the Type-C connector and the upstream `pwm-leds`
-binding), and the composition is byte-identical to the DT the box runs.
-`tools/check/v6_single_source_check.py` refuses a file under `openwrt/target/`
-that no registry row names, a patch under `patches/kernel/` that the series map
-forgets, and any file under `openwrt/` that is byte-identical to another.
+(the Type-C connector and the upstream `pwm-leds` binding).
+`tools/check/v6_single_source_check.py` refuses unregistered files under
+`openwrt/target/`, empty or subdirectory-polluted patch directories, duplicate
+or out-of-range patch prefixes, and byte-identical duplicates under `openwrt/`.
+Pre-reform build trees holding legacy `980-*`..`997b-*` filenames must be
+re-prepared with `--from-zero` so stale patch files are not left behind.
 
 ## The commands
 
@@ -111,13 +125,10 @@ config lines, append the device definition, unpack the pinned theme, write
 tree's content.
 
 Where a copy was byte-identical to a single source, the row names that source
-and the name the tree gives it: the board DT comes from `board/` and the
-twelve board patches from `patches/kernel/` through the series map. The series
-map is the only declaration of the kernel patch set: it carries the five TX
-patches that `989-*` had compressed into one (decision 4 of the v2.3 plan), so
-the consolidated copy is gone and no patch is carried twice. The mt76 patch is
-the path-rewritten form of `patches/kernel/0001`, and its row names that source
-and the rewrite.
+and the name the tree gives it: the board DT comes from `board/`, and the
+kernel and mt76 patch directories are copied directly from
+`openwrt/target/mt6990/patches-6.18/` and `openwrt/target/mt76/patches/` with
+prefix-collision refusal in `v6_prepare_tree.sh`.
 
 ## Deliberately not here yet
 
