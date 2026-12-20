@@ -16,8 +16,17 @@ LEAK_REQUIRE_TERMS ?=
 GATES_LOOP = doccheck v6_pin_check v6_single_source_check no_v5_identifiers v6_boundary_check v6_security_check compile toollint repocheck keycheck cvecheck checklist testlint hygiene
 GATES_GATE = linkcheck leak
 
+# Export leak configuration so `make check LEAK_*=...` propagates without shell
+# interpolation of untrusted values.
+export LEAK_TERMS_FILE
+export LEAK_REQUIRE_TERMS
+export LEAK_ARGS
+
 # The gate: CI runs this, and a change is done when it is green.
-check: gates-loop gates-gate unit
+# Individual `make <gate>` targets remain standalone for focused debugging.
+check:
+	$(PYTHON) tools/check/run_gates.py --group all
+	$(MAKE) unit
 
 gates-loop: $(GATES_LOOP)
 

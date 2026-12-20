@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Validate VERSION, CHANGELOG, registries, source pins and tracked binaries.
 
---release is the V5 release gate and the only place the major is pinned to 5;
-the default path runs on both generations and judges the version by shape.
+--release enforces clean tree, matching tag, and signed manifest checks for the
+target generation (default v6); the default path validates version shape.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _common import BIN_EXT, ROOT, TrackedSetRefused, read_tsv_rows, tracked_files_or_refuse
+from _common import BIN_EXT, ROOT, TrackedSetRefused, tracked_files_or_refuse
 from _release_contract import (
     ALLOWED_DEPLOY_KINDS,
     REQUIRED_DEPLOY_KINDS,
@@ -544,127 +544,6 @@ def release_versions(root=None):
     return out
 
 
-def generation_registry(root=None):
-    """The generation registry's rows, and the errors of its shape (ADR-0046 T10).
-
-    The rule is docs/reference/kernel-build-governance.md section 4.4: a row
-    is `g<N>`, staged, current or retired, built under the commit clock or
-    the legacy one; its digests are real and its recipe is the hash of its
-    five parts; an unpinned row (a generation whose recipe is not on record)
-    is retired and legacy, or it is nothing; exactly one row is current and
-    it is the generation the newest p25 row of flash-state.tsv names; every
-    `g<N>` in VERSIONS.tsv has a row; and against HEAD nothing immutable
-    moved. `root` is a parameter because a host test builds its own.
-    """
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
-    import kernel_identity as ki
-
-    home = ROOT if root is None else Path(root)
-    path = home / ki.REGISTRY
-    if not path.is_file():
-        return [], [f"{ki.REGISTRY}: missing - every kernel generation is a row of it (ADR-0046)"]
-    try:
-        rows = [dict(zip(ki.REGISTRY_HEADER, cells, strict=False))
-                for cells in read_tsv_rows(path, header=ki.REGISTRY_HEADER)]
-    except ValueError as exc:
-        return [], [str(exc)]
-    errors: list[str] = []
-    seen: set[str] = set()
-    digest = re.compile(SHA256)
-    for row in rows:
-        where = f"{ki.REGISTRY} {row['gen'] or '?'}"
-        if not ki.GEN.fullmatch(row["gen"]):
-            errors.append(f"{where}: gen is not g<N>")
-        if row["gen"] in seen:
-            errors.append(f"{where}: the generation appears twice")
-        seen.add(row["gen"])
-        if row["status"] not in ki.STATUS:
-            errors.append(f"{where}: status {row['status']!r} is not one of {', '.join(ki.STATUS)}")
-        if row["clock"] not in ki.CLOCK:
-            errors.append(f"{where}: clock {row['clock']!r} is not one of {', '.join(ki.CLOCK)}")
-        parts = {name: row[name] for name in ki.PARTS}
-        pinned = any(digest.fullmatch(value) for value in parts.values())
-        if pinned:
-            for name, value in {**parts, "recipe": row["recipe"]}.items():
-                if not digest.fullmatch(value):
-                    errors.append(f"{where}: {name} is not a sha256")
-            if all(digest.fullmatch(value) for value in parts.values()) and row["recipe"] != ki.recipe(parts):
-                errors.append(f"{where}: recipe is not the hash of its five parts")
-            for name in ("image_sha256", "dtb_sha256"):
-                if not digest.fullmatch(row[name]):
-                    errors.append(f"{where}: {name} is not a sha256")
-        elif (row["status"], row["clock"]) != ("retired", "legacy") or any(
-                value not in ("", ki.UNKNOWN) for value in {**parts, "recipe": row["recipe"]}.values()):
-            errors.append(f"{where}: a row without a recipe must be retired and legacy, its digests"
-                          f" all '{ki.UNKNOWN}'")
-        for name in ("boot_img_sha256", *("image_sha256", "dtb_sha256")):
-            if row[name] and not digest.fullmatch(row[name]):
-                errors.append(f"{where}: {name} is not a sha256")
-    current = [row["gen"] for row in rows if row["status"] == "current"]
-    if len(current) != 1:
-        errors.append(f"{ki.REGISTRY}: {len(current)} rows are current, exactly one must be")
-    else:
-        flash_path = next((p for p in (home / "_local" / "flash-state.tsv", home / "flash-state.tsv") if p.is_file()), None)
-        if flash_path is not None:
-            try:
-                newest = ki.flash_generation(flash_path.read_text(encoding="utf-8", errors="replace"))
-            except ki.IdentityError as exc:
-                errors.append(str(exc))
-            else:
-                if current[0] != newest:
-                    errors.append(f"{ki.REGISTRY}: {current[0]} is current but {flash_path.name} names"
-                                  f" boot-{newest}: the row follows the slot in the same change")
-    with (home / "VERSIONS.tsv").open(encoding="utf-8", newline="") as fh:
-        named = {row["version"].strip() for row in csv.DictReader(fh, delimiter=chr(9))
-                 if ki.GEN.fullmatch((row.get("version") or "").strip())}
-    for gen in sorted(named - seen, key=lambda text: int(text[1:])):
-        errors.append(f"{ki.REGISTRY}: VERSIONS.tsv records {gen} and the registry has no row for it")
-    return rows, errors
-
-
-def registry_drift(root=None) -> list[str]:
-    """What an edit changed in a row that is written once (against HEAD)."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
-    import kernel_identity as ki
-
-    home = ROOT if root is None else Path(root)
-    now, _ = generation_registry(home)
-    if not now:
-        return []
-    try:
-        was = subprocess.check_output(["git", "-C", str(home), "show", f"HEAD:{ki.REGISTRY}"],
-                                      text=True, stderr=subprocess.DEVNULL)
-    except (OSError, subprocess.CalledProcessError):
-        return []
-    before = {row[ki.REGISTRY_HEADER.index("gen")]: row
-              for row in read_tsv_rows_text(was, header=ki.REGISTRY_HEADER)}
-    errors = []
-    for row in now:
-        old = before.get(row["gen"])
-        if old is None:
-            continue
-        for name in ki.IMMUTABLE:
-            if old[ki.REGISTRY_HEADER.index(name)] not in ("", ki.UNKNOWN) and \
-                    old[ki.REGISTRY_HEADER.index(name)] != row[name]:
-                errors.append(f"{ki.REGISTRY} {row['gen']}: {name} is written once; HEAD has"
-                              f" {old[ki.REGISTRY_HEADER.index(name)][:16]}, the tree has {row[name][:16]}")
-    return errors
-
-
-def read_tsv_rows_text(text: str, header: tuple[str, ...]) -> list[list[str]]:
-    rows: list[list[str]] = []
-    seen = False
-    for cells in (line.split("\t") for line in text.splitlines()):
-        if not cells or not cells[0].strip() or cells[0].startswith("#"):
-            continue
-        if not seen:
-            if tuple(cell.strip() for cell in cells) != tuple(header):
-                raise ValueError("header")
-            seen = True
-            continue
-        rows.append([cell.strip() for cell in cells])
-    return rows
-
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--release", action="store_true", help="also require a clean tree, matching tag, and a signed tag per release row")
@@ -765,13 +644,6 @@ def main() -> int:
         if row["sha256"] != "-" and not SHA256.match(row["sha256"]):
             errors.append(f"toolchain.lock: {row['name']} sha256 invalid")
 
-    # The generation registry (ADR-0046): checked when V5 kernel governance is present.
-    generations: list = []
-    if (ROOT / "configs" / "kernel" / "generations.tsv").is_file():
-        generations, problems = generation_registry()
-        errors.extend(problems)
-        errors.extend(registry_drift())
-
     try:
         tracked = git_files()
     except TrackedSetRefused as exc:
@@ -815,7 +687,7 @@ def main() -> int:
         print(f"repocheck: FAIL ({len(errors)} errors)")
         return 1
     print(f"repocheck: OK (version {version}, {len(sources)} sources, {len(firmware)} firmware,"
-          f" {len(toolchain)} toolchain, {len(generations)} kernel generations)")
+          f" {len(toolchain)} toolchain)")
     return 0
 
 

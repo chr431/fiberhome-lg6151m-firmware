@@ -127,27 +127,48 @@ def _wsl_path(path: Path) -> str:
 
 
 def _runner_script(files: list[str], incs: list[str], cc_cmd: str) -> str:
-    """One bash script compiling every file, emitting machine-parsable lines:
-    'F <rel>' before each, 'R <rc> <warnings>' after, stderr as '  | ...'
-    under a failure. One interpreter boot for the whole set. The compiler
-    command and include flags are baked in: a script run through wsl.exe
-    cannot read the Windows environment (WSLENV is not ours to require)."""
+    """One bash script compiling every file in parallel, emitting deterministic
+    machine-parsable lines: 'F <rel>' before each, 'R <rc> <warnings>' after,
+    stderr as '  | ...' under a failure. One interpreter boot for the whole set.
+    The compiler command and include flags are baked in: a script run through
+    wsl.exe cannot read the Windows environment (WSLENV is not ours to require)."""
     inc_flags = " ".join(f"-I{i}" for i in incs)
     # shellcheck disable=SC2086  (FLAGS/incs are word-split on purpose)
     compile_cmd = f'{cc_cmd} {" ".join(FLAGS)} {inc_flags}'
     lines = [
         "set -u",
         'D="$(mktemp -d /tmp/v5cc-XXXXXX)"',
-        "trap 'rm -rf \"$D\"' EXIT",
+        'pids=""',
+        'cleanup() { for pid in $pids; do kill "$pid" 2>/dev/null || true; done; rm -rf "$D"; }',
+        "trap cleanup EXIT INT TERM",
+        'JOBS="$(nproc 2>/dev/null || echo 4)"',
+        'case "$JOBS" in ""|*[!0-9]*) JOBS=4 ;; esac',
+        '[ "$JOBS" -gt 8 ] && JOBS=8',
+        '[ "$JOBS" -lt 1 ] && JOBS=1',
+        'compile_one() {',
+        '  local idx="$1" rel="$2" out rc w',
+        f'  out=$({{ {compile_cmd} -c -o "$D/$idx.o" "$rel"; }} 2>&1); rc=$?',
+        "  w=$(printf '%s\\n' \"$out\" | grep -c 'warning:' || true)",
+        '  {',
+        '    echo "F $rel"',
+        '    echo "R $rc $w"',
+        '    if [ "$rc" -ne 0 ]; then printf \'%s\\n\' "$out" | sed \'s/^/  | /\'; fi',
+        '  } > "$D/$idx.res"',
+        '}',
+        'running=0',
     ]
-    for rel in files:
+    for idx, rel in enumerate(files):
         lines += [
-            f'echo "F {rel}"',
-            f'out=$({{ {compile_cmd} -c -o "$D/obj.o" "{rel}"; }} 2>&1); rc=$?',
-            "w=$(printf '%s\\n' \"$out\" | grep -c 'warning:' || true)",
-            'echo "R $rc $w"',
-            'if [ "$rc" -ne 0 ]; then printf \'%s\\n\' "$out" | sed \'s/^/  | /\'; fi',
+            f'compile_one {idx} "{rel}" &',
+            'pids="$pids $!"',
+            'running=$((running + 1))',
+            'if [ "$running" -ge "$JOBS" ]; then if wait -n 2>/dev/null; then running=$((running - 1)); else wait; running=0; fi; fi',
         ]
+    lines += [
+        'for pid in $pids; do wait "$pid" || true; done',
+    ]
+    for idx in range(len(files)):
+        lines.append(f'cat "$D/{idx}.res"')
     return "\n".join(lines) + "\n"
 
 
@@ -284,7 +305,7 @@ def run_gate(root: Path, compiler: tuple[list[str], str] | None,
                 except ValueError:
                     pass
         elif line.startswith("  | ") and current:
-            blobs.setdefault(current, []).append(line[6:])
+            blobs.setdefault(current, []).append(line[4:])
     missing = [f for f in compile_set if f not in results]
     failures = {f: blobs.get(f, []) for f, (rc, _w) in results.items() if rc != 0}
     warnings = sum(w for _rc, w in results.values())
