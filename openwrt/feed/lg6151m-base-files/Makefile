@@ -7,7 +7,7 @@ PKG_LICENSE:=MIT
 
 include $(INCLUDE_DIR)/package.mk
 
-LG_V6_VERSION ?= 6.0.0-alpha.1
+LG_V6_VERSION ?= 6.0.0-alpha.2
 
 define Package/lg6151m-base-files
   SECTION:=base

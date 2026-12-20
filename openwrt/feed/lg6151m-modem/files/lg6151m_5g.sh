@@ -34,7 +34,7 @@ proto_lg6151m_5g_setup() {
 
 	local ok=0 i=1
 	while [ "$i" -le "$retries" ]; do
-		if LG_NETIFD_MANAGED=1 LG_RUN_DIR="$run_dir" LG_MODEM_LOG="$modem_log" "$modem_up" >>"$init_log" 2>&1; then
+		if LG_NETIFD_MANAGED=1 LG_RUN_DIR="$run_dir" LG_MODEM_LOG="$modem_log" LG_APN="${apn:-}" "$modem_up" >>"$init_log" 2>&1; then
 			ok=1
 			break
 		fi

@@ -3,8 +3,9 @@
 
 # Never leave an empty root password hash (ADR-0064 decision 4): lock until first-boot setup runs.
 if grep -q '^root::' /etc/shadow 2>/dev/null; then
-	awk -F: 'BEGIN{OFS=":"} $1=="root" && $2=="" {$2="!"} {print}' /etc/shadow > /etc/shadow.tmp \
-		&& chmod 0600 /etc/shadow.tmp && mv /etc/shadow.tmp /etc/shadow
+	_shadow_tmp=$(mktemp /etc/shadow.tmp.XXXXXX) && \
+		(umask 077; awk -F: 'BEGIN{OFS=":"} $1=="root" && $2=="" {$2="!"} {print}' /etc/shadow > "$_shadow_tmp" \
+			&& chmod 0600 "$_shadow_tmp" && mv "$_shadow_tmp" /etc/shadow) || rm -f "${_shadow_tmp:-}"
 fi
 
 [ -d /etc/config ] && { [ -f /etc/config/wireless ] || touch /etc/config/wireless; }

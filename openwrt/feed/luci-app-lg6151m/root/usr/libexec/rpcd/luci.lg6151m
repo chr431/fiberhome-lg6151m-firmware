@@ -29,7 +29,26 @@ CCCI_BOOT="${LG_CCCI_BOOT:-/sys/kernel/ccci/boot}"
 USB_CONF="${LG_USB_CONF:-/etc/lg6151m/usb.conf}"
 
 json_escape() {
-	printf '%s' "$1" | tr '\r\n' '  ' | sed 's/\\/\\\\/g; s/"/\\"/g'
+	printf '%s' "$1" | awk '
+		BEGIN {
+			for (i = 0; i < 32; i++) {
+				c = sprintf("%c", i)
+				esc[c] = (i == 9) ? "\\t" : (i == 10 || i == 13) ? " " : sprintf("\\u%04x", i)
+			}
+			esc["\\"] = "\\\\"
+			esc["\""] = "\\\""
+			ORS = ""
+		}
+		{
+			line = $0
+			if (NR > 1) print " "
+			n = length(line)
+			for (j = 1; j <= n; j++) {
+				ch = substr(line, j, 1)
+				if (ch in esc) print esc[ch]
+				else print ch
+			}
+		}'
 }
 
 read_bounded_stdin() {
@@ -354,8 +373,16 @@ case "${1:-}" in
 				fi
 				doc_dir=$(dirname "$MODEM_DOC")
 				mkdir -p "$doc_dir"
-				cp "$TMP_DOC" "${MODEM_DOC}.tmp" && chmod 0600 "${MODEM_DOC}.tmp" && mv "${MODEM_DOC}.tmp" "$MODEM_DOC"
-				apply_out=$("$MODEMD" doc apply "$MODEM_DOC" 2>/dev/null || true)
+				tmp_target=$(mktemp "${MODEM_DOC}.tmp.XXXXXX") || {
+					printf '{"ok":false,"error":"cannot allocate temp modem config"}\n'
+					exit 0
+				}
+				if ! (umask 077; cp "$TMP_DOC" "$tmp_target" && chmod 0600 "$tmp_target" && mv "$tmp_target" "$MODEM_DOC"); then
+					rm -f "$tmp_target"
+					printf '{"ok":false,"error":"failed to write modem config"}\n'
+					exit 0
+				fi
+				apply_out=$("$MODEMD" doc apply "$MODEM_DOC" 2>/dev/null)
 				apply_rc=$?
 				case "$apply_out" in
 					\{*\}) printf '%s\n' "$apply_out" ;;
@@ -377,7 +404,7 @@ case "${1:-}" in
 				if [ -n "${LG_RPCD_SYNC:-}" ]; then
 					"$MODEMD" reattach >/dev/null 2>&1 || true
 				else
-					("$MODEMD" reattach) >/dev/null 2>&1 &
+					("$MODEMD" reattach) </dev/null >/dev/null 2>&1 &
 				fi
 				printf '{"ok":true,"message":"modem reattach started (CFUN cycle + redial)"}\n'
 				;;
@@ -442,23 +469,28 @@ case "${1:-}" in
 				}
 				raw_indices=$(json_extract_indices "$input" 2>/dev/null || true)
 				set --
+				set -f
 				for idx in $raw_indices; do
 					case "$idx" in
 						''|*[!0-9]*)
+							set +f
 							printf '{"schema":"lg6151m.sms.delete.v1","ok":false,"error":"invalid SMS slot index"}\n'
 							exit 0
 							;;
 					esac
 					if [ "$idx" -lt 1 ] || [ "$idx" -gt 255 ]; then
+						set +f
 						printf '{"schema":"lg6151m.sms.delete.v1","ok":false,"error":"slot index out of range (1..255)"}\n'
 						exit 0
 					fi
 					set -- "$@" "$idx"
 					if [ $# -gt 64 ]; then
+						set +f
 						printf '{"schema":"lg6151m.sms.delete.v1","ok":false,"error":"at most 64 indices allowed"}\n'
 						exit 0
 					fi
 				done
+				set +f
 				if [ $# -eq 0 ]; then
 					printf '{"schema":"lg6151m.sms.delete.v1","ok":false,"error":"indices required"}\n'
 					exit 0

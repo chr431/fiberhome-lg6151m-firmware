@@ -207,9 +207,13 @@ def check_baked_shadow_and_defaults(feed_dir: Path, root: Path) -> list[str]:
             if "Set-Cookie" in ctxt and re.search(r";\s*Secure\b", ctxt, re.I) and "HTTPS" not in ctxt:
                 rel = code.relative_to(root).as_posix()
                 findings.append(f"{rel}: constant Secure session cookie breaks HTTP default (ADR-0064 decision 8)")
-            if "Strict-Transport-Security" in ctxt and code.name != "redirect308.uc" and "HTTPS" not in ctxt:
-                rel = code.relative_to(root).as_posix()
-                findings.append(f"{rel}: Strict-Transport-Security emitted without HTTPS guard (ADR-0064 decision 8)")
+            if "Strict-Transport-Security" in ctxt:
+                if code.name == "redirect308.uc":
+                    rel = code.relative_to(root).as_posix()
+                    findings.append(f"{rel}: cleartext port-80 redirect must not emit Strict-Transport-Security (RFC 6797)")
+                elif "HTTPS" not in ctxt:
+                    rel = code.relative_to(root).as_posix()
+                    findings.append(f"{rel}: Strict-Transport-Security emitted without HTTPS guard (ADR-0064 decision 8)")
 
     return findings
 

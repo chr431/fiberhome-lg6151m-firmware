@@ -10,7 +10,7 @@ define Device/fiberhome_lg6151m
   KERNEL_ENTRY := 0x80080000
   DEVICE_DTS := mt6990-fiberhome-lg6151m
   DEVICE_DTS_DIR := ../dts
-  DEVICE_PACKAGES := kmod-mt7996e kmod-mt7990-firmware \
+  DEVICE_PACKAGES := kmod-mt7996e \
 	lg6151m-base-files lg6151m-slot lg6151m-hw lg6151m-modem luci-app-lg6151m
   IMAGES += rootfs_b.img
   IMAGE/rootfs_b.img := append-rootfs

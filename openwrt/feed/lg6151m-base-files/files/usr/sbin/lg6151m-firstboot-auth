@@ -192,8 +192,12 @@ cmd_set_password() {
 	[ -n "$p1" ] || { log "refusing empty password"; return 1; }
 	[ "$p1" = "$p2" ] || { log "password confirmation mismatch"; return 1; }
 	case "$p1" in
-		*:*|*'\n'*|*'\r'*) log "invalid control character in password"; return 1 ;;
+		*:*) log "invalid control character in password"; return 1 ;;
 	esac
+	if printf '%s' "$p1" | LC_ALL=C grep -q '[[:cntrl:]]'; then
+		log "invalid control character in password"
+		return 1
+	fi
 	[ ${#p1} -ge 8 ] || { log "password must be at least 8 characters"; return 1; }
 
 	[ -f "$SHADOW" ] || { log "missing $SHADOW"; return 1; }
@@ -206,11 +210,11 @@ cmd_set_password() {
 		return 1
 	fi
 
-	tmp=${SHADOW}.tmp
-	awk -F: -v h="$hash" 'BEGIN{OFS=":"} $1=="root" {$2=h; found=1} {print} END{if (!found) print "root:" h ":19000:0:99999:7:::"}' "$SHADOW" > "$tmp" \
-		|| return 1
-	chmod 0600 "$tmp"
-	mv "$tmp" "$SHADOW" || return 1
+	tmp=$(mktemp "${SHADOW}.tmp.XXXXXX") || return 1
+	if ! (umask 077; awk -F: -v h="$hash" 'BEGIN{OFS=":"} $1=="root" {$2=h; found=1} {print} END{if (!found) print "root:" h ":19000:0:99999:7:::"}' "$SHADOW" > "$tmp" && chmod 0600 "$tmp" && mv "$tmp" "$SHADOW"); then
+		rm -f "$tmp"
+		return 1
+	fi
 	rm -f "$PENDING_FLAG"
 	uhttpd_gate_off
 	wifi_unlock_claimed reload || log "password set, but Wi-Fi unlock failed"
