@@ -419,13 +419,16 @@ int main(int argc, char **argv)
         }
 
         if (sink_ok) {
-            snprintf(text, sizeof(text), "%d", (int)cur_level);
-            (void)lg_sink_state_push(&sink, "fan.level", text, 400);
-            (void)lg_sink_state_push(&sink, "fan.mode", mode, 400);
-            snprintf(text, sizeof(text), "%d", wanted);
-            (void)lg_sink_state_push(&sink, "fan.pwm", text, 400);
-            snprintf(text, sizeof(text), "%d", write_ok);
-            (void)lg_sink_state_push(&sink, "fan.write_ok", text, 400);
+            char lvl_text[16];
+            char pwm_text[16];
+            char ok_text[16];
+            const char *keys[4] = { "fan.level", "fan.mode", "fan.pwm", "fan.write_ok" };
+            const char *vals[4] = { lvl_text, mode, pwm_text, ok_text };
+
+            snprintf(lvl_text, sizeof(lvl_text), "%d", (int)cur_level);
+            snprintf(pwm_text, sizeof(pwm_text), "%d", wanted);
+            snprintf(ok_text, sizeof(ok_text), "%d", write_ok);
+            (void)lg_sink_state_push_many(&sink, keys, vals, 4, 400);
         }
 
         if (once) {
