@@ -322,6 +322,7 @@ static struct lg_json *node_new(enum lg_json_type type)
 static struct lg_json *parse_object(struct parser *ps)
 {
     struct lg_json *obj = node_new(LG_JSON_OBJ);
+    size_t cap = 0;
 
     if (obj == NULL) {
         p_error(ps, "out of memory");
@@ -360,24 +361,28 @@ static struct lg_json *parse_object(struct parser *ps)
             lg_json_free(obj);
             return NULL;
         }
-        grown_vals = realloc(obj->values, (obj->count + 1) * sizeof(*obj->values));
-        if (grown_vals == NULL) {
-            free(key);
-            lg_json_free(val);
-            p_error(ps, "out of memory");
-            lg_json_free(obj);
-            return NULL;
+        if (obj->count == cap) {
+            size_t new_cap = cap == 0 ? 8 : cap * 2;
+            grown_vals = realloc(obj->values, new_cap * sizeof(*obj->values));
+            if (grown_vals == NULL) {
+                free(key);
+                lg_json_free(val);
+                p_error(ps, "out of memory");
+                lg_json_free(obj);
+                return NULL;
+            }
+            obj->values = grown_vals;
+            grown_keys = realloc(obj->keys, new_cap * sizeof(*obj->keys));
+            if (grown_keys == NULL) {
+                free(key);
+                lg_json_free(val);
+                p_error(ps, "out of memory");
+                lg_json_free(obj);
+                return NULL;
+            }
+            obj->keys = grown_keys;
+            cap = new_cap;
         }
-        obj->values = grown_vals;
-        grown_keys = realloc(obj->keys, (obj->count + 1) * sizeof(*obj->keys));
-        if (grown_keys == NULL) {
-            free(key);
-            lg_json_free(val);
-            p_error(ps, "out of memory");
-            lg_json_free(obj);
-            return NULL;
-        }
-        obj->keys = grown_keys;
         obj->keys[obj->count] = key;
         obj->values[obj->count] = val;
         obj->count++;
@@ -399,6 +404,7 @@ static struct lg_json *parse_object(struct parser *ps)
 static struct lg_json *parse_array(struct parser *ps)
 {
     struct lg_json *arr = node_new(LG_JSON_ARR);
+    size_t cap = 0;
 
     if (arr == NULL) {
         p_error(ps, "out of memory");
@@ -417,14 +423,18 @@ static struct lg_json *parse_array(struct parser *ps)
             lg_json_free(arr);
             return NULL;
         }
-        grown = realloc(arr->values, (arr->count + 1) * sizeof(*arr->values));
-        if (grown == NULL) {
-            lg_json_free(val);
-            p_error(ps, "out of memory");
-            lg_json_free(arr);
-            return NULL;
+        if (arr->count == cap) {
+            size_t new_cap = cap == 0 ? 8 : cap * 2;
+            grown = realloc(arr->values, new_cap * sizeof(*arr->values));
+            if (grown == NULL) {
+                lg_json_free(val);
+                p_error(ps, "out of memory");
+                lg_json_free(arr);
+                return NULL;
+            }
+            arr->values = grown;
+            cap = new_cap;
         }
-        arr->values = grown;
         arr->values[arr->count++] = val;
         skip_ws(ps);
         if (*ps->p == ',') {

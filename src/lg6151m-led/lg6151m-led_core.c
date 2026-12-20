@@ -227,7 +227,17 @@ static int key_panel(const struct lg_led_input *in, unsigned char out[LG_LED_COU
     }
     if (strncmp(in->key, "hold:", 5) == 0) {
         /* slow-blink both red lamps once >= 1 s held; dark under a second */
-        n = atoi(in->key + 5);
+        const char *p = in->key + 5;
+        n = 0;
+        if (*p < '0' || *p > '9') {
+            return 0;
+        }
+        while (*p >= '0' && *p <= '9') {
+            if (n < 1000) {
+                n = n * 10 + (*p - '0');
+            }
+            p++;
+        }
         if (n < 1 || !in->blink) {
             return 0;
         }

@@ -8,6 +8,8 @@
 
 #include "mipc.h"
 
+#include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -113,7 +115,17 @@ int mdsvc_csms_service(const char *at_resp)
     if (*p < '0' || *p > '9') {
         return -1;
     }
-    return atoi(p);
+    {
+        char *end = NULL;
+        long v;
+
+        errno = 0;
+        v = strtol(p, &end, 10);
+        if (errno != 0 || end == p || v < 0 || v > INT_MAX) {
+            return -1;
+        }
+        return (int)v;
+    }
 }
 
 /* ---- the clock ---- */

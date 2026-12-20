@@ -50,6 +50,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -1028,10 +1029,153 @@ def parse_args(argv=None) -> argparse.Namespace:
                       help="compare the built kernel config with the V6 profile fragments")
     mode.add_argument("--compare", nargs=2, metavar=("A", "B"),
                       help="judge two audit documents section by section")
+    mode.add_argument("--elf-hardening", nargs="+", metavar="PATH",
+                      help="verify ELF64 hardening flags (PIE, Full RELRO, NX, canary)")
     return ap.parse_args(argv)
 
 
+ELF_MAGIC = b"\x7fELF"
+ET_DYN = 3
+PT_DYNAMIC = 2
+PT_INTERP = 3
+PT_GNU_STACK = 0x6474E551
+PT_GNU_RELRO = 0x6474E552
+PF_X = 0x1
+DT_NULL = 0
+DT_BIND_NOW = 24
+DT_FLAGS = 30
+DF_BIND_NOW = 0x8
+DT_FLAGS_1 = 0x6FFFFFFB
+DF_1_NOW = 0x1
+DF_1_PIE = 0x08000000
+SHT_SYMTAB = 2
+SHT_DYNSYM = 11
+
+
+def inspect_elf_hardening(path: Path) -> dict:
+    """Inspect an ELF64 binary for PIE, Full RELRO, NX, and stack canary."""
+    data = path.read_bytes()
+    if len(data) < 64 or data[:4] != ELF_MAGIC or data[4] != 2:
+        raise AuditError(f"{path}: not an ELF64 binary")
+    endian = "<" if data[5] == 1 else ">" if data[5] == 2 else ""
+    if not endian:
+        raise AuditError(f"{path}: invalid ELF endianness")
+
+    e_type = struct.unpack_from(endian + "H", data, 16)[0]
+    e_phoff, e_shoff = struct.unpack_from(endian + "QQ", data, 32)
+    e_phentsize, e_phnum, e_shentsize, e_shnum = struct.unpack_from(
+        endian + "HHHH", data, 54
+    )
+
+    has_relro = False
+    has_nx = False
+    has_interp = False
+    bind_now = False
+    is_pie_flag = False
+    dyn_off = dyn_sz = 0
+
+    if e_phnum > 0 and e_phentsize < 56:
+        raise AuditError(f"{path}: invalid program header entry size {e_phentsize}")
+    for i in range(e_phnum):
+        off = e_phoff + i * e_phentsize
+        if off + 56 > len(data):
+            raise AuditError(f"{path}: truncated program header")
+        p_type, p_flags, p_offset, _p_vaddr, _p_paddr, p_filesz = struct.unpack_from(
+            endian + "IIQQQQ", data, off
+        )
+        if p_type == PT_GNU_RELRO:
+            has_relro = True
+        elif p_type == PT_GNU_STACK:
+            has_nx = (p_flags & PF_X) == 0
+        elif p_type == PT_INTERP:
+            has_interp = True
+        elif p_type == PT_DYNAMIC:
+            dyn_off, dyn_sz = p_offset, p_filesz
+
+    if dyn_sz > 0:
+        if dyn_off == 0 or dyn_off + dyn_sz > len(data):
+            raise AuditError(f"{path}: truncated PT_DYNAMIC segment")
+        for off in range(dyn_off, dyn_off + dyn_sz - 15, 16):
+            d_tag, d_val = struct.unpack_from(endian + "qQ", data, off)
+            if d_tag == DT_NULL:
+                break
+            if d_tag == DT_BIND_NOW:
+                bind_now = True
+            elif d_tag == DT_FLAGS and (d_val & DF_BIND_NOW):
+                bind_now = True
+            elif d_tag == DT_FLAGS_1:
+                if d_val & DF_1_NOW:
+                    bind_now = True
+                if d_val & DF_1_PIE:
+                    is_pie_flag = True
+
+    # Check .dynsym and .symtab for __stack_chk_fail (stack protector emitted).
+    has_canary = False
+    sections = []
+    if e_shnum > 0 and e_shentsize < 64:
+        raise AuditError(f"{path}: invalid section header entry size {e_shentsize}")
+    for i in range(e_shnum):
+        off = e_shoff + i * e_shentsize
+        if off + 64 > len(data):
+            raise AuditError(f"{path}: truncated section header")
+        sh = struct.unpack_from(endian + "IIQQQQIIQQ", data, off)
+        sections.append(sh)
+    for sh in sections:
+        sh_type, sh_offset, sh_size, sh_link, sh_entsize = sh[1], sh[4], sh[5], sh[6], sh[9]
+        if sh_type not in (SHT_SYMTAB, SHT_DYNSYM) or sh_entsize < 24 or sh_link >= len(sections):
+            continue
+        str_off, str_size = sections[sh_link][4], sections[sh_link][5]
+        if sh_offset + sh_size > len(data) or str_off + str_size > len(data):
+            continue
+        strtab = data[str_off:str_off + str_size]
+        for off in range(sh_offset, sh_offset + sh_size - 23, sh_entsize):
+            st_name = struct.unpack_from(endian + "I", data, off)[0]
+            if st_name < len(strtab):
+                end = strtab.find(b"\x00", st_name)
+                if end != -1 and strtab[st_name:end] == b"__stack_chk_fail":
+                    has_canary = True
+                    break
+        if has_canary:
+            break
+
+    pie_ok = (e_type == ET_DYN) and (is_pie_flag or has_interp)
+    relro_ok = has_relro and bind_now
+    issues = []
+    if not pie_ok:
+        issues.append("no-PIE")
+    if not relro_ok:
+        issues.append("no-full-RELRO" if has_relro else "no-RELRO")
+    if not has_nx:
+        issues.append("no-NX")
+    if not has_canary:
+        issues.append("no-canary")
+    return {
+        "path": str(path),
+        "pie": pie_ok,
+        "full_relro": relro_ok,
+        "nx": has_nx,
+        "canary": has_canary,
+        "issues": issues,
+    }
+
+
 def run(args) -> int:
+    if args.elf_hardening:
+        failed = 0
+        checked = 0
+        for raw in args.elf_hardening:
+            p = Path(raw)
+            if not p.is_file():
+                raise AuditError(f"missing ELF file {p}")
+            res = inspect_elf_hardening(p)
+            checked += 1
+            if res["issues"]:
+                failed += 1
+                print(f"FAIL {p}: {', '.join(res['issues'])}")
+            else:
+                print(f"OK   {p}: PIE FULL_RELRO NX CANARY")
+        print(f"v6_image_audit: elf-hardening {'FAIL' if failed else 'OK'} ({checked - failed}/{checked} passed)")
+        return 1 if failed else 0
     if args.kernel_profile:
         config = Path(args.kernel_config_file) if args.kernel_config_file else Path("kernel.config")
         fragments = [Path(p) for p in (args.fragments or PROFILE_FRAGMENTS)]

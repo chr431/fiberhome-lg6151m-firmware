@@ -5,6 +5,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -804,4 +805,45 @@ int lg_incident_intake(const char *path, const char *severity, const char *categ
         return -1;
     }
     return close(fd);
+}
+
+int lg_parse_int(const char *text, int base, int *out)
+{
+    char *end = NULL;
+    long v;
+
+    if (text == NULL || out == NULL || *text == '\0' ||
+        (base != 0 && (base < 2 || base > 36))) {
+        return -1;
+    }
+    errno = 0;
+    v = strtol(text, &end, base);
+    if (errno != 0 || end == text || *end != '\0' || v < INT_MIN || v > INT_MAX) {
+        return -1;
+    }
+    *out = (int)v;
+    return 0;
+}
+
+int lg_parse_int_prefix(const char *text, int *out)
+{
+    char *end = NULL;
+    long v;
+
+    if (text == NULL || out == NULL) {
+        return -1;
+    }
+    while (*text == ' ' || *text == '\t') {
+        text++;
+    }
+    if (*text == '\0') {
+        return -1;
+    }
+    errno = 0;
+    v = strtol(text, &end, 10);
+    if (errno != 0 || end == text || v < INT_MIN || v > INT_MAX) {
+        return -1;
+    }
+    *out = (int)v;
+    return 0;
 }

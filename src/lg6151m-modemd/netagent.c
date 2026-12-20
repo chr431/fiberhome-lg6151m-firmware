@@ -10,6 +10,8 @@
 #include "mipc.h"
 
 #include <arpa/inet.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -298,5 +300,15 @@ int netagent_parse_cireg(const char *resp)
     if (*comma < '0' || *comma > '9') {
         return -1;
     }
-    return atoi(comma) != 0 ? 1 : 0;
+    {
+        char *end = NULL;
+        long v;
+
+        errno = 0;
+        v = strtol(comma, &end, 10);
+        if (errno != 0 || end == comma || v < 0 || v > INT_MAX) {
+            return -1;
+        }
+        return v != 0 ? 1 : 0;
+    }
 }

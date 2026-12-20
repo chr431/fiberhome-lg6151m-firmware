@@ -3,6 +3,8 @@
 
 #include "mipc.h"
 
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -220,7 +222,17 @@ int modem_parse_csq(const char *text)
     if (*p < '0' || *p > '9') {
         return -1;
     }
-    return (int)strtol(p, NULL, 10);
+    {
+        char *end = NULL;
+        long v;
+
+        errno = 0;
+        v = strtol(p, &end, 10);
+        if (errno != 0 || end == p || v < 0 || v > INT_MAX) {
+            return -1;
+        }
+        return (int)v;
+    }
 }
 
 const char *modem_sim_name(int sim)
@@ -330,7 +342,12 @@ int modem_default_route_is(const char *text, const char *ifname)
                 if (flen[6] > 0 && flen[6] < sizeof(mbuf)) {
                     memcpy(mbuf, fld[6], flen[6]);
                     mbuf[flen[6]] = '\0';
-                    m = strtol(mbuf, NULL, 10);
+                    char *end = NULL;
+                    errno = 0;
+                    m = strtol(mbuf, &end, 10);
+                    if (errno != 0 || end == mbuf || *end != '\0' || m < 0) {
+                        m = 0;
+                    }
                 }
                 if (flen[0] == want && memcmp(fld[0], ifname, want) == 0) {
                     if (mine < 0 || m < mine) {

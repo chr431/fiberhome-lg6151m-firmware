@@ -129,19 +129,28 @@ static int snapshot_facts(const char *state_dir, struct lg_led_input *in,
     }
     v = lg_json_str(lg_json_obj_get(facts, "modem.rssi"));
     if (v != NULL && v[0] != '\0') {
-        in->have_rssi = 1;
-        in->rssi = atoi(v);
+        int val = 0;
+        if (lg_parse_int_prefix(v, &val) == 0) {
+            in->have_rssi = 1;
+            in->rssi = val;
+        }
     }
     v = lg_json_str(lg_json_obj_get(facts, "modem.act"));
     if (v != NULL && v[0] != '\0') {
-        in->have_act = 1;
-        in->act = atoi(v);
+        int val = 0;
+        if (lg_parse_int_prefix(v, &val) == 0) {
+            in->have_act = 1;
+            in->act = val;
+        }
     }
     /* The data plane's own answer, which is what red is allowed to mean. */
     v = lg_json_str(lg_json_obj_get(facts, "modem.data_if_up"));
     if (v != NULL && v[0] != '\0') {
-        in->have_bearer = 1;
-        in->bearer_up = atoi(v) != 0;
+        int val = 0;
+        if (lg_parse_int_prefix(v, &val) == 0) {
+            in->have_bearer = 1;
+            in->bearer_up = val != 0;
+        }
     }
     /* The WAN lamp's own two facts: which uplink won, and whether the wire's
      * first hop answered. Neither is inferred from a netdev. */
@@ -204,12 +213,18 @@ static int led_write_readback(const char *led_root, int idx, unsigned char level
     if (lg_read_file(path, back, sizeof(back), NULL) != 0) {
         return 1;
     }
-    if (level == 0) {
-        return atoi(back) == 0 ? 0 : 1;
+    {
+        int readback = 0;
+        if (lg_parse_int_prefix(back, &readback) != 0) {
+            return 1;
+        }
+        if (level == 0) {
+            return readback == 0 ? 0 : 1;
+        }
+        /* A gpio channel clamps 255 to its max_brightness of 1; any non-zero
+         * read-back is the level we asked the panel to hold. */
+        return readback != 0 ? 0 : 1;
     }
-    /* A gpio channel clamps 255 to its max_brightness of 1; any non-zero
-     * read-back is the level we asked the panel to hold. */
-    return atoi(back) != 0 ? 0 : 1;
 }
 
 static const char *colour_name(int colour)

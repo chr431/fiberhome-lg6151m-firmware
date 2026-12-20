@@ -11,6 +11,12 @@ int lg_atomic_write(const char *dir, const char *name, const char *data, size_t 
 int lg_json_escape(const char *in, char *out, size_t outsz);
 void lg_iso8601(char *out, size_t outsz);
 int lg_parse_size(const char *text, unsigned long long *out);
+/* Base-checked integer parse (accepts strtol leading whitespace, rejects
+ * trailing characters, invalid base, and values outside INT_MIN..INT_MAX). */
+int lg_parse_int(const char *text, int base, int *out);
+/* Leading decimal integer parse for AT/sysfs fields (stops at non-digit,
+ * rejects missing digits and overflow outside INT_MIN..INT_MAX). */
+int lg_parse_int_prefix(const char *text, int *out);
 
 /* P2 additions. All are additive; existing callers keep their semantics. */
 unsigned long long lg_now_ms(void);

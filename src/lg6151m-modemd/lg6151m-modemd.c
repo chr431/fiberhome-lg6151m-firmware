@@ -468,7 +468,10 @@ static int cops_act(const char *text)
     if (last == NULL) {
         return -1;
     }
-    return atoi(last + 1);
+    {
+        int val = 0;
+        return lg_parse_int_prefix(last + 1, &val) == 0 ? val : -1;
+    }
 }
 
 /* "+CFUN: 0" (flight) still leaves the reports naming a network on this modem
@@ -481,7 +484,10 @@ static int cfun_state(const char *text)
     if (text == NULL || (p = strstr(text, "+CFUN:")) == NULL) {
         return -1;
     }
-    return atoi(p + 6);
+    {
+        int val = 0;
+        return lg_parse_int_prefix(p + 6, &val) == 0 ? val : -1;
+    }
 }
 
 /* wwan-old, wwan-old1, ... are the stashes a previous bring-up moved an
@@ -1054,7 +1060,13 @@ static int celllock_get(struct mipc_chan *chan, int *locked)
     if (p == NULL) {
         return -1;
     }
-    *locked = atoi(p + 11) != 0;
+    {
+        int val = 0;
+        if (lg_parse_int_prefix(p + 10, &val) != 0) {
+            return -1;
+        }
+        *locked = val != 0;
+    }
     return 0;
 }
 
@@ -1516,7 +1528,10 @@ static int sms_send_cmgs(struct mipc_chan *chan, const uint8_t *pdu, size_t len,
         const char *p = lg_mem_find(text, used, "+CMGS:");
 
         if (message_ref != NULL && p != NULL) {
-            *message_ref = atoi(p + 6);
+            int val = 0;
+            if (lg_parse_int_prefix(p + 6, &val) == 0) {
+                *message_ref = val;
+            }
         }
     }
     return 0;
@@ -2398,8 +2413,8 @@ static int parse_args(int argc, char **argv, struct config *cfg)
         } else if (strcmp(argv[i], "--probe-at") == 0) {
             cfg->probe_at = 1;
         } else if (strcmp(argv[i], "--interval-ms") == 0 && i + 1 < argc) {
-            cfg->interval_ms = atoi(argv[++i]);
-            if (cfg->interval_ms < 200 || cfg->interval_ms > 600000) {
+            if (lg_parse_int(argv[++i], 10, &cfg->interval_ms) != 0 ||
+                cfg->interval_ms < 200 || cfg->interval_ms > 600000) {
                 fprintf(stderr, "lg6151m-modemd: interval out of range\n");
                 return -1;
             }
@@ -2420,17 +2435,31 @@ static int parse_args(int argc, char **argv, struct config *cfg)
         } else if (strcmp(argv[i], "--redial-cmd") == 0 && i + 1 < argc) {
             cfg->redial_cmd = argv[++i];
         } else if (strcmp(argv[i], "--redial-max") == 0 && i + 1 < argc) {
-            cfg->redial_max = (unsigned)strtoul(argv[++i], NULL, 10);
+            int rmax = 0;
+            if (lg_parse_int(argv[++i], 10, &rmax) != 0 || rmax < 0) {
+                fprintf(stderr, "lg6151m-modemd: invalid --redial-max\n");
+                return -1;
+            }
+            cfg->redial_max = (unsigned)rmax;
         } else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
             cfg->port_name = argv[++i];
         } else if (strcmp(argv[i], "--msgid") == 0 && i + 1 < argc) {
-            cfg->raw_msgid = (int)strtol(argv[++i], NULL, 16);
+            if (lg_parse_int(argv[++i], 16, &cfg->raw_msgid) != 0) {
+                fprintf(stderr, "lg6151m-modemd: invalid --msgid\n");
+                return -1;
+            }
         } else if (strcmp(argv[i], "--raw-payload") == 0 && i + 1 < argc) {
             cfg->raw_payload = argv[++i];
         } else if (strcmp(argv[i], "--txid") == 0 && i + 1 < argc) {
-            cfg->txid = (int)strtol(argv[++i], NULL, 0);
+            if (lg_parse_int(argv[++i], 0, &cfg->txid) != 0) {
+                fprintf(stderr, "lg6151m-modemd: invalid --txid\n");
+                return -1;
+            }
         } else if (strcmp(argv[i], "--type") == 0 && i + 1 < argc) {
-            cfg->mipc_type = (int)strtol(argv[++i], NULL, 16);
+            if (lg_parse_int(argv[++i], 16, &cfg->mipc_type) != 0) {
+                fprintf(stderr, "lg6151m-modemd: invalid --type\n");
+                return -1;
+            }
         } else if (strcmp(argv[i], "--register") == 0 && i + 1 < argc) {
             cfg->reg_name = argv[++i];
         } else if (strcmp(argv[i], "--dial") == 0) {
@@ -2443,16 +2472,19 @@ static int parse_args(int argc, char **argv, struct config *cfg)
         } else if (strcmp(argv[i], "--apn") == 0 && i + 1 < argc) {
             cfg->apn = argv[++i];
         } else if (strcmp(argv[i], "--ip-type") == 0 && i + 1 < argc) {
-            cfg->ip_type = atoi(argv[++i]);
+            if (lg_parse_int(argv[++i], 10, &cfg->ip_type) != 0) {
+                fprintf(stderr, "lg6151m-modemd: invalid --ip-type\n");
+                return -1;
+            }
         } else if (strcmp(argv[i], "--wait-ms") == 0 && i + 1 < argc) {
-            cfg->wait_ms = atoi(argv[++i]);
-            if (cfg->wait_ms < 100 || cfg->wait_ms > 600000) {
+            if (lg_parse_int(argv[++i], 10, &cfg->wait_ms) != 0 ||
+                cfg->wait_ms < 100 || cfg->wait_ms > 600000) {
                 fprintf(stderr, "lg6151m-modemd: wait out of range\n");
                 return -1;
             }
         } else if (strcmp(argv[i], "--port-index") == 0 && i + 1 < argc) {
-            cfg->port_index = atoi(argv[++i]);
-            if (cfg->port_index < 0 || cfg->port_index >= MIPC_MAX_PORTS) {
+            if (lg_parse_int(argv[++i], 10, &cfg->port_index) != 0 ||
+                cfg->port_index < 0 || cfg->port_index >= MIPC_MAX_PORTS) {
                 fprintf(stderr, "lg6151m-modemd: port index out of range\n");
                 return -1;
             }
@@ -2463,8 +2495,8 @@ static int parse_args(int argc, char **argv, struct config *cfg)
         } else if (strcmp(argv[i], "--at-cmd") == 0 && i + 1 < argc) {
             cfg->at_command = argv[++i];
         } else if (strcmp(argv[i], "--at-port") == 0 && i + 1 < argc) {
-            cfg->at_port = atoi(argv[++i]);
-            if (cfg->at_port < 0 || cfg->at_port >= MIPC_MAX_PORTS) {
+            if (lg_parse_int(argv[++i], 10, &cfg->at_port) != 0 ||
+                cfg->at_port < 0 || cfg->at_port >= MIPC_MAX_PORTS) {
                 fprintf(stderr, "lg6151m-modemd: at port out of range\n");
                 return -1;
             }
