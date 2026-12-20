@@ -23,6 +23,9 @@ Fix all three:
 - In dpmaif_traffic_monitor_func(), read the live hardware write index via
   drv_dpmaif_dl_get_med_wridx(0), log it, and kick dpmaif_ipi_rx_request() if
   unread PIT entries sit idle in hardware.
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 ---
 
 --- a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c

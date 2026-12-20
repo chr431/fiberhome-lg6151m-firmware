@@ -31,6 +31,8 @@ Provenance:
 - vendor kernel Image: mt6990 PMIF register tables at file offset 0x9451cc
   and 0x945178, sha256 732f5a46 (see _local/evidence/modem/)
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 ---
 
 --- a/drivers/spmi/spmi-mtk-pmif.c

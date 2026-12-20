@@ -17,6 +17,8 @@ two differences, the other being a hand-edited copy of the DT itself.
 arch/arm64/boot/dts/mediatek/Makefile | 1 +
  1 file changed, 1 insertion(+)
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/arch/arm64/boot/dts/mediatek/Makefile
 +++ b/arch/arm64/boot/dts/mediatek/Makefile
 @@ -128,3 +128,4 @@

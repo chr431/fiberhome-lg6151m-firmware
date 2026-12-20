@@ -23,6 +23,9 @@ Instead, when MTK_SOC_MT6990 runs with offload_version == 0:
   with MTK_PPE_TB_CFG = 0 and MTK_PPE_TB_BASE pointed at the dummy FOE buffer.
 
 Signed-off-by: FiberHome LG6151M V6 Maintainers <maintainers@local>
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 ---
  drivers/net/ethernet/mediatek/mtk_eth_soc.c | 42 +++++++++++++++++++++++++++++
  drivers/net/ethernet/mediatek/mtk_eth_soc.h |  2 ++

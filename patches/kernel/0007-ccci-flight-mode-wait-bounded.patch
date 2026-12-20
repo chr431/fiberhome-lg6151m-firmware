@@ -38,6 +38,8 @@ is what made the wait unbounded.  It now answers "asleep", which turns the
 wait into a no-op on a platform without the SPM hook, and says so once per
 call so the absence stays visible.
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/drivers/misc/mediatek/eccci/modem_sys1.c
 +++ b/drivers/misc/mediatek/eccci/modem_sys1.c
 @@ -568,42 +568,51 @@

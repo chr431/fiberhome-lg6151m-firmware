@@ -35,6 +35,7 @@ queue for good (54 bytes in flight is a TCP ACK).
    it stands. The DMA restart of both ports stays as the last resort, for
    a queue still stopped after the reclaim.
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h

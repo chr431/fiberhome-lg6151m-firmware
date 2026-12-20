@@ -27,6 +27,8 @@ _local/evidence/2026-11-17-driver-closeout/led-bringup.txt.
 arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts | 2 +-
  1 file changed, 1 insertions(+), 1 deletions(-)
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts
 @@ -212,7 +212,7 @@

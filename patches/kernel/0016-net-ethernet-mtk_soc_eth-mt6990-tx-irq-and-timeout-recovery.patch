@@ -20,6 +20,9 @@ Three fixes scoped to MTK_SOC_MT6990:
 3. In mtk_pending_work(), run the proven clean DMA stop/restart cycle
    (mtk_stop all running netdevs -> mtk_open all) under rtnl_lock() without
    reading WDMA/PPE dump registers or warm-resetting ETHSYS.
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 ---
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c

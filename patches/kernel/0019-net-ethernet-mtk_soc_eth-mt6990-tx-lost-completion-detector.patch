@@ -36,6 +36,8 @@ is lost, not five seconds later at the watchdog.
    the detector and the reclaim are run on the box, and not first at the
    next stall.
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 @@ -1391,6 +1391,13 @@

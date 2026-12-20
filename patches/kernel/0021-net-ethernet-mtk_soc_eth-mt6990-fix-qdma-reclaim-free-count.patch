@@ -26,6 +26,8 @@ coupled bugs that caused eth0 TX stalls and NETDEV WATCHDOG timeouts:
    cover tx_num (capped at dma_size / 2) so mtk_poll_tx() never wakes a
    queue before its head-of-line SKB can fit.
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -2155,6 +2155,9 @@ static netdev_tx_t mtk_start_xmit(struct sk_buff *skb, struct net_device *dev)

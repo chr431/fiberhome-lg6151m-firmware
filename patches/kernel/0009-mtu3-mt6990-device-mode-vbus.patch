@@ -36,6 +36,8 @@ no behaviour of it changes here.
  drivers/usb/mtu3/mtu3_core.c | 64 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
  3 files changed, 66 insertions(+), 20 deletions(-)
 
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
 --- a/drivers/usb/mtu3/mtu3.h
 +++ b/drivers/usb/mtu3/mtu3.h
 @@ -415,6 +415,7 @@
