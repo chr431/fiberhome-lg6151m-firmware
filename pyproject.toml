@@ -26,7 +26,7 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 ignore_missing_imports = true
 check_untyped_defs = true
-files = ["tools/check", "tools/build", "tools/test"]
+files = ["tools/check", "tools/build", "tools/test", "tools/lglib"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]

@@ -89,11 +89,18 @@ def run_gates(gates: list[Gate], jobs: int, cwd: Path = ROOT,
     t0 = time.perf_counter()
     workers = max(1, min(jobs, len(gates))) if gates else 1
     results: dict[str, tuple[Gate, int, str, float]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+    interrupted = False
+    try:
         futures = [pool.submit(run_one, g, cwd) for g in gates]
         for fut in concurrent.futures.as_completed(futures):
             gate, rc, output, elapsed_ms = fut.result()
             results[gate.name] = (gate, rc, output, elapsed_ms)
+    except KeyboardInterrupt:
+        interrupted = True
+        raise
+    finally:
+        pool.shutdown(wait=not interrupted, cancel_futures=True)
 
     failed = 0
     for g in gates:

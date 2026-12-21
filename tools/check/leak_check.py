@@ -211,8 +211,15 @@ def history_findings(
     if workers == 1:
         hit_set = set(_find_candidates(shards[0]))
     else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+        interrupted = False
+        try:
             hit_set = {c for batch in pool.map(_find_candidates, shards) for c in batch}
+        except KeyboardInterrupt:
+            interrupted = True
+            raise
+        finally:
+            pool.shutdown(wait=not interrupted, cancel_futures=True)
     # Preserve `rev-list --all` order deterministically.
     commits = [c for c in all_commits if c in hit_set]
     if not commits:
@@ -235,8 +242,15 @@ def history_findings(
 
     if len(commits) == 1:
         return _scan_commit(commits[0])
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 4, len(commits)))) as pool:
-        return [item for batch in pool.map(_scan_commit, commits) for item in batch]
+    scan_pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 4, len(commits))))
+    scan_interrupted = False
+    try:
+        return [item for batch in scan_pool.map(_scan_commit, commits) for item in batch]
+    except KeyboardInterrupt:
+        scan_interrupted = True
+        raise
+    finally:
+        scan_pool.shutdown(wait=not scan_interrupted, cancel_futures=True)
 
 
 def load_baseline(path: Path | None) -> set[tuple[str, str]]:
@@ -305,10 +319,17 @@ def main(argv=None) -> int:
             return p, scan_file(p, terms, root=ROOT)
 
         workers = max(1, min(8, os.cpu_count() or 4, len(scan_paths)))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+        interrupted = False
+        try:
             for path, file_hits in pool.map(_scan, scan_paths):
                 for line, hits in file_hits:
                     findings.append(f"{path.relative_to(ROOT)}:{line}: {','.join(hits)}")
+        except KeyboardInterrupt:
+            interrupted = True
+            raise
+        finally:
+            pool.shutdown(wait=not interrupted, cancel_futures=True)
     if args.history:
         if is_shallow(ROOT):
             # A shallow clone has no history to judge; passing would be the

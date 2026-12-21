@@ -6,6 +6,7 @@ import io
 import sys
 import threading
 import unittest
+import urllib.error
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -91,6 +92,30 @@ class StockWebTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as caught:
                     stock_web.main(["reboot"])
             self.assertEqual(caught.exception.code, 2)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_redirect_refuses_disallowed_schemes(self):
+        class RedirectHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "ftp://example.invalid/file")
+                self.end_headers()
+
+            def log_message(self, fmt, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            url = "http://127.0.0.1:%d/" % port
+            with self.assertRaisesRegex(urllib.error.URLError, "disallowed scheme"):
+                stock_web._HTTP_OPENER.open(url, timeout=3.0)
+            self.assertIsNone(stock_web.http_answers(url, timeout=3.0))
+            self.assertIsNone(stock_web.http_answers("file:///etc/passwd", timeout=1.0))
         finally:
             server.shutdown()
             server.server_close()

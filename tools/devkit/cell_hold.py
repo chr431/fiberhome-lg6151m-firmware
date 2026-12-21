@@ -550,7 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root", default="/", help="tree to read (default /); ignored with --ssh")
     ap.add_argument("--ssh", metavar="HOST", help="take the samples on HOST over ssh")
     ap.add_argument("--ssh-opt", action="append", default=[],
-                    help="extra ssh option, e.g. -i (repeatable)")
+                    help="extra ssh option, e.g. -i /path/to/key (IdentitiesOnly=yes is always set; repeatable)")
     ap.add_argument("--ssh-timeout", type=float, default=30.0,
                     help="seconds one sample may take (default 30)")
     ap.add_argument("--samples", type=int, default=20, help="samples to take")

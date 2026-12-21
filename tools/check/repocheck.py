@@ -378,36 +378,36 @@ def _deploy_registry_problem(manifest: dict, policy: str, generation: str | None
 
     deploys = [row for row in manifest.get("deploy_artifacts", []) if isinstance(row, dict)]
     for row in deploys:
-        base = row.get("path")
-        reg = by_base.get(base) if isinstance(base, str) else None
+        dep_base = row.get("path")
+        reg = by_base.get(dep_base) if isinstance(dep_base, str) else None
         if reg is None:
-            return f"deploy artifact {base!r} is not registered in VERSIONS.tsv for {version}"
+            return f"deploy artifact {dep_base!r} is not registered in VERSIONS.tsv for {version}"
         if row.get("kind") != reg.get("kind"):
-            return f"deploy artifact {base}: kind does not match VERSIONS.tsv"
+            return f"deploy artifact {dep_base}: kind does not match VERSIONS.tsv"
         if row.get("sha256") != reg.get("sha256"):
-            return f"deploy artifact {base}: sha256 does not match VERSIONS.tsv"
+            return f"deploy artifact {dep_base}: sha256 does not match VERSIONS.tsv"
         for key in ("source", "target", "version"):
             if row.get(key) != reg.get(key):
-                return f"deploy artifact {base}: {key} does not match VERSIONS.tsv"
+                return f"deploy artifact {dep_base}: {key} does not match VERSIONS.tsv"
         reg_bytes = registry_row_bytes(reg)
         if policy == "strict" and reg_bytes is None:
-            return f"deploy artifact {base}: VERSIONS.tsv bytes is required for a strict release"
+            return f"deploy artifact {dep_base}: VERSIONS.tsv bytes is required for a strict release"
         if reg_bytes is not None:
             if policy == "strict" and row.get("bytes") != reg_bytes:
-                return f"deploy artifact {base}: bytes does not match VERSIONS.tsv"
+                return f"deploy artifact {dep_base}: bytes does not match VERSIONS.tsv"
             if policy == "legacy" and row.get("bytes") is not None and row.get("bytes") != reg_bytes:
-                return f"deploy artifact {base}: bytes does not match VERSIONS.tsv"
+                return f"deploy artifact {dep_base}: bytes does not match VERSIONS.tsv"
         if policy == "strict":
             controlled = (reg.get("redistributable") or "").strip().lower()
             if controlled != "yes":
-                return (f"deploy artifact {base}: VERSIONS.tsv redistributable is "
+                return (f"deploy artifact {dep_base}: VERSIONS.tsv redistributable is "
                         f"{controlled or 'missing'!r}, not controlled 'yes'")
             veto = _controlled_veto_problem(ref, row.get("sha256", ""), root)
             if veto:
                 return veto
             evidence_problem = verification_record_problem(row)
             if evidence_problem:
-                return f"deploy artifact {base}: {evidence_problem}"
+                return f"deploy artifact {dep_base}: {evidence_problem}"
 
     if policy == "strict":
         if not deploys:

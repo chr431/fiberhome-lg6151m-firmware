@@ -59,18 +59,6 @@ STOCK_BOOT = ROUNDTRIP + "/stock-boot.img"
 STOCK_ROOTFS = ROUNDTRIP + "/stock-rootfs.img"
 TICKET = {"boot": "/data/v6/update/bundle/boot.img",
           "rootfs": "/data/v6/update/bundle/rootfs.squashfs"}
-
-
-def clear_known_host(host: str, known_hosts: Path | None = None) -> None:
-    """Remove a stale host-key entry when dropbear host keys were freshly provisioned or wiped."""
-    kh = Path(known_hosts) if known_hosts is not None else (REPO / "_local" / "known_hosts")
-    if not kh.is_file():
-        return
-    subprocess.run(
-        ["ssh-keygen", "-R", host, "-f", str(kh)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
 TICKET_TSV = ROUNDTRIP + "/ticket.tsv"
 INTEROP_AUTH_KEYS_REL = "v5/etc/authorized_keys"
 RP0103_BUILDNUM = "92249"
@@ -113,6 +101,18 @@ class Refused(Exception):
     def __init__(self, message: str, exit_code: int | None = None) -> None:
         super().__init__(message)
         self.exit_code = exit_code
+
+
+def clear_known_host(host: str, known_hosts: Path | None = None) -> None:
+    """Remove a stale host-key entry when dropbear host keys were freshly provisioned or wiped."""
+    kh = Path(known_hosts) if known_hosts is not None else (REPO / "_local" / "known_hosts")
+    if not kh.is_file():
+        return
+    subprocess.run(
+        ["ssh-keygen", "-R", host, "-f", str(kh)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def parse_kv(text: str) -> dict[str, str]:
