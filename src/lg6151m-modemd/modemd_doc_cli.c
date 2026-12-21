@@ -413,7 +413,9 @@ int modemd_doc_cmd(int argc, char **argv)
             /* Detached: a CFUN cycle costs the bearer ~30 s, and the control
              * plane's answer must not wait for the modem to re-attach. */
             pid_t pid = fork();
-            if (pid == 0) {
+            if (pid < 0) {
+                fprintf(stderr, "lg6151m-modemd: fork reattach failed: %s\n", strerror(errno));
+            } else if (pid == 0) {
                 int devnull = open("/dev/null", O_RDWR);
                 if (devnull >= 0) {
                     (void)dup2(devnull, 0);
