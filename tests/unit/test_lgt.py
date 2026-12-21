@@ -12,6 +12,7 @@ have.
 """
 
 import pytest
+
 pytestmark = [pytest.mark.docs, pytest.mark.needs('git')]
 
 import contextlib
@@ -241,8 +242,8 @@ class HandOffTests(unittest.TestCase):
         notice16 = "wsl: 检测到 localhost 代理配置，但未镜像到 WSL。".encode("utf-16-le")
         self.assertEqual(lgt.wsl_notices(b""), [])
         self.assertEqual(lgt.wsl_notices(notice16 + "\r\n".encode("utf-16-le")), [])
-        self.assertEqual(lgt.wsl_notices(notice16 + "\n\x00".encode() + b"fatal: boom\n"), ["fatal: boom"])
-        utf8 = "wsl: 检测到 localhost 代理配置，但未镜像到 WSL。\n".encode("utf-8")
+        self.assertEqual(lgt.wsl_notices(notice16 + b"\n\x00" + b"fatal: boom\n"), ["fatal: boom"])
+        utf8 = "wsl: 检测到 localhost 代理配置，但未镜像到 WSL。\n".encode()
         self.assertEqual(lgt.wsl_notices(utf8 + b"fatal: boom\npython3: can't open file 'x'\n"),
                          ["fatal: boom", "python3: can't open file 'x'"])
         # the launcher's own bad news, with no notice in front of it

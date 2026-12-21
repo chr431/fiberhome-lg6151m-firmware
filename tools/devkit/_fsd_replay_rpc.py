@@ -190,7 +190,7 @@ def write_rpc_fixture(rows, path, source, skipped=0, duplicates=0):
 
 def read_rpc_fixture(path, *, trace_error):
     rows = []
-    with open(path, "r", encoding="utf-8") as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.rstrip(NL)
             if not line or line.startswith("#"):

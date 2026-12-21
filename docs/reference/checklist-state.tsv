@@ -50,7 +50,7 @@ id	state	evidence	note
 48	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): source-built lg6151m-mdboot boots md1 cleanly on hardware
 49	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): source-built libmipc compiled into lg6151m-modem runs on hardware
 50	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): netifd proto lg6151m_5g + lg6151m-modemd bring up wwan0 with carrier IP
-51	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (shared `src/v5modemd` query code): the shared identity and query code is compiled, but no V6 RPC or page exposes IMSI or ICCID
+51	partial	docs/reference/V6_PARITY_MATRIX.md	V6 partial (shared `src/lg6151m-modemd` query code): the shared identity and query code is compiled, but no V6 RPC or page exposes IMSI or ICCID
 52	done	openwrt/feed/luci-app-lg6151m/root/usr/libexec/rpcd/luci.lg6151m	V6 verified 2026-12-14: live ubus call luci.lg6151m modem_status verified on hardware (md1_state=4, wwan0_up=1, csq)
 53	done	openwrt/feed/luci-app-lg6151m/root/usr/libexec/rpcd/luci.lg6151m	V6 verified 2026-12-14: lg6151m.sms.*.v1 RPCD handlers + ACL verified in test_v6_modem_rpcd.py and live ubus call luci.lg6151m sms_list (ok: true)
 54	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): source lg6151m-mdboot/-rpcd/-mdfs set boots md1 with zero vendor modem binary

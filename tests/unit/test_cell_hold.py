@@ -7,6 +7,7 @@ no waiting.
 from __future__ import annotations
 
 import pytest
+
 pytestmark = pytest.mark.needs('sh')
 
 
@@ -14,9 +15,9 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
-import os
 import tempfile
 import unittest
 from pathlib import Path

@@ -8,11 +8,11 @@ SSH-signed annotated tag with the manifest digest in the message.
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import hashlib
 import json
 import os
-import csv
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "check"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from _common import ROOT
+
 from _release_contract import (
     ALLOWED_DEPLOY_KINDS,
     REQUIRED_DEPLOY_KINDS,
@@ -30,10 +31,10 @@ from _release_contract import (
     VERIFICATION_REGISTRY,
     load_versions,
     registry_row_bytes,
-    rows_for_version,
     row_basename,
-    valid_sha256,
+    rows_for_version,
     safe_basename,
+    valid_sha256,
 )
 
 
@@ -336,8 +337,8 @@ def main() -> int:
         return 2
     commit = args.commit or git("rev-parse", "HEAD")
     date = os.environ.get("SOURCE_DATE_EPOCH")
-    created = (dt.datetime.fromtimestamp(int(date), dt.timezone.utc)
-               if date else dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    created = (dt.datetime.fromtimestamp(int(date), dt.UTC)
+               if date else dt.datetime.now(dt.UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
     out_dir = ROOT / "releases" / version
     if args.tag_only:
         manifest_path = out_dir / "manifest.json"

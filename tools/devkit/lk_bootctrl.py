@@ -23,12 +23,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import lk_console
 import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
+
+import lk_console
 
 P1_OFFSET = 2060
 P1_SIZE = 10
@@ -115,7 +116,7 @@ def bootctrl_from_md5(digest: str) -> bytes:
     """
     want = digest.strip().lower()
     for data in BOOTCTRL.values():
-        if hashlib.md5(data).hexdigest() == want:
+        if hashlib.md5(data, usedforsecurity=False).hexdigest() == want:
             return data
     raise ValueError("unknown bootctrl digest %s -- refusing to guess" % want)
 
@@ -291,7 +292,7 @@ class Link(lk_console.Console):
         return self.drain(wait)
 
 
-def read_bootctrl(link: "Link", p1: str) -> bytes:
+def read_bootctrl(link: Link, p1: str) -> bytes:
     # Drop stale console output before the read; the raw shell is noisy.
     link.s.reset_input_buffer()
     link.buf.clear()
@@ -310,7 +311,7 @@ def read_bootctrl(link: "Link", p1: str) -> bytes:
     return bootctrl_from_md5(match.group(1))
 
 
-def require_block_node(link: "Link", node: str, tag: str) -> None:
+def require_block_node(link: Link, node: str, tag: str) -> None:
     """Abort unless the path really is a block device; never write into a file."""
     link.s.reset_input_buffer()
     link.buf.clear()

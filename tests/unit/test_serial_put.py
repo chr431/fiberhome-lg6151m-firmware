@@ -20,7 +20,6 @@ if "serial" not in sys.modules:
 
 import serial_put  # noqa: E402
 
-
 SHA = "a" * 64
 
 

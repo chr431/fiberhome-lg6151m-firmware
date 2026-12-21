@@ -1,4 +1,5 @@
 import pytest
+
 pytestmark = [pytest.mark.docs, pytest.mark.needs('sh')]
 
 # The drill is the loop around a flash: it holds the lock, moves two images,

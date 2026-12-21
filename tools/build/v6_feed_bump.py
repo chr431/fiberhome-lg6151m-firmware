@@ -9,6 +9,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LOCK = ROOT / "openwrt" / "feeds.lock"
@@ -52,7 +53,7 @@ def build_report(
     rows: list[dict[str, str]],
     fixture: dict[str, str] | None = None,
     timeout: int = 20,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     """Compare each pinned feed commit against fixture or upstream HEAD."""
     results: list[dict[str, str]] = []
     drifted = 0

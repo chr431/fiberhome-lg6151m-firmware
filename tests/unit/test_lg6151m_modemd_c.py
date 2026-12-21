@@ -8,6 +8,7 @@ down - so the device only has to be trusted with the modem.
 """
 
 import pytest
+
 pytestmark = pytest.mark.needs('cc')
 
 import unittest

@@ -8,6 +8,7 @@ daemon itself is test_lg6151m_fan_stage's.
 """
 
 import pytest
+
 pytestmark = pytest.mark.needs('cc')
 
 import unittest

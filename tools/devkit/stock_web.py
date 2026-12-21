@@ -18,6 +18,7 @@ import struct
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -60,8 +61,8 @@ def parse_windows_routes(text: str) -> list:
             bits, network = route(str(row["DestinationPrefix"]))
         except (KeyError, ValueError, OSError):
             continue
-        hop = str(row.get("NextHop", "0.0.0.0"))
-        out.append((bits, network, "" if hop in ("", "0.0.0.0") else hop, str(row.get("InterfaceIndex"))))
+        hop = str(row.get("NextHop", "0.0.0.0"))  # noqa: S104 - NextHop comparison, not bind
+        out.append((bits, network, "" if hop in ("", "0.0.0.0") else hop, str(row.get("InterfaceIndex"))))  # noqa: S104
     return out
 
 
@@ -144,10 +145,22 @@ def discover_hosts(preferred_host: str = "192.168.9.1", stock_host: str = "",
 
 
 # ---------------------------------------------------------------- HTTP inspection
+class _HttpOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme not in ("http", "https"):
+            raise urllib.error.URLError(f"refusing redirect to disallowed scheme: {newurl!r}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_HTTP_OPENER = urllib.request.build_opener(_HttpOnlyRedirectHandler)
+
+
 def http_answers(url: str, timeout: float = 5.0) -> tuple[int, bytes] | None:
     """(status, first 512 bytes) when HTTP answers there, else None."""
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        return None
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
+        with _HTTP_OPENER.open(url, timeout=timeout) as resp:  # noqa: S310
             return resp.status, resp.read(512)
     except urllib.error.HTTPError as exc:
         try:

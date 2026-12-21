@@ -548,9 +548,9 @@ def _parse_license_table(path: Path, expect: str | None) -> list[tuple[str, str,
     return rows
 
 
-def _license_manifests(directory: Path) -> list[tuple[str, Path]]:
+def _license_manifests(directory: Path) -> list[tuple[str | None, Path]]:
     """(package, file) pairs; a top-level licenses.manifest is a combined table."""
-    manifests: list[tuple[str, Path]] = []
+    manifests: list[tuple[str | None, Path]] = []
     combined = directory / "licenses.manifest"
     if combined.is_file():
         manifests.append((None, combined))
@@ -600,11 +600,11 @@ def licenses_section(entries: list[dict] | None, licenses_dir: Path,
         recorded = {}
 
     image_names = {entry["name"] for entry in entries}
-    missing = []
+    missing: list[str] = []
     rows = []
     for entry in entries:
-        slot = recorded.get(entry["name"])
-        if slot is None:
+        found = recorded.get(entry["name"])
+        if found is None:
             missing.append(entry["name"])
             rows.append({
                 "name": entry["name"],
@@ -616,8 +616,8 @@ def licenses_section(entries: list[dict] | None, licenses_dir: Path,
             rows.append({
                 "name": entry["name"],
                 "version": entry["version"],
-                "licenses": sorted(slot["licenses"]),
-                "files": sorted(slot["files"]),
+                "licenses": sorted(found["licenses"]),
+                "files": sorted(found["files"]),
             })
     if not problems:
         payload["status"] = "partial" if missing else "ok"
@@ -678,7 +678,7 @@ def list_section(paths: dict, entries: list[dict] | None,
         kernel["status"] = "partial"
     kernel = seal(kernel)
 
-    rootfs = {"status": "missing", "image": None, "count": 0, "entries": []}
+    rootfs: dict = {"status": "missing", "image": None, "count": 0, "entries": []}
     rootfs_path = paths["rootfs"]
     if rootfs_path is None:
         problems.append("no rootfs image; pass --rootfs")
@@ -862,7 +862,8 @@ def _diff_kernel_config(old: dict, new: dict) -> list[str]:
 def _diff_packages(old: dict, new: dict) -> list[str]:
     out = _diff_scalar("packages.status", old.get("status"), new.get("status"))
     out += _diff_set("packages.built_not_in_image",
-                     old.get("built_not_in_image"), new.get("built_not_in_image"))
+                     old.get("built_not_in_image") or [],
+                     new.get("built_not_in_image") or [])
     return out
 
 

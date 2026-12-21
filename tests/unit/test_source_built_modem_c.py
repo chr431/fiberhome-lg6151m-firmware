@@ -6,6 +6,7 @@ the read-only NVRAM tool's default stated on its command line.
 """
 
 import pytest
+
 pytestmark = pytest.mark.needs('cc')
 
 import unittest

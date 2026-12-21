@@ -7,7 +7,8 @@ PKG_LICENSE:=MIT
 
 include $(INCLUDE_DIR)/package.mk
 
-LG_V6_VERSION ?= 6.0.0-alpha.2
+# Always injected by openwrt/scripts/v6_build_fast.sh from the root VERSION file.
+LG_V6_VERSION ?= 0.0.0-dev
 
 define Package/lg6151m-base-files
   SECTION:=base

@@ -51,7 +51,7 @@ import shlex
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 try:
@@ -312,7 +312,7 @@ def parse_block(text: str, roles, markers, watch=()) -> dict:
     for it would put a name in the record that no argument asked for.
     """
     row = {
-        "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "md": None,
         "roles": {name: [] for name, _exe in roles},
         "markers": {},
@@ -377,7 +377,7 @@ def sample(root: Path, roles, logs, markers, md_index: int, want_dmesg: bool,
 
 def error_row(reason: str) -> dict:
     return {
-        "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "md": None,
         "roles": {},
         "markers": {},
@@ -550,7 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root", default="/", help="tree to read (default /); ignored with --ssh")
     ap.add_argument("--ssh", metavar="HOST", help="take the samples on HOST over ssh")
     ap.add_argument("--ssh-opt", action="append", default=[],
-                    help="extra ssh option, e.g. -i (repeatable)")
+                    help="extra ssh option, e.g. -i /path/to/key (IdentitiesOnly=yes is always set; repeatable)")
     ap.add_argument("--ssh-timeout", type=float, default=30.0,
                     help="seconds one sample may take (default 30)")
     ap.add_argument("--samples", type=int, default=20, help="samples to take")
@@ -584,7 +584,7 @@ def main(argv: list[str] | None = None) -> int:
     roles = tuple(args.role) if args.role else DEFAULT_ROLES
     markers = tuple(args.marker) if args.marker else DEFAULT_MARKERS
     logs = list(args.log)  # POSIX strings: the ssh command must not see Windows paths
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out = Path(args.out) if args.out else Path("_local/evidence/%s-cell-hold/hold-%s.tsv"
                                               % (stamp[:8], stamp))
 

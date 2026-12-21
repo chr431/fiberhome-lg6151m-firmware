@@ -12,6 +12,7 @@ so a fixture that stops parsing fails here rather than silently replaying less.
 from __future__ import annotations
 
 import pytest
+
 pytestmark = pytest.mark.needs('pty')
 
 

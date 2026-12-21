@@ -20,6 +20,7 @@ failure. Two methods need a host C compiler and skip without one (the ledger's
 """
 
 import pytest
+
 pytestmark = pytest.mark.needs('cc')
 
 import contextlib

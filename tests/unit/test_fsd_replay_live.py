@@ -9,6 +9,7 @@ no Linux (the CI runner is Linux; a Windows workstation skips it).
 """
 
 import pytest
+
 pytestmark = [pytest.mark.gate, pytest.mark.needs('cc', 'pty')]
 
 

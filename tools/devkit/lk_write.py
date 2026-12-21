@@ -61,6 +61,10 @@ import re
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from lk_console import Console
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -232,16 +236,10 @@ def selftest() -> int:
     return 0
 
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from lk_console import Console
-
-
 # ---------------------------------------------------------------- console side
 def attach(port: str, log_dir: Path, resume: bool, trap_timeout: float,
            extra_cmdline: str = "", at_lk: bool = False,
-           reset: str = "") -> "Console":
+           reset: str = "") -> Console:
     from lk_console import Console
 
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -316,7 +314,7 @@ def send_file(con, local: Path, remote: str, pace_wait: float) -> bool:
     if b"\r\n" in data:
         raise SystemExit("%s has CRLF line endings; the raw shell would mangle it" % local)
     lines = b64_lines(data)
-    want = hashlib.md5(data).hexdigest()
+    want = hashlib.md5(data, usedforsecurity=False).hexdigest()
     con.paced("rm -f %s" % STAGING, 2)
     missed = 0
     for index, line in enumerate(lines):

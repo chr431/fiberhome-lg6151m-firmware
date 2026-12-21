@@ -86,7 +86,7 @@ def write_fixture(directory: Path, key: Path, *, version="5.1.0", schema=STRICT_
         ("CHANGELOG.md", ("## [%s] - 2026-12-19\n" % version).encode()),
         ("docs/releases/v%s.md" % version, ("# Release %s\n" % version).encode()),
         ("releases/%s/sbom.spdx.json" % version,
-         ('{"spdxVersion": "SPDX-2.3", "name": "venue"}\n').encode()),
+         (b'{"spdxVersion": "SPDX-2.3", "name": "venue"}\n')),
     ]
     artifacts = []
     for rel, data in artifacts_data:

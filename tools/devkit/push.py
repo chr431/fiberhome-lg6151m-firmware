@@ -143,7 +143,7 @@ class PinPolicy:
         self.pin = pin.replace(":", "").lower()
 
     def missing_host_key(self, client, hostname, key):
-        got = hashlib.md5(key.asbytes()).hexdigest()
+        got = hashlib.md5(key.asbytes(), usedforsecurity=False).hexdigest()
         if self.pin and got != self.pin:
             raise _paramiko().SSHException(
                 f"host key fingerprint mismatch: got {got} expect {self.pin}")
@@ -273,7 +273,6 @@ def native_ssh_argv(cfg: dict, remote: str) -> list[str]:
 
 def upload_native(cfg: dict, remote: str, local: Path) -> bool:
     """Send the file over one ssh channel. True when ssh exited 0."""
-    KNOWN_HOSTS.parent.mkdir(parents=True, exist_ok=True)
     argv = native_ssh_argv(cfg, remote)
     try:
         with open(local, "rb") as src:

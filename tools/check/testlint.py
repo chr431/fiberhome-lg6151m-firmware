@@ -138,7 +138,8 @@ class Module:
     # -- reading the tree -------------------------------------------------
 
     def line_of(self, node: ast.AST) -> str:
-        return self.lines[node.lineno - 1] if 0 < node.lineno <= len(self.lines) else ""
+        lineno = getattr(node, "lineno", 0)
+        return self.lines[lineno - 1] if 0 < lineno <= len(self.lines) else ""
 
     def assigns(self) -> list[ast.Assign]:
         return [n for n in ast.walk(self.tree) if isinstance(n, ast.Assign)]
@@ -185,7 +186,7 @@ class Module:
                 continue
             if node.value not in LEDGERS and not IN_DOCS.search(node.value):
                 continue
-            expr = node
+            expr: ast.AST = node
             for _ in range(4):
                 parent = self.parents.get(expr)
                 if parent is None or isinstance(parent, (ast.stmt, ast.comprehension, ast.Lambda)):
@@ -289,7 +290,7 @@ class Module:
 
     def flag(self, node: ast.AST, rule: str, text: str, allowed: str) -> None:
         if marker(self.line_of(node)) != allowed:
-            self.findings.append(Finding(self.name, node.lineno, rule, text, self.line_of(node)))
+            self.findings.append(Finding(self.name, getattr(node, "lineno", 0), rule, text, self.line_of(node)))
 
     def judge(self, tier: str) -> None:
         for node in ast.walk(self.tree):
@@ -347,7 +348,7 @@ class Module:
             mode += "".join(str(a.value) for a in call.args[1:] if isinstance(a, ast.Constant))
             writes = any(ch in mode for ch in "wa+x")
             target = call.args[0] if call.args else call
-        elif attr in WRITE_ATTRS:
+        elif attr in WRITE_ATTRS and isinstance(func, ast.Attribute):
             writes = True
             target = func.value
         else:

@@ -87,7 +87,7 @@ class LedgerTests(unittest.TestCase):
             svc_probe.write_daily(out / "svc_daily.tsv", rows)
             text = (out / "svc_daily.tsv").read_text(encoding="utf-8")
             self.assertIn("probes", text.splitlines()[0])
-            body = [l for l in text.splitlines() if not l.startswith("#")]
+            body = [row for row in text.splitlines() if not row.startswith("#")]
             self.assertEqual(len(body), 1)
             self.assertTrue(body[0].endswith("\t12\t0"), body)
 

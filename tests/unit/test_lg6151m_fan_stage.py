@@ -9,6 +9,7 @@ tach fan is left alone and says so. The ladder's own decision is test_lg6151m_fa
 """
 
 import pytest
+
 pytestmark = [pytest.mark.gate, pytest.mark.needs('cc')]
 
 import unittest

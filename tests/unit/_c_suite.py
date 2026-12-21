@@ -90,6 +90,6 @@ class CSuite(unittest.TestCase):
         judged nothing never passes on its summary line."""
         out = self.assert_suite(runner, summary)
         if summary + "SKIP" in out:
-            line = next((l for l in out.splitlines() if l.startswith(summary + "SKIP")), "")
+            line = next((row for row in out.splitlines() if row.startswith(summary + "SKIP")), "")
             self.skipTest("the suite found a need of its own unmet: " + line[len(summary):])
         return out

@@ -159,7 +159,7 @@ def probe(target: str, ifindex: int, timeout: float, duid_mac: str, xid: int, bi
         started = time.monotonic()
         try:
             data, addr = sock.recvfrom(4096)
-        except socket.timeout:
+        except TimeoutError:
             result["outcome"] = "timeout"
             return result
         result["elapsed_ms"] = round((time.monotonic() - started) * 1000.0, 1)

@@ -616,6 +616,8 @@ static void spawn_redial(const struct config *cfg, struct modem_snapshot *snap,
             }
         }
         (void)setsid();
+        /* Do not leak parent's SIGCHLD=SIG_IGN into /bin/sh (would break wait/$()). */
+        (void)signal(SIGCHLD, SIG_DFL);
         execl("/bin/sh", "sh", cfg->redial_cmd, (char *)NULL);
         _exit(127);
     }
@@ -1656,8 +1658,12 @@ int main(int argc, char **argv)
         unsigned long long marker_mtime = 0;
         memset(&redial, 0, sizeof redial);
         if (cfg.keep) {
-            /* the chain's child is reaped by init; no zombies to wait on */
-            (void)signal(SIGCHLD, SIG_IGN);
+            /* the chain's child is reaped by the kernel; no zombies to wait on */
+            struct sigaction sa_chld;
+            memset(&sa_chld, 0, sizeof sa_chld);
+            sa_chld.sa_handler = SIG_IGN;
+            sa_chld.sa_flags = SA_NOCLDWAIT;
+            (void)sigaction(SIGCHLD, &sa_chld, NULL);
         }
         while (!stop_requested) {
             int slept = 0;

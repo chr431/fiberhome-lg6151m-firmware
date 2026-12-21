@@ -6,12 +6,13 @@ import argparse
 import datetime as dt
 import json
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "check"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from _common import ROOT  # noqa: E402
+
 from lglib.tsv import read_tsv_dicts  # noqa: E402
 
 
@@ -30,9 +31,9 @@ def main() -> int:
     if created is None:
         epoch = os.environ.get("SOURCE_DATE_EPOCH")
         if epoch:
-            created = dt.datetime.fromtimestamp(int(epoch), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            created = dt.datetime.fromtimestamp(int(epoch), dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         else:
-            created = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            created = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     out.parent.mkdir(parents=True, exist_ok=True)
     packages = []
     for row in read_tsv(ROOT / "sources.lock"):

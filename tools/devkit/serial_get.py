@@ -17,7 +17,6 @@ import sys
 import time
 
 import serial
-
 import serialio
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")

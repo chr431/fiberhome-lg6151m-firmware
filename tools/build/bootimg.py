@@ -45,7 +45,7 @@ def pad(data: bytes, page_size: int) -> bytes:
 
 def boot_id(*blobs: bytes) -> bytes:
     """The Android boot v2 id field: SHA-1 over length-prefixed blobs."""
-    digest = hashlib.sha1()
+    digest = hashlib.sha1(usedforsecurity=False)
     for blob in blobs:
         digest.update(blob)
         digest.update(struct.pack("<I", len(blob)))

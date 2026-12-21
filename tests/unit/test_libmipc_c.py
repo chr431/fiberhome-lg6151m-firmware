@@ -7,6 +7,7 @@ bitmap and the vendor's band/cell exclusion.
 """
 
 import pytest
+
 pytestmark = pytest.mark.needs('cc')
 
 import unittest

@@ -78,7 +78,8 @@ from pathlib import Path
 _TOOLS_DIR = str(Path(__file__).resolve().parents[1])
 if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
-from lglib.hashing import md5_file as _lg_md5_file, sha256_file as _lg_sha256_file  # noqa: E402
+from lglib.hashing import md5_file as _lg_md5_file  # noqa: E402
+from lglib.hashing import sha256_file as _lg_sha256_file  # noqa: E402
 
 CHUNK = 1 << 16
 NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -172,7 +173,7 @@ class Depot:
     when set, is called with each new entry from the handling thread.
     """
 
-    def __init__(self, serve_dir, upload_dir=None, host: str = "0.0.0.0",
+    def __init__(self, serve_dir, upload_dir=None, host: str = "0.0.0.0",  # noqa: S104 - reachable from LAN box
                  port: int = 0) -> None:
         self.serve_dir = Path(serve_dir).resolve()
         if not self.serve_dir.is_dir():
@@ -459,7 +460,7 @@ class _Handler(BaseHTTPRequestHandler):
         part = self.depot.upload_dir / (name + ".part")
         final = self.depot.upload_dir / name
         sha = hashlib.sha256()
-        md5 = hashlib.md5()
+        md5 = hashlib.md5(usedforsecurity=False)
         got = 0
         try:
             with part.open("wb") as fh:
@@ -508,7 +509,7 @@ def selftest() -> int:
 
     data = b"v5-depot selftest\x00\xff"
     assert digest_of(data, "sha256") == hashlib.sha256(data).hexdigest()
-    assert digest_of(data, "md5") == hashlib.md5(data).hexdigest()
+    assert digest_of(data, "md5") == hashlib.md5(data, usedforsecurity=False).hexdigest()
     assert digest_of(b"", "sha256") == (
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
     assert digest_of(b"", "md5") == "d41d8cd98f00b204e9800998ecf8427e"
@@ -522,7 +523,7 @@ def selftest() -> int:
         path = Path(td) / "known.bin"
         path.write_bytes(data)
         assert sha256_file(path) == hashlib.sha256(data).hexdigest()
-        assert md5_file(path) == hashlib.md5(data).hexdigest()
+        assert md5_file(path) == hashlib.md5(data, usedforsecurity=False).hexdigest()
     print("selftest ok")
     return 0
 
@@ -605,7 +606,7 @@ def main(argv=None) -> int:
                                        "transfers, and depot.log beside them.")
     serve.add_argument("--dir", required=True, help="the directory GET serves")
     serve.add_argument("--port", type=int, default=8931, help="0 picks a free port")
-    serve.add_argument("--host", default="0.0.0.0",
+    serve.add_argument("--host", default="0.0.0.0",  # noqa: S104 - reachable from LAN box
                        help="bind address (0.0.0.0 is reachable from the box)")
     serve.add_argument("--uploads", default=None,
                        help="the only directory written; may not overlap --dir")

@@ -413,7 +413,7 @@ def read_records(path, allow_truncated=False):
     """
     records = []
     skipped = 0
-    with open(path, "r", encoding="latin-1") as fh:
+    with open(path, encoding="latin-1") as fh:
         for lineno, line in enumerate(fh, 1):
             line = line.strip()
             if not line:
@@ -516,7 +516,7 @@ def write_fixture(rows, path, source, skipped=0, duplicates=0):
 
 def read_fixture(path):
     rows = []
-    with open(path, "r", encoding="utf-8") as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.rstrip(NL)
             if not line or line.startswith("#"):
@@ -1015,7 +1015,7 @@ def read_explained(path):
     out = {}
     if not path:
         return out
-    with open(path, "r", encoding="utf-8") as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.rstrip(NL)
             if not line or line.startswith("#"):

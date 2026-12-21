@@ -31,7 +31,7 @@ from pathlib import Path
 
 try:
     from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import padding
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
     HAVE_CRYPTO = True
 except ImportError:  # pragma: no cover - the message is the test
     HAVE_CRYPTO = False
@@ -192,6 +192,8 @@ def verify(signed: bytes, unsigned: bytes) -> dict:
     if b != hashlib.sha256(header).digest():
         raise SignError("cert2 header hash does not match the image")
     pub = serialization.load_der_public_key(bytes(der[CERT2_SPKI]))
+    if not isinstance(pub, rsa.RSAPublicKey):
+        raise SignError("cert2 public key is not RSA")
     pub.verify(bytes(der[CERT2_SIG_OFF:CERT2_SIG_OFF + 256]),
                bytes(der[CERT2_TBS]),
                padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32),
