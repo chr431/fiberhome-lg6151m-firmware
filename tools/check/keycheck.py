@@ -43,7 +43,9 @@ from pathlib import Path
 # by path from rootfs_release.py; the shim keeps from _common working in
 # all three.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import ROOT, TrackedSetRefused, tracked_files_or_refuse as git_tracked_files
+from _common import ROOT, TrackedSetRefused
+from _common import tracked_files_or_refuse as git_tracked_files
+
 IMAGE = ROOT / "openwrt"
 USIGN_PUB = ROOT / "openwrt/feed/lg6151m-slot/files/etc/lg6151m/keys/update.pub"
 CUSTODY_DOC = ROOT / "docs/reference/key-custody.md"

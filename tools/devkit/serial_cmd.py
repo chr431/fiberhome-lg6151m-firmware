@@ -21,7 +21,6 @@ import sys
 import time
 
 import serial
-
 import serialio
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -147,7 +146,7 @@ def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     log = pathlib.Path("_local/evidence/serial") / ("%s-%s.raw" % (stamp, args.tag))
     dev = Dev(args.port, log, pace=args.pace)
     try:

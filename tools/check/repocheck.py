@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from _common import BIN_EXT, ROOT, TrackedSetRefused, tracked_files_or_refuse
+
 from _release_contract import (
     ALLOWED_DEPLOY_KINDS,
     REQUIRED_DEPLOY_KINDS,
@@ -46,8 +47,8 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 # Public repository baseline starts at beta+ (ADR-0058): no pre-charter or
 # pre-manifest alpha releases are grandfathered here.
-PRE_CHARTER_TAGS = frozenset()
-PRE_MANIFEST_RELEASES = frozenset()
+PRE_CHARTER_TAGS: frozenset[str] = frozenset()
+PRE_MANIFEST_RELEASES: frozenset[str] = frozenset()
 MANIFEST_FILES = ("manifest.json", "SHA256SUMS", "sbom.spdx.json")
 
 # ADR-0058: from beta on, the manifest carries a detached SSH signature by the
@@ -218,7 +219,8 @@ def _manifest_shape_problems(manifest: dict, policy: str) -> list[str]:
     problems: list[str] = []
     for key in ("schema", "version", "tag", "commit", "created_at", "kind",
                 "floor", "notes", "signature"):
-        if not isinstance(manifest.get(key), str) or not manifest.get(key).strip():
+        val = manifest.get(key)
+        if not isinstance(val, str) or not val.strip():
             problems.append(f"manifest {key}: required non-empty string")
         elif key == "tag" and manifest.get(key) != "v" + str(manifest.get("version")):
             problems.append("manifest tag is not v<version>")
@@ -290,7 +292,8 @@ def _manifest_shape_problems(manifest: dict, policy: str) -> list[str]:
             if row.get("kind") not in ALLOWED_DEPLOY_KINDS:
                 problems.append(f"{label}.kind: missing or unknown deploy kind")
             for key in ("target", "source"):
-                if not isinstance(row.get(key), str) or not row.get(key).strip():
+                val = row.get(key)
+                if not isinstance(val, str) or not val.strip():
                     problems.append(f"{label}.{key}: required non-empty string")
             if row.get("version") != manifest.get("version"):
                 problems.append(f"{label}.version: does not match manifest version")
@@ -376,7 +379,7 @@ def _deploy_registry_problem(manifest: dict, policy: str, generation: str | None
     deploys = [row for row in manifest.get("deploy_artifacts", []) if isinstance(row, dict)]
     for row in deploys:
         base = row.get("path")
-        reg = by_base.get(base)
+        reg = by_base.get(base) if isinstance(base, str) else None
         if reg is None:
             return f"deploy artifact {base!r} is not registered in VERSIONS.tsv for {version}"
         if row.get("kind") != reg.get("kind"):
@@ -414,7 +417,7 @@ def _deploy_registry_problem(manifest: dict, policy: str, generation: str | None
                 return "manifest flashable=true requires a non-empty deploy_artifacts set"
             if not registry:
                 return "manifest flashable=true has no VERSIONS.tsv rows for its version"
-            deploy_names = {row.get("path") for row in deploys}
+            deploy_names = {p for row in deploys if isinstance(p := row.get("path"), str)}
             registry_names = set(by_base)
             missing = sorted(registry_names - deploy_names)
             extra = sorted(deploy_names - registry_names)
@@ -452,6 +455,8 @@ def manifest_problem(version, root=None):
             return "tag does not carry %s%s (charter 5.3)" % (folder, name)
     manifest_raw = _git_bytes("cat-file", "-p", ref + ":" + folder + "manifest.json",
                               root=root)
+    if manifest_raw is None:
+        return "tag does not carry %smanifest.json (charter 5.3)" % folder
     try:
         manifest = json.loads(manifest_raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
@@ -470,6 +475,8 @@ def manifest_problem(version, root=None):
     if shape:
         return "%smanifest.json: %s" % (folder, "; ".join(shape))
     sums = _git_bytes("cat-file", "-p", ref + ":" + folder + "SHA256SUMS", root=root)
+    if sums is None:
+        return "tag does not carry %sSHA256SUMS (charter 5.3)" % folder
     digest = hashlib.sha256(sums).hexdigest()
     if manifest.get("manifest_sha256") != digest:
         return "%smanifest.json does not name the digest of its SHA256SUMS" % folder

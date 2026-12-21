@@ -1,6 +1,7 @@
 """The board DT: pinned, tracked, and composed solely via v6-overlay.patch."""
 
 import pytest
+
 pytestmark = pytest.mark.needs('patch')
 
 import hashlib

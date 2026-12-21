@@ -19,6 +19,7 @@ the fix is one paste plus the ADR that justifies changing a constant.
 """
 
 import pytest
+
 pytestmark = [pytest.mark.gate, pytest.mark.docs]
 
 

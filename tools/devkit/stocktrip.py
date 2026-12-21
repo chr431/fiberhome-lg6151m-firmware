@@ -48,7 +48,8 @@ import rawshell  # noqa: E402
 import stock_web  # noqa: E402
 import tripbackup  # noqa: E402
 from lk_console import Console  # noqa: E402
-from sshopts import HOST as DEFAULT_HOST, KEY as DEFAULT_KEY  # noqa: E402
+from sshopts import HOST as DEFAULT_HOST  # noqa: E402
+from sshopts import KEY as DEFAULT_KEY
 
 REPO = rawshell.REPO
 STOCK_DIR = REPO / "_local" / "backup" / "stock-slot-b"

@@ -10,6 +10,7 @@ Covers:
 from __future__ import annotations
 
 import pytest
+
 pytestmark = pytest.mark.needs('sh')
 
 
@@ -149,9 +150,9 @@ class V6UpgradeTests(unittest.TestCase):
             f"rootfs_size={len(rootfs_bytes)}\n"
             f"boot_sha256={boot_sha}\n"
             f"rootfs_sha256={r_sha}\n"
-        ).encode("utf-8")
+        ).encode()
         sig_hex = sha256_bytes(seed.encode("utf-8") + ctrl)
-        sig = f"untrusted comment: fake\n{sig_hex}\n".encode("utf-8")
+        sig = f"untrusted comment: fake\n{sig_hex}\n".encode()
         with tarfile.open(out, "w") as tf:
             for member_name, data in (("CONTROL", ctrl), ("CONTROL.sig", sig), ("boot.img", boot_bytes), ("rootfs.squashfs", rootfs_bytes)):
                 ti = tarfile.TarInfo(member_name)
@@ -305,9 +306,9 @@ class V6UpgradeTests(unittest.TestCase):
             f"rootfs_size={r_sz}\n"
             f"boot_sha256={b_sha}\n"
             f"rootfs_sha256={r_sha}\n"
-        ).encode("utf-8")
+        ).encode()
         sig_hex = "0" * 64 if bad_sig else sha256_bytes(self.seed.encode("utf-8") + ctrl)
-        sig = f"untrusted comment: fake\n{sig_hex}\n".encode("utf-8")
+        sig = f"untrusted comment: fake\n{sig_hex}\n".encode()
 
         out = self.tmp / name
         items: list[tuple[str, bytes]] = [("CONTROL", ctrl)]

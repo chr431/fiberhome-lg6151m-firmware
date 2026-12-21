@@ -22,8 +22,8 @@ Every venue is a git repository built under mkdtemp. The escape case in
 "the terms gate" is the one run over this tree, because that is the shape
 CI runs: tracked-only, exactly a clean checkout.
 """
-import re
 import os
+import re
 import shutil
 import subprocess
 import sys

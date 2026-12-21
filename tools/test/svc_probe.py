@@ -198,10 +198,10 @@ def make_probe(spec: str, timeout: float, default_host: str | None = None):
             host = default_host
         return lambda: probe_tcp(host, int(port), timeout)
     if kind == "icmp":
-        host = target or default_host
-        if not host:
+        host_opt = target or default_host
+        if not host_opt:
             raise SystemExit("icmp probe needs a host (or --gateway)")
-        return lambda: probe_icmp(host, timeout)
+        return lambda: probe_icmp(host_opt, timeout)
     raise SystemExit("unknown probe %r (tcp:PORT | tcp:HOST:PORT | icmp[:HOST])" % spec)
 
 

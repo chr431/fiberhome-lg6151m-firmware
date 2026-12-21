@@ -14,6 +14,7 @@ nothing left behind (test-discipline R7).
 """
 
 import pytest
+
 pytestmark = pytest.mark.gate
 
 import contextlib

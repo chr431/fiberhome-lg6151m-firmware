@@ -140,7 +140,7 @@ def to_windows_path(path: str) -> str:
 def mirror_root(src: Path) -> Path:
     """One mirror per source tree, under the user's cache directory."""
     base = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
-    return base / "v5" / ("mirror-" + hashlib.sha1(str(src).encode("utf-8")).hexdigest()[:12])
+    return base / "v5" / ("mirror-" + hashlib.sha1(str(src).encode("utf-8"), usedforsecurity=False).hexdigest()[:12])
 
 
 def _copy_tree(src: Path, dst: Path, names: list[str]) -> None:
@@ -362,8 +362,9 @@ def hand_off(proc: subprocess.Popen, rewrite: tuple[str, str] | None = None) -> 
     complete, or returned 1 after two lines).
     """
     assert proc.stdout is not None and proc.stderr is not None
+    stderr_pipe = proc.stderr
     err: list[bytes] = []
-    reader = threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True)
+    reader = threading.Thread(target=lambda: err.append(stderr_pipe.read()), daemon=True)
     reader.start()
     for raw in proc.stdout:  # bytes: the console's code page is not the venue's
         line = raw.decode("utf-8", "replace")
@@ -465,6 +466,7 @@ def run_side_by_side(args: argparse.Namespace, command: str,
     outputs: list[str] = [""] * len(procs)
 
     def drain(index: int, proc: subprocess.Popen) -> None:  # a pipe nobody reads would stall its writer
+        assert proc.stdout is not None
         outputs[index] = proc.stdout.read()
 
     readers = [threading.Thread(target=drain, args=(i, proc)) for i, proc in enumerate(procs)]
@@ -612,7 +614,8 @@ def main(argv: list[str] | None = None) -> int:
     except BudgetModeError as exc:
         ap.error(str(exc))
     try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, ValueError):
         pass
     onward = list(argv if argv is not None else sys.argv[1:])
@@ -648,8 +651,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.verbose:
             os.environ["LGT_VERBOSE"] = "1"
         plan_file = Path(args.sync_plan) if args.sync_plan else None
-        plan = json.loads(plan_file.read_text(encoding="utf-8")) if plan_file else None
-        return run_mirrored(onward, plan, plan_file)
+        plan_data = json.loads(plan_file.read_text(encoding="utf-8")) if plan_file else None
+        return run_mirrored(onward, plan_data, plan_file)
     if args.command == "doctor":
         return doctor()
     if args.command == "sync":

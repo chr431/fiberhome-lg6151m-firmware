@@ -34,8 +34,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "check"))
 sys.path.insert(0, str(ROOT / "tools" / "build"))
 
-import cvecheck  # noqa: E402
 import cve_refresh  # noqa: E402
+import cvecheck  # noqa: E402
 
 TODAY = dt.date(2026, 11, 18)
 SOURCE_HEADER = "name\turl\tref\tsha256\tlicense\tnotes\n"

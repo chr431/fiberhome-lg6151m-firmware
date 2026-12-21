@@ -1,4 +1,5 @@
 import pytest
+
 pytestmark = pytest.mark.needs('git')
 
 # A script that runs by its own path needs its exec bit in *git*, not on the

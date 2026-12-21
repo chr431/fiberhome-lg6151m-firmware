@@ -1,4 +1,5 @@
 import pytest
+
 pytestmark = pytest.mark.docs
 
 # boot_audit is the one implementation of "did this boot pass": the four

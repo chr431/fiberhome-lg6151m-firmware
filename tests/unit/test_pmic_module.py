@@ -12,6 +12,7 @@ spelling. The build script is still a shell script with a fail-closed front end.
 from __future__ import annotations
 
 import pytest
+
 pytestmark = [pytest.mark.docs, pytest.mark.needs('sh')]
 
 

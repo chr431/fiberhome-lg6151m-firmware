@@ -11,6 +11,7 @@ with the hardware itself.
 """
 
 import pytest
+
 pytestmark = pytest.mark.needs('cc')
 
 import unittest

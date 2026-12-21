@@ -311,7 +311,7 @@ class Heartbeat:
                 )
                 return
 
-    def __enter__(self) -> "Heartbeat":
+    def __enter__(self) -> Heartbeat:
         self.thread.start()
         return self
 

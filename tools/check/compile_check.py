@@ -140,7 +140,9 @@ def _runner_script(files: list[str], incs: list[str], cc_cmd: str) -> str:
         'D="$(mktemp -d /tmp/v5cc-XXXXXX)"',
         'pids=""',
         'cleanup() { for pid in $pids; do kill "$pid" 2>/dev/null || true; done; rm -rf "$D"; }',
-        "trap cleanup EXIT INT TERM",
+        "trap cleanup EXIT",
+        "trap 'trap - EXIT; cleanup; exit 130' INT",
+        "trap 'trap - EXIT; cleanup; exit 143' TERM",
         'JOBS="$(nproc 2>/dev/null || echo 4)"',
         'case "$JOBS" in ""|*[!0-9]*) JOBS=4 ;; esac',
         '[ "$JOBS" -gt 8 ] && JOBS=8',
@@ -314,10 +316,10 @@ def run_gate(root: Path, compiler: tuple[list[str], str] | None,
         emit(f"compile: FAIL {rel}")
         for line in blob[:8]:
             emit(f"    {line}")
-        if any("openssl/" in l for l in blob):
+        if any("openssl/" in row for row in blob):
             emit("    hint: v5webd needs OpenSSL headers - "
                   "tools/build/openssl_build.sh sysroot, or libssl-dev in CI")
-        if any("lua.h" in l for l in blob):
+        if any("lua.h" in row for row in blob):
             emit("    hint: the plugin host needs Lua 5.4 headers (ADR-0054) - "
                   "sh tools/build/lua_build.sh host, or liblua5.4-dev in CI")
     for note in missing:

@@ -37,7 +37,7 @@ def main() -> int:
             large.append((rel, size))
         if path.suffix.lower() in BIN_EXT:
             binary.append(rel)
-    untracked = [l for l in git(["status", "--porcelain"]).splitlines() if l.startswith("??")]
+    untracked = [line for line in git(["status", "--porcelain"]).splitlines() if line.startswith("??")]
     report = {
         "tracked": len(tracked),
         "large": large,

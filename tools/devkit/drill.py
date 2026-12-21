@@ -64,7 +64,7 @@ import time
 import boot_audit
 import device_lock
 import sshopts
-from boot_audit import health_snapshot, image_version, sha256_file, sh, ssh
+from boot_audit import health_snapshot, image_version, sh, sha256_file, ssh
 from stocktrip import clear_known_host
 
 # The five checks and their verdict live in boot_audit.py, because the update
@@ -267,8 +267,8 @@ def slot_a_hashes(rootfs_size, log):
     p = ssh("sha256sum /dev/mmcblk0p25 | cut -c1-64; "
             "head -c %d /dev/mmcblk0p26 | sha256sum | cut -c1-64" % rootfs_size,
             log, 180)
-    vals = [l.strip() for l in p.stdout.splitlines()
-            if re.fullmatch(r"[0-9a-f]{64}", l.strip())]
+    vals = [line.strip() for line in p.stdout.splitlines()
+            if re.fullmatch(r"[0-9a-f]{64}", line.strip())]
     return {"p25": vals[0] if vals else "?",
             "p26": vals[1] if len(vals) > 1 else "?"}
 

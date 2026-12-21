@@ -3,9 +3,9 @@ import datetime
 import os
 import pathlib
 import re
-import serial
 import time
 
+import serial
 import serialio
 
 
@@ -27,7 +27,7 @@ def main() -> None:
     ser = serial.Serial(args.port, 921600, timeout=0.05)
     ser.dtr = True
     ser.rts = True
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     log = pathlib.Path("_local/evidence/serial/%s-powercycle.raw" % stamp)
     fh = log.open("wb")
 

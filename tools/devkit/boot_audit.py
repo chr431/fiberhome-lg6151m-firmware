@@ -219,8 +219,8 @@ def identity_checks(rootfs, boot, log, host=None):
                 "head -c %d /dev/mmcblk0%s | sha256sum | cut -c1-64"
                 % (boot_part, pathlib.Path(rootfs).stat().st_size, root_part))
     p = ssh(hash_cmd, log, 180, host=host) if host else ssh(hash_cmd, log, 180)
-    hashes = [l.strip() for l in p.stdout.splitlines()
-              if re.fullmatch(r"[0-9a-f]{64}", l.strip())]
+    hashes = [line.strip() for line in p.stdout.splitlines()
+              if re.fullmatch(r"[0-9a-f]{64}", line.strip())]
     checks.append(("%s.sha256" % boot_part, sha256_file(boot), hashes[0] if hashes else "?"))
     checks.append(("%s.prefix_sha256" % root_part, sha256_file(rootfs), hashes[1] if len(hashes) > 1 else "?"))
     return checks

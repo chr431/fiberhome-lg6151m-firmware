@@ -1,4 +1,5 @@
 import pytest
+
 pytestmark = [pytest.mark.gate, pytest.mark.docs]
 
 import hashlib

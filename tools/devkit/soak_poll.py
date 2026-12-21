@@ -90,7 +90,7 @@ def parse_block(text: str) -> dict[str, str]:
 
 def build_record(raw: dict[str, str], now: _dt.datetime | None = None) -> dict[str, str]:
     """A full row: the sample plus the client-side timestamp, blanks kept blank."""
-    ts = (now or _dt.datetime.now(_dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts = (now or _dt.datetime.now(_dt.UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
     row = {k: raw.get(k, "") for k in COLUMNS}
     row["ts"] = ts
     return row

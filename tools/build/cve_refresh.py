@@ -135,6 +135,8 @@ def rows_for(entry: dict, component: str, ecosystem: str, package: str, checked:
 
 def osv_query(name: str, ecosystem: str, version: str, timeout: float) -> list[dict]:
     """Ask OSV one package/version question; OSV does the range arithmetic."""
+    if not OSV_QUERY.startswith("https://"):
+        raise ValueError(f"cve_refresh: refusing non-HTTPS OSV endpoint {OSV_QUERY!r}")
     body = json.dumps({"package": {"name": name, "ecosystem": ecosystem},
                        "version": version}).encode("utf-8")
     last = None
@@ -142,7 +144,7 @@ def osv_query(name: str, ecosystem: str, version: str, timeout: float) -> list[d
         request = urllib.request.Request(OSV_QUERY, data=body,
                                          headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
                 return json.loads(response.read().decode("utf-8")).get("vulns") or []
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             last = exc

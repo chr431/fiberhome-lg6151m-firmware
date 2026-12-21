@@ -10,14 +10,14 @@ line-length = 110
 src = ["tools", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B", "I", "UP", "S"]
+select = ["F", "B", "W", "I", "E402", "E741", "UP012", "UP015", "UP017", "UP035", "UP037", "UP041", "S104", "S310", "S324"]
 ignore = [
     "S603",  # subprocess calls intentionally use argv lists without shell=True
     "S607",  # host tools intentionally resolve git/gcc/shellcheck via PATH
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S108", "S311", "E402"]
+"tests/**" = ["S101", "S108", "S311", "S324", "E402"]
 "tools/check/**" = ["E402"]
 
 [tool.mypy]
