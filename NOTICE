@@ -14,17 +14,17 @@ redistributed). V6 images carry per-package OpenWrt licence manifests and
 
 | Component | Version / ref | Licence | Source |
 |---|---|---|---|
-| openwrt-upstream (V6 base) | 8ecfbbe0 (commit) | GPL-2.0 | https://github.com/openwrt/openwrt |
+| openwrt-upstream (V6 base) | 56161168 (commit) | GPL-2.0 | https://github.com/openwrt/openwrt |
 | luci-theme-aurora-1e0488f3 (V6 LuCI) | 1.4.4 (1e0488f3) | Apache-2.0 | https://github.com/eamonxg/luci-theme-aurora |
-| linux-6.18.44 | 6.18.44 | GPL-2.0 | https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.44.tar.xz |
+| linux-6.18.68 | 6.18.68 | GPL-2.0 | https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.68.tar.xz |
 | lineage-apn-2842825e | 2842825e (commit) | Apache-2.0 | https://github.com/LineageOS/android_vendor_apn |
 | mbpi-20261111 | 20261111 | CC0-1.0 | https://gitlab.gnome.org/GNOME/mobile-broadband-provider-info |
-| kmod-mt7992-firmware (V6) | 6.18.44.2026.09.01~be5ce791-r1 | MediaTek-Firmware (`LICENCE.mediatek`) | openwrt-upstream (`mt76` / `linux-firmware`, redistributable) |
+| kmod-mt7992-firmware (V6) | 6.18.68.2026.12.17~8ff5a5a1-r1 | MediaTek-Firmware (`LICENCE.mediatek`) | openwrt-upstream (`mt76` / `linux-firmware`, redistributable) |
 | vendor-sign-tool | MediaTek OpenSDK | NOASSERTION | sources.lock row vendor-sign-tool (not redistributed) |
 
 ## Copyright notices
 
-- linux-6.18.44: Copyright (C) 1991-2026 Linus Torvalds and contributors.
+- linux-6.18.68: Copyright (C) 1991-2026 Linus Torvalds and contributors.
 - openwrt-upstream: Copyright (C) OpenWrt.org contributors (see upstream archive and OpenWrt feed manifests).
 - luci-theme-aurora-1e0488f3: Copyright (C) 2025 eamonxg and contributors.
 

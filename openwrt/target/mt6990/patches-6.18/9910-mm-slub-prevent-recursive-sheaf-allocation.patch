@@ -36,10 +36,10 @@ index 63bee08..c51e295 100644
  /*
   * Physical address zone modifiers (see linux/mmzone.h - low four bits)
 diff --git a/mm/slub.c b/mm/slub.c
-index 5ddd2a5..a8c4ce9 100644
+index 6cf4be5..1ebf9cd 100644
 --- a/mm/slub.c
 +++ b/mm/slub.c
-@@ -2029,6 +2029,14 @@ static bool freelist_corrupted(struct kmem_cache *s, struct slab *slab,
+@@ -2033,6 +2033,14 @@ static bool freelist_corrupted(struct kmem_cache *s, struct slab *slab,
  }
  #endif /* CONFIG_SLUB_DEBUG */
  
@@ -54,7 +54,7 @@ index 5ddd2a5..a8c4ce9 100644
  #ifdef CONFIG_SLAB_OBJ_EXT
  
  #ifdef CONFIG_MEM_ALLOC_PROFILING_DEBUG
-@@ -2083,14 +2091,6 @@ static inline void handle_failed_objexts_alloc(unsigned long obj_exts,
+@@ -2087,14 +2095,6 @@ static inline void handle_failed_objexts_alloc(unsigned long obj_exts,
  
  #endif /* CONFIG_MEM_ALLOC_PROFILING_DEBUG */
  
@@ -69,7 +69,7 @@ index 5ddd2a5..a8c4ce9 100644
  static inline void init_slab_obj_exts(struct slab *slab)
  {
  	slab->obj_exts = 0;
-@@ -2609,8 +2609,24 @@ static void *setup_object(struct kmem_cache *s, void *object)
+@@ -2613,8 +2613,24 @@ static void *setup_object(struct kmem_cache *s, void *object)
  
  static struct slab_sheaf *alloc_empty_sheaf(struct kmem_cache *s, gfp_t gfp)
  {

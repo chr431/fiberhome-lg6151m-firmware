@@ -10,10 +10,10 @@ Consolidated from legacy 9801..9803.
 Upstream-Status: Pending [MT6990 external EINT]
 
 diff --git a/drivers/pinctrl/mediatek/mtk-eint.c b/drivers/pinctrl/mediatek/mtk-eint.c
-index 5f12af5..54ec740 100644
+index df99401..b8afa60 100644
 --- a/drivers/pinctrl/mediatek/mtk-eint.c
 +++ b/drivers/pinctrl/mediatek/mtk-eint.c
-@@ -523,7 +523,8 @@ int mtk_eint_do_init(struct mtk_eint *eint, struct mtk_eint_pin *eint_pin)
+@@ -546,7 +546,8 @@ int mtk_eint_do_init(struct mtk_eint *eint, struct mtk_eint_pin *eint_pin)
  			inst = eint->pins[i].instance;
  			if (inst >= eint->nbase)
  				continue;

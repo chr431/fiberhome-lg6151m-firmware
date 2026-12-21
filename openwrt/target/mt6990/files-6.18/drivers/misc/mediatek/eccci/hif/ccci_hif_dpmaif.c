@@ -5612,7 +5612,7 @@ static int dpmaif_resume(unsigned char hif_id)
 
 unsigned int backup_L2RIMR0 = 0;
 unsigned int backup_L2TIMR0 = 0;
-static void dpmaif_sysresume(void)
+static void dpmaif_sysresume(void *data)
 {
 	CCCI_NORMAL_LOG(-1, TAG,
 			"dpmaif_resume backup_L2RIMR0:0x%x, backup_L2TIMR0:0x%x\n", backup_L2RIMR0, backup_L2TIMR0);
@@ -5655,7 +5655,7 @@ static int dpmaif_suspend(unsigned char hif_id __maybe_unused)
 }
 
 
-static int dpmaif_syssuspend(void)
+static int dpmaif_syssuspend(void *data)
 {
 	return dpmaif_suspend(dpmaif_ctrl->hif_id);
 }
@@ -5701,9 +5701,13 @@ static struct ccci_hif_ops ccci_hif_dpmaif_ops = {
 	.debug = &dpmaif_debug,
 };
 
-static struct syscore_ops dpmaif_sysops = {
+static const struct syscore_ops dpmaif_sysops = {
 	.suspend = dpmaif_syssuspend,
 	.resume = dpmaif_sysresume,
+};
+
+static struct syscore dpmaif_syscore = {
+	.ops = &dpmaif_sysops,
 };
 
 /* =======================================================
@@ -5950,7 +5954,7 @@ int ccci_dpmaif_hif_init(struct device *dev)
 #endif
 	ccci_hif_register(DPMAIF_HIF_ID, (void *)dpmaif_ctrl,
 		&ccci_hif_dpmaif_ops);
-	register_syscore_ops(&dpmaif_sysops);
+	register_syscore(&dpmaif_syscore);
 	//mtk_ccci_speed_monitor_init(dev);
 	#if defined(_DPMAIF_MED_SUPPORT_) && defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
 	/*register MEDMCU notify*/

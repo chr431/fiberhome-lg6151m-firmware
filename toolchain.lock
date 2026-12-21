@@ -1,7 +1,7 @@
 name	version	source	sha256	notes
 ubuntu	24.04.5 LTS	WSL2 Ubuntu-24.04	-	host build environment
 python-host-tests	3.12	Ubuntu 24.04 package; actions/setup-python in CI	-	the proving venue: CI's runner and the WSL mirror run the same minor (ADR-0045)
-v6-toolchain-dir	toolchain-aarch64_cortex-a55+neon-vfpv4_gcc-14.4.0_musl	staging_dir/toolchain-aarch64_cortex-a55+neon-vfpv4_gcc-14.4.0_musl	-	the directory the V6 build takes its cross compiler from; read from here, never embedded (ADR-0066 decision 2)
-v6-gcc	14.4.0	staging_dir/toolchain-aarch64_cortex-a55+neon-vfpv4_gcc-14.4.0_musl/info.mk (GCC_VERSION)	-	the V6 cross compiler; written from the prepared tree by this tool, refused when absent by tools/check/v6_pin_check.py
-v6-binutils	2.46.1	staging_dir/toolchain-aarch64_cortex-a55+neon-vfpv4_gcc-14.4.0_musl/bin/aarch64-openwrt-linux-musl-ld --version	-	the V6 cross linker, written and refused the same way
-v6-musl	1.2.6	staging_dir/toolchain-aarch64_cortex-a55+neon-vfpv4_gcc-14.4.0_musl/info.mk (LIBC_VERSION)	-	the V6 C library, written and refused the same way
+v6-toolchain-dir	toolchain-aarch64_cortex-a55+neon-vfpv4_gcc-15.3.0_musl	staging_dir/toolchain-aarch64_cortex-a55+neon-vfpv4_gcc-15.3.0_musl	-	the directory the V6 build takes its cross compiler from; read from here, never embedded (ADR-0066 decision 2)
+v6-gcc	15.3.0	staging_dir/toolchain-aarch64_cortex-a55+neon-vfpv4_gcc-15.3.0_musl/info.mk (GCC_VERSION)	-	the V6 cross compiler; written from the prepared tree by this tool, refused when absent by tools/check/v6_pin_check.py
+v6-binutils	2.46.1	staging_dir/toolchain-aarch64_cortex-a55+neon-vfpv4_gcc-15.3.0_musl/bin/aarch64-openwrt-linux-musl-ld --version	-	the V6 cross linker, written and refused the same way
+v6-musl	1.2.6	staging_dir/toolchain-aarch64_cortex-a55+neon-vfpv4_gcc-15.3.0_musl/info.mk (LIBC_VERSION)	-	the V6 C library, written and refused the same way

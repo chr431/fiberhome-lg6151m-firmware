@@ -37,7 +37,7 @@ L3  packages     OpenWrt feed packages (openwrt/feed/lg6151m-*):
                    lg6151m-fan, lg6151m-hwmon, lg6151m-keyd, libmipc, common
 L2  rootfs       OpenWrt base: musl, BusyBox, procd, netifd, fw4, dnsmasq-full,
                  odhcpd, dropbear (key-only), uhttpd, wpad-openssl
-L1  kernel       Linux 6.18.44 + openwrt/target/mt6990/patches-6.18/ (9800..9999)
+L1  kernel       Linux 6.18.68 + openwrt/target/mt6990/patches-6.18/ (9800..9999)
                  + openwrt/target/mt76/patches/ + board/lg6151m/ DTS
                  + openwrt/kernel/dts/v6-overlay.patch + field config fragments
 L0  firmware     LK, modem md1img/md1dsp, WiFi firmware/EEPROM, coprocessor (B0)

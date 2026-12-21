@@ -7,7 +7,7 @@
 
 `main` builds **V6**: an **OpenWrt-based firmware for the FiberHome LG6151M**
 (MediaTek MT6990/T830, MT7992 WiFi, eMMC) combining a pinned OpenWrt base tree,
-the declarative `openwrt/` overlay and feed packages, Linux `6.18.44`, and `src/`
+the declarative `openwrt/` overlay and feed packages, Linux `6.18.68`, and `src/`
 platform daemons ([docs/architecture.md](docs/architecture.md)).
 
 V5 Core (`5.0.1`) is **frozen** on branch `release/5.0`. Historical ADRs,

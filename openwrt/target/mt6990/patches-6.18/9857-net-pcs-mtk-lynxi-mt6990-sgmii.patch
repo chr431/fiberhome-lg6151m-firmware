@@ -13,10 +13,10 @@ Consolidated from legacy 9857 and 9859..9863.
 Upstream-Status: Pending [MT6990 LynxI PCS]
 
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index bf77235..486e61b 100644
+index 9e2adda..114bac6 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -5794,6 +5794,12 @@ static int mtk_sgmii_init(struct mtk_eth *eth)
+@@ -5842,6 +5842,12 @@ static int mtk_sgmii_init(struct mtk_eth *eth)
  							 regmap,
  							 eth->soc->ana_rgc3);
  		of_node_put(np);
@@ -29,7 +29,7 @@ index bf77235..486e61b 100644
  	}
  
  	return 0;
-@@ -5894,7 +5900,8 @@ static int mtk_probe(struct platform_device *pdev)
+@@ -5942,7 +5948,8 @@ static int mtk_probe(struct platform_device *pdev)
  	}
  
  	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SGMII) &&
@@ -39,7 +39,7 @@ index bf77235..486e61b 100644
  		err = mtk_sgmii_init(eth);
  
  		if (err)
-@@ -5986,6 +5993,15 @@ static int mtk_probe(struct platform_device *pdev)
+@@ -6034,6 +6041,15 @@ static int mtk_probe(struct platform_device *pdev)
  	if (err)
  		goto err_wed_exit;
  
@@ -56,7 +56,7 @@ index bf77235..486e61b 100644
  
  	for_each_child_of_node(pdev->dev.of_node, mac_np) {
 diff --git a/drivers/net/pcs/pcs-mtk-lynxi.c b/drivers/net/pcs/pcs-mtk-lynxi.c
-index fdd41e9..6450527 100644
+index 1f4045a..5185eb2 100644
 --- a/drivers/net/pcs/pcs-mtk-lynxi.c
 +++ b/drivers/net/pcs/pcs-mtk-lynxi.c
 @@ -42,6 +42,9 @@
@@ -186,7 +186,7 @@ index fdd41e9..6450527 100644
  	if (interface == PHY_INTERFACE_MODE_SGMII)
  		sgm_mode = SGMII_IF_MODE_SGMII;
  	else
-@@ -353,6 +452,20 @@ static void mtk_pcs_lynxi_link_up(struct phylink_pcs *pcs,
+@@ -356,6 +455,20 @@ static void mtk_pcs_lynxi_link_up(struct phylink_pcs *pcs,
  {
  	struct mtk_pcs_lynxi *mpcs = pcs_to_mtk_pcs_lynxi(pcs);
  	unsigned int sgm_mode;
@@ -207,7 +207,7 @@ index fdd41e9..6450527 100644
  
  	/* In force mode the PCS provides no link status feedback,
  	 * so re-init the T-PHY here as the only chance to recover
-@@ -425,7 +538,8 @@ static int mtk_pcs_lynxi_enable(struct phylink_pcs *pcs)
+@@ -428,7 +541,8 @@ static int mtk_pcs_lynxi_enable(struct phylink_pcs *pcs)
  
  	if (mpcs->xfi_tphy) {
  		phy_power_on(mpcs->xfi_tphy);
@@ -217,7 +217,7 @@ index fdd41e9..6450527 100644
  	}
  
  	return 0;
-@@ -465,14 +579,18 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -468,14 +582,18 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
  					      struct mtk_pcs_lynxi *prealloc)
  {
  	struct mtk_pcs_lynxi *mpcs;
@@ -237,7 +237,7 @@ index fdd41e9..6450527 100644
  		dev_err(dev, "unknown PCS device id %08x\n", id);
  		return ERR_PTR(-ENODEV);
  	}
-@@ -482,7 +600,7 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -485,7 +603,7 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
  		return ERR_PTR(ret);
  
  	ver = FIELD_GET(SGMII_DEV_VERSION, ver);
@@ -246,7 +246,7 @@ index fdd41e9..6450527 100644
  		dev_err(dev, "unknown PCS device version %04x\n", ver);
  		return ERR_PTR(-ENODEV);
  	}
-@@ -490,6 +608,22 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -493,6 +611,22 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
  	if (fwnode_device_is_compatible(fwnode, "mediatek,mt7987-sgmii"))
  		flags |= MTK_SGMII_FLAG_PHYA_TRX_CK;
  
@@ -269,7 +269,7 @@ index fdd41e9..6450527 100644
  	dev_dbg(dev, "MediaTek LynxI SGMII PCS (id 0x%08x, ver 0x%04x)\n", id,
  		ver);
  
-@@ -502,9 +636,11 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -505,9 +639,11 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
  	};
  
  	mpcs->ana_rgc3 = ana_rgc3;

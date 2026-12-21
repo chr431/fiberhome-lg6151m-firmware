@@ -842,7 +842,7 @@ int hsapif_cldma_restore_reg(void)
 }
 #endif
 
-int hsapif_cldma_syssuspend(void)
+int hsapif_cldma_syssuspend(void *data)
 {
 #ifdef __CLDMA_SUPPORT_AOC_V2__
 	CCCI_NORMAL_LOG(-1, TAG, "[%s] Prepare backup PD regs\n",__func__);
@@ -888,7 +888,7 @@ int hsapif_cldma_syssuspend(void)
 #endif
 }
 
-void hsapif_cldma_sysresume(void)
+void hsapif_cldma_sysresume(void *data)
 {
 	CCCI_NORMAL_LOG(-1, TAG, "[%s] Prepare restoring PD regs\n", __func__);
 #ifdef __CLDMA_SUPPORT_AOC_V2__
@@ -907,9 +907,13 @@ void hsapif_cldma_sysresume(void)
 #endif
 }
 
-static struct syscore_ops hsapif_sysops = {
+static const struct syscore_ops hsapif_sysops = {
         .suspend = hsapif_cldma_syssuspend,
         .resume = hsapif_cldma_sysresume,
+};
+
+static struct syscore hsapif_syscore = {
+        .ops = &hsapif_sysops,
 };
 
 void hsapif_obtain_wakelock(void) {
@@ -1024,7 +1028,7 @@ static int cldma_hif_init(struct ccci_md_cd_ctrl *md_ctrl)
 #endif
 
 	/* register SYS CORE suspend resume call back */
-	register_syscore_ops(&hsapif_sysops);
+	register_syscore(&hsapif_syscore);
 
 	md_ctrl->tx_busy_warn_cnt = 0;
 

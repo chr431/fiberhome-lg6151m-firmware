@@ -29,9 +29,9 @@
 generated value, and the second was a copy of the board DT this repository
 already holds. All kernel patches live under `openwrt/target/mt6990/patches-6.18/`
 (using unique 4-digit `9800..9999` prefixes so they sort strictly after upstream
-OpenWrt `001..977`) and all mt76 patches live under `openwrt/target/mt76/patches/`
+OpenWrt `001..978`) and all mt76 patches live under `openwrt/target/mt76/patches/`
 (`NNN` prefixes). Both patch directories are **GPL-2.0 by derivation** from Linux
-6.18.44 and OpenWrt; the full license text is in [../LICENSES/GPL-2.0](../LICENSES/GPL-2.0).
+6.18.68 and OpenWrt; the full license text is in [../LICENSES/GPL-2.0](../LICENSES/GPL-2.0).
 Domain ranges inside `target/mt6990/patches-6.18/` (gaps allowed, duplicate
 prefixes and letter suffixes forbidden):
 

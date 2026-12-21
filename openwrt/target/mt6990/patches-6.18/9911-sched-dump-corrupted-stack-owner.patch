@@ -11,10 +11,10 @@ task stack before panicking.  Keep the existing fail-stop behaviour.
 Upstream-Status: Inappropriate [diagnostic aid for stack corruption]
 
 diff --git a/kernel/sched/core.c b/kernel/sched/core.c
-index 45d7ea4..cc0319c 100644
+index 76e3c27..f34d729 100644
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
-@@ -5896,8 +5896,16 @@ static noinline void __schedule_bug(struct task_struct *prev)
+@@ -5895,8 +5895,16 @@ static noinline void __schedule_bug(struct task_struct *prev)
  static inline void schedule_debug(struct task_struct *prev, bool preempt)
  {
  #ifdef CONFIG_SCHED_STACK_END_CHECK
