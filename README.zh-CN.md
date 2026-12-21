@@ -2,13 +2,13 @@
 
 [English](README.md) | 简体中文
 
-面向 **烽火 FiberHome LG6151M** 5G CPE（联发科 MT6990/T830、MT7992 Wi-Fi 7、eMMC）的源码优先 OpenWrt 替代固件。**`main` 分支构建 V6**（OpenWrt 基础树 + 声明式覆盖层 + 共享 Linux `6.18.44` 内核 + `src/` 平台守护进程）；已冻结的 **V5 Core（`5.0.1`）** 维护在 `release/5.0` 分支（ADR-0060、ADR-0063）。
+面向 **烽火 FiberHome LG6151M** 5G CPE（联发科 MT6990/T830、MT7992 Wi-Fi 7、eMMC）的源码优先 OpenWrt 替代固件。**`main` 分支构建 V6**（OpenWrt 基础树 + 声明式覆盖层 + 共享 Linux `6.18.68` 内核 + `src/` 平台守护进程）；已冻结的 **V5 Core（`5.0.1`）** 维护在 `release/5.0` 分支（ADR-0060、ADR-0063）。
 
 > 当前版本：[VERSION](VERSION) · 兼容性矩阵：[COMPATIBILITY.md](COMPATIBILITY.md) · 项目状态：project-state.md · 完整文档索引：[docs/README.md](docs/README.md)
 
 ## 核心特性
 
-- **OpenWrt 基础与自研平台栈**：Linux `6.18.44`（ADR-0065）、`mt7996e` Wi-Fi 7、`procd`/`netifd`/`fw4`、`lg6151m-*` 平台守护进程（`B2=0`）与 LuCI（`luci-app-lg6151m`）。
+- **OpenWrt 基础与自研平台栈**：Linux `6.18.68`（ADR-0065）、`mt7996e` Wi-Fi 7、`procd`/`netifd`/`fw4`、`lg6151m-*` 平台守护进程（`B2=0`）与 LuCI（`luci-app-lg6151m`）。
 - **对称 A/B OTA 升级**：签名 sysupgrade 升级包（`lg6151m-upgrade`）仅写入非活动槽位，支持 600 秒试运行与异常自动回滚（ADR-0061）。
 - **可逆的原厂 ↔ V6 往返切换**：通过 `stocktrip.py` 在写入前强制完成全槽位校验备份，支持原厂 RP0103 与 V6 双向直切（ADR-0068）。
 - **默认安全**：默认 80 端口明文 HTTP（安装有效证书后自动切换 HTTPS + 600 秒 HSTS）、首次启动强制设置 root 口令、仅公钥 SSH，不硬编码公共 DNS（ADR-0064）。
@@ -18,7 +18,7 @@
 
 | 模块 | 原厂固件（RP0103） | V6（`main`） |
 |---|---|---|
-| **内核与驱动** | Linux `5.15.134` + 原厂闭源 `.ko` | Linux `6.18.44`，源码构建 `mt76`/`mt7996e`，零原厂 `.ko` |
+| **内核与驱动** | Linux `5.15.134` + 原厂闭源 `.ko` | Linux `6.18.68`，源码构建 `mt76`/`mt7996e`，零原厂 `.ko` |
 | **升级与 A/B 双槽** | 无签名云端 FOTA，B 槽仅作原厂回退 | 签名 sysupgrade（`lg6151m-upgrade`）、对称 A/B、防回滚与 600 秒试运行 |
 | **5G / 4G 蜂窝** | 原厂 CCCI/MIPC、短信、PLMN 搜网、PIN | 源码构建 `lg6151m-*` 控制/RPC/FS（`B2=0`）、拨号、锁频/锁小区、SA/NSA |
 | **Wi-Fi** | 2.4/5 GHz、160 MHz、WPA3、EasyMesh | `mt7996e` + `wpad-openssl`，2.4/5 GHz，加载 `fh_data` 出厂校准 EEPROM |

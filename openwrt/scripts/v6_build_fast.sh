@@ -47,7 +47,19 @@ OUT_TAR=""
 DIAG_FRAGMENTS=()
 
 KBUILD_REL="build_dir/target-aarch64_cortex-a55+neon-vfpv4_musl/linux-mediatek_mt6990"
-KSRC_DIR="$OWRT_DIR/$KBUILD_REL/linux-6.18.44"
+resolve_ksrc_dir() {
+    local d kminor
+    for d in "$OWRT_DIR/$KBUILD_REL"/linux-[0-9]*/; do
+        if [ -d "$d" ]; then
+            printf '%s\n' "${d%/}"
+            return 0
+        fi
+    done
+    kminor=$(awk -F= '/^LINUX_VERSION-6\.18/ {gsub(/[[:space:]]/, "", $2); print $2}' \
+        "$OWRT_DIR/target/linux/generic/kernel-6.18" 2>/dev/null || true)
+    printf '%s\n' "$OWRT_DIR/$KBUILD_REL/linux-6.18${kminor}"
+}
+KSRC_DIR="$(resolve_ksrc_dir)"
 ROOTFS_OUT="$OWRT_DIR/bin/targets/mediatek/mt6990/openwrt-mediatek-mt6990-fiberhome_lg6151m-squashfs-rootfs_b.img"
 
 PKGS=()

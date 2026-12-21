@@ -101,8 +101,8 @@ void md_cd_dump_pccif_reg(struct ccci_modem *md);
 int md_cd_check_md_power_off(struct ccci_modem *md);
 
 /* ADD_SYS_CORE */
-int ccci_modem_syssuspend(void);
-void ccci_modem_sysresume(void);
+int ccci_modem_syssuspend(void *data);
+void ccci_modem_sysresume(void *data);
 
 #ifndef _CTRL_PLANE_GEN98_
 void md_dump_register_6880(unsigned int md_index);

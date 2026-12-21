@@ -8,31 +8,19 @@ cal-free EFUSE reads.
 
 Upstream-Status: Inappropriate [board default calibration fallback]
 
---- a/mt7996/mt7996.h
-+++ b/mt7996/mt7996.h
-@@ -49,6 +49,11 @@
- #define MT7996_FIRMWARE_DSP		"mediatek/mt7996/mt7996_dsp.bin"
- #define MT7996_ROM_PATCH		"mediatek/mt7996/mt7996_rom_patch.bin"
- 
-+#define MT7996_FIRMWARE_WA_MT6990	"mediatek/mt7996/mt7996_wa_mt6990.bin"
-+#define MT7996_FIRMWARE_WM_MT6990	"mediatek/mt7996/mt7996_wm_mt6990.bin"
-+#define MT7996_FIRMWARE_DSP_MT6990	"mediatek/mt7996/mt7996_dsp_mt6990.bin"
-+#define MT7996_ROM_PATCH_MT6990		"mediatek/mt7996/mt7996_rom_patch_mt6990.bin"
-+
- #define MT7996_FIRMWARE_WA_233		"mediatek/mt7996/mt7996_wa_233.bin"
- #define MT7996_FIRMWARE_WM_233		"mediatek/mt7996/mt7996_wm_233.bin"
- #define MT7996_FIRMWARE_DSP_233		MT7996_FIRMWARE_DSP
-
+diff --git a/mt7996/eeprom.c b/mt7996/eeprom.c
+index ec33521..77cb483 100644
 --- a/mt7996/eeprom.c
 +++ b/mt7996/eeprom.c
-@@ -5,5 +5,6 @@
+@@ -4,6 +4,7 @@
+  */
  
  #include <linux/firmware.h>
 +#include <linux/pci.h>
  #include "mt7996.h"
  #include "eeprom.h"
  
-@@ -48,6 +49,10 @@ static char *mt7996_eeprom_name(struct mt7996_dev *dev)
+@@ -49,6 +50,10 @@ static char *mt7996_eeprom_name(struct mt7996_dev *dev)
  		return MT7990_EEPROM_DEFAULT;
  	case MT7996_DEVICE_ID:
  	default:
@@ -43,66 +31,7 @@ Upstream-Status: Inappropriate [board default calibration fallback]
  		switch (dev->var.type) {
  		case MT7996_VAR_TYPE_233:
  			if (dev->var.fem == MT7996_FEM_INT)
-
---- a/mt7996/mcu.c
-+++ b/mt7996/mcu.c
-@@ -4,6 +4,7 @@
-  */
- 
- #include <linux/firmware.h>
-+#include <linux/pci.h>
- #include <linux/fs.h>
- #include "mt7996.h"
- #include "mcu.h"
-@@ -30,6 +31,12 @@
- 		break;						\
- 	case MT7996_DEVICE_ID:						\
- 	default:						\
-+		if (dev_is_pci((_dev)->mt76.dev) &&			\
-+		    to_pci_dev((_dev)->mt76.dev)->subsystem_device ==	\
-+		    0x6639) {					\
-+			_fw = MT7996_##name##_MT6990;			\
-+			break;						\
-+		}							\
- 		switch ((_dev)->var.type) {			\
- 		case MT7996_VAR_TYPE_233:			\
- 			_fw = MT7996_##name##_233;		\
-@@ -4504,9 +4511,11 @@ int mt7996_mcu_set_eeprom(struct mt7996_dev *dev)
- 	u8 *eep = (u8 *)dev->mt76.eeprom.data;
- 	int ret, eep_len, i;
- 
--	ret = mt7996_mcu_get_cal_free_data(dev);
--	if (ret)
--		return ret;
-+	if (dev->eeprom_mode != EEPROM_MODE_DEFAULT_BIN) {
-+		ret = mt7996_mcu_get_cal_free_data(dev);
-+		if (ret)
-+			return ret;
-+	}
- 
- 	for (i = 0; i < total; i++, eep += eep_len) {
- 		struct sk_buff *skb;
---- a/mt7996/mt7996.h
-+++ b/mt7996/mt7996.h
-@@ -653,13 +653,6 @@ static inline bool mt7996_has_hwrro(struct mt7996_dev *dev)
- }
- 
--static inline bool
--mt7996_band_valid(struct mt7996_dev *dev, u8 band)
--{
--	if (!is_mt7996(&dev->mt76))
--		return band <= MT_BAND1;
--
--	return band <= MT_BAND2;
--}
-+bool mt7996_band_valid(struct mt7996_dev *dev, u8 band);
- 
- static inline struct mt7996_phy *
- mt7996_band_phy(struct mt7996_dev *dev, enum nl80211_band band)
-
---- a/mt7996/eeprom.c
-+++ b/mt7996/eeprom.c
-@@ -299,6 +299,39 @@ static int mt7996_eeprom_parse_band_config(struct mt7996_phy *phy)
+@@ -300,6 +305,39 @@ static int mt7996_eeprom_parse_band_config(struct mt7996_phy *phy)
  	return ret;
  }
  
@@ -142,3 +71,75 @@ Upstream-Status: Inappropriate [board default calibration fallback]
  int mt7996_eeprom_parse_hw_cap(struct mt7996_dev *dev, struct mt7996_phy *phy)
  {
  	u8 path, rx_path, nss, band_idx = phy->mt76->band_idx;
+diff --git a/mt7996/mcu.c b/mt7996/mcu.c
+index fc6200e..49da23c 100644
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -4,6 +4,7 @@
+  */
+ 
+ #include <linux/firmware.h>
++#include <linux/pci.h>
+ #include <linux/fs.h>
+ #include "mt7996.h"
+ #include "mcu.h"
+@@ -30,6 +31,12 @@
+ 		break;						\
+ 	case MT7996_DEVICE_ID:						\
+ 	default:						\
++		if (dev_is_pci((_dev)->mt76.dev) &&			\
++		    to_pci_dev((_dev)->mt76.dev)->subsystem_device ==	\
++		    0x6639) {					\
++			_fw = MT7996_##name##_MT6990;			\
++			break;						\
++		}							\
+ 		switch ((_dev)->var.type) {			\
+ 		case MT7996_VAR_TYPE_233:			\
+ 			_fw = MT7996_##name##_233;		\
+@@ -9317,9 +9324,11 @@ int mt7996_mcu_set_eeprom(struct mt7996_dev *dev)
+ 	u8 *eep = (u8 *)dev->mt76.eeprom.data;
+ 	int ret, eep_len, i;
+ 
+-	ret = mt7996_mcu_get_cal_free_data(dev);
+-	if (ret)
+-		return ret;
++	if (dev->eeprom_mode != EEPROM_MODE_DEFAULT_BIN) {
++		ret = mt7996_mcu_get_cal_free_data(dev);
++		if (ret)
++			return ret;
++	}
+ 
+ 	for (i = 0; i < total; i++, eep += eep_len) {
+ 		struct sk_buff *skb;
+diff --git a/mt7996/mt7996.h b/mt7996/mt7996.h
+index 8a79f7f..9f5b0d7 100644
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -61,6 +61,11 @@
+ #define MT7996_FIRMWARE_DSP		"mediatek/mt7996/mt7996_dsp.bin"
+ #define MT7996_ROM_PATCH		"mediatek/mt7996/mt7996_rom_patch.bin"
+ 
++#define MT7996_FIRMWARE_WA_MT6990	"mediatek/mt7996/mt7996_wa_mt6990.bin"
++#define MT7996_FIRMWARE_WM_MT6990	"mediatek/mt7996/mt7996_wm_mt6990.bin"
++#define MT7996_FIRMWARE_DSP_MT6990	"mediatek/mt7996/mt7996_dsp_mt6990.bin"
++#define MT7996_ROM_PATCH_MT6990		"mediatek/mt7996/mt7996_rom_patch_mt6990.bin"
++
+ #define MT7996_FIRMWARE_WA_233		"mediatek/mt7996/mt7996_wa_233.bin"
+ #define MT7996_FIRMWARE_WM_233		"mediatek/mt7996/mt7996_wm_233.bin"
+ #define MT7996_FIRMWARE_DSP_233		MT7996_FIRMWARE_DSP
+@@ -914,14 +919,7 @@ mt7996_phy3(struct mt7996_dev *dev)
+ 	return __mt7996_phy(dev, MT_BAND2);
+ }
+ 
+-static inline bool
+-mt7996_band_valid(struct mt7996_dev *dev, u8 band)
+-{
+-	if (!is_mt7996(&dev->mt76))
+-		return band <= MT_BAND1;
+-
+-	return band <= MT_BAND2;
+-}
++bool mt7996_band_valid(struct mt7996_dev *dev, u8 band);
+ 
+ static inline struct mt7996_phy *
+ mt7996_band_phy(struct mt7996_dev *dev, enum nl80211_band band)

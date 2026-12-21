@@ -48,7 +48,7 @@ index 81d9599..222d972 100644
  	case MTK_ETH_PATH_GMAC1_SGMII:
  		val |= SYSCFG0_SGMII_GMAC1_V2;
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index c4f80aa..bf77235 100644
+index 7759f46..9e2adda 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -173,6 +173,61 @@ static const struct mtk_reg_map mt7986_reg_map = {
@@ -126,7 +126,7 @@ index c4f80aa..bf77235 100644
  };
  
  void mtk_w32(struct mtk_eth *eth, u32 val, unsigned reg)
-@@ -753,6 +814,11 @@ static int mtk_mac_finish(struct phylink_config *config, unsigned int mode,
+@@ -751,6 +812,11 @@ static int mtk_mac_finish(struct phylink_config *config, unsigned int mode,
  	mcr_new = mcr_cur;
  	mcr_new |= MAC_MCR_IPG_CFG | MAC_MCR_FORCE_MODE |
  		   MAC_MCR_BACKOFF_EN | MAC_MCR_BACKPR_EN | MAC_MCR_RX_FIFO_CLR_DIS;
@@ -138,7 +138,7 @@ index c4f80aa..bf77235 100644
  
  	/* Only update control register when needed! */
  	if (mcr_new != mcr_cur)
-@@ -761,12 +827,26 @@ static int mtk_mac_finish(struct phylink_config *config, unsigned int mode,
+@@ -759,12 +825,26 @@ static int mtk_mac_finish(struct phylink_config *config, unsigned int mode,
  	return 0;
  }
  
@@ -165,7 +165,7 @@ index c4f80aa..bf77235 100644
  	if (!mtk_interface_mode_is_xgmii(mac->hw, interface)) {
  		/* GMAC modes */
  		mtk_m32(mac->hw,
-@@ -971,6 +1051,9 @@ static void mtk_mac_link_up(struct phylink_config *config,
+@@ -969,6 +1049,9 @@ static void mtk_mac_link_up(struct phylink_config *config,
  	else
  		mtk_gdm_mac_link_up(mac, phy, mode, interface, speed, duplex,
  				    tx_pause, rx_pause);
@@ -175,7 +175,7 @@ index c4f80aa..bf77235 100644
  }
  
  static void mtk_mac_disable_tx_lpi(struct phylink_config *config)
-@@ -1217,7 +1300,8 @@ void mtk_stats_update_mac(struct mtk_mac *mac)
+@@ -1239,7 +1322,8 @@ void mtk_stats_update_mac(struct mtk_mac *mac)
  		hw_stats->rx_flow_control_packets +=
  			mtk_r32(mac->hw, reg_map->gdm1_cnt + 0x24 + offs);
  
@@ -185,7 +185,7 @@ index c4f80aa..bf77235 100644
  			hw_stats->tx_skip +=
  				mtk_r32(mac->hw, reg_map->gdm1_cnt + 0x50 + offs);
  			hw_stats->tx_collisions +=
-@@ -1408,9 +1492,12 @@ static int mtk_init_fq_dma(struct mtk_eth *eth)
+@@ -1430,9 +1514,12 @@ static int mtk_init_fq_dma(struct mtk_eth *eth)
  
  			txd = eth->scratch_ring + TX_DESC_OFS(eth, j * MTK_FQ_DMA_LENGTH + i);
  			txd->txd1 = dma_addr + i * MTK_QDMA_PAGE_SIZE;
@@ -199,7 +199,7 @@ index c4f80aa..bf77235 100644
  
  			txd->txd3 = TX_DMA_PLEN0(MTK_QDMA_PAGE_SIZE);
  			if (MTK_HAS_CAPS(soc->caps, MTK_36BIT_DMA))
-@@ -1607,13 +1694,52 @@ static void mtk_tx_set_dma_desc_v2(struct net_device *dev, void *txd,
+@@ -1629,13 +1716,52 @@ static void mtk_tx_set_dma_desc_v2(struct net_device *dev, void *txd,
  	WRITE_ONCE(desc->txd8, 0);
  }
  
@@ -253,7 +253,7 @@ index c4f80aa..bf77235 100644
  		mtk_tx_set_dma_desc_v2(dev, txd, info);
  	else
  		mtk_tx_set_dma_desc_v1(dev, txd, info);
-@@ -1871,7 +1997,9 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
+@@ -1893,7 +2019,9 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
  	wmb();
  
  	if (MTK_HAS_CAPS(soc->caps, MTK_QDMA)) {
@@ -264,7 +264,7 @@ index c4f80aa..bf77235 100644
  			mtk_w32(eth, state.txd->txd2, soc->reg_map->qdma.ctx_ptr);
  	} else {
  		int next_idx;
-@@ -2710,7 +2838,8 @@ static int mtk_poll_tx_qdma(struct mtk_eth *eth, int budget,
+@@ -2738,7 +2866,8 @@ static int mtk_poll_tx_qdma(struct mtk_eth *eth, int budget,
  	u32 cpu, dma;
  
  	cpu = ring->last_free_ptr;
@@ -274,7 +274,7 @@ index c4f80aa..bf77235 100644
  
  	desc = mtk_qdma_phys_to_virt(ring, cpu);
  	xdp_frame_bulk_init(&bq);
-@@ -2718,9 +2847,19 @@ static int mtk_poll_tx_qdma(struct mtk_eth *eth, int budget,
+@@ -2746,9 +2875,19 @@ static int mtk_poll_tx_qdma(struct mtk_eth *eth, int budget,
  	while ((cpu != dma) && budget) {
  		u32 next_cpu = desc->txd2;
  
@@ -297,7 +297,7 @@ index c4f80aa..bf77235 100644
  
  		tx_buf = mtk_desc_to_tx_buf(ring, desc,
  					    eth->soc->tx.desc_shift);
-@@ -2823,15 +2962,25 @@ static void mtk_handle_status_irq(struct mtk_eth *eth)
+@@ -2851,15 +2990,25 @@ static void mtk_handle_status_irq(struct mtk_eth *eth)
  	}
  }
  
@@ -324,7 +324,7 @@ index c4f80aa..bf77235 100644
  	tx_done = mtk_poll_tx(eth, budget);
  
  	if (unlikely(netif_msg_intr(eth))) {
-@@ -2844,11 +2993,14 @@ static int mtk_napi_tx(struct napi_struct *napi, int budget)
+@@ -2872,11 +3021,14 @@ static int mtk_napi_tx(struct napi_struct *napi, int budget)
  	if (tx_done == budget)
  		return budget;
  
@@ -342,7 +342,7 @@ index c4f80aa..bf77235 100644
  
  	return tx_done;
  }
-@@ -2919,7 +3071,8 @@ static int mtk_tx_alloc(struct mtk_eth *eth)
+@@ -2947,7 +3099,8 @@ static int mtk_tx_alloc(struct mtk_eth *eth)
  		txd->txd2 = next_ptr;
  		txd->txd3 = TX_DMA_LS0 | TX_DMA_OWNER_CPU;
  		txd->txd4 = 0;
@@ -352,7 +352,7 @@ index c4f80aa..bf77235 100644
  			txd->txd5 = 0;
  			txd->txd6 = 0;
  			txd->txd7 = 0;
-@@ -3055,6 +3208,11 @@ static int mtk_rx_alloc(struct mtk_eth *eth, int ring_no, int rx_flag)
+@@ -3083,6 +3236,11 @@ static int mtk_rx_alloc(struct mtk_eth *eth, int ring_no, int rx_flag)
  
  	ring->frag_size = mtk_max_frag_size(rx_data_len);
  	ring->buf_size = mtk_max_buf_size(ring->frag_size);
@@ -364,7 +364,7 @@ index c4f80aa..bf77235 100644
  	ring->data = kcalloc(rx_dma_size, sizeof(*ring->data),
  			     GFP_KERNEL);
  	if (!ring->data)
-@@ -3597,6 +3755,28 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
+@@ -3625,6 +3783,28 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
  	struct mtk_mac *mac = netdev_priv(dev);
  	struct mtk_eth *eth = mac->hw;
  
@@ -393,7 +393,7 @@ index c4f80aa..bf77235 100644
  	if (test_bit(MTK_RESETTING, &eth->state))
  		return;
  
-@@ -3609,10 +3789,37 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
+@@ -3637,10 +3817,37 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
  	schedule_work(&eth->pending_work);
  }
  
@@ -431,7 +431,7 @@ index c4f80aa..bf77235 100644
  	/* future SoCs beginning with MT7988 should use named IRQs in dts */
  	eth->irq[MTK_FE_IRQ_TX] = platform_get_irq_byname_optional(pdev, "fe1");
  	eth->irq[MTK_FE_IRQ_RX] = platform_get_irq_byname_optional(pdev, "fe2");
-@@ -3674,8 +3881,11 @@ static irqreturn_t mtk_handle_irq_tx(int irq, void *_eth)
+@@ -3702,8 +3909,11 @@ static irqreturn_t mtk_handle_irq_tx(int irq, void *_eth)
  	struct mtk_eth *eth = _eth;
  
  	eth->tx_events++;
@@ -444,7 +444,7 @@ index c4f80aa..bf77235 100644
  		__napi_schedule(&eth->tx_napi);
  	}
  
-@@ -3686,6 +3896,7 @@ static irqreturn_t mtk_handle_irq(int irq, void *_eth)
+@@ -3714,6 +3924,7 @@ static irqreturn_t mtk_handle_irq(int irq, void *_eth)
  {
  	struct mtk_eth *eth = _eth;
  	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
@@ -452,7 +452,7 @@ index c4f80aa..bf77235 100644
  
  	if (mtk_r32(eth, reg_map->pdma.irq_mask) &
  	    eth->soc->rx.irq_done_mask) {
-@@ -3693,8 +3904,8 @@ static irqreturn_t mtk_handle_irq(int irq, void *_eth)
+@@ -3721,8 +3932,8 @@ static irqreturn_t mtk_handle_irq(int irq, void *_eth)
  		    eth->soc->rx.irq_done_mask)
  			mtk_handle_irq_rx(irq, _eth);
  	}
@@ -463,7 +463,7 @@ index c4f80aa..bf77235 100644
  			mtk_handle_irq_tx(irq, _eth);
  	}
  
-@@ -3707,10 +3918,10 @@ static void mtk_poll_controller(struct net_device *dev)
+@@ -3735,10 +3946,10 @@ static void mtk_poll_controller(struct net_device *dev)
  	struct mtk_mac *mac = netdev_priv(dev);
  	struct mtk_eth *eth = mac->hw;
  
@@ -477,7 +477,7 @@ index c4f80aa..bf77235 100644
  	mtk_rx_irq_enable(eth, eth->soc->rx.irq_done_mask);
  }
  #endif
-@@ -3727,6 +3938,20 @@ static int mtk_start_dma(struct mtk_eth *eth)
+@@ -3755,6 +3966,20 @@ static int mtk_start_dma(struct mtk_eth *eth)
  		return err;
  	}
  
@@ -498,7 +498,7 @@ index c4f80aa..bf77235 100644
  	if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA)) {
  		val = mtk_r32(eth, reg_map->qdma.glo_cfg);
  		val |= MTK_TX_DMA_EN | MTK_RX_DMA_EN |
-@@ -3950,7 +4175,7 @@ static int mtk_open(struct net_device *dev)
+@@ -3978,7 +4203,7 @@ static int mtk_open(struct net_device *dev)
  
  		napi_enable(&eth->tx_napi);
  		napi_enable(&eth->rx_napi);
@@ -507,7 +507,7 @@ index c4f80aa..bf77235 100644
  		mtk_rx_irq_enable(eth, soc->rx.irq_done_mask);
  		refcount_set(&eth->dma_refcnt, 1);
  	} else {
-@@ -4035,7 +4260,7 @@ static int mtk_stop(struct net_device *dev)
+@@ -4063,7 +4288,7 @@ static int mtk_stop(struct net_device *dev)
  	for (i = 0; i < MTK_MAX_DEVS; i++)
  		mtk_gdm_config(eth, i, MTK_GDMA_DROP_ALL);
  
@@ -516,7 +516,7 @@ index c4f80aa..bf77235 100644
  	mtk_rx_irq_disable(eth, eth->soc->rx.irq_done_mask);
  	napi_disable(&eth->tx_napi);
  	napi_disable(&eth->rx_napi);
-@@ -4568,17 +4793,35 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
+@@ -4596,17 +4821,35 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
  	/* set interrupt delays based on current Net DIM sample */
  	mtk_dim_rx(&eth->rx_dim.work);
  	mtk_dim_tx(&eth->tx_dim.work);
@@ -557,7 +557,7 @@ index c4f80aa..bf77235 100644
  
  	if (mtk_is_netsys_v3_or_greater(eth)) {
  		/* PSE dummy page mechanism */
-@@ -5303,7 +5546,8 @@ static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
+@@ -5337,7 +5580,8 @@ static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
  	spin_lock_init(&mac->hw_stats->stats_lock);
  	u64_stats_init(&mac->hw_stats->syncp);
  
@@ -567,7 +567,7 @@ index c4f80aa..bf77235 100644
  		mac->hw_stats->reg_offset = id * 0x80;
  	else
  		mac->hw_stats->reg_offset = id * 0x40;
-@@ -5786,13 +6030,13 @@ static int mtk_probe(struct platform_device *pdev)
+@@ -5834,13 +6078,13 @@ static int mtk_probe(struct platform_device *pdev)
  				       mtk_handle_irq, 0,
  				       dev_name(eth->dev), eth);
  	} else {
@@ -583,7 +583,7 @@ index c4f80aa..bf77235 100644
  				       mtk_handle_irq_rx, 0,
  				       dev_name(eth->dev), eth);
  	}
-@@ -6172,6 +6416,41 @@ static const struct mtk_soc_data mt7988_data = {
+@@ -6234,6 +6478,41 @@ static const struct mtk_soc_data mt7988_data = {
  	},
  };
  
@@ -625,7 +625,7 @@ index c4f80aa..bf77235 100644
  static const struct mtk_soc_data rt5350_data = {
  	.reg_map = &mt7628_reg_map,
  	.caps = MT7628_CAPS,
-@@ -6205,6 +6484,7 @@ const struct of_device_id of_mtk_match[] = {
+@@ -6267,6 +6546,7 @@ const struct of_device_id of_mtk_match[] = {
  	{ .compatible = "mediatek,mt7986-eth", .data = &mt7986_data },
  	{ .compatible = "mediatek,mt7987-eth", .data = &mt7987_data },
  	{ .compatible = "mediatek,mt7988-eth", .data = &mt7988_data },
@@ -634,7 +634,7 @@ index c4f80aa..bf77235 100644
  	{},
  };
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-index 5a5bc61..e0964a4 100644
+index fdccfb6..ce2fdd2 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 @@ -690,6 +690,11 @@
@@ -662,23 +662,23 @@ index 5a5bc61..e0964a4 100644
  	MTK_CLK_MAX
  };
  
-@@ -1040,6 +1051,7 @@ enum mkt_eth_capabilities {
- 	MTK_XGMAC_BIT,
+@@ -1041,6 +1052,7 @@ enum mkt_eth_capabilities {
  	MTK_XGMAC_V2_BIT,
  	MTK_36BIT_DMA_BIT,
+ 	MTK_GMAC_EEE_BIT,
 +	MTK_SOC_MT6990_BIT,
  
  	/* MUX BITS*/
  	MTK_ETH_MUX_GDM1_TO_GMAC1_ESW_BIT,
-@@ -1089,6 +1101,7 @@ enum mkt_eth_capabilities {
- #define MTK_XGMAC		BIT_ULL(MTK_XGMAC_BIT)
+@@ -1091,6 +1103,7 @@ enum mkt_eth_capabilities {
  #define MTK_XGMAC_V2		BIT_ULL(MTK_XGMAC_V2_BIT)
  #define MTK_36BIT_DMA	BIT_ULL(MTK_36BIT_DMA_BIT)
+ #define MTK_GMAC_EEE		BIT_ULL(MTK_GMAC_EEE_BIT)
 +#define MTK_SOC_MT6990		BIT_ULL(MTK_SOC_MT6990_BIT)
  
  #define MTK_ETH_MUX_GDM1_TO_GMAC1_ESW		\
  	BIT_ULL(MTK_ETH_MUX_GDM1_TO_GMAC1_ESW_BIT)
-@@ -1210,6 +1223,18 @@ enum mkt_eth_capabilities {
+@@ -1212,6 +1225,18 @@ enum mkt_eth_capabilities {
  		      MTK_MUX_GMAC123_TO_USXGMII | MTK_MUX_GMAC2_TO_2P5GPHY | \
  		      MTK_QDMA | MTK_RSTCTRL_PPE1 | MTK_RSTCTRL_PPE2 | MTK_SRAM)
  
@@ -697,7 +697,7 @@ index 5a5bc61..e0964a4 100644
  struct mtk_tx_dma_desc_info {
  	dma_addr_t	addr;
  	u32		size;
-@@ -1385,7 +1410,7 @@ struct mtk_eth {
+@@ -1387,7 +1412,7 @@ struct mtk_eth {
  	struct net_device		*dummy_dev;
  	struct net_device		*netdev[MTK_MAX_DEVS];
  	struct mtk_mac			*mac[MTK_MAX_DEVS];

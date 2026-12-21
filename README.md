@@ -2,13 +2,13 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Source-first OpenWrt-based replacement firmware for the **FiberHome LG6151M** 5G CPE (MediaTek MT6990/T830, MT7992 Wi-Fi 7, eMMC). **`main` builds V6** (OpenWrt base + declarative overlay + shared Linux `6.18.44` kernel + `src/` platform daemons); frozen **V5 Core (`5.0.1`)** lives on branch `release/5.0` (ADR-0060, ADR-0063).
+Source-first OpenWrt-based replacement firmware for the **FiberHome LG6151M** 5G CPE (MediaTek MT6990/T830, MT7992 Wi-Fi 7, eMMC). **`main` builds V6** (OpenWrt base + declarative overlay + shared Linux `6.18.68` kernel + `src/` platform daemons); frozen **V5 Core (`5.0.1`)** lives on branch `release/5.0` (ADR-0060, ADR-0063).
 
 > Version: [VERSION](VERSION) · Compatibility: [COMPATIBILITY.md](COMPATIBILITY.md) · Project status: project-state.md · Full docs: [docs/README.md](docs/README.md)
 
 ## Highlights
 
-- **OpenWrt base + source-built platform**: Linux `6.18.44` (ADR-0065), `mt7996e` Wi-Fi 7, `procd`/`netifd`/`fw4`, `lg6151m-*` platform daemons (`B2=0`), and LuCI (`luci-app-lg6151m`).
+- **OpenWrt base + source-built platform**: Linux `6.18.68` (ADR-0065), `mt7996e` Wi-Fi 7, `procd`/`netifd`/`fw4`, `lg6151m-*` platform daemons (`B2=0`), and LuCI (`luci-app-lg6151m`).
 - **Symmetric A/B OTA**: Signed sysupgrade bundles (`lg6151m-upgrade`) write only the inactive slot with a 600 s auto-rollback trial (ADR-0061).
 - **Reversible Stock ↔ V6 round trip**: Direct bidirectional switching between stock RP0103 and V6 via `stocktrip.py` with mandatory full-slot backup (ADR-0068).
 - **Secure by default**: Cleartext HTTP on port 80 by default (automatic HTTPS + 600 s HSTS when a valid cert is installed), forced root password on first boot, key-only SSH, and no hardcoded public DNS (ADR-0064).
@@ -18,7 +18,7 @@ Source-first OpenWrt-based replacement firmware for the **FiberHome LG6151M** 5G
 
 | Area | Stock (RP0103) | V6 (`main`) |
 |---|---|---|
-| **Kernel & drivers** | Linux `5.15.134` + vendor `.ko` | Linux `6.18.44`, source `mt76`/`mt7996e`, zero vendor `.ko` |
+| **Kernel & drivers** | Linux `5.15.134` + vendor `.ko` | Linux `6.18.68`, source `mt76`/`mt7996e`, zero vendor `.ko` |
 | **Updates & A/B slots** | Unsigned cloud FOTA; B-slot vendor fallback | Signed sysupgrade (`lg6151m-upgrade`), symmetric A/B, anti-rollback, 600 s trial |
 | **5G / 4G cellular** | Vendor CCCI/MIPC, SMS, PLMN scan, PIN | Source-built `lg6151m-*` stack (`B2=0`), data call, band/cell lock, SA/NSA |
 | **Wi-Fi** | 2.4/5 GHz, 160 MHz, WPA3, EasyMesh | `mt7996e` + `wpad-openssl`, 2.4/5 GHz, per-board factory EEPROM from `fh_data` |
