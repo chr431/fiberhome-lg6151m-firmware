@@ -617,3 +617,327 @@ msgstr "已跳过"
 
 msgid "failed"
 msgstr "失败"
+
+msgid "Wireless (Advanced)"
+msgstr "无线（高级）"
+
+msgid "Wi-Fi & Radio Settings"
+msgstr "Wi-Fi 与射频设置"
+
+msgid "Add Wireless Network"
+msgstr "添加无线网络"
+
+msgid "Edit Wireless Network"
+msgstr "编辑无线网络"
+
+msgid "Radio Hardware Settings"
+msgstr "射频硬件设置"
+
+msgid "Advanced LuCI Wireless"
+msgstr "原生高级无线设置"
+
+msgid "Radio Status"
+msgstr "射频状态"
+
+msgid "Wireless Networks (SSID)"
+msgstr "无线网络 (SSID)"
+
+msgid "Associated Clients"
+msgstr "已连接终端"
+
+msgid "No wireless clients connected."
+msgstr "当前无已连接的无线终端。"
+
+msgid "No wireless networks configured. Click \"Add Wireless Network\" to create one."
+msgstr "尚未配置无线网络，点击「添加无线网络」新建。"
+
+msgid "2.4 GHz Radio"
+msgstr "2.4 GHz 射频"
+
+msgid "5 GHz Radio"
+msgstr "5 GHz 射频"
+
+msgid "Active"
+msgstr "运行中"
+
+msgid "Inactive"
+msgstr "未运行"
+
+msgid "Channel"
+msgstr "信道"
+
+msgid "Mode & Width"
+msgstr "制式与频宽"
+
+msgid "Transmit Power"
+msgstr "发射功率"
+
+msgid "Country Code"
+msgstr "国家/地区代码"
+
+msgid "Active Interfaces / Clients"
+msgstr "活跃接口 / 终端数"
+
+msgid "Auto"
+msgstr "自动"
+
+msgid "Auto (Maximum Allowed)"
+msgstr "自动（法规允许最大值）"
+
+msgid "Driver Default"
+msgstr "驱动默认"
+
+msgid "Indoor"
+msgstr "仅室内"
+
+msgid "2.4 GHz"
+msgstr "2.4 GHz"
+
+msgid "5 GHz"
+msgstr "5 GHz"
+
+msgid "2.4 GHz Only"
+msgstr "仅 2.4 GHz"
+
+msgid "5 GHz Only"
+msgstr "仅 5 GHz"
+
+msgid "2.4G & 5G Dual-Band"
+msgstr "2.4G & 5G 双频合一"
+
+msgid "2.4G & 5G MLO"
+msgstr "2.4G & 5G MLO"
+
+msgid "2.4 GHz & 5 GHz Dual-Band"
+msgstr "2.4 GHz & 5 GHz 双频合一"
+
+msgid "2.4 GHz & 5 GHz MLO"
+msgstr "2.4 GHz & 5 GHz MLO"
+
+msgid "Custom"
+msgstr "自定义"
+
+msgid "Band & Channels"
+msgstr "频段与信道"
+
+msgid "Band Mode"
+msgstr "频段模式"
+
+msgid "Ch "
+msgstr "信道 "
+
+msgid "Security"
+msgstr "加密方式"
+
+msgid "Network"
+msgstr "所属网络"
+
+msgid "Smart Roaming"
+msgstr "智能漫游"
+
+msgid "802.11k/v Enabled"
+msgstr "已启用 802.11k/v"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Disabled"
+msgstr "已停用"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Disable"
+msgstr "停用"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Save & Apply"
+msgstr "保存并应用"
+
+msgid "Show"
+msgstr "显示"
+
+msgid "Hide"
+msgstr "隐藏"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "Options"
+msgstr "高级选项"
+
+msgid "Hide SSID"
+msgstr "隐藏 SSID"
+
+msgid "Client Isolation"
+msgstr "客户端隔离"
+
+msgid "MAC Address"
+msgstr "MAC 地址"
+
+msgid "Host / IP"
+msgstr "主机名 / IP"
+
+msgid "Signal"
+msgstr "信号"
+
+msgid "RX / TX Rate"
+msgstr "接收 / 发送速率"
+
+msgid "Protocol"
+msgstr "无线协议"
+
+msgid "Channel Width"
+msgstr "信道频宽"
+
+msgid "2.4 GHz Radio Settings"
+msgstr "2.4 GHz 射频设置"
+
+msgid "5 GHz Radio Settings"
+msgstr "5 GHz 射频设置"
+
+msgid "Enable 802.11k/v Roaming Assist (Recommended)"
+msgstr "启用 802.11k/v 智能漫游辅助（推荐）"
+
+msgid "Exclude DFS channels from Auto selection"
+msgstr "自动信道选择排除 DFS 雷达信道"
+
+msgid "This 5 GHz setting uses DFS channels and requires ~60 seconds of radar detection (CAC) before 5 GHz comes online. MLO clients will connect on 2.4 GHz first and aggregate 5 GHz automatically once ready."
+msgstr "当前 5 GHz 配置包含 DFS 雷达信道，启动前需执行约 60 秒雷达检测 (CAC)。期间 5 GHz 暂不可用，MLO 终端会先通过 2.4 GHz 接入并在检测完成后自动聚合。"
+
+msgid "Wi-Fi 7 MLO creates a single shared MLD interface aggregating 2.4 GHz and 5 GHz links. Protocol is locked to 802.11be (EHT) on both radios."
+msgstr "Wi-Fi 7 MLO 将创建单个共享 MLD 接口聚合 2.4 GHz 与 5 GHz 链路，双频无线协议已自动锁定为 802.11be (EHT)。"
+
+msgid "WPA2/WPA3 Compatibility"
+msgstr "WPA2/WPA3 兼容模式"
+
+msgid "WPA2/WPA3 Compatibility (Recommended for MLO)"
+msgstr "WPA2/WPA3 兼容模式（MLO 推荐）"
+
+msgid "WPA2/WPA3 Compatibility (Wi-Fi 7)"
+msgstr "WPA2/WPA3 兼容模式（Wi-Fi 7）"
+
+msgid "WPA3-SAE"
+msgstr "WPA3-SAE"
+
+msgid "WPA3-SAE (Highest Security)"
+msgstr "WPA3-SAE（最高安全性）"
+
+msgid "WPA2/WPA3 Mixed"
+msgstr "WPA2/WPA3 混合模式"
+
+msgid "WPA2-PSK/WPA3-SAE Mixed"
+msgstr "WPA2-PSK/WPA3-SAE 混合模式"
+
+msgid "WPA2-PSK/WPA3-SAE Mixed (Recommended)"
+msgstr "WPA2-PSK/WPA3-SAE 混合模式（推荐）"
+
+msgid "WPA2-PSK"
+msgstr "WPA2-PSK"
+
+msgid "WPA2-PSK (Legacy Devices)"
+msgstr "WPA2-PSK（兼容老旧设备）"
+
+msgid "OWE (Enhanced Open)"
+msgstr "OWE（增强开放网络）"
+
+msgid "Open (No Encryption)"
+msgstr "开放（无加密）"
+
+msgid "Encryption was switched to WPA2/WPA3 Compatibility because MLO requires WPA3/RSNO2-capable security."
+msgstr "已自动切换为 WPA2/WPA3 兼容模式，因为 MLO 需要支持 WPA3/RSNO2 的加密方式。"
+
+msgid "WPA2/WPA3 Compatibility is recommended: Wi-Fi 7 clients aggregate both bands via SAE-EXT-KEY while legacy WPA2 clients can still connect."
+msgstr "推荐使用 WPA2/WPA3 兼容模式：Wi-Fi 7 终端可通过 SAE-EXT-KEY 聚合双频，同时兼容老旧 WPA2 终端接入。"
+
+msgid "Shared radio setting: channel and width also apply to %s."
+msgstr "射频共享参数：信道与频宽修改将同时影响 %s。"
+
+msgid "Existing single-band SSIDs on \"%s\" detected:"
+msgstr "检测到网络「%s」上存在独立单频 SSID："
+
+msgid "Disable \"%s\" (%s) to avoid duplicate SSIDs"
+msgstr "同时停用「%s」（%s），避免出现重复 SSID"
+
+msgid "Wireless network enabled."
+msgstr "无线网络已启用。"
+
+msgid "Wireless network disabled."
+msgstr "无线网络已停用。"
+
+msgid "Failed to update wireless state: "
+msgstr "更新无线状态失败："
+
+msgid "Delete wireless network \"%s\"?"
+msgstr "确定删除无线网络「%s」吗？"
+
+msgid "Wireless network deleted."
+msgstr "无线网络已删除。"
+
+msgid "Failed to delete wireless network: "
+msgstr "删除无线网络失败："
+
+msgid "Wireless settings saved and applied."
+msgstr "无线设置已保存并应用。"
+
+msgid "Failed to save wireless settings: "
+msgstr "保存无线设置失败："
+
+msgid "Applied to both 2.4 GHz and 5 GHz radios simultaneously."
+msgstr "将同时应用到 2.4 GHz 与 5 GHz 射频。"
+
+msgid "2.4 GHz Transmit Power"
+msgstr "2.4 GHz 发射功率"
+
+msgid "5 GHz Transmit Power"
+msgstr "5 GHz 发射功率"
+
+msgid "Coverage Cell Density"
+msgstr "覆盖密度"
+
+msgid "Normal"
+msgstr "标准"
+
+msgid "High"
+msgstr "高"
+
+msgid "Very High"
+msgstr "极高"
+
+msgid "Legacy 802.11b Rates (2.4 GHz)"
+msgstr "传统 802.11b 速率 (2.4 GHz)"
+
+msgid "Allow legacy 802.11b rates"
+msgstr "允许传统 802.11b 速率"
+
+msgid "Radio hardware settings applied."
+msgstr "射频硬件设置已应用。"
+
+msgid "Failed to apply radio hardware settings: "
+msgstr "应用射频硬件设置失败："
+
+msgid "SSID must be between 1 and 32 bytes (UTF-8)."
+msgstr "SSID 长度须在 1 到 32 字节（UTF-8）之间。"
+
+msgid "MLO requires WPA2/WPA3 Compatibility, WPA3-SAE, WPA2/WPA3 Mixed, or OWE encryption."
+msgstr "MLO 需要使用 WPA2/WPA3 兼容、WPA3-SAE、WPA2/WPA3 混合或 OWE 加密。"
+
+msgid "A 64-character hex raw PSK cannot be used with WPA3-SAE or MLO. Use an 8-63 character passphrase."
+msgstr "WPA3-SAE 或 MLO 不支持 64 位十六进制原始 PSK，请使用 8–63 位密码。"
+
+msgid "Wireless password must be between 8 and 63 characters."
+msgstr "无线密码长度须在 8 到 63 个字符之间。"
+
+msgid "MLO requires Wi-Fi 7 (EHT) mode on both 2.4 GHz and 5 GHz radios."
+msgstr "MLO 要求 2.4 GHz 与 5 GHz 均工作在 Wi-Fi 7 (EHT) 模式。"
+
+msgid "2.4 GHz only supports 20 MHz or 40 MHz channel width."
+msgstr "2.4 GHz 仅支持 20 MHz 或 40 MHz 频宽。"
+
+msgid "Channel 165 only supports 20 MHz width."
+msgstr "信道 165 仅支持 20 MHz 频宽。"

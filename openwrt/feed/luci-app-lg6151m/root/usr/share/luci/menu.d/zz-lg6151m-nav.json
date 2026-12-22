@@ -137,6 +137,18 @@
 		"title": "Wireless",
 		"order": 15,
 		"action": {
+			"type": "alias",
+			"path": "admin/lg6151m/wifi"
+		},
+		"depends": {
+			"acl": [ "luci-mod-network-config", "luci-app-lg6151m" ],
+			"uci": { "wireless": { "@wifi-device": true } }
+		}
+	},
+	"admin/network/wireless-advanced": {
+		"title": "Wireless (Advanced)",
+		"order": 16,
+		"action": {
 			"type": "view",
 			"path": "network/wireless"
 		},
