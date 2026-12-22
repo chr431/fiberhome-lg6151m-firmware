@@ -20,6 +20,7 @@ package/luci-theme-aurora	fetch-unpack	lock:luci-theme-aurora-1e0488f3	the pinne
 version	write	derived:version-from-pin	r1- plus the first ten characters of the pinned base commit
 feeds.conf	write	derived:feeds-conf	one src-git line per openwrt/feeds.lock row, each carrying the pinned commit as ^<commit>, plus the optional src-link local feed
 feeds/	feeds-install	derived:feeds-from-lock	update every feed and install the luci feed, the named packages from the packages feed, and the optional lg6151m feed
+feeds/luci/modules/luci-base/htdocs/luci-static/resources/network.js	apply-patch	file:openwrt/target/luci/network-js-multi-radio.patch	allow LuCI network.js to read multi-radio wifi-iface list device arrays (dual-band and Wi-Fi 7 MLO)
 .config	seed	file:openwrt/configs/lg6151m-v6.defconfig	the registered build seed is copied to .config before make defconfig
 .config	defconfig	derived:defconfig-from-seed	make defconfig expands the seed against the feeds actually installed
 .config	sync-kernel-config	derived:kernel-config-sync	synchronize declared CONFIG_KERNEL_* symbols from the three fragments into .config and verify fail-closed

@@ -29,6 +29,17 @@
 			"acl": [ "luci-app-lg6151m" ]
 		}
 	},
+	"admin/lg6151m/wifi": {
+		"order": 16,
+		"action": {
+			"type": "view",
+			"path": "lg6151m/wifi"
+		},
+		"depends": {
+			"acl": [ "luci-mod-network-config", "luci-app-lg6151m" ],
+			"uci": { "wireless": { "@wifi-device": true } }
+		}
+	},
 	"admin/lg6151m/modem": {
 		"title": "5G RF & Lock",
 		"order": 10,

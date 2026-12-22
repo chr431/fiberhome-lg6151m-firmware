@@ -146,3 +146,132 @@
 	background: #2dce89;
 	transition: width 0.25s ease;
 }
+
+.lg-wifi-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-bottom: 0.75rem;
+}
+
+.lg-wifi-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
+.lg-band-selector {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.lg-band-btn {
+	padding: 6px 12px;
+	border-radius: 8px;
+	border: 1px solid rgba(128, 128, 128, 0.35);
+	background: rgba(128, 128, 128, 0.08);
+	color: inherit;
+	font-size: 0.88rem;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.lg-band-btn:hover {
+	background: rgba(94, 114, 228, 0.12);
+	border-color: rgba(94, 114, 228, 0.45);
+}
+
+.lg-band-btn.is-active {
+	background: rgba(94, 114, 228, 0.22);
+	border-color: #5e72e4;
+	font-weight: 600;
+}
+
+.lg-radio-dual-grid {
+	display: grid;
+	grid-template-columns: 1fr;
+	gap: 12px;
+	margin: 10px 0;
+}
+
+.lg-radio-dual-grid.is-dual {
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.lg-radio-panel {
+	padding: 12px;
+	border-radius: 10px;
+	border: 1px solid rgba(128, 128, 128, 0.22);
+	background: rgba(128, 128, 128, 0.05);
+}
+
+.lg-radio-panel-title {
+	margin: 0 0 10px;
+	font-size: 0.94rem;
+	font-weight: 600;
+}
+
+.lg-radio-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-bottom: 8px;
+}
+
+.lg-radio-field:last-child {
+	margin-bottom: 0;
+}
+
+.lg-radio-field label {
+	font-size: 0.82rem;
+	opacity: 0.8;
+}
+
+.lg-radio-extra {
+	margin: 8px 0;
+}
+
+.lg-check-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	cursor: pointer;
+	font-size: 0.9rem;
+}
+
+.lg-pwd-wrap {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+}
+
+.lg-pwd-wrap .cbi-input-text {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.lg-notice {
+	padding: 8px 12px;
+	border-radius: 8px;
+	font-size: 0.84rem;
+	line-height: 1.45;
+}
+
+.lg-notice-info {
+	background: rgba(94, 114, 228, 0.12);
+	border: 1px solid rgba(94, 114, 228, 0.35);
+}
+
+.lg-notice-warn {
+	background: rgba(251, 99, 64, 0.12);
+	border: 1px solid rgba(251, 99, 64, 0.4);
+}
+
+.lg-wifi-modal {
+	max-width: 680px;
+}

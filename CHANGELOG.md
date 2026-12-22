@@ -7,8 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **First-boot security (ADR-0069)**: Wi-Fi radios stay disabled until the root password is set over wired LAN; the first claim enables unique per-device 2.4/5 GHz PSKs, and upgrades rotate the retired fleet-wide passphrase without touching user-chosen keys. The first-boot helper accepts passwords only on stdin (OpenSSL uses `-stdin`), so secrets never appear in process argv.
-- **Release chain integrity (F-02/F-03)**: strict manifest schemas bind every `artifacts[]` and `deploy_artifacts[]` row, `SHA256SUMS`, and the SBOM digest; the verifier rejects zero deploy rows, duplicate or unsafe paths, missing verification evidence, incomplete flashable sets, and uncontrolled redistribution. `release.py` only verifies uniquely registered images by actual bytes (never appends unregistered files or self-assigns `verified`), requires VERSIONS `bytes` and reviewed `redistributable=yes`, and `repocheck --release` re-derives the same joins from the tagged tree.
+## [6.0.0-alpha.3] - 2026-12-22
+
+- **V6 alpha.3 checkpoint (`6.0.0-alpha.3`)**: SSID-centric Wi-Fi 7 Dual-Band & MLO management, A/B settings & APK plugin preservation, OpenWrt base bump to Linux `6.18.68`, and security/release hardening since `alpha.2` (`#122`-`#135` + Wi-Fi/MLO UI). Live-verified on hardware (Slot B, `6.0.0-alpha.3.dev.6`, committed, phone-tested dual-band & MLO, `dot1x-md5-authd` persisted across upgrade snapshot).
+- **Wi-Fi 7 Dual-Band & MLO UI (`luci-app-lg6151m`)**:
+  - Replaced the per-radio wireless entry (`admin/network/wireless`) with an SSID-centric management view (`admin/lg6151m/wifi`, backed by `wifi_model.js` and `wifi.js`), keeping the upstream page accessible under `admin/network/wireless-advanced`.
+  - Added direct band-mode selection for `2.4 GHz`, `5 GHz`, `2.4GHz & 5GHz 双频合一` (Smart Connect with `802.11k`/`v`), and `2.4GHz & 5GHz MLO` (single `wifi-iface` multi-link `ap-mld0`), exposing both 2.4 GHz and 5 GHz channel/width controls simultaneously in dual-band modes.
+  - Added minimal `luci-base/network.js` multi-radio compatibility patch (`openwrt/target/luci/network-js-multi-radio.patch`) registered in `overlay.tsv` and full `zh_Hans` localization.
+  - Handled MT7992 single-wiphy `iwinfo` quirks (per-band `freqlist` filtering, radio status fallback for MLD `NOHT`/`txpower=0`), CN 5 GHz DFS/160 MHz constraints, and MLO security rules (`sae-compat` default `ieee80211w` handling, rejecting raw 64-hex PSKs).
+- **A/B Upgrade Preservation (`#135`)**:
+  - Preserved user UCI settings and locally installed APK plugins across A/B updates with `/data/v6/packages/local/` archiving and `lg6151m-pkg-snapshot`/`lg6151m-pkg-restore`.
+- **Platform & Toolchain (`#134`, `#131`)**:
+  - Bumped OpenWrt base to `56161168` (`linux-6.18.68`, GCC `15.3.0`, `mt76` `2026-12-17`) and unified the kernel patch series under `9800..9999`.
+- **First-boot security (ADR-0069, `#125`)**: Wi-Fi radios stay disabled until the root password is set over wired LAN; the first claim enables unique per-device 2.4/5 GHz PSKs, and upgrades rotate the retired fleet-wide passphrase without touching user-chosen keys. The first-boot helper accepts passwords only on stdin (OpenSSL uses `-stdin`), so secrets never appear in process argv.
+- **Release chain integrity (F-02/F-03, `#123`, `#126`)**: strict manifest schemas bind every `artifacts[]` and `deploy_artifacts[]` row, `SHA256SUMS`, and the SBOM digest; the verifier rejects zero deploy rows, duplicate or unsafe paths, missing verification evidence, incomplete flashable sets, and uncontrolled redistribution. `release.py` only verifies uniquely registered images by actual bytes (never appends unregistered files or self-assigns `verified`), requires VERSIONS `bytes` and reviewed `redistributable=yes`, and `repocheck --release` re-derives the same joins from the tagged tree.
+- **Engineering & CI (`#122`, `#124`, `#127`-`#130`, `#132`, `#133`)**: hardened runtime boundaries and native modem bring-up, migrated unit tests to `pytest` + `conftest.py`, cleared all `cppcheck` and `ruff` warnings, added `ruff`/`mypy` CI and C common unit tests, and parallelized `make check` gates.
 
 ## [6.0.0-alpha.2] - 2026-12-19
 

@@ -34,9 +34,11 @@ define Package/luci-app-lg6151m/install
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/lg6151m/rpc.js $(1)/www/luci-static/resources/lg6151m/rpc.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/lg6151m/egress.js $(1)/www/luci-static/resources/lg6151m/egress.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/lg6151m/modem_ui.js $(1)/www/luci-static/resources/lg6151m/modem_ui.js
+	$(INSTALL_DATA) ./htdocs/luci-static/resources/lg6151m/wifi_model.js $(1)/www/luci-static/resources/lg6151m/wifi_model.js
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/lg6151m
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/overview.js $(1)/www/luci-static/resources/view/lg6151m/overview.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/uplink.js $(1)/www/luci-static/resources/view/lg6151m/uplink.js
+	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/wifi.js $(1)/www/luci-static/resources/view/lg6151m/wifi.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/modem.js $(1)/www/luci-static/resources/view/lg6151m/modem.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/sms.js $(1)/www/luci-static/resources/view/lg6151m/sms.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/system.js $(1)/www/luci-static/resources/view/lg6151m/system.js

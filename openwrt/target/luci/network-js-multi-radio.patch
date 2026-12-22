@@ -1,0 +1,132 @@
+--- a/feeds/luci/modules/luci-base/htdocs/luci-static/resources/network.js
++++ b/feeds/luci/modules/luci-base/htdocs/luci-static/resources/network.js
+@@ -142,11 +142,12 @@
+ 	});
+ }
+ 
+-function getWifiStateBySid(sid) {
++function getWifiStateBySid(sid, radio) {
+ 	const s = uci.get('wireless', sid);
+ 
+ 	if (s != null && s['.type'] == 'wifi-iface') {
+-		for (let radioname in _state.radios) {
++		const radionames = radio ? (_state.radios[radio] ? [ radio ] : []) : Object.keys(_state.radios);
++		for (let radioname of radionames) {
+ 			for (let netstate of _state.radios[radioname].interfaces) {
+ 
+ 				if (typeof(netstate.section) != 'string')
+@@ -196,7 +197,7 @@
+ 		const sections = uci.sections('wireless', 'wifi-iface');
+ 		let n = 0;
+ 		for (let s of sections) {
+-			if (s.device != m[1])
++			if (!L.toArray(s.device).includes(m[1]))
+ 				continue;
+ 
+ 			if (++n == +m[2])
+@@ -221,15 +222,16 @@
+ 	return null;
+ }
+ 
+-function getWifiNetidBySid(sid) {
++function getWifiNetidBySid(sid, radio) {
+ 	const s = uci.get('wireless', sid);
+ 	if (s != null && s['.type'] == 'wifi-iface') {
+-		const radioname = s.device;
++		const devs = L.toArray(s.device);
++		const radioname = (radio && devs.includes(radio)) ? radio : devs[0];
+ 		if (typeof(radioname) == 'string') {
+ 			const sections = uci.sections('wireless', 'wifi-iface');
+ 			let n = 0;
+ 			for (let sec of sections) {
+-				if (sec.device != radioname)
++				if (!L.toArray(sec.device).includes(radioname))
+ 					continue;
+ 
+ 				n++;
+@@ -237,7 +239,7 @@
+ 				if (sec['.name'] != s['.name'])
+ 					continue;
+ 
+-				return [ '%s.network%d'.format(s.device, n), s.device ];
++				return [ '%s.network%d'.format(radioname, n), radioname ];
+ 			}
+ 
+ 		}
+@@ -1311,14 +1313,16 @@
+ 			const networkCount = {};
+ 
+ 			for (let wf_if of uciWifiIfaces) {
+-				if (typeof(wf_if.device) != 'string')
+-					continue;
+-
+-				networkCount[wf_if.device] = (networkCount[wf_if.device] || 0) + 1;
+-
+-				const netid = '%s.network%d'.format(wf_if.device, networkCount[wf_if.device]);
+-
+-				devices[netid] = this.instantiateDevice(netid);
++				for (let dev of L.toArray(wf_if.device)) {
++					if (typeof(dev) != 'string' || !dev)
++						continue;
++
++					networkCount[dev] = (networkCount[dev] || 0) + 1;
++
++					const netid = '%s.network%d'.format(dev, networkCount[dev]);
++
++					devices[netid] = this.instantiateDevice(netid);
++				}
+ 			}
+ 
+ 			/* find uci declared devices */
+@@ -1712,7 +1716,8 @@
+ 		sid = getWifiSidByNetid(netname);
+ 
+ 		if (sid != null) {
+-			res        = getWifiStateBySid(sid);
++			const reqRadio = /^(\w+)\.network(\d+)$/.exec(netname)?.[1];
++			res        = getWifiStateBySid(sid, reqRadio);
+ 			netid      = netname;
+ 			radioname  = res ? res[0] : null;
+ 			radiostate = res ? res[1] : null;
+@@ -3766,12 +3771,28 @@
+ 	 * radio device.
+ 	 */
+ 	getWifiNetworks() {
+-		return Network.prototype.getWifiNetworks().then(L.bind(function(networks) {
++		return initNetworkState().then(L.bind(function() {
++			const radioname = this.getName();
+ 			const rv = [];
+ 
+-			for (let n of networks)
+-				if (n.getWifiDeviceName() == this.getName())
+-					rv.push(n);
++			for (let wf_if of uci.sections('wireless', 'wifi-iface')) {
++				if (!L.toArray(wf_if.device).includes(radioname))
++					continue;
++
++				const sid = wf_if['.name'];
++				const res = getWifiStateBySid(sid, radioname);
++				const netid = L.toArray(getWifiNetidBySid(sid, radioname))[0];
++				const radiostate = res ? res[1] : (_state.radios[radioname] || null);
++				const netstate = res ? res[2] : null;
++
++				rv.push(Network.prototype.instantiateWifiNetwork(
++					sid, radioname, radiostate, netid, netstate,
++					netstate ? _state.hostapd[netstate.ifname] : null));
++			}
++
++			rv.sort(function(a, b) {
++				return L.naturalCompare(a.getID(), b.getID());
++			});
+ 
+ 			return rv;
+ 		}, this));
+@@ -4043,7 +4064,7 @@
+ 	 * or `null` if it cannot be determined.
+ 	 */
+ 	getWifiDeviceName() {
+-		return this.ubus('radio') || this.get('device');
++		return this.ubus('radio') || L.toArray(this.get('device'))[0] || null;
+ 	},
+ 
+ 	/**
