@@ -1,0 +1,454 @@
+#!/bin/sh
+# lg6151m-pkg-restore - Offline-first, kernel-ABI-safe apk v3 package restore.
+#
+# Modes:
+#   --offline   Run early in 00-lg6151m-restore before user config restore.
+#   --online    Run asynchronously after wan/wwan ifup for deferred packages.
+set -u
+
+DATA_MNT="${LG_DATA_MNT:-/data}"
+PKG_DIR="${LG_PKG_DIR:-$DATA_MNT/v6/packages}"
+LOCAL_DIR="$PKG_DIR/local"
+CACHE_DIR="$PKG_DIR/cache"
+UPD_DIR="${LG_UPDATE_DIR:-$DATA_MNT/v6/update}"
+RUN_DIR="${LG_RUN_DIR:-/run/lg6151m}"
+LOG_FILE="${LG_PKG_LOG:-$DATA_MNT/v6/logs/pkg-restore.log}"
+CMDLINE="${LG_CMDLINE:-/proc/cmdline}"
+RELEASE="${LG_RELEASE:-/etc/lg6151m-release}"
+ROM_APK_INSTALLED="${LG_ROM_APK_INSTALLED:-/rom/lib/apk/db/installed}"
+APK_INSTALLED="${LG_APK_INSTALLED:-/lib/apk/db/installed}"
+APK_BIN="${LG_APK_BIN:-apk}"
+MANIFEST="${LG_PKG_MANIFEST:-$UPD_DIR/pkg-manifest}"
+ONLINE_PENDING="${LG_PKG_ONLINE_PENDING:-$UPD_DIR/pkg-online-pending}"
+PENDING="${LG_PENDING:-$UPD_DIR/pending}"
+STATUS_UPD="$UPD_DIR/pkg-restore.status"
+STATUS_RUN="$RUN_DIR/pkg-restore.status"
+MAX_APK_BYTES=67108864
+
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf 'lg6151m-pkg-restore: missing %s\n' "$_lg_common" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$_lg_common"
+
+log() {
+	local msg="lg6151m-pkg-restore: $*"
+	printf '%s\n' "$msg" >&2
+	if command -v logger >/dev/null 2>&1; then
+		logger -t lg6151m-pkg-restore "$*" 2>/dev/null || true
+	fi
+	if mkdir -p "${LOG_FILE%/*}" 2>/dev/null; then
+		printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo '-')" "$msg" >> "$LOG_FILE" 2>/dev/null || true
+	fi
+}
+
+is_denylisted() {
+	case "$1" in
+		base-files|kernel|libc|libgcc1|busybox|procd|netifd|ubus|uci|apk-mbedtls|dropbear|uhttpd|firewall4|luci-app-lg6151m|adbd|mt6990-adb-usb|lg6151m-*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+is_safe_rel_apk() {
+	case "$1" in
+		""|/*|*..*|*/*) return 1 ;;
+		*.apk) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+check_hex64() {
+	[ ${#1} -eq 64 ] || return 1
+	case "$1" in
+		*[!0-9a-f]*) return 1 ;;
+	esac
+	return 0
+}
+
+parse_installed() {
+	local db=$1
+	[ -r "$db" ] || return 0
+	awk '
+		substr($0, 1, 2) == "P:" { p = substr($0, 3) }
+		substr($0, 1, 2) == "V:" { v = substr($0, 3) }
+		/^$/  { if (p != "" && v != "") print p "\t" v; p = ""; v = "" }
+		END   { if (p != "" && v != "") print p "\t" v }
+	' "$db"
+}
+
+write_status() {
+	local st=$1 ver=$2 restored=$3 pend=$4 skip=$5 fail=$6 detail=$7 ts tmp
+	ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "-")
+	detail=$(printf '%s' "$detail" | tr '\r\n' '  ')
+	for dst in "$STATUS_UPD" "$STATUS_RUN"; do
+		mkdir -p "${dst%/*}" 2>/dev/null || continue
+		tmp=$(mktemp "${dst}.tmp.XXXXXX" 2>/dev/null) || continue
+		if printf 'state=%s\nversion=%s\nrestored=%s\npending=%s\nskipped=%s\nfailed=%s\ndetail=%s\nupdated_utc=%s\n' \
+			"$st" "$ver" "$restored" "$pend" "$skip" "$fail" "$detail" "$ts" > "$tmp" 2>/dev/null \
+			&& chmod 0644 "$tmp" 2>/dev/null && mv "$tmp" "$dst" 2>/dev/null; then
+			:
+		else
+			rm -f "$tmp" 2>/dev/null || true
+		fi
+	done
+}
+
+status_get() {
+	local key=$1 f=""
+	if [ -f "$STATUS_UPD" ]; then
+		f=$STATUS_UPD
+	elif [ -f "$STATUS_RUN" ]; then
+		f=$STATUS_RUN
+	else
+		return 1
+	fi
+	lg_manifest_get "$f" "$key" 2>/dev/null
+}
+
+append_csv() {
+	local cur=$1 item=$2
+	if [ -z "$cur" ]; then
+		printf '%s' "$item"
+	else
+		printf '%s,%s' "$cur" "$item"
+	fi
+}
+
+cmd_offline() {
+	local cur target_slot job_ver rv want_sha got_sha fmt old_kver new_kver
+	local restored=0 skipped=0 failed=0 pending_cnt=0
+	local restored_list="" pending_list="" skipped_list="" failed_list="" detail=""
+	local cache_files="" local_files=""
+
+	rv=$(lg_running_version "$RELEASE" 2>/dev/null || echo "unknown")
+	if [ ! -f "$MANIFEST" ]; then
+		write_status "none" "$rv" 0 0 0 0 ""
+		exit 0
+	fi
+	if [ ! -f "$PENDING" ]; then
+		log "REFUSED: no pending job for $MANIFEST"
+		write_status "refused" "$rv" 0 0 0 0 "missing pending job"
+		exit 1
+	fi
+
+	cur=$(lg_active_slot "$CMDLINE" 2>/dev/null || echo "")
+	target_slot=$(lg_manifest_get "$PENDING" target_slot 2>/dev/null || echo "")
+	if [ -z "$cur" ] || [ "$cur" != "$target_slot" ]; then
+		log "REFUSED: active slot ${cur:-unknown} != pending target_slot ${target_slot:-none}"
+		write_status "refused" "$rv" 0 0 0 0 "slot mismatch"
+		exit 1
+	fi
+
+	job_ver=$(lg_manifest_get "$PENDING" version 2>/dev/null || echo "")
+	if [ -z "$job_ver" ] || [ "$job_ver" != "$rv" ]; then
+		log "REFUSED: running version $rv != pending version ${job_ver:-none}"
+		write_status "refused" "$rv" 0 0 0 0 "version mismatch"
+		exit 1
+	fi
+
+	want_sha=$(lg_manifest_get "$PENDING" pkg_manifest_sha256 2>/dev/null || echo "")
+	if ! check_hex64 "$want_sha"; then
+		log "REFUSED: pending job missing valid pkg_manifest_sha256"
+		write_status "refused" "$rv" 0 0 0 0 "missing manifest sha256"
+		exit 1
+	fi
+	got_sha=$(sha256sum "$MANIFEST" 2>/dev/null | awk '{print $1}')
+	if [ "$got_sha" != "$want_sha" ]; then
+		log "REFUSED: manifest sha256 mismatch ($got_sha != $want_sha)"
+		write_status "refused" "$rv" 0 0 0 0 "manifest sha256 mismatch"
+		exit 1
+	fi
+
+	fmt=$(lg_manifest_get "$MANIFEST" format 2>/dev/null || echo "")
+	if [ "$fmt" != "lg6151m-pkg-manifest-v1" ]; then
+		log "REFUSED: unsupported manifest format: $fmt"
+		write_status "refused" "$rv" 0 0 0 0 "unsupported manifest format"
+		exit 1
+	fi
+
+	WORK=$(mktemp -d "${TMPDIR:-/tmp}/lg6151m-pkgres.XXXXXX") || exit 1
+	cleanup() { rm -rf "$WORK"; }
+	trap cleanup EXIT INT TERM
+
+	parse_installed "$ROM_APK_INSTALLED" > "$WORK/rom.pairs"
+	cut -f1 "$WORK/rom.pairs" | sort -u > "$WORK/rom.names"
+	new_kver=$(awk -F'\t' '$1 == "kernel" { print $2; exit }' "$WORK/rom.pairs")
+	[ -n "$new_kver" ] || new_kver="unknown"
+	old_kver=$(lg_manifest_get "$MANIFEST" old_kernel_ver 2>/dev/null || echo "unknown")
+
+	: > "$WORK/online.queue"
+	: > "$WORK/cache.list"
+	: > "$WORK/local.list"
+
+	grep '^pkg=' "$MANIFEST" 2>/dev/null | sed 's/^pkg=//' | while IFS='|' read -r name ver src explicit is_kmod rel sha sz; do
+		[ -n "$name" ] || continue
+		if is_denylisted "$name"; then
+			log "skip denylisted core package: $name"
+			printf '%s\n' "$name" >> "$WORK/skipped.list"
+			continue
+		fi
+		if grep -qxF "$name" "$WORK/rom.names"; then
+			log "skip package already in new ROM: $name"
+			printf '%s\n' "$name" >> "$WORK/skipped.list"
+			continue
+		fi
+		if [ "$is_kmod" = "1" ] && [ "$old_kver" != "$new_kver" ]; then
+			if [ "$explicit" = "1" ]; then
+				log "defer kmod $name to online restore (kernel ABI changed: $old_kver -> $new_kver)"
+				printf '%s\n' "$name" >> "$WORK/online.queue"
+			else
+				log "skip transitive kmod $name (kernel ABI changed: $old_kver -> $new_kver)"
+				printf '%s\n' "$name" >> "$WORK/skipped.list"
+			fi
+			continue
+		fi
+
+		case "$src" in
+			cache|local)
+				if ! is_safe_rel_apk "$rel" || ! check_hex64 "$sha"; then
+					log "refused invalid archive metadata for $name (rel=$rel)"
+					printf '%s\n' "$name" >> "$WORK/failed.list"
+					continue
+				fi
+				base_dir="$CACHE_DIR"
+				[ "$src" = "local" ] && base_dir="$LOCAL_DIR"
+				fpath="$base_dir/$rel"
+				if [ ! -f "$fpath" ] || [ -L "$fpath" ]; then
+					log "missing $src archive for $name ($rel)"
+					if [ "$explicit" = "1" ] && [ "$src" = "cache" ]; then
+						printf '%s\n' "$name" >> "$WORK/online.queue"
+					else
+						printf '%s\n' "$name" >> "$WORK/failed.list"
+					fi
+					continue
+				fi
+				fsz=$(wc -c < "$fpath" | tr -d ' ')
+				if [ "${fsz:-0}" -gt "$MAX_APK_BYTES" ]; then
+					log "archive exceeds ${MAX_APK_BYTES}B cap for $name ($rel)"
+					printf '%s\n' "$name" >> "$WORK/failed.list"
+					continue
+				fi
+				fsha=$(sha256sum "$fpath" 2>/dev/null | awk '{print $1}')
+				if [ "$fsha" != "$sha" ]; then
+					log "sha256 mismatch for $src/$rel ($fsha != $sha)"
+					printf '%s\n' "$name" >> "$WORK/failed.list"
+					continue
+				fi
+				printf '%s\t%s\t%s\n' "$name" "$explicit" "$fpath" >> "$WORK/${src}.list"
+				;;
+			online)
+				if [ "$explicit" = "1" ]; then
+					printf '%s\n' "$name" >> "$WORK/online.queue"
+				fi
+				;;
+			*)
+				log "unknown source '$src' for $name"
+				printf '%s\n' "$name" >> "$WORK/failed.list"
+				;;
+		esac
+	done
+
+	: > "$WORK/restored.list"
+	[ -f "$WORK/skipped.list" ] || : > "$WORK/skipped.list"
+	[ -f "$WORK/failed.list" ] || : > "$WORK/failed.list"
+
+	# 1. Install signed cache packages WITHOUT --allow-untrusted.
+	if [ -s "$WORK/cache.list" ]; then
+		set --
+		while IFS="$(printf '\t')" read -r cname cexp cpath; do
+			[ -n "$cpath" ] && set -- "$@" "$cpath"
+		done < "$WORK/cache.list"
+		if "$APK_BIN" add --no-network "$@" >/dev/null 2>&1; then
+			cut -f1 "$WORK/cache.list" >> "$WORK/restored.list"
+			log "restored signed cache batch ($# packages)"
+		else
+			log "cache batch failed; falling back to per-package install"
+			while IFS="$(printf '\t')" read -r cname cexp cpath; do
+				if "$APK_BIN" add --no-network "$cpath" >/dev/null 2>&1; then
+					printf '%s\n' "$cname" >> "$WORK/restored.list"
+					log "restored cache package: $cname"
+				elif [ "$cexp" = "1" ]; then
+					log "defer cache package $cname to online restore after offline failure"
+					printf '%s\n' "$cname" >> "$WORK/online.queue"
+				else
+					log "failed offline cache dep: $cname"
+					printf '%s\n' "$cname" >> "$WORK/failed.list"
+				fi
+			done < "$WORK/cache.list"
+		fi
+	fi
+
+	# 2. Install local vaulted packages WITH --allow-untrusted (already SHA-256 pinned by pending).
+	if [ -s "$WORK/local.list" ]; then
+		set --
+		while IFS="$(printf '\t')" read -r lname lexp lpath; do
+			[ -n "$lpath" ] && set -- "$@" "$lpath"
+		done < "$WORK/local.list"
+		if "$APK_BIN" add --no-network --allow-untrusted "$@" >/dev/null 2>&1; then
+			cut -f1 "$WORK/local.list" >> "$WORK/restored.list"
+			log "restored local batch ($# packages)"
+		else
+			log "local batch failed; falling back to per-package install"
+			while IFS="$(printf '\t')" read -r lname lexp lpath; do
+				if "$APK_BIN" add --no-network --allow-untrusted "$lpath" >/dev/null 2>&1; then
+					printf '%s\n' "$lname" >> "$WORK/restored.list"
+					log "restored local package: $lname"
+				else
+					log "failed offline local package: $lname"
+					printf '%s\n' "$lname" >> "$WORK/failed.list"
+				fi
+			done < "$WORK/local.list"
+		fi
+	fi
+
+	if [ -s "$WORK/restored.list" ] && [ -f "$APK_INSTALLED" ]; then
+		touch "$APK_INSTALLED" 2>/dev/null || true
+	fi
+
+	# 3. Write deduplicated online pending queue.
+	if [ -s "$WORK/online.queue" ]; then
+		mkdir -p "${ONLINE_PENDING%/*}" 2>/dev/null || true
+		sort -u "$WORK/online.queue" > "${ONLINE_PENDING}.tmp.$$"
+		sync "${ONLINE_PENDING}.tmp.$$" 2>/dev/null || sync
+		mv "${ONLINE_PENDING}.tmp.$$" "$ONLINE_PENDING"
+	else
+		rm -f "$ONLINE_PENDING"
+	fi
+
+	restored=$(sort -u "$WORK/restored.list" | awk 'END { print NR + 0 }')
+	skipped=$(sort -u "$WORK/skipped.list" | awk 'END { print NR + 0 }')
+	failed=$(sort -u "$WORK/failed.list" | awk 'END { print NR + 0 }')
+	if [ -f "$ONLINE_PENDING" ]; then
+		pending_cnt=$(awk 'NF > 0 { c++ } END { print c + 0 }' "$ONLINE_PENDING")
+	fi
+
+	for p in $(sort -u "$WORK/restored.list"); do restored_list=$(append_csv "$restored_list" "$p"); done
+	[ -f "$ONLINE_PENDING" ] && for p in $(cat "$ONLINE_PENDING"); do pending_list=$(append_csv "$pending_list" "$p"); done
+	for p in $(sort -u "$WORK/failed.list"); do failed_list=$(append_csv "$failed_list" "$p"); done
+
+	[ -n "$restored_list" ] && detail="restored:${restored_list}"
+	[ -n "$pending_list" ] && detail="${detail:+$detail; }pending:${pending_list}"
+	[ -n "$failed_list" ] && detail="${detail:+$detail; }failed:${failed_list}"
+
+	local final_state="ok"
+	if [ "$failed" -gt 0 ] && [ "$restored" -eq 0 ] && [ "$pending_cnt" -eq 0 ]; then
+		final_state="failed"
+	elif [ "$failed" -gt 0 ]; then
+		final_state="partial"
+	elif [ "$pending_cnt" -gt 0 ]; then
+		final_state="pending_online"
+	fi
+
+	mv "$MANIFEST" "${MANIFEST}.applied" || log "WARN: failed to rename $MANIFEST to .applied"
+	write_status "$final_state" "$rv" "$restored" "$pending_cnt" "$skipped" "$failed" "$detail"
+	sync
+	log "offline restore finished: state=$final_state restored=$restored pending=$pending_cnt skipped=$skipped failed=$failed"
+	exit 0
+}
+
+_run_online_body() {
+	local rv=$1 prev_restored=$2 prev_skipped=$3 prev_failed=$4 work=$5
+	local added=0 skipped=0 still_pending=0
+	local added_list="" skip_list="" pend_list="" detail="" err_out=""
+
+	if ! "$APK_BIN" update >/dev/null 2>"$work/update.err"; then
+		log "online apk update failed (will retry later): $(tr '\n' ' ' < "$work/update.err" | cut -c1-160)"
+		return 2
+	fi
+
+	: > "$work/remain.queue"
+	while IFS= read -r pkg; do
+		[ -n "$pkg" ] || continue
+		case "$pkg" in
+			*[!A-Za-z0-9._+-]*) continue ;;
+		esac
+		if is_denylisted "$pkg"; then
+			skipped=$((skipped + 1))
+			skip_list=$(append_csv "$skip_list" "$pkg")
+			log "skip denylisted package in online queue: $pkg"
+			continue
+		fi
+		if err_out=$("$APK_BIN" add "$pkg" 2>&1); then
+			added=$((added + 1))
+			added_list=$(append_csv "$added_list" "$pkg")
+			log "online restored package: $pkg"
+		else
+			case "$err_out" in
+				*"no such package"*|*"unsatisfiable"*|*"unable to select"*|*"breaks"*|*"kernel"*|*"not found"*)
+					skipped=$((skipped + 1))
+					skip_list=$(append_csv "$skip_list" "$pkg")
+					log "skip unavailable/ABI-incompatible package $pkg: $(printf '%s' "$err_out" | tr '\n' ' ' | cut -c1-160)"
+					;;
+				*)
+					still_pending=$((still_pending + 1))
+					pend_list=$(append_csv "$pend_list" "$pkg")
+					printf '%s\n' "$pkg" >> "$work/remain.queue"
+					log "transient failure installing $pkg: $(printf '%s' "$err_out" | tr '\n' ' ' | cut -c1-160)"
+					;;
+			esac
+		fi
+	done < "$ONLINE_PENDING"
+
+	if [ "$added" -gt 0 ] && [ -f "$APK_INSTALLED" ]; then
+		touch "$APK_INSTALLED" 2>/dev/null || true
+	fi
+
+	if [ -s "$work/remain.queue" ]; then
+		cp "$work/remain.queue" "${ONLINE_PENDING}.tmp.$$"
+		mv "${ONLINE_PENDING}.tmp.$$" "$ONLINE_PENDING"
+	else
+		rm -f "$ONLINE_PENDING"
+	fi
+
+	local tot_restored=$((prev_restored + added))
+	local tot_skipped=$((prev_skipped + skipped))
+	local final_state="ok"
+	if [ "$still_pending" -gt 0 ]; then
+		final_state="pending_online"
+	elif [ "$prev_failed" -gt 0 ]; then
+		final_state="partial"
+	fi
+	[ -n "$added_list" ] && detail="online_restored:${added_list}"
+	[ -n "$skip_list" ] && detail="${detail:+$detail; }skipped:${skip_list}"
+	[ -n "$pend_list" ] && detail="${detail:+$detail; }pending:${pend_list}"
+	write_status "$final_state" "$rv" "$tot_restored" "$still_pending" "$tot_skipped" "$prev_failed" "$detail"
+	sync
+	return 0
+}
+
+cmd_online() {
+	local rv prev_restored prev_skipped prev_failed rc
+
+	[ -s "$ONLINE_PENDING" ] || exit 0
+	rv=$(lg_running_version "$RELEASE" 2>/dev/null || echo "unknown")
+
+	prev_restored=$(status_get restored || echo 0)
+	prev_skipped=$(status_get skipped || echo 0)
+	prev_failed=$(status_get failed || echo 0)
+	case "$prev_restored" in ''|*[!0-9]*) prev_restored=0 ;; esac
+	case "$prev_skipped" in ''|*[!0-9]*) prev_skipped=0 ;; esac
+	case "$prev_failed" in ''|*[!0-9]*) prev_failed=0 ;; esac
+
+	WORK=$(mktemp -d "${TMPDIR:-/tmp}/lg6151m-pkgonl.XXXXXX") || exit 1
+	cleanup() { rm -rf "$WORK"; }
+	trap cleanup EXIT INT TERM
+
+	if command -v flock >/dev/null 2>&1; then
+		(
+			flock -n 9 || exit 0
+			_run_online_body "$rv" "$prev_restored" "$prev_skipped" "$prev_failed" "$WORK"
+		) 9>"${LG_PKG_ONLINE_LOCK:-/tmp/lg6151m-pkg-online.lock}"
+		rc=$?
+		rm -f "$WORK/update.err" "$WORK/remain.queue" 2>/dev/null || true
+		exit "$rc"
+	else
+		_run_online_body "$rv" "$prev_restored" "$prev_skipped" "$prev_failed" "$WORK"
+		exit $?
+	fi
+}
+
+[ $# -eq 1 ] || { printf 'usage: lg6151m-pkg-restore <--offline|--online>\n' >&2; exit 2; }
+case "$1" in
+	--offline) cmd_offline ;;
+	--online) cmd_online ;;
+	*) printf 'usage: lg6151m-pkg-restore <--offline|--online>\n' >&2; exit 2 ;;
+esac

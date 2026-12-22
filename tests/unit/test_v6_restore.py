@@ -60,6 +60,8 @@ class V6RestoreTests(unittest.TestCase):
 
         self.upd = self.tmp / "upd"
         self.upd.mkdir()
+        self.run_dir = self.tmp / "run"
+        self.run_dir.mkdir()
         self.target = self.tmp / "target-root"
         self.target.mkdir()
         self.cmdline = self.tmp / "cmdline"
@@ -74,6 +76,7 @@ class V6RestoreTests(unittest.TestCase):
         env.update({
             "LG_COMMON_SH": msys_path(ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "lib" / "lg6151m" / "common.sh"),
             "LG_UPDATE_DIR": msys_path(self.upd),
+            "LG_RUN_DIR": msys_path(self.run_dir),
             "LG_CMDLINE": msys_path(self.cmdline),
             "LG_RELEASE": msys_path(self.release),
             "LG_RESTORE_ROOT": msys_path(self.target),
@@ -171,6 +174,66 @@ class V6RestoreTests(unittest.TestCase):
         self.assertNotEqual(res_ver.returncode, 0)
         self.assertIn("!= pending version", res_ver.stderr)
         self.assertTrue(self.backup.exists())
+
+    def test_strips_rom_identity_and_gate_files_without_aborting_restore(self) -> None:
+        excluded = (
+            "etc/lg6151m-release",
+            "etc/openwrt_release",
+            "etc/openwrt_version",
+            "etc/os-release",
+            "etc/lg6151m/keys/update.pub",
+            "etc/lg6151m/firstboot.pending",
+            "etc/lg6151m/firstboot.gated",
+            "etc/uci-defaults/10_disable_services",
+        )
+        entries = [reg_info("etc/config/keepme", b"option ok '1'\n")]
+        entries.extend(reg_info(rel, b"OLD_STALE\n") for rel in excluded)
+        sha, uncomp, count = build_tgz(self.backup, entries)
+        self._write_pending(sha, uncomp, count)
+        res = self._run()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(self.backup.exists())
+        self.assertTrue((self.upd / "sysupgrade.tgz.applied").exists())
+        self.assertEqual((self.target / "etc" / "config" / "keepme").read_text(encoding="utf-8"), "option ok '1'\n")
+        for rel in excluded:
+            self.assertFalse((self.target / rel).exists(), f"{rel} should have been stripped")
+        self.assertFalse((self.target / "etc" / "uci-defaults").exists())
+
+    def test_preserves_script_exec_enforces_0600_and_clears_firstboot_gate(self) -> None:
+        run_dir = self.run_dir
+        (self.target / "etc" / "lg6151m").mkdir(parents=True, exist_ok=True)
+        (self.target / "etc" / "lg6151m" / "firstboot.gated").write_text("", encoding="utf-8")
+        (self.target / "etc" / "lg6151m" / "firstboot.pending").write_text("", encoding="utf-8")
+
+        sha, uncomp, count = build_tgz(self.backup, [
+            reg_info("etc/init.d/custom", b"#!/bin/sh\nexit 0\n", mode=0o755),
+            reg_info("etc/lg6151m/modem.json", b'{"a":1}\n', mode=0o644),
+            reg_info("etc/dropbear/dropbear_ed25519_host_key", b"HOSTKEY\n", mode=0o644),
+            reg_info("etc/lg6151m/tls/server.key", b"PRIVKEY\n", mode=0o644),
+            reg_info("etc/shadow", b"root:$6$saltsalt$0123456789abcdef:19000:0:99999:7:::\n", mode=0o644),
+        ])
+        self._write_pending(sha, uncomp, count)
+
+        env = os.environ.copy()
+        env.update({
+            "LG_COMMON_SH": msys_path(ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "lib" / "lg6151m" / "common.sh"),
+            "LG_UPDATE_DIR": msys_path(self.upd),
+            "LG_RUN_DIR": msys_path(run_dir),
+            "LG_CMDLINE": msys_path(self.cmdline),
+            "LG_RELEASE": msys_path(self.release),
+            "LG_RESTORE_ROOT": msys_path(self.target),
+            "LG_BACKUP": msys_path(self.backup),
+        })
+        res = subprocess.run([SH, msys_path(RESTORE_BIN)], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue((run_dir / "config-restored").is_file())
+        self.assertFalse((self.target / "etc" / "lg6151m" / "firstboot.gated").exists())
+        self.assertFalse((self.target / "etc" / "lg6151m" / "firstboot.pending").exists())
+        if os.name != "nt":
+            self.assertEqual((self.target / "etc" / "init.d" / "custom").stat().st_mode & 0o777, 0o755)
+            self.assertEqual((self.target / "etc" / "lg6151m" / "modem.json").stat().st_mode & 0o777, 0o600)
+            self.assertEqual((self.target / "etc" / "dropbear" / "dropbear_ed25519_host_key").stat().st_mode & 0o777, 0o600)
+            self.assertEqual((self.target / "etc" / "lg6151m" / "tls" / "server.key").stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

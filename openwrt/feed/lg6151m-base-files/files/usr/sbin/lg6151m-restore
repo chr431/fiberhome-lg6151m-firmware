@@ -13,6 +13,7 @@
 set -u
 
 UPD=${LG_UPDATE_DIR:-/data/v6/update}
+RUN_DIR=${LG_RUN_DIR:-/run/lg6151m}
 CMDLINE=${LG_CMDLINE:-/proc/cmdline}
 RELEASE=${LG_RELEASE:-/etc/lg6151m-release}
 TARGET_ROOT=${LG_RESTORE_ROOT:-/}
@@ -130,13 +131,63 @@ for f in $(find "$STAGING" -type f 2>/dev/null); do
 	[ "$total_staged" -le "$MAX_BYTES" ] || die "staged size exceeds $MAX_BYTES B"
 done
 
-# Normalize permissions before copying into target root.
+# Strip ROM-owned identity, trust key, gate flags, and uci-defaults before copying.
+# Older releases packed etc/uci-defaults/10_disable_services via stock sysupgrade -b;
+# stripping (instead of refusing the entire archive) preserves upgrade compatibility
+# while guaranteeing these paths never overwrite the target slot.
+stripped_count=0
+for ex in \
+	etc/lg6151m-release \
+	etc/openwrt_release \
+	etc/openwrt_version \
+	etc/os-release \
+	etc/lg6151m/keys/update.pub \
+	etc/lg6151m/firstboot.pending \
+	etc/lg6151m/firstboot.gated \
+	etc/uci-defaults; do
+	if [ -e "$STAGING/$ex" ]; then
+		rm -rf "$STAGING/$ex"
+		stripped_count=$((stripped_count + 1))
+		log "stripped excluded legacy path from restore staging: $ex"
+	fi
+done
+
+# Preserve owner-execute bit only for allowed script directories before normalizing.
+exec_list="$STAGING/.exec_list"
+: > "$exec_list"
+for exec_sub in etc/init.d etc/hotplug.d etc/ppp etc/rc.local; do
+	if [ -e "$STAGING/$exec_sub" ]; then
+		find "$STAGING/$exec_sub" -type f 2>/dev/null | while IFS= read -r ef; do
+			[ -x "$ef" ] && printf '%s\n' "$ef" >> "$exec_list"
+		done
+	fi
+done
+
+# Normalize permissions before copying into target root (strip special bits and go-w).
 find "$STAGING" -type d -exec chmod 0755 {} +
 find "$STAGING" -type f -exec chmod 0644 {} +
-[ -d "$STAGING/root/.ssh" ] && chmod 0700 "$STAGING/root/.ssh"
-[ -d "$STAGING/etc/dropbear" ] && chmod 0700 "$STAGING/etc/dropbear"
-for sens in "$STAGING/etc/shadow" "$STAGING/root/.ssh/authorized_keys" "$STAGING/etc/dropbear/authorized_keys"; do
+while IFS= read -r ef; do
+	[ -n "$ef" ] && [ -f "$ef" ] && chmod 0755 "$ef"
+done < "$exec_list"
+rm -f "$exec_list"
+
+for priv_dir in "$STAGING/root/.ssh" "$STAGING/etc/dropbear" "$STAGING/etc/lg6151m/tls"; do
+	[ -d "$priv_dir" ] && chmod 0700 "$priv_dir"
+done
+for sens in \
+	"$STAGING/etc/shadow" \
+	"$STAGING/etc/dropbear/authorized_keys" \
+	"$STAGING/etc/lg6151m/modem.json" \
+	"$STAGING/etc/uhttpd.key"; do
 	[ -f "$sens" ] && chmod 0600 "$sens"
+done
+for sens_dir in "$STAGING/root/.ssh" "$STAGING/etc/lg6151m/tls"; do
+	if [ -d "$sens_dir" ]; then
+		find "$sens_dir" -type f -exec chmod 0600 {} +
+	fi
+done
+for sens_glob in "$STAGING/etc/dropbear/"*_host_key "$STAGING/etc/lg6151m/"*.key; do
+	[ -f "$sens_glob" ] && chmod 0600 "$sens_glob"
 done
 if [ "$(id -u 2>/dev/null || echo 1)" = "0" ]; then
 	chown -R 0:0 "$STAGING" 2>/dev/null || true
@@ -151,6 +202,22 @@ if [ -d "$STAGING/root/.ssh" ]; then
 	chmod 0700 "$TARGET_ROOT/root/.ssh"
 	cp -a "$STAGING/root/.ssh/." "$TARGET_ROOT/root/.ssh/" || die "failed to copy root/.ssh/"
 fi
+
+# Defense-in-depth: clear any stray first-boot gate flags when a valid root hash was restored.
+if [ -r "$TARGET_ROOT/etc/shadow" ]; then
+	_rh=$(awk -F: '$1 == "root" { print $2; exit }' "$TARGET_ROOT/etc/shadow" 2>/dev/null | tr -d '\r')
+	case "$_rh" in
+		""|"!"|"*"|"!!"|"!*"|x) ;;
+		*)
+			if [ ${#_rh} -ge 12 ]; then
+				rm -f "$TARGET_ROOT/etc/lg6151m/firstboot.gated" "$TARGET_ROOT/etc/lg6151m/firstboot.pending"
+			fi
+			;;
+	esac
+fi
+
+mkdir -p "$RUN_DIR" 2>/dev/null || true
+: > "$RUN_DIR/config-restored" 2>/dev/null || true
 
 mv "$BACKUP" "${BACKUP}.applied" || die "failed to mark backup applied"
 sync

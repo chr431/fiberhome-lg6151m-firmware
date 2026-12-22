@@ -21,7 +21,25 @@ wifi_random_key() {
 	printf '%s' "$k"
 }
 
-if [ "${LG_POST_RESTORE:-0}" != "1" ]; then
+POST_RESTORE=0
+if [ "${LG_POST_RESTORE:-0}" = "1" ] || [ -f "${LG_RUN_DIR:-/run/lg6151m}/config-restored" ]; then
+	POST_RESTORE=1
+fi
+
+# Ensure /etc/apk/cache points to persistent /data/v6/packages/cache when /data/v6 is mounted.
+if [ -d "${LG_DATA_MNT:-/data}/v6" ]; then
+	_pkg_cache="${LG_DATA_MNT:-/data}/v6/packages/cache"
+	_apk_cache="${LG_APK_CACHE:-/etc/apk/cache}"
+	mkdir -p "$_pkg_cache" "${LG_DATA_MNT:-/data}/v6/packages/local" 2>/dev/null || true
+	mkdir -p "${_apk_cache%/*}" 2>/dev/null || true
+	if [ -L "$_apk_cache" ]; then
+		[ "$(readlink "$_apk_cache" 2>/dev/null || true)" = "$_pkg_cache" ] || ln -snf "$_pkg_cache" "$_apk_cache" 2>/dev/null || true
+	elif [ ! -e "$_apk_cache" ]; then
+		ln -snf "$_pkg_cache" "$_apk_cache" 2>/dev/null || true
+	fi
+fi
+
+if [ "$POST_RESTORE" != "1" ]; then
 	_wifi_key0=$(wifi_random_key)
 	_wifi_key1=$(wifi_random_key)
 	uci -q batch <<-EOF
@@ -133,168 +151,418 @@ else
 	uci -q commit wireless
 fi
 
-uci -q batch <<-EOF
-	set network.lan.ip6assign='60'
-	set network.wan.metric='10'
-	set network.wan6.reqaddress='try'
-	set network.wan6.reqprefix='auto'
-	set network.wan6.metric='10'
-	set network.wwan=interface
-	set network.wwan.proto='lg6151m_5g'
-	set network.wwan.metric='20'
+if [ "$POST_RESTORE" != "1" ]; then
+	uci -q batch <<-EOF
+		set network.lan.ip6assign='60'
+		set network.wan.metric='10'
+		set network.wan6.reqaddress='try'
+		set network.wan6.reqprefix='auto'
+		set network.wan6.metric='10'
+		set network.wwan=interface
+		set network.wwan.proto='lg6151m_5g'
+		set network.wwan.metric='20'
 
-	set network.br_guest=device
-	set network.br_guest.name='br-guest'
-	set network.br_guest.type='bridge'
-	set network.br_guest.bridge_empty='1'
-	set network.guest=interface
-	set network.guest.device='br-guest'
-	set network.guest.proto='static'
-	set network.guest.ipaddr='192.168.10.1'
-	set network.guest.netmask='255.255.255.0'
-	set network.guest.ip6assign='64'
+		set network.br_guest=device
+		set network.br_guest.name='br-guest'
+		set network.br_guest.type='bridge'
+		set network.br_guest.bridge_empty='1'
+		set network.guest=interface
+		set network.guest.device='br-guest'
+		set network.guest.proto='static'
+		set network.guest.ipaddr='192.168.10.1'
+		set network.guest.netmask='255.255.255.0'
+		set network.guest.ip6assign='64'
 
-	set dropbear.@dropbear[0].PasswordAuth='off'
-	set dropbear.@dropbear[0].RootPasswordAuth='off'
+		set dropbear.@dropbear[0].PasswordAuth='off'
+		set dropbear.@dropbear[0].RootPasswordAuth='off'
 
-	set uhttpd.main.rfc1918_filter='1'
+		set uhttpd.main.rfc1918_filter='1'
 
-	del_list firewall.@zone[1].device='wwan0'
-	del_list firewall.@zone[1].network='wwan'
-	add_list firewall.@zone[1].network='wwan'
+		del_list firewall.@zone[1].device='wwan0'
+		del_list firewall.@zone[1].network='wwan'
+		add_list firewall.@zone[1].network='wwan'
 
-	set firewall.zone_usb=zone
-	set firewall.zone_usb.name='usb'
-	del firewall.zone_usb.device
-	add_list firewall.zone_usb.device='usb0'
-	set firewall.zone_usb.input='REJECT'
-	set firewall.zone_usb.output='ACCEPT'
-	set firewall.zone_usb.forward='REJECT'
+		set firewall.zone_usb=zone
+		set firewall.zone_usb.name='usb'
+		del firewall.zone_usb.device
+		add_list firewall.zone_usb.device='usb0'
+		set firewall.zone_usb.input='REJECT'
+		set firewall.zone_usb.output='ACCEPT'
+		set firewall.zone_usb.forward='REJECT'
 
-	set firewall.allow_usb_ssh=rule
-	set firewall.allow_usb_ssh.name='Allow-USB-SSH'
-	set firewall.allow_usb_ssh.src='usb'
-	set firewall.allow_usb_ssh.proto='tcp'
-	set firewall.allow_usb_ssh.dest_port='22'
-	set firewall.allow_usb_ssh.target='ACCEPT'
+		set firewall.allow_usb_ssh=rule
+		set firewall.allow_usb_ssh.name='Allow-USB-SSH'
+		set firewall.allow_usb_ssh.src='usb'
+		set firewall.allow_usb_ssh.proto='tcp'
+		set firewall.allow_usb_ssh.dest_port='22'
+		set firewall.allow_usb_ssh.target='ACCEPT'
 
-	set firewall.allow_usb_icmp=rule
-	set firewall.allow_usb_icmp.name='Allow-USB-ICMP'
-	set firewall.allow_usb_icmp.src='usb'
-	set firewall.allow_usb_icmp.proto='icmp'
-	set firewall.allow_usb_icmp.target='ACCEPT'
+		set firewall.allow_usb_icmp=rule
+		set firewall.allow_usb_icmp.name='Allow-USB-ICMP'
+		set firewall.allow_usb_icmp.src='usb'
+		set firewall.allow_usb_icmp.proto='icmp'
+		set firewall.allow_usb_icmp.target='ACCEPT'
 
-	set firewall.zone_guest=zone
-	set firewall.zone_guest.name='guest'
-	del firewall.zone_guest.network
-	add_list firewall.zone_guest.network='guest'
-	set firewall.zone_guest.input='REJECT'
-	set firewall.zone_guest.output='ACCEPT'
-	set firewall.zone_guest.forward='REJECT'
+		set firewall.zone_guest=zone
+		set firewall.zone_guest.name='guest'
+		del firewall.zone_guest.network
+		add_list firewall.zone_guest.network='guest'
+		set firewall.zone_guest.input='REJECT'
+		set firewall.zone_guest.output='ACCEPT'
+		set firewall.zone_guest.forward='REJECT'
 
-	set firewall.guest_wan=forwarding
-	set firewall.guest_wan.src='guest'
-	set firewall.guest_wan.dest='wan'
+		set firewall.guest_wan=forwarding
+		set firewall.guest_wan.src='guest'
+		set firewall.guest_wan.dest='wan'
 
-	set firewall.allow_guest_dhcp=rule
-	set firewall.allow_guest_dhcp.name='Allow-Guest-DHCP'
-	set firewall.allow_guest_dhcp.src='guest'
-	set firewall.allow_guest_dhcp.proto='udp'
-	set firewall.allow_guest_dhcp.dest_port='67-68'
-	set firewall.allow_guest_dhcp.target='ACCEPT'
+		set firewall.allow_guest_dhcp=rule
+		set firewall.allow_guest_dhcp.name='Allow-Guest-DHCP'
+		set firewall.allow_guest_dhcp.src='guest'
+		set firewall.allow_guest_dhcp.proto='udp'
+		set firewall.allow_guest_dhcp.dest_port='67-68'
+		set firewall.allow_guest_dhcp.target='ACCEPT'
 
-	set firewall.allow_guest_dhcpv6=rule
-	set firewall.allow_guest_dhcpv6.name='Allow-Guest-DHCPv6'
-	set firewall.allow_guest_dhcpv6.src='guest'
-	set firewall.allow_guest_dhcpv6.family='ipv6'
-	set firewall.allow_guest_dhcpv6.proto='udp'
-	set firewall.allow_guest_dhcpv6.dest_port='547'
-	set firewall.allow_guest_dhcpv6.target='ACCEPT'
+		set firewall.allow_guest_dhcpv6=rule
+		set firewall.allow_guest_dhcpv6.name='Allow-Guest-DHCPv6'
+		set firewall.allow_guest_dhcpv6.src='guest'
+		set firewall.allow_guest_dhcpv6.family='ipv6'
+		set firewall.allow_guest_dhcpv6.proto='udp'
+		set firewall.allow_guest_dhcpv6.dest_port='547'
+		set firewall.allow_guest_dhcpv6.target='ACCEPT'
 
-	set firewall.allow_guest_dns=rule
-	set firewall.allow_guest_dns.name='Allow-Guest-DNS'
-	set firewall.allow_guest_dns.src='guest'
-	set firewall.allow_guest_dns.proto='tcp udp'
-	set firewall.allow_guest_dns.dest_port='53'
-	set firewall.allow_guest_dns.target='ACCEPT'
+		set firewall.allow_guest_dns=rule
+		set firewall.allow_guest_dns.name='Allow-Guest-DNS'
+		set firewall.allow_guest_dns.src='guest'
+		set firewall.allow_guest_dns.proto='tcp udp'
+		set firewall.allow_guest_dns.dest_port='53'
+		set firewall.allow_guest_dns.target='ACCEPT'
 
-	set firewall.allow_guest_icmp=rule
-	set firewall.allow_guest_icmp.name='Allow-Guest-ICMP'
-	set firewall.allow_guest_icmp.src='guest'
-	set firewall.allow_guest_icmp.proto='icmp'
-	set firewall.allow_guest_icmp.target='ACCEPT'
+		set firewall.allow_guest_icmp=rule
+		set firewall.allow_guest_icmp.name='Allow-Guest-ICMP'
+		set firewall.allow_guest_icmp.src='guest'
+		set firewall.allow_guest_icmp.proto='icmp'
+		set firewall.allow_guest_icmp.target='ACCEPT'
 
-	del dhcp.@dnsmasq[0].server
-	del dhcp.@dnsmasq[0].interface
-	add_list dhcp.@dnsmasq[0].interface='lan'
-	add_list dhcp.@dnsmasq[0].interface='guest'
-	del dhcp.@dnsmasq[0].notinterface
-	add_list dhcp.@dnsmasq[0].notinterface='usb0'
-	add_list dhcp.@dnsmasq[0].notinterface='wwan0'
-	add_list dhcp.@dnsmasq[0].notinterface='eth1'
-	set dhcp.@dnsmasq[0].nonwildcard='1'
-	set dhcp.@dnsmasq[0].localservice='1'
+		del dhcp.@dnsmasq[0].server
+		del dhcp.@dnsmasq[0].interface
+		add_list dhcp.@dnsmasq[0].interface='lan'
+		add_list dhcp.@dnsmasq[0].interface='guest'
+		del dhcp.@dnsmasq[0].notinterface
+		add_list dhcp.@dnsmasq[0].notinterface='usb0'
+		add_list dhcp.@dnsmasq[0].notinterface='wwan0'
+		add_list dhcp.@dnsmasq[0].notinterface='eth1'
+		set dhcp.@dnsmasq[0].nonwildcard='1'
+		set dhcp.@dnsmasq[0].localservice='1'
 
-	set dhcp.lan.start='100'
-	set dhcp.lan.limit='150'
-	set dhcp.lan.leasetime='12h'
-	set dhcp.lan.dhcpv4='server'
-	set dhcp.lan.dhcpv6='server'
-	set dhcp.lan.ra='server'
-	set dhcp.lan.ra_slaac='1'
+		set dhcp.lan.start='100'
+		set dhcp.lan.limit='150'
+		set dhcp.lan.leasetime='12h'
+		set dhcp.lan.dhcpv4='server'
+		set dhcp.lan.dhcpv6='server'
+		set dhcp.lan.ra='server'
+		set dhcp.lan.ra_slaac='1'
 
-	set dhcp.guest=dhcp
-	set dhcp.guest.interface='guest'
-	set dhcp.guest.start='100'
-	set dhcp.guest.limit='150'
-	set dhcp.guest.leasetime='1h'
-	set dhcp.guest.dhcpv4='server'
-	set dhcp.guest.dhcpv6='server'
-	set dhcp.guest.ra='server'
-	set dhcp.guest.ra_slaac='1'
+		set dhcp.guest=dhcp
+		set dhcp.guest.interface='guest'
+		set dhcp.guest.start='100'
+		set dhcp.guest.limit='150'
+		set dhcp.guest.leasetime='1h'
+		set dhcp.guest.dhcpv4='server'
+		set dhcp.guest.dhcpv6='server'
+		set dhcp.guest.ra='server'
+		set dhcp.guest.ra_slaac='1'
 
-	set luci_plugins.global=global
-	set luci_plugins.global.enabled='1'
-	set luci_plugins.global.auth_login_enabled='1'
-	set luci_plugins.00000000000000000000000000006151=plugin
-	set luci_plugins.00000000000000000000000000006151.enabled='1'
-	set luci_plugins.00000000000000000000000000006151.name='lg6151m-cleartext-notice'
+		set luci_plugins.global=global
+		set luci_plugins.global.enabled='1'
+		set luci_plugins.global.auth_login_enabled='1'
+		set luci_plugins.00000000000000000000000000006151=plugin
+		set luci_plugins.00000000000000000000000000006151.enabled='1'
+		set luci_plugins.00000000000000000000000000006151.name='lg6151m-cleartext-notice'
 
-	set system.led_wan=led
-	set system.led_wan.name='WAN'
-	set system.led_wan.sysfs='green:wan'
-	set system.led_wan.trigger='none'
-	set system.led_wan.default='0'
-	del system.led_wan.dev
-	del system.led_wan.mode
-	set system.led_wifi=led
-	set system.led_wifi.name='WiFi'
-	set system.led_wifi.sysfs='green:wifi'
-	set system.led_wifi.trigger='netdev'
-	set system.led_wifi.dev='br-lan'
-	set system.led_wifi.mode='link tx rx'
-	set system.led_5g=led
-	set system.led_5g.name='5G'
-	set system.led_5g.sysfs='green:5g'
-	set system.led_5g.trigger='netdev'
-	set system.led_5g.dev='wwan0'
-	set system.led_5g.mode='link tx rx'
+		set system.led_wan=led
+		set system.led_wan.name='WAN'
+		set system.led_wan.sysfs='green:wan'
+		set system.led_wan.trigger='none'
+		set system.led_wan.default='0'
+		del system.led_wan.dev
+		del system.led_wan.mode
+		set system.led_wifi=led
+		set system.led_wifi.name='WiFi'
+		set system.led_wifi.sysfs='green:wifi'
+		set system.led_wifi.trigger='netdev'
+		set system.led_wifi.dev='br-lan'
+		set system.led_wifi.mode='link tx rx'
+		set system.led_5g=led
+		set system.led_5g.name='5G'
+		set system.led_5g.sysfs='green:5g'
+		set system.led_5g.trigger='netdev'
+		set system.led_5g.dev='wwan0'
+		set system.led_5g.mode='link tx rx'
 
-	commit system
-	commit network
-	commit firewall
-	commit dropbear
-	commit uhttpd
-	commit dhcp
-	commit luci_plugins
-EOF
+		commit system
+		commit network
+		commit firewall
+		commit dropbear
+		commit uhttpd
+		commit dhcp
+		commit luci_plugins
+	EOF
+else
+	# Post-restore: enforce security invariants unconditionally, seed missing sections/options only.
+	uci -q batch <<-EOF
+		set dropbear.@dropbear[0].PasswordAuth='off'
+		set dropbear.@dropbear[0].RootPasswordAuth='off'
+		set luci_plugins.global=global
+		set luci_plugins.global.enabled='1'
+		set luci_plugins.global.auth_login_enabled='1'
+		set luci_plugins.00000000000000000000000000006151=plugin
+		set luci_plugins.00000000000000000000000000006151.enabled='1'
+		set luci_plugins.00000000000000000000000000006151.name='lg6151m-cleartext-notice'
+		commit dropbear
+		commit luci_plugins
+	EOF
+
+	[ -z "$(uci -q get uhttpd.main.rfc1918_filter)" ] && {
+		uci -q set uhttpd.main.rfc1918_filter='1'
+		uci -q commit uhttpd
+	}
+
+	_net_dirty=0
+	uci_seed_net() {
+		if [ -z "$(uci -q get "network.$1")" ]; then
+			uci -q set "network.$1=$2"
+			_net_dirty=1
+		fi
+	}
+	uci_seed_net lan.ip6assign 60
+	uci_seed_net wan.metric 10
+	uci_seed_net wan6.reqaddress try
+	uci_seed_net wan6.reqprefix auto
+	uci_seed_net wan6.metric 10
+	if [ -z "$(uci -q get network.wwan)" ]; then
+		uci -q batch <<-EOF
+			set network.wwan=interface
+			set network.wwan.proto='lg6151m_5g'
+			set network.wwan.metric='20'
+		EOF
+		_net_dirty=1
+	elif [ -z "$(uci -q get network.wwan.metric)" ]; then
+		uci -q set network.wwan.metric='20'
+		_net_dirty=1
+	fi
+	if [ -z "$(uci -q get network.guest)" ]; then
+		uci -q batch <<-EOF
+			set network.br_guest=device
+			set network.br_guest.name='br-guest'
+			set network.br_guest.type='bridge'
+			set network.br_guest.bridge_empty='1'
+			set network.guest=interface
+			set network.guest.device='br-guest'
+			set network.guest.proto='static'
+			set network.guest.ipaddr='192.168.10.1'
+			set network.guest.netmask='255.255.255.0'
+			set network.guest.ip6assign='64'
+		EOF
+		_net_dirty=1
+	fi
+	[ "$_net_dirty" = "1" ] && uci -q commit network
+
+	_fw_dirty=0
+	if ! uci -q show firewall 2>/dev/null | grep -q "network=.*'wwan'"; then
+		uci -q batch <<-EOF
+			del_list firewall.@zone[1].device='wwan0'
+			del_list firewall.@zone[1].network='wwan'
+			add_list firewall.@zone[1].network='wwan'
+		EOF
+		_fw_dirty=1
+	fi
+	if [ -z "$(uci -q get firewall.zone_usb)" ]; then
+		uci -q batch <<-EOF
+			set firewall.zone_usb=zone
+			set firewall.zone_usb.name='usb'
+			del firewall.zone_usb.device
+			add_list firewall.zone_usb.device='usb0'
+			set firewall.zone_usb.input='REJECT'
+			set firewall.zone_usb.output='ACCEPT'
+			set firewall.zone_usb.forward='REJECT'
+		EOF
+		_fw_dirty=1
+	fi
+	if [ -z "$(uci -q get firewall.allow_usb_ssh)" ]; then
+		uci -q batch <<-EOF
+			set firewall.allow_usb_ssh=rule
+			set firewall.allow_usb_ssh.name='Allow-USB-SSH'
+			set firewall.allow_usb_ssh.src='usb'
+			set firewall.allow_usb_ssh.proto='tcp'
+			set firewall.allow_usb_ssh.dest_port='22'
+			set firewall.allow_usb_ssh.target='ACCEPT'
+		EOF
+		_fw_dirty=1
+	fi
+	if [ -z "$(uci -q get firewall.allow_usb_icmp)" ]; then
+		uci -q batch <<-EOF
+			set firewall.allow_usb_icmp=rule
+			set firewall.allow_usb_icmp.name='Allow-USB-ICMP'
+			set firewall.allow_usb_icmp.src='usb'
+			set firewall.allow_usb_icmp.proto='icmp'
+			set firewall.allow_usb_icmp.target='ACCEPT'
+		EOF
+		_fw_dirty=1
+	fi
+	if [ -z "$(uci -q get firewall.zone_guest)" ]; then
+		uci -q batch <<-EOF
+			set firewall.zone_guest=zone
+			set firewall.zone_guest.name='guest'
+			del firewall.zone_guest.network
+			add_list firewall.zone_guest.network='guest'
+			set firewall.zone_guest.input='REJECT'
+			set firewall.zone_guest.output='ACCEPT'
+			set firewall.zone_guest.forward='REJECT'
+		EOF
+		_fw_dirty=1
+	fi
+	if [ -z "$(uci -q get firewall.guest_wan)" ]; then
+		uci -q batch <<-EOF
+			set firewall.guest_wan=forwarding
+			set firewall.guest_wan.src='guest'
+			set firewall.guest_wan.dest='wan'
+		EOF
+		_fw_dirty=1
+	fi
+	if [ -z "$(uci -q get firewall.allow_guest_dhcp)" ]; then
+		uci -q batch <<-EOF
+			set firewall.allow_guest_dhcp=rule
+			set firewall.allow_guest_dhcp.name='Allow-Guest-DHCP'
+			set firewall.allow_guest_dhcp.src='guest'
+			set firewall.allow_guest_dhcp.proto='udp'
+			set firewall.allow_guest_dhcp.dest_port='67-68'
+			set firewall.allow_guest_dhcp.target='ACCEPT'
+		EOF
+		_fw_dirty=1
+	fi
+	if [ -z "$(uci -q get firewall.allow_guest_dhcpv6)" ]; then
+		uci -q batch <<-EOF
+			set firewall.allow_guest_dhcpv6=rule
+			set firewall.allow_guest_dhcpv6.name='Allow-Guest-DHCPv6'
+			set firewall.allow_guest_dhcpv6.src='guest'
+			set firewall.allow_guest_dhcpv6.family='ipv6'
+			set firewall.allow_guest_dhcpv6.proto='udp'
+			set firewall.allow_guest_dhcpv6.dest_port='547'
+			set firewall.allow_guest_dhcpv6.target='ACCEPT'
+		EOF
+		_fw_dirty=1
+	fi
+	if [ -z "$(uci -q get firewall.allow_guest_dns)" ]; then
+		uci -q batch <<-EOF
+			set firewall.allow_guest_dns=rule
+			set firewall.allow_guest_dns.name='Allow-Guest-DNS'
+			set firewall.allow_guest_dns.src='guest'
+			set firewall.allow_guest_dns.proto='tcp udp'
+			set firewall.allow_guest_dns.dest_port='53'
+			set firewall.allow_guest_dns.target='ACCEPT'
+		EOF
+		_fw_dirty=1
+	fi
+	if [ -z "$(uci -q get firewall.allow_guest_icmp)" ]; then
+		uci -q batch <<-EOF
+			set firewall.allow_guest_icmp=rule
+			set firewall.allow_guest_icmp.name='Allow-Guest-ICMP'
+			set firewall.allow_guest_icmp.src='guest'
+			set firewall.allow_guest_icmp.proto='icmp'
+			set firewall.allow_guest_icmp.target='ACCEPT'
+		EOF
+		_fw_dirty=1
+	fi
+	[ "$_fw_dirty" = "1" ] && uci -q commit firewall
+
+	# Never delete user-configured dhcp.@dnsmasq[0].server on restore.
+	_dhcp_dirty=0
+	if [ -z "$(uci -q get dhcp.@dnsmasq[0].interface)" ]; then
+		uci -q batch <<-EOF
+			add_list dhcp.@dnsmasq[0].interface='lan'
+			add_list dhcp.@dnsmasq[0].interface='guest'
+		EOF
+		_dhcp_dirty=1
+	fi
+	if [ -z "$(uci -q get dhcp.@dnsmasq[0].notinterface)" ]; then
+		uci -q batch <<-EOF
+			add_list dhcp.@dnsmasq[0].notinterface='usb0'
+			add_list dhcp.@dnsmasq[0].notinterface='wwan0'
+			add_list dhcp.@dnsmasq[0].notinterface='eth1'
+		EOF
+		_dhcp_dirty=1
+	fi
+	for _pair in "dhcp.@dnsmasq[0].nonwildcard:1" "dhcp.@dnsmasq[0].localservice:1" \
+		"dhcp.lan.start:100" "dhcp.lan.limit:150" "dhcp.lan.leasetime:12h" \
+		"dhcp.lan.dhcpv4:server" "dhcp.lan.dhcpv6:server" "dhcp.lan.ra:server" "dhcp.lan.ra_slaac:1"; do
+		_k=${_pair%%:*}
+		_v=${_pair#*:}
+		if [ -z "$(uci -q get "$_k")" ]; then
+			uci -q set "${_k}=${_v}"
+			_dhcp_dirty=1
+		fi
+	done
+	if [ -z "$(uci -q get dhcp.guest)" ]; then
+		uci -q batch <<-EOF
+			set dhcp.guest=dhcp
+			set dhcp.guest.interface='guest'
+			set dhcp.guest.start='100'
+			set dhcp.guest.limit='150'
+			set dhcp.guest.leasetime='1h'
+			set dhcp.guest.dhcpv4='server'
+			set dhcp.guest.dhcpv6='server'
+			set dhcp.guest.ra='server'
+			set dhcp.guest.ra_slaac='1'
+		EOF
+		_dhcp_dirty=1
+	fi
+	[ "$_dhcp_dirty" = "1" ] && uci -q commit dhcp
+
+	_sys_dirty=0
+	if [ -z "$(uci -q get system.led_wan)" ]; then
+		uci -q batch <<-EOF
+			set system.led_wan=led
+			set system.led_wan.name='WAN'
+			set system.led_wan.sysfs='green:wan'
+			set system.led_wan.trigger='none'
+			set system.led_wan.default='0'
+		EOF
+		_sys_dirty=1
+	fi
+	if [ -z "$(uci -q get system.led_wifi)" ]; then
+		uci -q batch <<-EOF
+			set system.led_wifi=led
+			set system.led_wifi.name='WiFi'
+			set system.led_wifi.sysfs='green:wifi'
+			set system.led_wifi.trigger='netdev'
+			set system.led_wifi.dev='br-lan'
+			set system.led_wifi.mode='link tx rx'
+		EOF
+		_sys_dirty=1
+	fi
+	if [ -z "$(uci -q get system.led_5g)" ]; then
+		uci -q batch <<-EOF
+			set system.led_5g=led
+			set system.led_5g.name='5G'
+			set system.led_5g.sysfs='green:5g'
+			set system.led_5g.trigger='netdev'
+			set system.led_5g.dev='wwan0'
+			set system.led_5g.mode='link tx rx'
+		EOF
+		_sys_dirty=1
+	fi
+	[ "$_sys_dirty" = "1" ] && uci -q commit system
+fi
 
 # Registered V5 interoperation surface (ADR-0062 decision 4, openwrt/interop-surface.tsv).
-if [ -s /data/v5/etc/authorized_keys ]; then
-	mkdir -p /etc/dropbear
-	chmod 0700 /etc/dropbear
-	cp /data/v5/etc/authorized_keys /etc/dropbear/authorized_keys
-	chmod 0600 /etc/dropbear/authorized_keys
+# Only seed when no V6 authorized_keys already exists (never overwrite restored keys).
+_legacy_ak="${LG_LEGACY_AUTH_KEYS:-/data/v5/etc/authorized_keys}"
+_v6_ak="${LG_V6_AUTH_KEYS:-/etc/dropbear/authorized_keys}"
+if [ -s "$_legacy_ak" ] && [ ! -s "$_v6_ak" ]; then
+	mkdir -p "${_v6_ak%/*}"
+	chmod 0700 "${_v6_ak%/*}"
+	cp "$_legacy_ak" "$_v6_ak"
+	chmod 0600 "$_v6_ak"
 fi
 
 [ -x /usr/sbin/lg6151m-firstboot-auth ] && /usr/sbin/lg6151m-firstboot-auth enforce >/dev/null 2>&1 || true
@@ -354,7 +622,8 @@ if [ -z "$(uci -q get lg6151m.wanprobe)" ]; then
 fi
 
 # Ensure uhttpd handles concurrent LuCI/ubus requests smoothly (avoid default max_requests=3 queueing).
-if [ "$(uci -q get uhttpd.main.max_requests || true)" != "16" ]; then
+_cur_maxreq=$(uci -q get uhttpd.main.max_requests || true)
+if [ -z "$_cur_maxreq" ] || [ "$_cur_maxreq" = "3" ]; then
 	uci -q set uhttpd.main.max_requests='16'
 	uci -q commit uhttpd
 fi

@@ -230,10 +230,39 @@ case "${1:-}" in
 					can_rollback="true"
 					[ "$slot" = "$p_target" ] && can_commit="true"
 				fi
-				printf '{"running_version":"%s","floor":"%s","active_slot":"%s","trial":"%s","pending_version":"%s","pending_target":"%s","pending_peer":"%s","can_commit":%s,"can_rollback":%s}\n' \
+				pkg_st_file=""
+				if [ -n "${LG_PKG_STATUS_FILE:-}" ] && [ -f "$LG_PKG_STATUS_FILE" ]; then
+					pkg_st_file="$LG_PKG_STATUS_FILE"
+				elif [ -f "$RUN_DIR/pkg-restore.status" ]; then
+					pkg_st_file="$RUN_DIR/pkg-restore.status"
+				elif [ -f "$UPD_DIR/pkg-restore.status" ]; then
+					pkg_st_file="$UPD_DIR/pkg-restore.status"
+				fi
+				pkg_state="none"
+				pkg_restored=0
+				pkg_pending=0
+				pkg_skipped=0
+				pkg_failed=0
+				pkg_detail=""
+				if [ -n "$pkg_st_file" ]; then
+					_ps=$(sed -n 's/^state=//p' "$pkg_st_file" 2>/dev/null | head -n1 | tr -d '\r')
+					[ -n "$_ps" ] && pkg_state="$_ps"
+					_pr=$(sed -n 's/^restored=//p' "$pkg_st_file" 2>/dev/null | head -n1 | tr -d '\r')
+					case "$_pr" in ''|*[!0-9]*) ;; *) pkg_restored="$_pr" ;; esac
+					_pp=$(sed -n 's/^pending=//p' "$pkg_st_file" 2>/dev/null | head -n1 | tr -d '\r')
+					case "$_pp" in ''|*[!0-9]*) ;; *) pkg_pending="$_pp" ;; esac
+					_psk=$(sed -n 's/^skipped=//p' "$pkg_st_file" 2>/dev/null | head -n1 | tr -d '\r')
+					case "$_psk" in ''|*[!0-9]*) ;; *) pkg_skipped="$_psk" ;; esac
+					_pf=$(sed -n 's/^failed=//p' "$pkg_st_file" 2>/dev/null | head -n1 | tr -d '\r')
+					case "$_pf" in ''|*[!0-9]*) ;; *) pkg_failed="$_pf" ;; esac
+					pkg_detail=$(sed -n 's/^detail=//p' "$pkg_st_file" 2>/dev/null | head -n1 | tr -d '\r')
+				fi
+				printf '{"running_version":"%s","floor":"%s","active_slot":"%s","trial":"%s","pending_version":"%s","pending_target":"%s","pending_peer":"%s","can_commit":%s,"can_rollback":%s,"pkg_restore_state":"%s","pkg_restore_restored":%d,"pkg_restore_pending":%d,"pkg_restore_skipped":%d,"pkg_restore_failed":%d,"pkg_restore_detail":"%s"}\n' \
 					"$(json_escape "$rv")" "$(json_escape "$floor")" "$(json_escape "$slot")" \
 					"$(json_escape "$trial")" "$(json_escape "$p_ver")" "$(json_escape "$p_target")" \
-					"$(json_escape "$p_peer")" "$can_commit" "$can_rollback"
+					"$(json_escape "$p_peer")" "$can_commit" "$can_rollback" \
+					"$(json_escape "$pkg_state")" "$pkg_restored" "$pkg_pending" \
+					"$pkg_skipped" "$pkg_failed" "$(json_escape "$pkg_detail")"
 				;;
 
 			modem_cells)

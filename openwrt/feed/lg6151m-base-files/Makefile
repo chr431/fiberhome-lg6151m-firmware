@@ -39,8 +39,10 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_DIR) $(1)/lib/preinit
 	$(INSTALL_DATA) ./files/lib/preinit/82_lg6151m_wifi_eeprom $(1)/lib/preinit/82_lg6151m_wifi_eeprom
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/etc/uci-defaults/00-lg6151m-restore $(1)/etc/uci-defaults/00-lg6151m-restore
 	$(INSTALL_BIN) ./files/etc/uci-defaults/10-lg6151m-defaults $(1)/etc/uci-defaults/10-lg6151m-defaults
-	$(INSTALL_BIN) ./files/etc/uci-defaults/99-lg6151m-restore $(1)/etc/uci-defaults/99-lg6151m-restore
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/lg6151m-base-files $(1)/lib/upgrade/keep.d/lg6151m-base-files
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_wifi_eeprom $(1)/etc/init.d/lg6151m_wifi_eeprom
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_usb $(1)/etc/init.d/lg6151m_usb
@@ -49,13 +51,20 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_watchdog $(1)/etc/init.d/lg6151m_watchdog
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_time $(1)/etc/init.d/lg6151m_time
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_wanprobe $(1)/etc/init.d/lg6151m_wanprobe
+	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_pkg_online $(1)/etc/init.d/lg6151m_pkg_online
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
 	$(INSTALL_DATA) ./files/etc/hotplug.d/ntp/30-lg6151m-time $(1)/etc/hotplug.d/ntp/30-lg6151m-time
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
+	$(INSTALL_DATA) ./files/etc/hotplug.d/iface/95-lg6151m-pkg-online $(1)/etc/hotplug.d/iface/95-lg6151m-pkg-online
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wifi-eeprom $(1)/usr/sbin/lg6151m-wifi-eeprom
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-usb-setup $(1)/usr/sbin/lg6151m-usb-setup
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-usb-apply $(1)/usr/sbin/lg6151m-usb-apply
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-backup-stage $(1)/usr/sbin/lg6151m-backup-stage
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-restore $(1)/usr/sbin/lg6151m-restore
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-pkg $(1)/usr/sbin/lg6151m-pkg
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-pkg-snapshot $(1)/usr/sbin/lg6151m-pkg-snapshot
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-pkg-restore $(1)/usr/sbin/lg6151m-pkg-restore
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-https $(1)/usr/sbin/lg6151m-https
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-firstboot-auth $(1)/usr/sbin/lg6151m-firstboot-auth
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-watchdog $(1)/usr/sbin/lg6151m-watchdog

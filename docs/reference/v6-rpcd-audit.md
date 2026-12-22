@@ -11,7 +11,7 @@ Every `call` invocation first verifies `lg6151m-firstboot-auth check-rpc`; until
 | `slot_status` | read | none | Rejects raw `/dev/mmcblk0`; escapes stdout fields with `json_escape` | `lg6151m-slot status`, `/proc/cmdline`, `/dev/mmcblk0p1` |
 | `thermal_fan` | read | none | Casts sysfs readings via integer pattern `^[0-9-]+$` before JSON `%d` | `/sys/class/thermal/thermal_zone*/temp`, `/sys/class/hwmon/hwmon*/{pwm1,fan1_input}` |
 | `modem_status` | read | none | Validates netdev flags hex; escapes all string fields via `json_escape` | `/sys/kernel/ccci/boot`, `/sys/class/net/wwan0`, `/data/v6/logs/modem-up.log` |
-| `upgrade_status` | read | none | Escapes extracted `running`, `floor`, `active_slot`, `trial`, `pending` fields | `lg6151m-upgrade status`, `/data/v6/update/{pending,trial}` |
+| `upgrade_status` | read | none | Escapes extracted `running`, `floor`, `active_slot`, `trial`, `pending`, and `pkg_restore_*` fields; casts restore counters via `^[0-9]+$` | `lg6151m-upgrade status`, `/data/v6/update/{pending,trial,pkg-restore.status}`, `/run/lg6151m/pkg-restore.status` |
 | `modem_cells` | read | none | Filters non-alphanumeric `band`/`bw` and non-digit `plmn`; numeric casts | `lg6151m-modemd --state-dir /run/lg6151m --query {cells,band}` |
 | `modem_config_get` | read | none | Verifies JSON `{...}` object wrapper before splicing `live`/`saved` | `lg6151m-modemd doc show`, `/etc/lg6151m/modem.json` |
 | `sms_list` | read | none | Verifies `{...}` JSON output; fallback returns `lg6151m.sms.list.v1` | `lg6151m-modemd sms list` |

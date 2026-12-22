@@ -1,0 +1,5 @@
+/etc/lg6151m/https.conf
+/etc/lg6151m/usb.conf
+/etc/lg6151m/tls/
+/etc/dropbear/authorized_keys
+/root/.ssh/

@@ -258,6 +258,29 @@ class V6ModemRpcdTests(unittest.TestCase):
         self.assertNotEqual(r_unk.returncode, 0)
         self.assertFalse(json.loads(r_unk.stdout)["ok"])
 
+    def test_upgrade_status_exposes_readonly_pkg_restore_fields(self) -> None:
+        st_file = self.run_dir / "pkg-restore.status"
+        st_file.write_text(
+            "state=pending_online\n"
+            "version=6.0.0-alpha.2\n"
+            "restored=3\n"
+            "pending=1\n"
+            "skipped=2\n"
+            "failed=0\n"
+            "detail=restored:dot1x-md5-authd; pending:kmod-wireguard\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        res = self._call("call", "upgrade_status", LG_PKG_STATUS_FILE=msys_path(st_file))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertEqual(data["pkg_restore_state"], "pending_online")
+        self.assertEqual(data["pkg_restore_restored"], 3)
+        self.assertEqual(data["pkg_restore_pending"], 1)
+        self.assertEqual(data["pkg_restore_skipped"], 2)
+        self.assertEqual(data["pkg_restore_failed"], 0)
+        self.assertIn("kmod-wireguard", data["pkg_restore_detail"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1086,6 +1086,137 @@ esac
         self.assertEqual(doc_pstuck["overall"], "down")
         self.assertEqual(doc_pstuck["checks"]["hw.keys"]["value"], "down")
 
+    def test_uci_defaults_post_restore_preserves_user_egress_dns_ssh_and_max_requests(self) -> None:
+        defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        stubs = self.tmp / "pr_stubs"
+        stubs.mkdir()
+        uci_log = self.tmp / "pr_uci.log"
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f"""#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then
+    cat >> "{msys_path(uci_log)}"
+    exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "set" ]; then
+    echo "set $3" >> "{msys_path(uci_log)}"
+    exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "show" ] && [ "$3" = "firewall" ]; then
+    echo "firewall.@zone[1].network='wan' 'wwan'"
+    exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+    case "$3" in
+        network.lan.ip6assign) echo "64" ;;
+        network.wan.metric) echo "20" ;;
+        network.wan6.reqaddress) echo "force" ;;
+        network.wan6.reqprefix) echo "56" ;;
+        network.wan6.metric) echo "20" ;;
+        network.wwan) echo "interface" ;;
+        network.wwan.metric) echo "10" ;;
+        network.guest) echo "interface" ;;
+        firewall.zone_usb|firewall.allow_usb_ssh|firewall.allow_usb_icmp) echo "ok" ;;
+        firewall.zone_guest|firewall.guest_wan|firewall.allow_guest_dhcp|firewall.allow_guest_dhcpv6|firewall.allow_guest_dns|firewall.allow_guest_icmp) echo "ok" ;;
+        dhcp.@dnsmasq[0].interface) echo "lan" ;;
+        dhcp.@dnsmasq[0].notinterface) echo "eth1" ;;
+        dhcp.@dnsmasq[0].nonwildcard|dhcp.@dnsmasq[0].localservice) echo "1" ;;
+        dhcp.lan.start) echo "50" ;;
+        dhcp.lan.limit) echo "100" ;;
+        dhcp.lan.leasetime) echo "6h" ;;
+        dhcp.lan.dhcpv4|dhcp.lan.dhcpv6|dhcp.lan.ra) echo "server" ;;
+        dhcp.lan.ra_slaac) echo "1" ;;
+        dhcp.guest) echo "dhcp" ;;
+        system.led_wan|system.led_wifi|system.led_5g) echo "led" ;;
+        uhttpd.main.max_requests) echo "32" ;;
+        uhttpd.main.rfc1918_filter) echo "1" ;;
+        lg6151m.watchdog) echo "watchdog" ;;
+        lg6151m.time) echo "time" ;;
+        lg6151m.wanprobe) echo "wanprobe" ;;
+        system.ntp) echo "timeserver" ;;
+        system.ntp.enable_server) echo "0" ;;
+        *) exit 1 ;;
+    esac
+    exit 0
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+
+        run_dir = self.tmp / "pr_run"
+        run_dir.mkdir()
+        (run_dir / "config-restored").write_text("", encoding="utf-8")
+        legacy_ak = self.tmp / "legacy_ak"
+        legacy_ak.write_text("ssh-ed25519 AAAA old-key\n", encoding="utf-8")
+        v6_ak = self.tmp / "v6_ak"
+        v6_ak.write_text("ssh-ed25519 AAAA user-v6-key\n", encoding="utf-8")
+
+        res = self._run_sh(
+            defaults_script,
+            env_extra={
+                "PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}",
+                "LG_RUN_DIR": msys_path(run_dir),
+                "LG_LEGACY_AUTH_KEYS": msys_path(legacy_ak),
+                "LG_V6_AUTH_KEYS": msys_path(v6_ak),
+                "LG_DATA_MNT": msys_path(self.tmp / "no_data"),
+            },
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        applied = uci_log.read_text(encoding="utf-8")
+        self.assertNotIn("network.wan.metric", applied)
+        self.assertNotIn("network.wwan.metric", applied)
+        self.assertNotIn("del dhcp.@dnsmasq[0].server", applied)
+        self.assertNotIn("dhcp.lan.start", applied)
+        self.assertNotIn("system.led_wan", applied)
+        self.assertNotIn("uhttpd.main.max_requests", applied)
+        self.assertIn("PasswordAuth='off'", applied)
+        self.assertIn("RootPasswordAuth='off'", applied)
+        self.assertEqual(v6_ak.read_text(encoding="utf-8"), "ssh-ed25519 AAAA user-v6-key\n")
+
+    def test_ota_order_restore_then_defaults_then_firstboot_preserves_wifi_psk(self) -> None:
+        shadow = self.tmp / "ota_shadow"
+        shadow.write_text("root:$6$saltsalt$0123456789abcdef:19000:0:99999:7:::\n", encoding="utf-8")
+        flag = self.tmp / "ota_firstboot.pending"
+        gated = self.tmp / "ota_firstboot.gated"
+        uci_log = self.tmp / "ota_wifi_uci.log"
+        stubs = self.tmp / "ota_stubs"
+        stubs.mkdir()
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f"""#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+    case "$3" in
+        wireless.default_radio0.key) echo "MyRealCustomPsk0" ;;
+        wireless.default_radio1.key) echo "MyRealCustomPsk1" ;;
+    esac
+    exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then
+    cat >> "{msys_path(uci_log)}"
+    exit 0
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        res = self._run_sh(
+            FIRSTBOOT_BIN, "enforce",
+            env_extra={
+                "PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}",
+                "LG_SHADOW": msys_path(shadow),
+                "LG_FIRSTBOOT_FLAG": msys_path(flag),
+                "LG_FIRSTBOOT_GATED": msys_path(gated),
+                "LG_OPENSSL": OPENSSL,
+            },
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(gated.exists())
+        self.assertFalse(flag.exists())
+        self.assertFalse(uci_log.exists(), "user Wi-Fi PSKs must not be rotated when shadow is already restored")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
