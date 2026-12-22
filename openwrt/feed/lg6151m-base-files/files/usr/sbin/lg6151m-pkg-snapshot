@@ -1,0 +1,190 @@
+#!/bin/sh
+# lg6151m-pkg-snapshot - Capture user-installed apk v3 packages before A/B OTA.
+#
+# Usage:
+#   lg6151m-pkg-snapshot --out <pkg-manifest> [--pending <pending_file>]
+set -u
+
+DATA_MNT="${LG_DATA_MNT:-/data}"
+PKG_DIR="${LG_PKG_DIR:-$DATA_MNT/v6/packages}"
+LOCAL_DIR="$PKG_DIR/local"
+CACHE_DIR="$PKG_DIR/cache"
+INDEX_FILE="$LOCAL_DIR/index.tsv"
+APK_WORLD="${LG_APK_WORLD:-/etc/apk/world}"
+ROM_APK_WORLD="${LG_ROM_APK_WORLD:-/rom/etc/apk/world}"
+APK_INSTALLED="${LG_APK_INSTALLED:-/lib/apk/db/installed}"
+ROM_APK_INSTALLED="${LG_ROM_APK_INSTALLED:-/rom/lib/apk/db/installed}"
+OUT=""
+PENDING=""
+
+log() { printf 'lg6151m-pkg-snapshot: %s\n' "$*" >&2; }
+die() { log "FAIL: $*"; exit 1; }
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--out) [ $# -ge 2 ] || die "--out requires a path"; OUT=$2; shift ;;
+		--pending) [ $# -ge 2 ] || die "--pending requires a path"; PENDING=$2; shift ;;
+		*) die "unknown option: $1" ;;
+	esac
+	shift
+done
+
+[ -n "$OUT" ] || die "--out is required"
+
+is_denylisted() {
+	case "$1" in
+		base-files|kernel|libc|libgcc1|busybox|procd|netifd|ubus|uci|apk-mbedtls|dropbear|uhttpd|firewall4|luci-app-lg6151m|adbd|mt6990-adb-usb|lg6151m-*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+parse_installed() {
+	local db=$1
+	[ -r "$db" ] || return 0
+	awk '
+		substr($0, 1, 2) == "P:" { p = substr($0, 3) }
+		substr($0, 1, 2) == "V:" { v = substr($0, 3) }
+		/^$/  { if (p != "" && v != "") print p "\t" v; p = ""; v = "" }
+		END   { if (p != "" && v != "") print p "\t" v }
+	' "$db"
+}
+
+parse_world_names() {
+	local wf=$1
+	[ -r "$wf" ] || return 0
+	sed -e 's/[#].*$//' -e 's/[=<>~].*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$wf" \
+		| awk 'NF > 0 { print }' | sort -u
+}
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/lg6151m-pkgsnap.XXXXXX") || die "mktemp failed"
+cleanup() { rm -rf "$WORK"; }
+trap cleanup EXIT INT TERM
+
+parse_installed "$ROM_APK_INSTALLED" > "$WORK/rom.pairs"
+cut -f1 "$WORK/rom.pairs" | sort -u > "$WORK/rom.names"
+OLD_KERNEL_VER=$(awk -F'\t' '$1 == "kernel" { print $2; exit }' "$WORK/rom.pairs")
+[ -n "$OLD_KERNEL_VER" ] || OLD_KERNEL_VER="unknown"
+
+parse_installed "$APK_INSTALLED" > "$WORK/cur.pairs"
+parse_world_names "$ROM_APK_WORLD" > "$WORK/rom.world"
+parse_world_names "$APK_WORLD" > "$WORK/cur.world"
+
+awk 'NR==FNR{seen[$0]=1; next} !seen[$0]{print}' "$WORK/rom.world" "$WORK/cur.world" > "$WORK/user.world"
+
+# Build delta list from installed packages minus ROM packages.
+: > "$WORK/delta.pairs"
+while IFS="$(printf '\t')" read -r name ver; do
+	[ -n "$name" ] || continue
+	grep -qxF "$name" "$WORK/rom.names" && continue
+	is_denylisted "$name" && continue
+	printf '%s\t%s\n' "$name" "$ver" >> "$WORK/delta.pairs"
+done < "$WORK/cur.pairs"
+
+# Also include any explicit user_world entry absent from cur.pairs (rare virtual/alias case).
+cut -f1 "$WORK/delta.pairs" | sort -u > "$WORK/delta.names"
+while IFS= read -r wname; do
+	[ -n "$wname" ] || continue
+	grep -qxF "$wname" "$WORK/rom.names" && continue
+	grep -qxF "$wname" "$WORK/delta.names" && continue
+	is_denylisted "$wname" && continue
+	printf '%s\t-\n' "$wname" >> "$WORK/delta.pairs"
+done < "$WORK/user.world"
+
+TMP_OUT=$(mktemp "${OUT}.tmp.XXXXXX") || die "mktemp failed for output"
+mkdir -p "$(dirname "$OUT")" || { rm -f "$TMP_OUT"; die "cannot create output dir"; }
+
+{
+	printf 'format=lg6151m-pkg-manifest-v1\n'
+	printf 'old_kernel_ver=%s\n' "$OLD_KERNEL_VER"
+} > "$TMP_OUT"
+
+count=0
+unarchived=""
+
+while IFS="$(printf '\t')" read -r name ver; do
+	[ -n "$name" ] || continue
+	explicit=0
+	grep -qxF "$name" "$WORK/user.world" && explicit=1
+	is_kmod=0
+	case "$name" in
+		kmod-*) is_kmod=1 ;;
+	esac
+
+	source_kind="online"
+	rel_path="-"
+	sha="-"
+	sz="0"
+	found_path=""
+
+	# 1. Check local vault index first.
+	if [ -f "$INDEX_FILE" ]; then
+		idx_fn=$(awk -F'\t' -v n="$name" -v v="$ver" 'NR > 1 && $1 == n && $2 == v { print $3; exit }' "$INDEX_FILE" 2>/dev/null || true)
+		if [ -n "$idx_fn" ] && [ -f "$LOCAL_DIR/$idx_fn" ] && [ ! -L "$LOCAL_DIR/$idx_fn" ]; then
+			found_path="$LOCAL_DIR/$idx_fn"
+			source_kind="local"
+			rel_path="$idx_fn"
+		fi
+	fi
+	if [ -z "$found_path" ] && [ "$ver" != "-" ] && [ -f "$LOCAL_DIR/${name}-${ver}.apk" ] && [ ! -L "$LOCAL_DIR/${name}-${ver}.apk" ]; then
+		found_path="$LOCAL_DIR/${name}-${ver}.apk"
+		source_kind="local"
+		rel_path="${name}-${ver}.apk"
+	fi
+
+	# 2. Check signed apk cache second.
+	if [ -z "$found_path" ] && [ "$ver" != "-" ] && [ -d "$CACHE_DIR" ]; then
+		for cand in "$CACHE_DIR/${name}-${ver}.apk" "$CACHE_DIR/${name}-${ver}."*.apk; do
+			if [ -f "$cand" ] && [ ! -L "$cand" ]; then
+				found_path="$cand"
+				source_kind="cache"
+				rel_path=$(basename "$cand")
+				break
+			fi
+		done
+	fi
+
+	if [ -n "$found_path" ]; then
+		sha=$(sha256sum "$found_path" 2>/dev/null | awk '{print $1}') || sha="-"
+		sz=$(wc -c < "$found_path" | tr -d ' ') || sz="0"
+		if [ ${#sha} -ne 64 ]; then
+			source_kind="online"
+			rel_path="-"
+			sha="-"
+			sz="0"
+		fi
+	elif [ "$explicit" -eq 1 ]; then
+		unarchived="${unarchived:+$unarchived }$name"
+	fi
+
+	printf 'pkg=%s|%s|%s|%s|%s|%s|%s|%s\n' \
+		"$name" "$ver" "$source_kind" "$explicit" "$is_kmod" "$rel_path" "$sha" "$sz" >> "$TMP_OUT"
+	count=$((count + 1))
+done < "$WORK/delta.pairs"
+
+printf 'count=%s\n' "$count" >> "$TMP_OUT"
+
+if [ -n "$unarchived" ]; then
+	log "WARN: explicit packages have no local/cached .apk archive (will attempt online restore; private packages should be archived via 'lg6151m-pkg archive <file.apk>'): $unarchived"
+fi
+
+msha=$(sha256sum "$TMP_OUT" 2>/dev/null | awk '{print $1}') || { rm -f "$TMP_OUT"; die "failed to hash manifest"; }
+[ ${#msha} -eq 64 ] || { rm -f "$TMP_OUT"; die "invalid manifest sha256"; }
+
+chmod 0644 "$TMP_OUT" 2>/dev/null || true
+sync "$TMP_OUT" 2>/dev/null || sync
+mv "$TMP_OUT" "$OUT" || { rm -f "$TMP_OUT"; die "failed to install manifest $OUT"; }
+
+if [ -n "$PENDING" ] && [ -f "$PENDING" ]; then
+	ptmp=$(mktemp "${PENDING}.tmp.XXXXXX") || die "mktemp failed for pending"
+	if ! (umask 077; awk -F= '$1 != "pkg_manifest_sha256" && $1 != "pkg_manifest_count"' "$PENDING" > "$ptmp" \
+		&& printf 'pkg_manifest_sha256=%s\npkg_manifest_count=%s\n' "$msha" "$count" >> "$ptmp" \
+		&& mv "$ptmp" "$PENDING"); then
+		rm -f "$ptmp"
+		die "failed to update pending file"
+	fi
+fi
+sync
+
+printf 'pkg_manifest_sha256=%s\n' "$msha"
+printf 'pkg_manifest_count=%s\n' "$count"
+exit 0

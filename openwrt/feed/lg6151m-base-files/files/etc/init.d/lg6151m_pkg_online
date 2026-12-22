@@ -1,0 +1,24 @@
+#!/bin/sh /etc/rc.common
+# Asynchronously install deferred online/ABI-updated packages after boot.
+# Bounded retries; never blocks boot or the 600s trial handshake.
+
+START=95
+USE_PROCD=1
+
+start_service() {
+	[ -s /data/v6/update/pkg-online-pending ] || return 0
+	[ -x /usr/sbin/lg6151m-pkg-restore ] || return 0
+
+	procd_open_instance
+	procd_set_param command /bin/sh -c '
+		attempt=0
+		while [ "$attempt" -lt 5 ] && [ -s /data/v6/update/pkg-online-pending ]; do
+			attempt=$((attempt + 1))
+			/usr/sbin/lg6151m-pkg-restore --online >/dev/null 2>&1 || true
+			[ -s /data/v6/update/pkg-online-pending ] || exit 0
+			sleep 30
+		done
+		exit 0
+	'
+	procd_close_instance
+}

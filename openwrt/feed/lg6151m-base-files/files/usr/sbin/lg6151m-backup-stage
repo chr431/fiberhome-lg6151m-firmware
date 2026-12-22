@@ -1,0 +1,246 @@
+#!/bin/sh
+# lg6151m-backup-stage - Shared bounded backup filter, TLS auto-include, and
+# service-state manifest generator for both lg6151m-upgrade and platform.sh.
+#
+# Usage:
+#   lg6151m-backup-stage --src <raw.tgz> --out <staged.tgz>
+#                        [--pending <pending_file>]
+#                        [--rc-dir <dir>] [--rom-rc-dir <dir>]
+#                        [--https-conf <path>] [--root <prefix>]
+set -u
+
+MAX_BYTES=${LG_MAX_BACKUP_BYTES:-16777216}
+MAX_MEMBERS=${LG_MAX_BACKUP_MEMBERS:-4096}
+ROOT_PREFIX=${LG_STAGE_ROOT:-}
+SRC=""
+OUT=""
+PENDING=""
+RC_DIR=""
+ROM_RC_DIR=""
+HTTPS_CONF=""
+
+log() { printf 'lg6151m-backup-stage: %s\n' "$*" >&2; }
+die() { log "FAIL: $*"; exit 1; }
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--src) [ $# -ge 2 ] || die "--src requires a path"; SRC=$2; shift ;;
+		--out) [ $# -ge 2 ] || die "--out requires a path"; OUT=$2; shift ;;
+		--pending) [ $# -ge 2 ] || die "--pending requires a path"; PENDING=$2; shift ;;
+		--rc-dir) [ $# -ge 2 ] || die "--rc-dir requires a path"; RC_DIR=$2; shift ;;
+		--rom-rc-dir) [ $# -ge 2 ] || die "--rom-rc-dir requires a path"; ROM_RC_DIR=$2; shift ;;
+		--https-conf) [ $# -ge 2 ] || die "--https-conf requires a path"; HTTPS_CONF=$2; shift ;;
+		--root) [ $# -ge 2 ] || die "--root requires a path"; ROOT_PREFIX=$2; shift ;;
+		*) die "unknown option: $1" ;;
+	esac
+	shift
+done
+
+[ -n "$SRC" ] || die "--src is required"
+[ -n "$OUT" ] || die "--out is required"
+[ -f "$SRC" ] || die "source backup not found: $SRC"
+
+[ -n "$RC_DIR" ] || RC_DIR="${LG_RC_DIR:-${ROOT_PREFIX}/etc/rc.d}"
+[ -n "$ROM_RC_DIR" ] || ROM_RC_DIR="${LG_ROM_RC_DIR:-${ROOT_PREFIX}/rom/etc/rc.d}"
+[ -n "$HTTPS_CONF" ] || HTTPS_CONF="${LG_HTTPS_CONF:-${ROOT_PREFIX}/etc/lg6151m/https.conf}"
+
+gzip -t "$SRC" 2>/dev/null || die "invalid gzip stream: $SRC"
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/lg6151m-bakstage.XXXXXX") || die "mktemp failed"
+cleanup() { rm -rf "$WORK"; }
+trap cleanup EXIT INT TERM
+
+mkdir -p "$WORK/in" "$WORK/out" || die "cannot create staging directories"
+tar -xzf "$SRC" -C "$WORK/in" 2>/dev/null || die "failed to extract source backup"
+
+is_excluded_rel() {
+	case "$1" in
+		etc/lg6151m-release|etc/openwrt_release|etc/openwrt_version|etc/os-release) return 0 ;;
+		etc/lg6151m/keys/update.pub) return 0 ;;
+		etc/lg6151m/firstboot.pending|etc/lg6151m/firstboot.gated) return 0 ;;
+		etc/uci-defaults|etc/uci-defaults/*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+is_protected_service() {
+	case "$1" in
+		boot|done|dropbear|uhttpd|network|lg6151m_boot_done|lg6151m_trial|lg6151m_firstboot|lg6151m_https) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+copy_rel_file() {
+	local src_file=$1 rel=$2 dst_file="$WORK/out/$2"
+	[ -L "$src_file" ] && return 0
+	[ -f "$src_file" ] || return 0
+	is_excluded_rel "$rel" && return 0
+	mkdir -p "$(dirname "$dst_file")" || return 1
+	cp -p "$src_file" "$dst_file" || return 1
+}
+
+# Filter strictly to regular files and directories under etc/ and root/.ssh/.
+for sub in etc root/.ssh; do
+	if [ -d "$WORK/in/$sub" ] && [ ! -L "$WORK/in/$sub" ]; then
+		(
+			cd "$WORK/in" || exit 1
+			find "$sub" \( -type d -o -type f \) 2>/dev/null | while IFS= read -r rel; do
+				[ -L "$rel" ] && continue
+				is_excluded_rel "$rel" && continue
+				if [ -d "$rel" ]; then
+					mkdir -p "$WORK/out/$rel"
+				elif [ -f "$rel" ]; then
+					# Reject hardlinks (st_nlink > 1)
+					nlink=$(ls -ld "$rel" 2>/dev/null | awk '{print $2}')
+					[ "${nlink:-1}" -eq 1 ] || continue
+					mkdir -p "$WORK/out/$(dirname "$rel")"
+					cp -p "$rel" "$WORK/out/$rel"
+				fi
+			done
+		) || die "failed to filter backup subtree $sub"
+	fi
+done
+
+# Auto-include TLS cert/key referenced by https.conf when located under /etc/.
+if [ -f "$HTTPS_CONF" ] && [ ! -L "$HTTPS_CONF" ]; then
+	for key in cert key; do
+		val=$(awk -F= -v k="$key" '$1 == k { print substr($0, length($1) + 2); found = 1; exit }
+			END { exit found ? 0 : 1 }' "$HTTPS_CONF" 2>/dev/null | tr -d '\r') || val=""
+		case "$val" in
+			/etc/*)
+				case "$val" in
+					*..*|*/./*) continue ;;
+				esac
+				rel=${val#/}
+				src_tls="${ROOT_PREFIX}${val}"
+				if [ ! -e "$WORK/out/$rel" ] && [ -f "$src_tls" ] && [ ! -L "$src_tls" ]; then
+					copy_rel_file "$src_tls" "$rel" || die "failed to include TLS file $val"
+				fi
+				;;
+		esac
+	done
+fi
+
+# Generate service enable/disable diff manifest when both rc.d dirs exist.
+if [ -d "$RC_DIR" ] && [ -d "$ROM_RC_DIR" ]; then
+	list_enabled_services() {
+		local d=$1 name svc
+		for entry in "$d"/S[0-9][0-9]*; do
+			[ -e "$entry" ] || [ -L "$entry" ] || continue
+			name=${entry##*/}
+			svc=$(printf '%s\n' "$name" | sed 's/^S[0-9][0-9]//')
+			[ -n "$svc" ] && printf '%s\n' "$svc"
+		done | sort -u
+	}
+	list_enabled_services "$RC_DIR" > "$WORK/rc.cur"
+	list_enabled_services "$ROM_RC_DIR" > "$WORK/rc.rom"
+	: > "$WORK/svc.manifest"
+	while IFS= read -r svc; do
+		[ -n "$svc" ] || continue
+		if ! grep -qxF "$svc" "$WORK/rc.cur"; then
+			is_protected_service "$svc" && continue
+			printf 'disable %s\n' "$svc" >> "$WORK/svc.manifest"
+		fi
+	done < "$WORK/rc.rom"
+	while IFS= read -r svc; do
+		[ -n "$svc" ] || continue
+		if ! grep -qxF "$svc" "$WORK/rc.rom"; then
+			printf 'enable %s\n' "$svc" >> "$WORK/svc.manifest"
+		fi
+	done < "$WORK/rc.cur"
+	if [ -s "$WORK/svc.manifest" ]; then
+		sort -u "$WORK/svc.manifest" > "$WORK/svc.manifest.sorted"
+		mkdir -p "$WORK/out/etc/lg6151m" || die "cannot create etc/lg6151m in staging"
+		cp "$WORK/svc.manifest.sorted" "$WORK/out/etc/lg6151m/service-state.manifest" || die "cannot write service-state.manifest"
+		chmod 0644 "$WORK/out/etc/lg6151m/service-state.manifest"
+	fi
+fi
+
+# Double-check excluded paths are absent after all staging steps.
+for ex in \
+	etc/lg6151m-release \
+	etc/openwrt_release \
+	etc/openwrt_version \
+	etc/os-release \
+	etc/lg6151m/keys/update.pub \
+	etc/lg6151m/firstboot.pending \
+	etc/lg6151m/firstboot.gated \
+	etc/uci-defaults; do
+	rm -rf "$WORK/out/$ex"
+done
+
+OUT_DIR=$(dirname "$OUT")
+mkdir -p "$OUT_DIR" || die "cannot create output dir $OUT_DIR"
+
+has_content=0
+set --
+[ -d "$WORK/out/etc" ] && { set -- "$@" etc; has_content=1; }
+[ -d "$WORK/out/root/.ssh" ] && { set -- "$@" root/.ssh; has_content=1; }
+
+if [ "$has_content" -eq 0 ]; then
+	rm -f "$OUT"
+	if [ -n "$PENDING" ] && [ -f "$PENDING" ]; then
+		ptmp=$(mktemp "${PENDING}.tmp.XXXXXX") || die "mktemp failed for pending"
+		if ! (umask 077; awk -F= '$1 != "backup_sha256" && $1 != "backup_uncompressed_bytes" && $1 != "backup_members"' "$PENDING" > "$ptmp" && mv "$ptmp" "$PENDING"); then
+			rm -f "$ptmp"
+			die "failed to update pending file"
+		fi
+	fi
+	sync
+	exit 0
+fi
+
+TMP_OUT=$(mktemp "${OUT}.tmp.XXXXXX") || die "mktemp failed for output"
+if ! (cd "$WORK/out" && tar -czf "$TMP_OUT" "$@"); then
+	rm -f "$TMP_OUT"
+	die "failed to pack filtered backup"
+fi
+
+buncomp=$(gzip -dc "$TMP_OUT" 2>/dev/null | head -c $((MAX_BYTES + 1)) | wc -c | tr -d ' ') || {
+	rm -f "$TMP_OUT"
+	die "failed to measure uncompressed backup"
+}
+[ "${buncomp:-0}" -le "$MAX_BYTES" ] || {
+	rm -f "$TMP_OUT"
+	die "backup exceeds $MAX_BYTES B uncompressed cap"
+}
+bmem=$(tar -tzf "$TMP_OUT" 2>/dev/null | wc -l | tr -d ' ') || {
+	rm -f "$TMP_OUT"
+	die "failed to count backup members"
+}
+[ "${bmem:-0}" -le "$MAX_MEMBERS" ] || {
+	rm -f "$TMP_OUT"
+	die "backup exceeds $MAX_MEMBERS members cap"
+}
+
+bsha=$(sha256sum "$TMP_OUT" 2>/dev/null | awk '{print $1}') || {
+	rm -f "$TMP_OUT"
+	die "failed to hash staged backup"
+}
+[ ${#bsha} -eq 64 ] || {
+	rm -f "$TMP_OUT"
+	die "invalid backup sha256"
+}
+
+chmod 0600 "$TMP_OUT" 2>/dev/null || true
+sync "$TMP_OUT" 2>/dev/null || sync
+mv "$TMP_OUT" "$OUT" || {
+	rm -f "$TMP_OUT"
+	die "failed to install staged backup $OUT"
+}
+
+if [ -n "$PENDING" ] && [ -f "$PENDING" ]; then
+	ptmp=$(mktemp "${PENDING}.tmp.XXXXXX") || die "mktemp failed for pending"
+	if ! (umask 077; awk -F= '$1 != "backup_sha256" && $1 != "backup_uncompressed_bytes" && $1 != "backup_members"' "$PENDING" > "$ptmp" \
+		&& printf 'backup_sha256=%s\nbackup_uncompressed_bytes=%s\nbackup_members=%s\n' "$bsha" "$buncomp" "$bmem" >> "$ptmp" \
+		&& mv "$ptmp" "$PENDING"); then
+		rm -f "$ptmp"
+		die "failed to update pending file"
+	fi
+fi
+sync
+
+printf 'backup_sha256=%s\n' "$bsha"
+printf 'backup_uncompressed_bytes=%s\n' "$buncomp"
+printf 'backup_members=%s\n' "$bmem"
+exit 0

@@ -41,6 +41,28 @@ return view.extend({
 			(usb.mode === 'oob' ? (_('OOB SSH') + ' (' + (usb.ip4 || '169.254.9.1/16') + ')') :
 			_('Absent (cable unplugged or no UDC)'))) +
 			(usb.udc ? (' [UDC: ' + usb.udc + ']') : '');
+		var pkgState = upg.pkg_restore_state || 'none';
+		var pkgRestored = upg.pkg_restore_restored || 0;
+		var pkgPending = upg.pkg_restore_pending || 0;
+		var pkgSkipped = upg.pkg_restore_skipped || 0;
+		var pkgFailed = upg.pkg_restore_failed || 0;
+		var pkgDetail = upg.pkg_restore_detail ? (' — ' + upg.pkg_restore_detail) : '';
+		var pkgStr;
+		if (pkgState === 'ok') {
+			pkgStr = _('Completed') + ' (' + pkgRestored + ' ' + _('restored') +
+				(pkgSkipped ? (', ' + pkgSkipped + ' ' + _('skipped')) : '') + ')';
+		} else if (pkgState === 'pending_online') {
+			pkgStr = _('Pending online install') + ' (' + pkgRestored + ' ' + _('restored') +
+				', ' + pkgPending + ' ' + _('pending') + ')';
+		} else if (pkgState === 'partial') {
+			pkgStr = _('Partial') + ' (' + pkgRestored + ' ' + _('restored') +
+				', ' + pkgPending + ' ' + _('pending') + ', ' + pkgFailed + ' ' + _('failed') + ')' + pkgDetail;
+		} else if (pkgState === 'failed' || pkgState === 'refused') {
+			pkgStr = (pkgState === 'refused' ? _('Refused') : _('Failed')) +
+				' (' + pkgFailed + ' ' + _('failed') + ')' + pkgDetail;
+		} else {
+			pkgStr = _('No package restore recorded');
+		}
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('Slot & Hardware Management')),
@@ -67,6 +89,10 @@ return view.extend({
 					E('tr', { 'class': 'tr' }, [
 						E('td', { 'class': 'td left' }, _('Bootctrl (p1@2060)')),
 						E('td', { 'class': 'td left' }, (slot.bootctrl || '-') + (slot.slot_a ? (' (A: ' + slot.slot_a + ', B: ' + slot.slot_b + ')') : ''))
+					]),
+					E('tr', { 'class': 'tr' }, [
+						E('td', { 'class': 'td left' }, _('Last Update Package Restore')),
+						E('td', { 'class': 'td left' }, pkgStr)
 					])
 				]),
 				E('div', { 'class': 'cbi-page-actions' }, [

@@ -3,7 +3,7 @@
 #
 # Subcommands:
 #   verify <sysupgrade.tar>
-#   apply <sysupgrade.tar> [--dry-run] [--no-backup] [--no-reboot] [--trial SEC]
+#   apply <sysupgrade.tar> [--dry-run] [--no-backup] [--no-packages] [--no-reboot] [--trial SEC]
 #   status
 #   commit
 #   rollback [--no-reboot]
@@ -16,6 +16,9 @@ USIGN=${LG_USIGN:-/usr/bin/usign}
 PUBKEY=${LG_PUBKEY:-/etc/lg6151m/keys/update.pub}
 RELEASE=${LG_RELEASE:-/etc/lg6151m-release}
 SLOT_BIN=${LG_SLOT_BIN:-/usr/sbin/lg6151m-slot}
+BACKUP_STAGE=${LG_BACKUP_STAGE:-/usr/sbin/lg6151m-backup-stage}
+PKG_SNAPSHOT=${LG_PKG_SNAPSHOT:-/usr/sbin/lg6151m-pkg-snapshot}
+PKG_BIN=${LG_PKG_BIN:-/usr/sbin/lg6151m-pkg}
 CMDLINE=${LG_CMDLINE:-/proc/cmdline}
 P25=${LG_P25:-/dev/mmcblk0p25}
 P26=${LG_P26:-/dev/mmcblk0p26}
@@ -49,7 +52,7 @@ usage() {
     cat >&2 <<'EOF'
 usage: lg6151m-upgrade <command> [args]
   verify <sysupgrade.tar>
-  apply <sysupgrade.tar> [--dry-run] [--no-backup] [--no-reboot] [--trial SEC]
+  apply <sysupgrade.tar> [--dry-run] [--no-backup] [--no-packages] [--no-reboot] [--trial SEC]
   status
   commit
   rollback [--no-reboot]
@@ -254,13 +257,14 @@ cmd_verify() {
 }
 
 cmd_apply() {
-    local tar=$1 dry_run=0 no_backup=0 no_reboot=0 trial_sec=600
+    local tar=$1 dry_run=0 no_backup=0 no_packages=0 no_reboot=0 trial_sec=600
     local active target rv bsha_bak="" buncomp_bak="" bmem_bak=""
     shift
     while [ $# -gt 0 ]; do
         case "$1" in
             --dry-run) dry_run=1 ;;
             --no-backup) no_backup=1 ;;
+            --no-packages) no_packages=1 ;;
             --no-reboot) no_reboot=1 ;;
             --trial)
                 [ $# -ge 2 ] || die "--trial requires seconds"
@@ -303,7 +307,7 @@ cmd_apply() {
 
     rm -f "$WORK_DIR/boot.img" "$WORK_DIR/rootfs.squashfs"
 
-    # Clear stale target-slot overlay so first-boot uci-defaults and 99-lg6151m-restore
+    # Clear stale target-slot overlay so first-boot uci-defaults and 00-lg6151m-restore
     # run cleanly on the newly written inactive slot (never touch active slot).
     if [ "$target" != "$active" ] && [ -n "$OVERLAY_ROOT" ] && [ -d "$OVERLAY_ROOT/$target" ]; then
         rm -rf "$OVERLAY_ROOT/$target/upper" "$OVERLAY_ROOT/$target/work"
@@ -312,52 +316,20 @@ cmd_apply() {
     fi
 
     if [ "$no_backup" -eq 0 ]; then
-        local raw_bak="$WORK_DIR/backup-raw.tgz"
+        local raw_bak="$WORK_DIR/backup-raw.tgz" stage_out=""
         if [ -n "${UPGRADE_BACKUP:-}" ] && [ -f "$UPGRADE_BACKUP" ]; then
             cp -f "$UPGRADE_BACKUP" "$raw_bak" || die "failed to stage UPGRADE_BACKUP"
         elif command -v sysupgrade >/dev/null 2>&1; then
             sysupgrade -b "$raw_bak" || die "sysupgrade -b config backup failed"
         fi
         if [ -f "$raw_bak" ]; then
-            # Filter backup to ADR-0061 allowlist (regular files/dirs under etc/ and root/.ssh/)
-            # so stock keep.d entries (e.g. www/luci-static/...) do not cause lg6151m-restore to refuse.
-            mkdir -p "$WORK_DIR/bak-in" "$WORK_DIR/bak-out"
-            tar -xzf "$raw_bak" -C "$WORK_DIR/bak-in" 2>/dev/null || die "failed to inspect config backup"
-            for sub in etc root/.ssh; do
-                if [ -d "$WORK_DIR/bak-in/$sub" ] && [ ! -L "$WORK_DIR/bak-in/$sub" ]; then
-                    (
-                        cd "$WORK_DIR/bak-in" || exit 1
-                        find "$sub" \( -type d -o -type f \) 2>/dev/null | while IFS= read -r rel; do
-                            [ -L "$rel" ] && continue
-                            if [ -d "$rel" ]; then
-                                mkdir -p "$WORK_DIR/bak-out/$rel"
-                            elif [ -f "$rel" ]; then
-                                mkdir -p "$WORK_DIR/bak-out/$(dirname "$rel")"
-                                cp -p "$rel" "$WORK_DIR/bak-out/$rel"
-                            fi
-                        done
-                    ) || die "failed to filter config backup"
-                fi
-            done
-            (
-                cd "$WORK_DIR/bak-out" || exit 1
-                set --
-                [ -d etc ] && set -- "$@" etc
-                [ -d root/.ssh ] && set -- "$@" root/.ssh
-                if [ $# -gt 0 ]; then
-                    tar -czf "$BACKUP" "$@" || die "failed to pack filtered config backup"
-                else
-                    rm -f "$BACKUP"
-                fi
-            ) || die "failed to pack filtered config backup"
-            rm -rf "$WORK_DIR/bak-in" "$WORK_DIR/bak-out" "$raw_bak"
-        fi
-        if [ -f "$BACKUP" ]; then
-            bsha_bak=$(hash_extent "$BACKUP" "$(wc -c < "$BACKUP" | tr -d ' ')")
-            buncomp_bak=$(gzip -dc "$BACKUP" 2>/dev/null | wc -c | tr -d ' ')
-            bmem_bak=$(tar -tzf "$BACKUP" 2>/dev/null | wc -l | tr -d ' ')
-            [ "${buncomp_bak:-0}" -le "$MAX_BACKUP_BYTES" ] || die "backup exceeds $MAX_BACKUP_BYTES B"
-            [ "${bmem_bak:-0}" -le "$MAX_BACKUP_MEMBERS" ] || die "backup exceeds $MAX_BACKUP_MEMBERS members"
+            [ -x "$BACKUP_STAGE" ] || die "missing backup stage helper at $BACKUP_STAGE"
+            stage_out=$("$BACKUP_STAGE" --src "$raw_bak" --out "$BACKUP") \
+                || die "lg6151m-backup-stage failed"
+            bsha_bak=$(printf '%s\n' "$stage_out" | sed -n 's/^backup_sha256=//p' | head -n1)
+            buncomp_bak=$(printf '%s\n' "$stage_out" | sed -n 's/^backup_uncompressed_bytes=//p' | head -n1)
+            bmem_bak=$(printf '%s\n' "$stage_out" | sed -n 's/^backup_members=//p' | head -n1)
+            rm -f "$raw_bak"
         fi
         sync
     fi
@@ -379,6 +351,11 @@ cmd_apply() {
         printf 'phase=done\n'
     } > "$UPD/pending.new"
     sync_file "$UPD/pending.new" "$PENDING"
+
+    if [ "$no_packages" -eq 0 ] && [ -x "$PKG_SNAPSHOT" ]; then
+        "$PKG_SNAPSHOT" --out "$UPD/pkg-manifest" --pending "$PENDING" \
+            || log "WARN: package snapshot failed; continuing upgrade"
+    fi
 
     "$SLOT_BIN" switch "$target" --trial "$trial_sec" --version "$VERSION_BUNDLE" --yes \
         || { rm -f "$PENDING"; die "lg6151m-slot switch $target failed"; }
@@ -463,6 +440,7 @@ cmd_commit() {
     } | write_state
     rm -f "$PENDING"
     sync
+    [ -x "$PKG_BIN" ] && "$PKG_BIN" gc >/dev/null 2>&1 || true
     printf 'committed %s; the floor is now %s\n' "$v" "$v"
 }
 
@@ -490,14 +468,14 @@ cmd_rollback() {
         [ -n "$peer" ] || peer=$(peer_of "$cur")
 
         if [ "$cur" = "$peer" ]; then
-            rm -f "$PENDING" "$TRIAL"
+            rm -f "$PENDING" "$TRIAL" "$UPD/pkg-manifest" "$UPD/pkg-online-pending"
             sync
             log "already on slot $peer: pending job and trial cleared without reboot; floor unchanged"
             return 0
         fi
 
         "$SLOT_BIN" switch "$peer" --yes || die "lg6151m-slot switch $peer failed"
-        rm -f "$PENDING" "$TRIAL"
+        rm -f "$PENDING" "$TRIAL" "$UPD/pkg-manifest" "$UPD/pkg-online-pending"
         sync
         log "explicit trial rollback armed; rebooting into slot $peer"
         if [ "$no_reboot" -eq 0 ]; then

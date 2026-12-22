@@ -584,3 +584,36 @@ msgstr "无默认路由"
 
 msgid "Uplink & Egress"
 msgstr "上行出口策略"
+
+msgid "Last Update Package Restore"
+msgstr "上次更新插件恢复"
+
+msgid "No package restore recorded"
+msgstr "暂无插件恢复记录"
+
+msgid "Completed"
+msgstr "已完成"
+
+msgid "Pending online install"
+msgstr "待联网补装"
+
+msgid "Partial"
+msgstr "部分完成"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Refused"
+msgstr "已拒绝"
+
+msgid "restored"
+msgstr "已恢复"
+
+msgid "pending"
+msgstr "待补装"
+
+msgid "skipped"
+msgstr "已跳过"
+
+msgid "failed"
+msgstr "失败"

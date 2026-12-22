@@ -472,7 +472,7 @@ class V6UpgradeTests(unittest.TestCase):
         (ovl_root / "b" / "work").mkdir(parents=True)
         keep_file = ovl_root / "a" / "upper" / "keep.txt"
         keep_file.write_text("active-slot-state\n", encoding="utf-8")
-        stale = ovl_root / "b" / "upper" / "etc" / "uci-defaults" / "99-lg6151m-restore"
+        stale = ovl_root / "b" / "upper" / "etc" / "uci-defaults" / "00-lg6151m-restore"
         stale.write_text("stale-whiteout\n", encoding="utf-8")
 
         fast_bundle = self._make_bundle(
@@ -511,12 +511,13 @@ class V6UpgradeTests(unittest.TestCase):
             rootfs_bytes=make_squashfs(8192, marker=7),
             version="6.0.0-alpha.2",
         )
-        res = self._run(
-            UPGRADE_BIN, "apply", msys_path(fast_bundle), "--no-reboot",
+        bak_res = self._run(
+            UPGRADE_BIN, "apply", msys_path(fast_bundle), "--no-reboot", "--no-packages",
             LG_BOOT_SIZE="8192",
+            LG_BACKUP_STAGE=msys_path(ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "usr" / "sbin" / "lg6151m-backup-stage"),
             UPGRADE_BACKUP=msys_path(raw_bak),
         )
-        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(bak_res.returncode, 0, bak_res.stderr)
         staged = self.upd / "sysupgrade.tgz"
         self.assertTrue(staged.is_file())
         with tarfile.open(staged, "r:gz") as tf:
@@ -555,6 +556,96 @@ class V6UpgradeTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("skipping overlay tail clear", res.stderr)
         self.assertEqual(self.p39.read_bytes(), rfs_bytes)
+
+    def test_backup_stage_and_platform_copy_config_filter_tls_and_service_diff(self) -> None:
+        backup_stage = ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "usr" / "sbin" / "lg6151m-backup-stage"
+        platform_sh = ROOT / "openwrt" / "target" / "base-files" / "lib" / "upgrade" / "platform.sh"
+        restore_bin = ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "usr" / "sbin" / "lg6151m-restore"
+
+        stage_root = self.tmp / "stage-root"
+        (stage_root / "etc" / "lg6151m" / "tls").mkdir(parents=True)
+        tls_crt = stage_root / "etc" / "lg6151m" / "tls" / "srv.crt"
+        tls_key = stage_root / "etc" / "lg6151m" / "tls" / "srv.key"
+        tls_crt.write_text("CERTDATA\n", encoding="utf-8")
+        tls_key.write_text("KEYDATA\n", encoding="utf-8")
+        https_conf = stage_root / "etc" / "lg6151m" / "https.conf"
+        https_conf.write_text("force_https=1\nsticky_https=1\ncert=/etc/lg6151m/tls/srv.crt\nkey=/etc/lg6151m/tls/srv.key\n", encoding="utf-8")
+
+        rc_cur = self.tmp / "rc.d"
+        rc_rom = self.tmp / "rom-rc.d"
+        rc_cur.mkdir()
+        rc_rom.mkdir()
+        for name in ("S10boot", "S50dropbear", "S80odhcpd", "S90custom"):
+            (rc_cur / name).write_text("", encoding="utf-8") if name != "S80odhcpd" else None
+        for name in ("S10boot", "S50dropbear", "S80odhcpd"):
+            (rc_rom / name).write_text("", encoding="utf-8")
+
+        bak_src = self.tmp / "plat-bak-src"
+        (bak_src / "etc" / "config").mkdir(parents=True)
+        (bak_src / "etc" / "uci-defaults").mkdir(parents=True)
+        (bak_src / "www" / "luci-static").mkdir(parents=True)
+        (bak_src / "etc" / "config" / "network").write_text("config interface lan\n", encoding="utf-8")
+        (bak_src / "etc" / "lg6151m-release").write_text('{"version":"old"}\n', encoding="utf-8")
+        (bak_src / "etc" / "uci-defaults" / "evil").write_text("#!/bin/sh\n", encoding="utf-8")
+        (bak_src / "www" / "luci-static" / "junk.css").write_text("body{}\n", encoding="utf-8")
+
+        import io
+        raw_bak = self.tmp / "plat-raw.tgz"
+        with tarfile.open(raw_bak, "w:gz") as tf:
+            for sub in ("etc", "www"):
+                tf.add(bak_src / sub, arcname=sub)
+            sym = tarfile.TarInfo("etc/bad_sym")
+            sym.type = tarfile.SYMTYPE
+            sym.linkname = "/etc/passwd"
+            tf.addfile(sym, io.BytesIO(b""))
+
+        pending = self.upd / "pending"
+        pending.write_text("mode=ab-apply\nversion=6.0.0-alpha.2\ntarget_slot=b\npeer_slot=a\nphase=done\n", encoding="utf-8")
+
+        cmd = f'. "{msys_path(platform_sh)}" && platform_copy_config'
+        plat_res = subprocess.run(
+            [SH, "-c", cmd],
+            env=self._env(
+                UPGRADE_BACKUP=msys_path(raw_bak),
+                LG_UPDATE_DIR=msys_path(self.upd),
+                LG_BACKUP_STAGE=msys_path(backup_stage),
+                LG_PKG_SNAPSHOT="/nonexistent-snap",
+                LG_STAGE_ROOT=msys_path(stage_root),
+                LG_RC_DIR=msys_path(rc_cur),
+                LG_ROM_RC_DIR=msys_path(rc_rom),
+                LG_HTTPS_CONF=msys_path(https_conf),
+            ),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(plat_res.returncode, 0, plat_res.stderr)
+
+        staged = self.upd / "sysupgrade.tgz"
+        self.assertTrue(staged.is_file())
+        with tarfile.open(staged, "r:gz") as tf:
+            names = tf.getnames()
+            svc_text = tf.extractfile("etc/lg6151m/service-state.manifest").read().decode("utf-8")
+        self.assertIn("etc/config/network", names)
+        self.assertIn("etc/lg6151m/tls/srv.crt", names)
+        self.assertIn("etc/lg6151m/tls/srv.key", names)
+        self.assertNotIn("etc/lg6151m-release", names)
+        self.assertNotIn("etc/bad_sym", names)
+        self.assertFalse(any(n.startswith("www") or n.startswith("etc/uci-defaults") for n in names), names)
+        self.assertIn("disable odhcpd\n", svc_text)
+        self.assertIn("enable custom\n", svc_text)
+        self.assertNotIn("disable dropbear", svc_text)
+
+        # Verify lg6151m-restore accepts the tarball staged by platform_copy_config.
+        restore_root = self.tmp / "plat-restore-root"
+        restore_root.mkdir()
+        self.cmdline.write_text("console=ttyS0 bootslot=b root=/dev/mmcblk0p39\n", encoding="utf-8", newline="\n")
+        self.release.write_text('{\n  "version": "6.0.0-alpha.2"\n}\n', encoding="utf-8", newline="\n")
+        r_res = self._run(restore_bin, LG_RESTORE_ROOT=msys_path(restore_root))
+        self.assertEqual(r_res.returncode, 0, r_res.stderr)
+        self.assertTrue((restore_root / "etc" / "config" / "network").is_file())
+        self.assertTrue((restore_root / "etc" / "lg6151m" / "tls" / "srv.key").is_file())
+        self.assertTrue((self.upd / "sysupgrade.tgz.applied").is_file())
 
 
 if __name__ == "__main__":

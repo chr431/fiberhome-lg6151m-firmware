@@ -1,0 +1,339 @@
+#!/bin/sh
+# lg6151m-pkg - Persistent local .apk vault manager for FiberHome LG6151M V6.
+#
+# Subcommands:
+#   install <file.apk> [--allow-untrusted]
+#   archive <file.apk>
+#   list
+#   status
+#   gc
+set -u
+
+DATA_MNT="${LG_DATA_MNT:-/data}"
+PKG_DIR="${LG_PKG_DIR:-$DATA_MNT/v6/packages}"
+LOCAL_DIR="$PKG_DIR/local"
+CACHE_DIR="$PKG_DIR/cache"
+INDEX_FILE="$LOCAL_DIR/index.tsv"
+APK_BIN="${LG_APK_BIN:-apk}"
+APK_INSTALLED="${LG_APK_INSTALLED:-/lib/apk/db/installed}"
+ROM_APK_INSTALLED="${LG_ROM_APK_INSTALLED:-/rom/lib/apk/db/installed}"
+OVERLAY_ROOT="${LG_OVERLAY_ROOT:-$DATA_MNT/v6/overlay}"
+CMDLINE="${LG_CMDLINE:-/proc/cmdline}"
+RUN_DIR="${LG_RUN_DIR:-/run/lg6151m}"
+UPD_DIR="${LG_UPDATE_DIR:-$DATA_MNT/v6/update}"
+STATUS_FILE="${LG_PKG_STATUS_FILE:-$RUN_DIR/pkg-restore.status}"
+QUOTA_MB="${LG_PKG_QUOTA_MB:-256}"
+
+log() { printf 'lg6151m-pkg: %s\n' "$*" >&2; }
+die() { log "FAIL: $*"; exit 1; }
+
+usage() {
+	cat >&2 <<'EOF'
+usage: lg6151m-pkg <command> [args]
+  install <file.apk> [--allow-untrusted]
+  archive <file.apk>
+  list
+  status
+  gc
+EOF
+	exit 2
+}
+
+ensure_dirs() {
+	mkdir -p "$LOCAL_DIR" "$CACHE_DIR" || die "cannot create $PKG_DIR"
+	if [ ! -f "$INDEX_FILE" ]; then
+		printf 'name\tversion\tfilename\tsha256\tsize\n' > "$INDEX_FILE" || die "cannot init $INDEX_FILE"
+	fi
+}
+
+validate_apk_file() {
+	local f=$1 magic
+	[ -f "$f" ] && [ ! -L "$f" ] || die "not a regular file: $f"
+	case "$f" in
+		*.apk) ;;
+		*) die "file must have .apk suffix: $f" ;;
+	esac
+	magic=$(dd if="$f" bs=1 skip=0 count=4 2>/dev/null | hexdump -v -e '1/1 "%02x"')
+	case "$magic" in
+		41444264|1f8b*) ;;
+		*) die "unrecognized .apk magic ($magic): $f" ;;
+	esac
+}
+
+parse_apk_filename() {
+	local base name ver
+	base=$(basename "$1")
+	base=${base%.apk}
+	# Match <name>-<ver> where <ver> begins with a digit.
+	name=$(printf '%s\n' "$base" | sed -n 's/^\(.*\)-\([0-9][A-Za-z0-9_.~+-]*\)$/\1/p')
+	ver=$(printf '%s\n' "$base" | sed -n 's/^\(.*\)-\([0-9][A-Za-z0-9_.~+-]*\)$/\2/p')
+	[ -n "$name" ] && [ -n "$ver" ] || return 1
+	printf '%s\t%s\n' "$name" "$ver"
+}
+
+installed_pairs() {
+	local db=$1
+	[ -r "$db" ] || return 0
+	awk '
+		substr($0, 1, 2) == "P:" { p = substr($0, 3) }
+		substr($0, 1, 2) == "V:" { v = substr($0, 3) }
+		/^$/  { if (p != "" && v != "") print p "\t" v; p = ""; v = "" }
+		END   { if (p != "" && v != "") print p "\t" v }
+	' "$db"
+}
+
+resolve_name_ver() {
+	local f=$1 out="" name="" ver=""
+	if command -v "$APK_BIN" >/dev/null 2>&1; then
+		out=$("$APK_BIN" query --no-network --allow-untrusted --fields name,version --format json "$f" 2>/dev/null || true)
+		if [ -n "$out" ]; then
+			name=$(printf '%s' "$out" | sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+			ver=$(printf '%s' "$out" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+		fi
+	fi
+	if [ -z "$name" ] || [ -z "$ver" ]; then
+		out=$(parse_apk_filename "$f") || die "cannot determine package name/version from $f"
+		name=$(printf '%s' "$out" | cut -f1)
+		ver=$(printf '%s' "$out" | cut -f2)
+	fi
+	case "$name" in
+		""|*[!A-Za-z0-9._+-]*) die "invalid package name: $name" ;;
+	esac
+	case "$ver" in
+		""|*[!A-Za-z0-9._~+-]*) die "invalid package version: $ver" ;;
+	esac
+	printf '%s\t%s\n' "$name" "$ver"
+}
+
+update_index_entry() {
+	local name=$1 ver=$2 fname=$3 sha=$4 sz=$5 tmp
+	tmp=$(mktemp "${INDEX_FILE}.tmp.XXXXXX") || die "mktemp failed for index"
+	{
+		printf 'name\tversion\tfilename\tsha256\tsize\n'
+		if [ -f "$INDEX_FILE" ]; then
+			awk -F'\t' -v n="$name" -v v="$ver" 'NR > 1 && !($1 == n && $2 == v) && NF >= 5 { print }' "$INDEX_FILE"
+		fi
+		printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$ver" "$fname" "$sha" "$sz"
+	} > "$tmp" || { rm -f "$tmp"; die "failed to write index"; }
+	chmod 0644 "$tmp" 2>/dev/null || true
+	sync "$tmp" 2>/dev/null || sync
+	mv "$tmp" "$INDEX_FILE" || { rm -f "$tmp"; die "failed to update $INDEX_FILE"; }
+}
+
+enforce_quota() {
+	local max_bytes total file_kb oldest
+	case "$QUOTA_MB" in
+		''|*[!0-9]*) max_bytes=$((256 * 1024 * 1024)) ;;
+		*) max_bytes=$((QUOTA_MB * 1024 * 1024)) ;;
+	esac
+	[ -d "$PKG_DIR" ] || return 0
+	total=$(find "$PKG_DIR" -type f -exec wc -c {} + 2>/dev/null | awk 'END { print $1 + 0 }')
+	while [ "${total:-0}" -gt "$max_bytes" ]; do
+		oldest=$(ls -1tr "$CACHE_DIR"/*.apk 2>/dev/null | head -n1 || true)
+		[ -n "$oldest" ] || break
+		rm -f "$oldest"
+		log "quota trim: removed cached $(basename "$oldest")"
+		total=$(find "$PKG_DIR" -type f -exec wc -c {} + 2>/dev/null | awk 'END { print $1 + 0 }')
+	done
+	file_kb=$(( (total + 1023) / 1024 ))
+	[ "${total:-0}" -le "$max_bytes" ] || log "WARN: vault usage ${file_kb} KiB exceeds quota ${QUOTA_MB} MiB (local packages retained)"
+}
+
+archive_apk() {
+	local src=$1 nv name ver fname dst tmp sha sz
+	ensure_dirs
+	validate_apk_file "$src"
+	nv=$(resolve_name_ver "$src")
+	name=$(printf '%s' "$nv" | cut -f1)
+	ver=$(printf '%s' "$nv" | cut -f2)
+	fname="${name}-${ver}.apk"
+	dst="$LOCAL_DIR/$fname"
+	tmp=$(mktemp "${dst}.tmp.XXXXXX") || die "mktemp failed for archive"
+	cp "$src" "$tmp" || { rm -f "$tmp"; die "failed to copy $src"; }
+	chmod 0644 "$tmp" 2>/dev/null || true
+	sha=$(sha256sum "$tmp" 2>/dev/null | awk '{print $1}') || { rm -f "$tmp"; die "failed to hash $src"; }
+	sz=$(wc -c < "$tmp" | tr -d ' ') || { rm -f "$tmp"; die "failed to size $src"; }
+	[ ${#sha} -eq 64 ] || { rm -f "$tmp"; die "invalid sha256 for $src"; }
+	sync "$tmp" 2>/dev/null || sync
+	mv "$tmp" "$dst" || { rm -f "$tmp"; die "failed to install $dst"; }
+	update_index_entry "$name" "$ver" "$fname" "$sha" "$sz"
+	enforce_quota
+	sync
+	printf 'archived %s %s -> %s (sha256=%s size=%s)\n' "$name" "$ver" "$dst" "$sha" "$sz"
+}
+
+cmd_install() {
+	local file="" allow_untrusted=0
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--allow-untrusted) allow_untrusted=1 ;;
+			-*) die "unknown option: $1" ;;
+			*)
+				[ -z "$file" ] || die "only one .apk file may be passed"
+				file=$1
+				;;
+		esac
+		shift
+	done
+	[ -n "$file" ] || usage
+	validate_apk_file "$file"
+	if [ "$allow_untrusted" -eq 1 ]; then
+		log "installing $file with --allow-untrusted"
+		"$APK_BIN" add --no-network --allow-untrusted "$file" || die "apk add failed for $file"
+	else
+		"$APK_BIN" add "$file" || die "apk add failed for $file"
+	fi
+	archive_apk "$file"
+}
+
+cmd_list() {
+	local work rom_names cur_name cur_ver src
+	work=$(mktemp -d "${TMPDIR:-/tmp}/lg6151m-pkg-list.XXXXXX") || die "mktemp failed"
+	trap 'rm -rf "$work"' EXIT INT TERM
+	installed_pairs "$ROM_APK_INSTALLED" | cut -f1 | sort -u > "$work/rom.names"
+	installed_pairs "$APK_INSTALLED" | while IFS="$(printf '\t')" read -r cur_name cur_ver; do
+		[ -n "$cur_name" ] || continue
+		grep -qxF "$cur_name" "$work/rom.names" && continue
+		src="online/unarchived"
+		if [ -f "$INDEX_FILE" ] && awk -F'\t' -v n="$cur_name" -v v="$cur_ver" 'NR > 1 && $1 == n && $2 == v { found=1 } END { exit found ? 0 : 1 }' "$INDEX_FILE"; then
+			src="local"
+		elif [ -f "$LOCAL_DIR/${cur_name}-${cur_ver}.apk" ]; then
+			src="local"
+		else
+			for c in "$CACHE_DIR/${cur_name}-${cur_ver}.apk" "$CACHE_DIR/${cur_name}-${cur_ver}."*.apk; do
+				if [ -f "$c" ] && [ ! -L "$c" ]; then
+					src="cache"
+					break
+				fi
+			done
+		fi
+		printf '%s\t%s\t%s\n' "$cur_name" "$cur_ver" "$src"
+	done
+	rm -rf "$work"
+	trap - EXIT INT TERM
+}
+
+cmd_status() {
+	local st_file="" local_cnt=0 cache_cnt=0 total_b=0
+	if [ -f "$STATUS_FILE" ]; then
+		st_file=$STATUS_FILE
+	elif [ -f "$UPD_DIR/pkg-restore.status" ]; then
+		st_file="$UPD_DIR/pkg-restore.status"
+	fi
+	if [ -n "$st_file" ]; then
+		cat "$st_file"
+	else
+		printf 'state=none\nrestored=0\npending=0\nskipped=0\nfailed=0\ndetail=\n'
+	fi
+	if [ -d "$LOCAL_DIR" ]; then
+		local_cnt=$(find "$LOCAL_DIR" -maxdepth 1 -type f -name '*.apk' 2>/dev/null | wc -l | tr -d ' ')
+	fi
+	if [ -d "$CACHE_DIR" ]; then
+		cache_cnt=$(find "$CACHE_DIR" -maxdepth 1 -type f -name '*.apk' 2>/dev/null | wc -l | tr -d ' ')
+	fi
+	if [ -d "$PKG_DIR" ]; then
+		total_b=$(find "$PKG_DIR" -type f -exec wc -c {} + 2>/dev/null | awk 'END { print $1 + 0 }')
+	fi
+	printf 'vault_local_count=%s\n' "${local_cnt:-0}"
+	printf 'vault_cache_count=%s\n' "${cache_cnt:-0}"
+	printf 'vault_bytes=%s\n' "${total_b:-0}"
+	printf 'vault_quota_mb=%s\n' "$QUOTA_MB"
+}
+
+cmd_gc() {
+	local work peer="" removed=0 cur_slot="" peer_db=""
+	ensure_dirs
+	work=$(mktemp -d "${TMPDIR:-/tmp}/lg6151m-pkg-gc.XXXXXX") || die "mktemp failed"
+	trap 'rm -rf "$work"' EXIT INT TERM
+
+	: > "$work/keep.pairs"
+	installed_pairs "$APK_INSTALLED" >> "$work/keep.pairs"
+
+	if [ -r "$CMDLINE" ]; then
+		for tok in $(cat "$CMDLINE" 2>/dev/null); do
+			case "$tok" in
+				bootslot=a) cur_slot=a; peer=b ;;
+				bootslot=b) cur_slot=b; peer=a ;;
+			esac
+		done
+	fi
+	if [ -n "$peer" ] && [ -d "$OVERLAY_ROOT/$peer/upper" ]; then
+		peer_db="$OVERLAY_ROOT/$peer/upper/lib/apk/db/installed"
+		[ -r "$peer_db" ] && installed_pairs "$peer_db" >> "$work/keep.pairs"
+	fi
+	if [ -z "$cur_slot" ]; then
+		for s in a b; do
+			peer_db="$OVERLAY_ROOT/$s/upper/lib/apk/db/installed"
+			[ -r "$peer_db" ] && installed_pairs "$peer_db" >> "$work/keep.pairs"
+		done
+	fi
+	sort -u "$work/keep.pairs" > "$work/keep.sorted"
+	awk -F'\t' '{ print $1 "-" $2 }' "$work/keep.sorted" > "$work/keep.nv"
+
+	# Prune unreferenced local .apk files via index.tsv first.
+	if [ -f "$INDEX_FILE" ]; then
+		awk -F'\t' 'NR > 1 && NF >= 5 { print }' "$INDEX_FILE" | while IFS="$(printf '\t')" read -r n v fn sha sz; do
+			if ! grep -qxF "${n}-${v}" "$work/keep.nv"; then
+				if [ -f "$LOCAL_DIR/$fn" ]; then
+					rm -f "$LOCAL_DIR/$fn"
+					removed=$((removed + 1))
+					log "gc removed unreferenced local/$fn"
+				fi
+			fi
+		done
+		tmp_idx=$(mktemp "${INDEX_FILE}.tmp.XXXXXX") || die "mktemp failed"
+		printf 'name\tversion\tfilename\tsha256\tsize\n' > "$tmp_idx"
+		awk -F'\t' 'NR > 1 && NF >= 5 { print }' "$INDEX_FILE" | while IFS="$(printf '\t')" read -r n v fn sha sz; do
+			if grep -qxF "${n}-${v}" "$work/keep.nv" && [ -f "$LOCAL_DIR/$fn" ]; then
+				printf '%s\t%s\t%s\t%s\t%s\n' "$n" "$v" "$fn" "$sha" "$sz" >> "$tmp_idx"
+			fi
+		done
+		mv "$tmp_idx" "$INDEX_FILE"
+	fi
+
+	# Prune local .apk files not present in index.tsv or keep set.
+	for f in "$LOCAL_DIR"/*.apk; do
+		[ -f "$f" ] || continue
+		base=$(basename "$f")
+		nv=$(parse_apk_filename "$f" 2>/dev/null || echo "")
+		if [ -n "$nv" ]; then
+			n=$(printf '%s' "$nv" | cut -f1)
+			v=$(printf '%s' "$nv" | cut -f2)
+			if ! grep -qxF "${n}-${v}" "$work/keep.nv"; then
+				rm -f "$f"
+				log "gc removed unreferenced local/$base"
+			fi
+		fi
+	done
+
+	# Prune unreferenced cache .apk files.
+	for f in "$CACHE_DIR"/*.apk; do
+		[ -f "$f" ] || continue
+		base=$(basename "$f")
+		# Strip optional .<hexhash> before .apk for apk v3 cache filenames.
+		stem=${base%.apk}
+		stem_nohash=$(printf '%s\n' "$stem" | sed 's/\.[0-9a-f]\{8,\}$//')
+		if ! grep -qxF "$stem" "$work/keep.nv" && ! grep -qxF "$stem_nohash" "$work/keep.nv"; then
+			rm -f "$f"
+			log "gc removed unreferenced cache/$base"
+		fi
+	done
+
+	rm -rf "$work"
+	trap - EXIT INT TERM
+	enforce_quota
+	sync
+	printf 'gc ok\n'
+}
+
+[ $# -ge 1 ] || usage
+CMD=$1; shift
+case "$CMD" in
+	install) cmd_install "$@" ;;
+	archive) [ $# -eq 1 ] || usage; archive_apk "$1" ;;
+	list) cmd_list ;;
+	status) cmd_status ;;
+	gc) cmd_gc ;;
+	-h|--help|help) usage ;;
+	*) usage ;;
+esac

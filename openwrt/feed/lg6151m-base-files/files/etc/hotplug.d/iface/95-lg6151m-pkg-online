@@ -1,0 +1,14 @@
+#!/bin/sh
+# Trigger async online package restore when wan or wwan comes up.
+
+[ "$ACTION" = "ifup" ] || exit 0
+case "$INTERFACE" in
+	wan|wwan) ;;
+	*) exit 0 ;;
+esac
+
+[ -s /data/v6/update/pkg-online-pending ] || exit 0
+[ -x /usr/sbin/lg6151m-pkg-restore ] || exit 0
+
+(/usr/sbin/lg6151m-pkg-restore --online) </dev/null >/dev/null 2>&1 &
+exit 0

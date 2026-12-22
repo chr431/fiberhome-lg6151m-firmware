@@ -1,0 +1,111 @@
+#!/bin/sh
+# Validated one-shot package & configuration restore on first boot of a target slot.
+# Runs BEFORE 00_uhttpd_ubus, 10-lg6151m-defaults, and stock OpenWrt uci-defaults
+# (ASCII '-' sorts before '_').
+#
+# Exact order:
+#   1. Ensure /etc/apk/cache -> /data/v6/packages/cache symlink.
+#   2. Offline package restore (lg6151m-pkg-restore --offline) + run only any
+#      newly installed plugin /etc/uci-defaults/* scripts.
+#   3. User config restore (lg6151m-restore) -> overlays user configs cleanly on
+#      top of restored plugin defaults and sets /run/lg6151m/config-restored.
+#   4. Replay /etc/lg6151m/service-state.manifest (enable/disable diff).
+#   10-lg6151m-defaults then runs naturally later in the same S10boot pass and
+#   honors /run/lg6151m/config-restored without re-gating Wi-Fi or overwriting UCI.
+
+DATA_MNT="${LG_DATA_MNT:-/data}"
+PKG_DIR="${LG_PKG_DIR:-$DATA_MNT/v6/packages}"
+UPD_DIR="${LG_UPDATE_DIR:-$DATA_MNT/v6/update}"
+RUN_DIR="${LG_RUN_DIR:-/run/lg6151m}"
+APK_CACHE="${LG_APK_CACHE:-/etc/apk/cache}"
+UCI_DEFAULTS_DIR="${LG_UCI_DEFAULTS_DIR:-/etc/uci-defaults}"
+SVC_MANIFEST="${LG_SVC_MANIFEST:-/etc/lg6151m/service-state.manifest}"
+INIT_DIR="${LG_INIT_DIR:-/etc/init.d}"
+
+is_protected_service() {
+	case "$1" in
+		boot|done|dropbear|uhttpd|network|lg6151m_boot_done|lg6151m_trial|lg6151m_firstboot|lg6151m_https) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+# 1. Persistent apk cache symlink (only when /data is present/mounted).
+if [ -d "$DATA_MNT/v6" ]; then
+	mkdir -p "$PKG_DIR/cache" "$PKG_DIR/local" 2>/dev/null || true
+	mkdir -p "${APK_CACHE%/*}" 2>/dev/null || true
+	if [ -L "$APK_CACHE" ]; then
+		_cur_tgt=$(readlink "$APK_CACHE" 2>/dev/null || true)
+		if [ "$_cur_tgt" != "$PKG_DIR/cache" ]; then
+			ln -snf "$PKG_DIR/cache" "$APK_CACHE" 2>/dev/null || true
+		fi
+	elif [ ! -e "$APK_CACHE" ]; then
+		ln -snf "$PKG_DIR/cache" "$APK_CACHE" 2>/dev/null || true
+	elif [ -d "$APK_CACHE" ]; then
+		if ! find "$APK_CACHE" -mindepth 1 -maxdepth 1 2>/dev/null | grep -q .; then
+			rmdir "$APK_CACHE" 2>/dev/null && ln -snf "$PKG_DIR/cache" "$APK_CACHE" 2>/dev/null || true
+		fi
+	fi
+fi
+
+# 2. Offline package restore FIRST (breaks uplink auth deadlock & seeds plugin defaults/themes).
+if [ -x /usr/sbin/lg6151m-pkg-restore ] && [ -f "$UPD_DIR/pkg-manifest" ]; then
+	_snap_before=$(mktemp "${TMPDIR:-/tmp}/lg6151m-ucid-before.XXXXXX" 2>/dev/null || echo "")
+	if [ -n "$_snap_before" ] && [ -d "$UCI_DEFAULTS_DIR" ]; then
+		(cd "$UCI_DEFAULTS_DIR" && find . -maxdepth 1 -type f | sed 's|^\./||' | sort) > "$_snap_before" 2>/dev/null || true
+	fi
+
+	if ! /usr/sbin/lg6151m-pkg-restore --offline; then
+		logger -t lg6151m-pkg-restore "offline package restore refused or had errors; continuing config restore" 2>/dev/null || true
+	fi
+
+	# Execute ONLY newly added plugin uci-defaults scripts before overlaying user config.
+	if [ -n "$_snap_before" ] && [ -f "$_snap_before" ] && [ -d "$UCI_DEFAULTS_DIR" ]; then
+		_snap_after=$(mktemp "${TMPDIR:-/tmp}/lg6151m-ucid-after.XXXXXX" 2>/dev/null || echo "")
+		if [ -n "$_snap_after" ]; then
+			(cd "$UCI_DEFAULTS_DIR" && find . -maxdepth 1 -type f | sed 's|^\./||' | sort) > "$_snap_after" 2>/dev/null || true
+			awk 'NR==FNR{seen[$0]=1; next} !seen[$0]{print}' "$_snap_before" "$_snap_after" | while IFS= read -r _scr; do
+				[ -n "$_scr" ] || continue
+				case "$_scr" in
+					00-lg6151m-restore|10-lg6151m-defaults|*..*|*/*) continue ;;
+				esac
+				[ -f "$UCI_DEFAULTS_DIR/$_scr" ] || continue
+				if (cd / && /bin/sh "$UCI_DEFAULTS_DIR/$_scr"); then
+					rm -f "$UCI_DEFAULTS_DIR/$_scr"
+				fi
+			done
+			rm -f "$_snap_after"
+		fi
+		rm -f "$_snap_before"
+	fi
+fi
+
+# 3. Config restore SECOND (overlays user configs cleanly on top of package defaults).
+if [ -x /usr/sbin/lg6151m-restore ] && [ -f "$UPD_DIR/sysupgrade.tgz" ]; then
+	if ! /usr/sbin/lg6151m-restore; then
+		logger -t lg6151m-restore "sysupgrade.tgz restore refused or failed; backup left in place" 2>/dev/null || true
+	fi
+fi
+
+# 4. Replay service enable/disable manifest (after both packages and configs are restored).
+if [ -f "$SVC_MANIFEST" ] && [ -d "$INIT_DIR" ]; then
+	while read -r _act _svc _rest; do
+		case "$_svc" in
+			""|*[!A-Za-z0-9_.-]*) continue ;;
+		esac
+		[ -x "$INIT_DIR/$_svc" ] || continue
+		case "$_act" in
+			enable)
+				"$INIT_DIR/$_svc" enable >/dev/null 2>&1 || true
+				;;
+			disable)
+				is_protected_service "$_svc" && continue
+				"$INIT_DIR/$_svc" disable >/dev/null 2>&1 || true
+				;;
+		esac
+	done < "$SVC_MANIFEST"
+fi
+
+# Mark /run/lg6151m directory presence cleanly.
+mkdir -p "$RUN_DIR" 2>/dev/null || true
+
+exit 0

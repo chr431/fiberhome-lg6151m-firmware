@@ -58,7 +58,7 @@ lg6151m_mount_per_slot_overlay() {
 	fi
 
 	ovl="$data_mnt/v6/overlay/$slot"
-	mkdir -p "$data_mnt/v6/logs" "$data_mnt/v6/update" || {
+	mkdir -p "$data_mnt/v6/logs" "$data_mnt/v6/update" "$data_mnt/v6/packages/cache" "$data_mnt/v6/packages/local" || {
 		ramoverlay
 		return 0
 	}
