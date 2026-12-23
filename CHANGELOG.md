@@ -7,8 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Performance & Reliability (`alpha.4` phases 1-4)
+## [6.0.0-alpha.4] - 2026-12-24
 
+- **V6 alpha.4 checkpoint (`6.0.0-alpha.4`)**: Performance optimization release covering 4-core IRQ/NAPI/RPS orchestration, lockless CCMNI GRO, event-driven sub-3s bidirectional multi-WAN fallback (`lg6151m-wanprobed`), SQM/CAKE + TCP BBR, 5G dual-stack IPv4v6 + boot-time `modem.json` auto-apply, LuCI 5G live signal alignment assistant, USB NCM IRQ pinning, V6 soak harness (`soak_poll.py --v6`), and S02/W06 exit-gate verification (`#137`-`#140`). Live-verified on hardware (Slot A, `6.0.0-alpha.4.dev.4`, committed, `boot_audit --v6 --bar health` 12/12 ok).
 - **Phase 1 — Datapath tuning, 5G SINR/RSRQ fix & CCMNI lockless GRO (`#137`)**:
   - Fixed swapped 3GPP SS-RSRQ/SS-SINR offsets and formulas in `modemd_query.c` and deduplicated `bands`.
   - Added `lg6151m-irq` 4-core IRQ/NAPI/RPS orchestrator, enabled software flow offloading (`flow_offloading='1'`, `flow_offloading_hw='0'`), added `99-lg6151m-perf.conf`, switched CCMNI GRO check to lockless `READ_ONCE` (`gro_flush_timer=500us`), and added `tools/devkit/perf_bench.py`.
@@ -22,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added 5G dual-stack `ip_type=3` (with `ip_type=1` fallback), IPv6 route/DNS emission in `lg6151m_5g.sh`, and single-shot boot-time `modem.json` auto-apply (`doc apply --no-reattach`).
   - Added LuCI 5G live placement/signal alignment assistant (paused-by-default 2 s poll, peak tracking, pure-DOM SVG sparklines, co-channel alert).
   - Pinned `11201000.usb` hard IRQ to CPU 2 (`usb0` RPS on CPU 3, `+36 Mbps` UL at 480 Mbps NCM); kept `LG_USB_QMULT` default at `5` after live sweep showed `3/5/8/10` flat.
-- **Phase 4 — Exit-gate audit, S02/W06 verification & V6 soak harness**:
+- **Phase 4 — Exit-gate audit, S02/W06 verification & V6 soak harness (`#140`)**:
   - Added `--v6` mode (`BLOCK_V6`, `COLUMNS_V6`, `compare_v6`) to `tools/devkit/soak_poll.py` with unit tests for rows 31/55 (`wwan_ip_cnt` drop/zombie, thermal, memory, `dmesg` error counters).
   - Live-verified `boot_audit.py --v6 --bar health` (`12/12 ok`, `1.2 s`), ADR-0065 hardening runtime zero-debug overhead (`skbuff_head_cache` flags all `0`, `MemAvailable` ~1.40 GiB), wired LAN DL A/B (`eth0 rps_cpus=a + bbr` best at `885 Mbps` vs `cubic` `824 Mbps` and `rps=0` `736 Mbps`), checklist row 43 (W06 Wi-Fi 7 MLO throughput), and row 69 (S02 end-to-end `~1.05 s`: detect `450 ms`, publish `440 ms`, render `90-160 ms`).
   - Recorded MT6990 PPE0 HW offload feasibility (`alpha.4` No-Go) in `docs/hardware/mt6990-errata.md`.
