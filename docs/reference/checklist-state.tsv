@@ -1,4 +1,4 @@
-# reviewed: 2026-12-18  (V6 capability checklist state, derived from V6_PARITY_MATRIX.md)
+# reviewed: 2026-12-23  (V6 capability checklist state, derived from V6_PARITY_MATRIX.md)
 id	state	evidence	note
 1	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-6/DR-2/DR-1): A/B slots boot, switch, rollback, and commit on real hardware
 2	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-8): 10/10 consecutive COM9 cold boots reached committed state (34.4-41.5 s SSH, boot_audit --v6 6/6 ok)
@@ -30,8 +30,8 @@ id	state	evidence	note
 28	done	openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-wanprobe	V6 verified 2026-12-14 (N03): netifd wan metric 10 vs wwan metric 20 + lg6151m-wanprobe active gateway blackhole probing (3-fail demote metric 250 -> wwan0, 2-pass recover metric 10) verified on hardware (boot_audit --v6 11/11 ok)
 29	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (N05): br-guest 192.168.10.1/24, dhcp.guest, and fw4 input_guest/forward_guest (wan-only forwarding, lan/usb rejected) verified on hardware
 30	done	openwrt/feed/lg6151m-base-files/files/etc/board.d/03_lg6151m_network	V6 verified 2026-12-14 (N01): 03_lg6151m_network maps eth0 to br-lan (192.168.9.1/24) and eth1 to wan on hardware
-31	todo		a 24 h campaign needs an image that ships and a V6 harness
-32	todo		no V6 throughput measurement and no WAN-side peer
+31	todo		tools/devkit/soak_poll.py --v6 harness ready and smoke-verified on 6.0.0-alpha.4.dev.4; 24 h campaign pending
+32	todo		wired LAN measured via tools/devkit/perf_bench.py on 6.0.0-alpha.4.dev.4 (949.4 Mbps UL, 850.1/885 Mbps DL); gigabit WAN-side peer pending
 33	done	docs/reference/uplink-contract.md	V6 verified 2026-12-14: lg6151m.uplink.contract.v3 frozen (ADR-0067, ADR-0068 decision 3) and enforced by test_uplink_contract_v3
 34	done	openwrt/configs/lg6151m-v6.defconfig	V6 verified 2026-12-14: kmod-mt7996e loaded on hardware exposing Wiphy phy0 2.4 GHz and 5 GHz bands via iw phy
 35	done	openwrt/configs/lg6151m-v6.defconfig	V6 verified 2026-12-14: /lib/firmware/mediatek/mt7996/ firmware blobs staged and loaded by mt7996e on hardware
@@ -42,7 +42,7 @@ id	state	evidence	note
 40	done	openwrt/configs/lg6151m-v6.defconfig	V6 verified 2026-12-14 (W04): mlo=1 + sae on default_radio0/1 creates ap-mld0 (link 0, 2.4G) and ap-mld1 (link 1, 5G) with mld_ap=1 in AP-ENABLED on hardware; multi-link client throughput remains under W05/W06
 41	done	openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults	V6 verified 2026-12-14 (W03): guest_radio0 (LG6151M-Guest, sae-mixed, isolate=1, disabled=1 default) verified AP-ENABLED bridged to br-guest with ap_isolate=1 and fw4 guest isolation on hardware
 42	todo		no V6 20-client/24 h campaign
-43	todo		no V6 WiFi throughput measurement
+43	done	tools/devkit/perf_bench.py	V6 verified 2026-12-23 (W06, 6.0.0-alpha.4.dev.4): Wi-Fi 7 MLO measured 722.7 Mbps DL (-P 1), 838.6 Mbps UL (-P 4), and 745.9/687.5 Mbps Bridge DL/UL
 44	na	docs/reference/V6_PARITY_MATRIX.md	ADR-0004 was a draft that V5 never activated (G2 did not fail) and ADR-0012's source-built boundary is inherited; no V6 package carries a vendor WiFi bundle
 45	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): CCCI/DPMAIF kernel patches bring up md1 and ccmni/wwan0 on hardware
 46	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): source-built libmipc in lg6151m-modem drives modem control on hardware
@@ -54,7 +54,7 @@ id	state	evidence	note
 52	done	openwrt/feed/luci-app-lg6151m/root/usr/libexec/rpcd/luci.lg6151m	V6 verified 2026-12-14: live ubus call luci.lg6151m modem_status verified on hardware (md1_state=4, wwan0_up=1, csq)
 53	done	openwrt/feed/luci-app-lg6151m/root/usr/libexec/rpcd/luci.lg6151m	V6 verified 2026-12-14: lg6151m.sms.*.v1 RPCD handlers + ACL verified in test_v6_modem_rpcd.py and live ubus call luci.lg6151m sms_list (ok: true)
 54	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): source lg6151m-mdboot/-rpcd/-mdfs set boots md1 with zero vendor modem binary
-55	todo		no V6 modem stability campaign
+55	todo		tools/devkit/soak_poll.py --v6 tracks wwan0 IP drop/zombie counts and default IPv6 route (smoke-verified on 6.0.0-alpha.4.dev.4); 24 h campaign pending
 56	done	docs/architecture.md	V6 verified 2026-12-14: configfs NCM/ECM usb0 OOB 169.254.9.1/16 and LAN bridge verified on hardware (PR #80); RNDIS disabled per ADR-0064
 57	done	docs/architecture.md	V6 verified 2026-12-14: single field profile excludes ADB and v6_build_fast.sh refuses adbd
 58	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (boot_audit --v6): lg6151m-hw services (fan, hwmon, 8 LEDs, /dev/input/event0 keyd) verified on hardware
@@ -68,7 +68,7 @@ id	state	evidence	note
 66	done	openwrt/feed/luci-app-lg6151m/root/usr/share/luci/menu.d/luci-app-lg6151m.json	V6 verified 2026-12-19: LuCI + Aurora + 5 luci-app-lg6151m views (overview, uplink, modem, sms, system) and Plan A navigation verified on hardware port 80
 67	done	docs/architecture.md	V6 verified 2026-12-14: DR-5 verified first-boot password gate & RPCD lockout (check-rpc rc=1), live HTTP 403 unauthenticated denial, 16-method ACL parity, and lg6151m-https forced-HTTPS HSTS 600
 68	na		ADR-0067 decision 6 (2026-12-12): V6 carries no general GUI plugin loader or uploader; LuCI apps and v3 uplink handlers are standard OpenWrt packages
-69	todo		lg6151m-health ubus state bus landed (rows 14/16); end-to-end <=3s detect/publish/render timing measurement remains pending for beta
+69	done	openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-health	V6 verified 2026-12-23 (S02, 6.0.0-alpha.4.dev.4): detect=450ms (lg6151m_fan stop), recover=490ms, publish=440-450ms, render=90-160ms across 5 RPCs (~1.05s total <=3s)
 70	done	docs/reference/V6_PARITY_MATRIX.md	V6 verified 2026-12-13 (DR-9): 30/30 controlled fault injections (6 V6 daemons, 7 system services, wwan/eth1 link flaps) recovered with unchanged boot_id and boot_audit --v6 6/6 ok
 71	todo		no 30-day soak on V6
 72	na	docs/reference/V6_PARITY_MATRIX.md	V5 Lead decision 2026-12-03 (V5 checklist row 72 is `na`) and the V6 install ruling (serial drill only, no bridge release; ADR-0061 planned owns the migration runbook)

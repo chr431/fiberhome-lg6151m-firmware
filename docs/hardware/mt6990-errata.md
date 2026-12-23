@@ -21,6 +21,16 @@
   (`MTK_PPE_MD_TOAP_BYP_CRSN0..2`, `0x0e`) with `TB_CFG = 0` and `TB_BASE`
   pointing to the dummy FOE buffer. Zeroing `PPE1` completely breaks `wwan0`
   cellular RX (`TX > 0, RX = 0`).
+- **PPE0 HW offload feasibility (`alpha.4` No-Go)**:
+  - `mt6990_data` (`9842` / `9865`) sets `.offload_version = 0` and `.ppe_num = 0`
+    while mixing `NETSYS_V1` register maps with `MTK_FOE_ENTRY_V2_SIZE`.
+  - In `mtk_eth_soc.c`, enabling `offload_version` initializes `PPE` via
+    `mtk_ppe_init()` / `mtk_ppe_start()` without decoupling `PPE1`'s
+    `MD_TOAP_BYP` path, risking both `wwan0` RX breakage and low-DRAM
+    corruption.
+  - On this board, `eth0` (LAN) is 1G (already ~949 Mbps UL / ~885 Mbps DL
+    under software `flowtable ft`), `mt7996e` Wi-Fi 7 has no WED binding on
+    MT6990, and HW PPE bypasses `tc`/CAKE SQM. Keep `offload_version = 0`.
 
 ## 2. `mtk_soc_eth` QDMA TX IRQ and reclaim
 
