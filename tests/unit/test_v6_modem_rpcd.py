@@ -258,6 +258,28 @@ class V6ModemRpcdTests(unittest.TestCase):
         self.assertNotEqual(r_unk.returncode, 0)
         self.assertFalse(json.loads(r_unk.stdout)["ok"])
 
+    def test_modem_cells_deduplicates_bands_preferring_higher_cqi_then_rat(self) -> None:
+        self._stub(
+            "modemd",
+            '#!/bin/sh\n'
+            'case "$*" in\n'
+            '  *"--query cells"*) printf "serving band=N41 pci=838 arfcn=504990 rsrp=-85 sinr=6 rsrq=-12 tac=1 ta=2 plmn=46000\\n" ;;\n'
+            '  *"--query band"*)\n'
+            '    printf "band.rat=1 band=N41 arfcn=504990 cqi=5 bw=100M\\n"\n'
+            '    printf "band.rat=2 band=N41 arfcn=504990 cqi=8 bw=100M\\n"\n'
+            '    printf "band.rat=1 band=N41 arfcn=533070 cqi=10 bw=100M\\n"\n'
+            '    printf "band.rat=2 band=N41 arfcn=533070 cqi=10 bw=100M\\n"\n'
+            '    ;;\n'
+            'esac\n',
+        )
+        res = self._call("call", "modem_cells")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertTrue(data["ok"])
+        self.assertEqual(len(data["bands"]), 2)
+        self.assertEqual(data["bands"][0], {"rat": 2, "band": "N41", "arfcn": 504990, "cqi": 8, "bw": "100M"})
+        self.assertEqual(data["bands"][1], {"rat": 2, "band": "N41", "arfcn": 533070, "cqi": 10, "bw": "100M"})
+
     def test_upgrade_status_exposes_readonly_pkg_restore_fields(self) -> None:
         st_file = self.run_dir / "pkg-restore.status"
         st_file.write_text(

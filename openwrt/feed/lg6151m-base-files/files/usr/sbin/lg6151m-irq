@@ -1,0 +1,209 @@
+#!/bin/sh
+# lg6151m-irq - MT6990 4-core IRQ, NAPI thread, and RPS orchestrator.
+#
+# Pipeline derived empirically from live MT6990 baselines:
+# - CPU 0 (mask 1): reserved for mt7996e MSI hard IRQ (cannot move off CPU 0).
+# - CPU 1 (mask 2): napi/phy0-* kernel threads (Wi-Fi 7 NAPI processing).
+# - CPU 2 (mask 4): 15100000.ethernet IRQ 0 + napi/mtk_eth-* #0.
+# - CPU 3 (mask 8): 15100000.ethernet IRQ 1 + napi/mtk_eth-* #1, 5G modem
+#                   (MED_RX_IRQ, DPMAIF_AP, CCIF_AP_DATA, dpmaif_rx_push), and
+#                   11230000.mmc IRQs. (pwm-fan uses mt-eint and ignores affinity.)
+# - RPS (rps_flow_cnt=0 everywhere to avoid single-stream RFS cache bounce):
+#   - eth0, eth1: rps_cpus=a (CPU 1 + CPU 3; measured 924 Mbps wired DL)
+#   - br-lan, br-guest: rps_cpus=0 (avoid double-hashing)
+#   - wwan0, ccmni*: rps_cpus=4 (CPU 2)
+#   - ap-mld*, phy*-ap*, wlan*: rps_cpus=c (CPU 2 + CPU 3)
+#   - usb0, usb1: rps_cpus=8 (CPU 3)
+set -u
+
+PROC_ROOT="${LG_IRQ_PROC:-/proc}"
+SYS_NET="${LG_IRQ_SYS_NET:-/sys/class/net}"
+TASKSET_BIN="${LG_IRQ_TASKSET:-taskset}"
+
+INTERRUPTS="${PROC_ROOT}/interrupts"
+IRQ_DIR="${PROC_ROOT}/irq"
+
+set_irq_affinity() {
+	local irq=$1 mask=$2 path
+	path="${IRQ_DIR}/${irq}/smp_affinity"
+	if [ -w "$path" ]; then
+		printf '%s\n' "$mask" > "$path" 2>/dev/null && return 0
+	fi
+	return 1
+}
+
+set_kthread_cpu() {
+	local pid=$1 cpu=$2
+	if command -v "$TASKSET_BIN" >/dev/null 2>&1 || [ -x "$TASKSET_BIN" ]; then
+		"$TASKSET_BIN" -p -c "$cpu" "$pid" >/dev/null 2>&1 && return 0
+	fi
+	return 1
+}
+
+set_netdev_rps() {
+	local dev=$1 mask=$2 flows=$3 q qdir
+	qdir="${SYS_NET}/${dev}/queues"
+	[ -d "$qdir" ] || return 1
+	for q in "$qdir"/rx-*; do
+		[ -d "$q" ] || continue
+		[ -w "${q}/rps_cpus" ] && printf '%s\n' "$mask" > "${q}/rps_cpus" 2>/dev/null || true
+		[ -w "${q}/rps_flow_cnt" ] && printf '%s\n' "$flows" > "${q}/rps_flow_cnt" 2>/dev/null || true
+	done
+	return 0
+}
+
+find_irqs() {
+	local pattern=$1
+	[ -r "$INTERRUPTS" ] || return 0
+	awk -v pat="$pattern" '$0 ~ pat { sub(":", "", $1); if ($1 ~ /^[0-9]+$/) print $1 }' "$INTERRUPTS"
+}
+
+find_kthreads() {
+	local pattern=$1 p comm pid
+	for p in "${PROC_ROOT}"/[0-9]*; do
+		[ -r "${p}/comm" ] || continue
+		comm=$(cat "${p}/comm" 2>/dev/null || continue)
+		case "$comm" in
+			$pattern)
+				pid=${p#"${PROC_ROOT}/"}
+				printf '%s\n' "$pid"
+				;;
+		esac
+	done
+}
+
+cmd_apply() {
+	local irqs_ok=0 threads_ok=0 rps_ok=0 irq pid d base idx mask cpu
+
+	# Split 15100000.ethernet IRQs across CPU 2 (mask 4) and CPU 3 (mask 8).
+	idx=0
+	for irq in $(find_irqs '15100000\.ethernet'); do
+		if [ $((idx % 2)) -eq 0 ]; then
+			mask=4
+		else
+			mask=8
+		fi
+		set_irq_affinity "$irq" "$mask" && irqs_ok=$((irqs_ok + 1))
+		idx=$((idx + 1))
+	done
+
+	# Split mtk_eth NAPI threads across CPU 2 and CPU 3.
+	idx=0
+	for pid in $(find_kthreads 'napi/mtk_eth-*'); do
+		cpu=$((2 + (idx % 2)))
+		set_kthread_cpu "$pid" "$cpu" && threads_ok=$((threads_ok + 1))
+		idx=$((idx + 1))
+	done
+
+	# CPU 1 (mask 2): Wi-Fi 7 (phy0) NAPI threads. Leave mt7996e MSI IRQ on CPU 0.
+	for pid in $(find_kthreads 'napi/phy0-*'); do
+		set_kthread_cpu "$pid" 1 && threads_ok=$((threads_ok + 1))
+	done
+
+	# CPU 3 (mask 8): 5G modem + eMMC IRQs + dpmaif_rx_push thread.
+	# (pwm-fan is on mt-eint and ignores smp_affinity.)
+	for irq in $(find_irqs 'MED_RX_IRQ|DPMAIF_AP|CCIF_AP_DATA|11230000\.mmc'); do
+		set_irq_affinity "$irq" 8 && irqs_ok=$((irqs_ok + 1))
+	done
+	for pid in $(find_kthreads 'dpmaif_rx_push'); do
+		set_kthread_cpu "$pid" 3 && threads_ok=$((threads_ok + 1))
+	done
+
+	# RPS steering masks per datapath class (rps_flow_cnt=0 prevents RFS bounce).
+	if [ -d "$SYS_NET" ]; then
+		for d in "$SYS_NET"/*; do
+			[ -d "$d" ] || continue
+			base=${d##*/}
+			case "$base" in
+				eth0|eth1)
+					set_netdev_rps "$base" a 0 && rps_ok=$((rps_ok + 1))
+					;;
+				br-lan|br-guest)
+					set_netdev_rps "$base" 0 0 && rps_ok=$((rps_ok + 1))
+					;;
+				wwan0|ccmni*)
+					set_netdev_rps "$base" 4 0 && rps_ok=$((rps_ok + 1))
+					;;
+				ap-mld*|phy*-ap*|wlan*)
+					set_netdev_rps "$base" c 0 && rps_ok=$((rps_ok + 1))
+					;;
+				usb0|usb1)
+					set_netdev_rps "$base" 8 0 && rps_ok=$((rps_ok + 1))
+					;;
+			esac
+		done
+	fi
+
+	printf 'lg6151m-irq: applied irqs=%d threads=%d netdevs=%d\n' "$irqs_ok" "$threads_ok" "$rps_ok"
+	return 0
+}
+
+cmd_clear() {
+	local d base cleared=0
+	if [ -d "$SYS_NET" ]; then
+		for d in "$SYS_NET"/*; do
+			[ -d "$d" ] || continue
+			base=${d##*/}
+			set_netdev_rps "$base" 0 0 && cleared=$((cleared + 1))
+		done
+	fi
+	printf 'lg6151m-irq: cleared netdevs=%d\n' "$cleared"
+	return 0
+}
+
+cmd_status() {
+	local irq aff eff p comm cpus d base q rps cnt
+	printf '=== IRQs ===\n'
+	for irq in $(find_irqs 'mt7996e|15100000\.ethernet|MED_RX_IRQ|DPMAIF_AP|CCIF_AP_DATA|11230000\.mmc|pwm-fan'); do
+		aff=$(cat "${IRQ_DIR}/${irq}/smp_affinity" 2>/dev/null || printf '?')
+		eff=$(cat "${IRQ_DIR}/${irq}/effective_affinity_list" 2>/dev/null || printf '?')
+		printf 'irq=%s smp_affinity=%s eff=%s\n' "$irq" "$aff" "$eff"
+	done
+	printf '=== Threads ===\n'
+	for pid in $(find_kthreads 'napi/*'); do
+		p="${PROC_ROOT}/${pid}"
+		comm=$(cat "${p}/comm" 2>/dev/null || printf '?')
+		cpus=$(awk '/Cpus_allowed_list/{print $2}' "${p}/status" 2>/dev/null || printf '?')
+		printf 'pid=%s comm=%s cpus=%s\n' "$pid" "$comm" "$cpus"
+	done
+	for pid in $(find_kthreads 'dpmaif_rx_push'); do
+		p="${PROC_ROOT}/${pid}"
+		comm=$(cat "${p}/comm" 2>/dev/null || printf '?')
+		cpus=$(awk '/Cpus_allowed_list/{print $2}' "${p}/status" 2>/dev/null || printf '?')
+		printf 'pid=%s comm=%s cpus=%s\n' "$pid" "$comm" "$cpus"
+	done
+	printf '=== RPS ===\n'
+	if [ -d "$SYS_NET" ]; then
+		for d in "$SYS_NET"/*; do
+			[ -d "$d" ] || continue
+			base=${d##*/}
+			case "$base" in
+				eth0|eth1|br-lan|br-guest|wwan0|ap-mld*|phy*-ap*|wlan*|usb0|usb1)
+					for q in "${d}/queues"/rx-*; do
+						[ -d "$q" ] || continue
+						rps=$(cat "${q}/rps_cpus" 2>/dev/null || printf '?')
+						cnt=$(cat "${q}/rps_flow_cnt" 2>/dev/null || printf '?')
+						printf '%s/%s rps_cpus=%s rps_flow_cnt=%s\n' "$base" "${q##*/}" "$rps" "$cnt"
+					done
+					;;
+			esac
+		done
+	fi
+	return 0
+}
+
+case "${1:-apply}" in
+	apply)
+		cmd_apply
+		;;
+	clear)
+		cmd_clear
+		;;
+	status)
+		cmd_status
+		;;
+	*)
+		echo "usage: $0 {apply|clear|status}" >&2
+		exit 2
+		;;
+esac

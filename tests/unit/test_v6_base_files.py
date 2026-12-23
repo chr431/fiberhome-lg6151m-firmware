@@ -1217,6 +1217,154 @@ exit 0
         self.assertFalse(flag.exists())
         self.assertFalse(uci_log.exists(), "user Wi-Fi PSKs must not be rotated when shadow is already restored")
 
+    def test_irq_orchestrator_apply_status_clear_and_steering_hook(self) -> None:
+        irq_bin = BASE_FILES / "usr" / "sbin" / "lg6151m-irq"
+        steering_hook = BASE_FILES / "usr" / "libexec" / "platform" / "packet-steering.sh"
+
+        proc = self.tmp / "irq_proc"
+        irq_dir = proc / "irq"
+        sys_net = self.tmp / "irq_net"
+        stubs = self.tmp / "irq_stubs"
+        taskset_log = self.tmp / "taskset.log"
+        for d in (irq_dir, sys_net, stubs):
+            d.mkdir(parents=True)
+
+        (proc / "interrupts").write_text(
+            "128: 10 0 0 0 mt-eint 121 Edge pwm-fan\n"
+            "183: 10 0 0 0 GICv3 241 Level DPMAIF_AP\n"
+            "184: 10 0 0 0 GICv3 488 Level MED_RX_IRQ\n"
+            "185: 10 0 0 0 GICv3 216 Level CCIF_AP_DATA\n"
+            "189: 10 0 0 0 GICv3 440 Level 15100000.ethernet\n"
+            "190: 10 0 0 0 GICv3 432 Level 15100000.ethernet\n"
+            "203: 10 0 0 0 GICv3 292 Level 11230000.mmc\n"
+            "212: 10 0 0 0 MTK3-PCI-MSI 0 Edge mt7996e\n",
+            encoding="utf-8", newline="\n",
+        )
+        for irq_num in ("128", "183", "184", "185", "189", "190", "203", "212"):
+            d = irq_dir / irq_num
+            d.mkdir()
+            (d / "smp_affinity").write_text("f\n", encoding="utf-8", newline="\n")
+            (d / "effective_affinity_list").write_text("0\n", encoding="utf-8", newline="\n")
+
+        for pid, comm in (
+            ("905", "napi/mtk_eth-0"),
+            ("906", "napi/mtk_eth-0"),
+            ("1401", "napi/phy0-0"),
+            ("4286", "dpmaif_rx_push"),
+        ):
+            pd = proc / pid
+            pd.mkdir()
+            (pd / "comm").write_text(f"{comm}\n", encoding="utf-8", newline="\n")
+            (pd / "status").write_text("Cpus_allowed_list:\t0-3\n", encoding="utf-8", newline="\n")
+
+        for dev in ("eth0", "eth1", "br-lan", "wwan0", "ap-mld0", "usb0", "usb1"):
+            qd = sys_net / dev / "queues" / "rx-0"
+            qd.mkdir(parents=True)
+            (qd / "rps_cpus").write_text("4\n", encoding="utf-8", newline="\n")
+            (qd / "rps_flow_cnt").write_text("0\n", encoding="utf-8", newline="\n")
+
+        taskset_stub = stubs / "taskset"
+        taskset_stub.write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{msys_path(taskset_log)}"\n',
+            encoding="utf-8", newline="\n",
+        )
+        taskset_stub.chmod(0o755)
+
+        env = {
+            "LG_IRQ_PROC": msys_path(proc),
+            "LG_IRQ_SYS_NET": msys_path(sys_net),
+            "LG_IRQ_TASKSET": msys_path(taskset_stub),
+            "LG_IRQ_BIN": msys_path(irq_bin),
+        }
+
+        r_app = self._run_sh(steering_hook, "1", env_extra=env)
+        self.assertEqual(r_app.returncode, 0, r_app.stderr)
+        self.assertIn("applied irqs=6 threads=4 netdevs=7", r_app.stdout)
+
+        # Verify CPU affinities: mt7996e & pwm-fan untouched (f), eth split 4/8, modem/mmc -> 8.
+        self.assertEqual((irq_dir / "212" / "smp_affinity").read_text(encoding="utf-8").strip(), "f")
+        self.assertEqual((irq_dir / "128" / "smp_affinity").read_text(encoding="utf-8").strip(), "f")
+        self.assertEqual((irq_dir / "189" / "smp_affinity").read_text(encoding="utf-8").strip(), "4")
+        self.assertEqual((irq_dir / "190" / "smp_affinity").read_text(encoding="utf-8").strip(), "8")
+        for c3_i in ("183", "184", "185", "203"):
+            self.assertEqual((irq_dir / c3_i / "smp_affinity").read_text(encoding="utf-8").strip(), "8")
+
+        # Verify NAPI (split eth 2/3, phy0 -> 1) & dpmaif_rx_push (3) kthread pinning.
+        tlog = taskset_log.read_text(encoding="utf-8").splitlines()
+        self.assertIn("-p -c 2 905", tlog)
+        self.assertIn("-p -c 3 906", tlog)
+        self.assertIn("-p -c 1 1401", tlog)
+        self.assertIn("-p -c 3 4286", tlog)
+
+        # Verify RPS masks & flow counts (RFS disabled everywhere).
+        expected_rps = {
+            "eth0": ("a", "0"),
+            "eth1": ("a", "0"),
+            "br-lan": ("0", "0"),
+            "wwan0": ("4", "0"),
+            "ap-mld0": ("c", "0"),
+            "usb0": ("8", "0"),
+            "usb1": ("8", "0"),
+        }
+        for dev, (mask, flows) in expected_rps.items():
+            qd = sys_net / dev / "queues" / "rx-0"
+            self.assertEqual((qd / "rps_cpus").read_text(encoding="utf-8").strip(), mask, dev)
+            self.assertEqual((qd / "rps_flow_cnt").read_text(encoding="utf-8").strip(), flows, dev)
+
+        r_st = self._run_sh(irq_bin, "status", env_extra=env)
+        self.assertEqual(r_st.returncode, 0, r_st.stderr)
+        self.assertIn("irq=184 smp_affinity=8", r_st.stdout)
+        self.assertIn("wwan0/rx-0 rps_cpus=4 rps_flow_cnt=0", r_st.stdout)
+
+        r_clr = self._run_sh(steering_hook, "0", env_extra=env)
+        self.assertEqual(r_clr.returncode, 0, r_clr.stderr)
+        for dev in expected_rps:
+            qd = sys_net / dev / "queues" / "rx-0"
+            self.assertEqual((qd / "rps_cpus").read_text(encoding="utf-8").strip(), "0", dev)
+            self.assertEqual((qd / "rps_flow_cnt").read_text(encoding="utf-8").strip(), "0", dev)
+
+    def test_uci_defaults_seeds_sw_flow_offload_and_respects_opt_out(self) -> None:
+        defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        stubs = self.tmp / "offload_stubs"
+        stubs.mkdir()
+        uci_log = self.tmp / "offload_uci.log"
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f'#!/bin/sh\n'
+            f'if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then cat >> "{msys_path(uci_log)}"; exit 0; fi\n'
+            f'if [ "$1" = "-q" ] && [ "$2" = "get" ] && [ "$3" = "firewall.@defaults[0].flow_offloading" ]; then\n'
+            f'  printf "%s" "${{TEST_FLOW_OFFLOAD:-}}"; exit 0\n'
+            f'fi\n'
+            f'exit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+
+        # Fresh boot sets software flow offloading on, hardware offload off.
+        r_fresh = self._run_sh(defaults_script, env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}"})
+        self.assertEqual(r_fresh.returncode, 0, r_fresh.stderr)
+        txt = uci_log.read_text(encoding="utf-8")
+        self.assertIn("set firewall.@defaults[0].flow_offloading='1'", txt)
+        self.assertIn("set firewall.@defaults[0].flow_offloading_hw='0'", txt)
+
+        # Post-restore with absent option seeds default.
+        uci_log.write_text("", encoding="utf-8")
+        r_empty = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1", "TEST_FLOW_OFFLOAD": ""},
+        )
+        self.assertEqual(r_empty.returncode, 0, r_empty.stderr)
+        self.assertIn("set firewall.@defaults[0].flow_offloading='1'", uci_log.read_text(encoding="utf-8"))
+
+        # Post-restore with explicit user opt-out ('0') preserves it.
+        uci_log.write_text("", encoding="utf-8")
+        r_optout = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1", "TEST_FLOW_OFFLOAD": "0"},
+        )
+        self.assertEqual(r_optout.returncode, 0, r_optout.stderr)
+        self.assertNotIn("flow_offloading", uci_log.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

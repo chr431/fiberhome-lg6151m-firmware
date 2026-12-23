@@ -67,8 +67,9 @@ int modem_cells_decode(const uint8_t *payload, size_t len, struct modem_cell *ou
         c->arfcn = rd32(r + 0x14);
         c->tac = rd32(r + 0x18);
         c->rsrp = (int)rd32(r + 0x1c) - 156;
-        c->sinr = (int)(rd32(r + 0x20) / 2) - 43;
-        c->rsrq = (int)(rd32(r + 0x24) / 2) - 23;
+        /* 3GPP TS 38.133 / live AT+CESQ verified: 0x20 is SS-RSRQ (-43 dB base), 0x24 is SS-SINR (-23 dB base). */
+        c->rsrq = (int)(rd32(r + 0x20) / 2) - 43;
+        c->sinr = (int)(rd32(r + 0x24) / 2) - 23;
         c->band = rd32(r + 0x38);
     }
     return k;

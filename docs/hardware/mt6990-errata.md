@@ -69,3 +69,15 @@
 - Cortex-A55 on MT6990 is ARMv8.2-A (no ARMv8.5 MTE); `ARM64_MTE` is
   unselectable in OpenWrt without `KASAN_HW_TAGS` and must not appear in
   hardening fragments.
+
+## 7. Reading `/sys/kernel/debug/clk/clk_summary` hangs the SoC
+
+- **Symptom**: On Linux `6.18.68`, reading `/sys/kernel/debug/clk/clk_summary`
+  stalls the MT6990 bus immediately with no kernel panic log written to
+  `/sys/fs/pstore`, and the box resets after the 30 s `mtk-wdt` hardware
+  watchdog expires (observed live on 2026-12-23; `bootctrl` remained intact
+  and the device recovered cleanly into the committed slot).
+- **Root cause**: The debugfs clock summary walk queries an unpowered MT6990
+  clock domain register, hanging the interconnect bus.
+- **Required rule**: Never read `/sys/kernel/debug/clk/clk_summary` on MT6990
+  in scripts, diagnostics, or automated audits.
