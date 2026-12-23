@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance & Reliability (`alpha.4` phases 1-4)
+
+- **Phase 1 — Datapath tuning, 5G SINR/RSRQ fix & CCMNI lockless GRO (`#137`)**:
+  - Fixed swapped 3GPP SS-RSRQ/SS-SINR offsets and formulas in `modemd_query.c` and deduplicated `bands`.
+  - Added `lg6151m-irq` 4-core IRQ/NAPI/RPS orchestrator, enabled software flow offloading (`flow_offloading='1'`, `flow_offloading_hw='0'`), added `99-lg6151m-perf.conf`, switched CCMNI GRO check to lockless `READ_ONCE` (`gro_flush_timer=500us`), and added `tools/devkit/perf_bench.py`.
+  - Documented the MT6990 `debugfs/clk/clk_summary` bus-hang erratum (`mt6990-errata.md` §7).
+- **Phase 2 — Event-driven sub-3s bidirectional multi-WAN fallback (`#138`)**:
+  - Replaced shell-loop probing with pure-C `lg6151m-wanprobed` (RTNETLINK carrier-down, short-lived `connect()`ed UDP:53 root NS + raw ICMP probes, native CTNETLINK conntrack flush).
+  - Added active-only deduplicated DNS sync + hotplug, `wan6` IPv6 route sync, `nft flush flowtable inet fw4 ft`, bidirectional `wwan_primary` support, bounded-poll `modemd_doc_cli.c` `reattach`, and tightened `modem_watch` (`15s/15s`).
+  - Live `perf_bench.py`: blackhole failover `13.63 -> 3.04 s` (recovery `11.15 -> 5.46 s`), carrier-down `90 ms`, DNS+HTTP failover `13.26 -> 3.05 s`.
+- **Phase 3 — SQM/CAKE + BBR, 5G dual-stack IPv4v6, LuCI alignment & USB IRQ pinning (`#139`)**:
+  - Added `kmod-sched-cake`, `kmod-tcp-bbr`, `sqm-scripts`, `luci-app-sqm`, and `luci-i18n-sqm-zh-cn` (SQM disabled by default, `tcp_congestion_control=bbr`); verified `CAKE` + `ifb` coexists with software `flow_offloading=1`.
+  - Added 5G dual-stack `ip_type=3` (with `ip_type=1` fallback), IPv6 route/DNS emission in `lg6151m_5g.sh`, and single-shot boot-time `modem.json` auto-apply (`doc apply --no-reattach`).
+  - Added LuCI 5G live placement/signal alignment assistant (paused-by-default 2 s poll, peak tracking, pure-DOM SVG sparklines, co-channel alert).
+  - Pinned `11201000.usb` hard IRQ to CPU 2 (`usb0` RPS on CPU 3, `+36 Mbps` UL at 480 Mbps NCM); kept `LG_USB_QMULT` default at `5` after live sweep showed `3/5/8/10` flat.
+- **Phase 4 — Exit-gate audit, S02/W06 verification & V6 soak harness**:
+  - Added `--v6` mode (`BLOCK_V6`, `COLUMNS_V6`, `compare_v6`) to `tools/devkit/soak_poll.py` with unit tests for rows 31/55 (`wwan_ip_cnt` drop/zombie, thermal, memory, `dmesg` error counters).
+  - Live-verified `boot_audit.py --v6 --bar health` (`12/12 ok`, `1.2 s`), ADR-0065 hardening runtime zero-debug overhead (`skbuff_head_cache` flags all `0`, `MemAvailable` ~1.40 GiB), wired LAN DL A/B (`eth0 rps_cpus=a + bbr` best at `885 Mbps` vs `cubic` `824 Mbps` and `rps=0` `736 Mbps`), checklist row 43 (W06 Wi-Fi 7 MLO throughput), and row 69 (S02 end-to-end `~1.05 s`: detect `450 ms`, publish `440 ms`, render `90-160 ms`).
+  - Recorded MT6990 PPE0 HW offload feasibility (`alpha.4` No-Go) in `docs/hardware/mt6990-errata.md`.
+
 ## [6.0.0-alpha.3] - 2026-12-22
 
 - **V6 alpha.3 checkpoint (`6.0.0-alpha.3`)**: SSID-centric Wi-Fi 7 Dual-Band & MLO management, A/B settings & APK plugin preservation, OpenWrt base bump to Linux `6.18.68`, and security/release hardening since `alpha.2` (`#122`-`#135` + Wi-Fi/MLO UI). Live-verified on hardware (Slot B, `6.0.0-alpha.3.dev.6`, committed, phone-tested dual-band & MLO, `dot1x-md5-authd` persisted across upgrade snapshot).
