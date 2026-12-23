@@ -11,6 +11,7 @@ src/lg6151m-pmic
 src/lg6151m-hwmon
 src/lg6151m-led
 src/lg6151m-keyd
+src/lg6151m-wanprobe
 openwrt/target/mt6990/patches-6.18
 openwrt/target/mt76/patches
 board/lg6151m

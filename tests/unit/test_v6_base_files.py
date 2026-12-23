@@ -1365,6 +1365,191 @@ exit 0
         self.assertEqual(r_optout.returncode, 0, r_optout.stderr)
         self.assertNotIn("flow_offloading", uci_log.read_text(encoding="utf-8"))
 
+    def test_wanprobe_sync_dns_and_v6_and_on_switch(self) -> None:
+        stubs = self.tmp / "wp2_stubs"
+        stubs.mkdir()
+        wp_state = self.tmp / "wp2.state"
+        resolv_auto = self.tmp / "resolv.conf.auto"
+        resolv_up = self.tmp / "resolv.conf.upstream"
+        wan6_routes = self.tmp / "wan6.routes"
+        ip_log = self.tmp / "wp2_ip.log"
+        nft_log = self.tmp / "wp2_nft.log"
+
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            """#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+  case "$3" in
+    lg6151m.wanprobe.enabled) printf '1' ;;
+    lg6151m.wanprobe.primary_iface) printf 'wan' ;;
+    lg6151m.wanprobe.backup_iface) printf 'wwan' ;;
+    lg6151m.wanprobe.target) printf 'auto' ;;
+    lg6151m.wanprobe.interval) printf '1' ;;
+    lg6151m.wanprobe.timeout) printf '1' ;;
+    lg6151m.wanprobe.fail_threshold) printf '3' ;;
+    lg6151m.wanprobe.recover_threshold) printf '5' ;;
+    lg6151m.wanprobe.demote_metric) printf '250' ;;
+    network.wan.metric) printf '10' ;;
+  esac
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+
+        ubus_stub = stubs / "ubus"
+        ubus_stub.write_text(
+            """#!/bin/sh
+if [ "$2" = "network.interface.wan" ]; then
+  printf 'WAN|1|eth1|192.0.2.1|192.0.2.10\\n'
+else
+  printf 'WWAN|1|wwan0||10.0.0.5\\n'
+fi
+""",
+            encoding="utf-8", newline="\n",
+        )
+        ubus_stub.chmod(0o755)
+
+        jf_stub = stubs / "jsonfilter"
+        jf_stub.write_text(
+            """#!/bin/sh
+line=$(cat)
+rest=${line#*|}
+up=${rest%%|*}; rest=${rest#*|}
+dev=${rest%%|*}; rest=${rest#*|}
+gw=${rest%%|*}; ip4=${rest#*|}
+case "$2" in
+  "@.up") [ "$up" = "1" ] && printf 'true' || printf 'false' ;;
+  "@.l3_device"|"@.device") printf '%s' "$dev" ;;
+  *'ipv4-address'*) printf '%s' "$ip4" ;;
+  *) printf '%s' "$gw" ;;
+esac
+""",
+            encoding="utf-8", newline="\n",
+        )
+        jf_stub.chmod(0o755)
+
+        ip_stub = stubs / "ip"
+        ip_stub.write_text(
+            f"""#!/bin/sh
+echo "$*" >> "{msys_path(ip_log)}"
+if [ "$1" = "-6" ] && [ "$2" = "route" ] && [ "$3" = "show" ]; then
+  echo "default from 2001:db8::/64 via fe80::1 proto static metric 12 pref medium"
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        ip_stub.chmod(0o755)
+
+        nft_stub = stubs / "nft"
+        nft_stub.write_text(f'#!/bin/sh\necho "$*" >> "{msys_path(nft_log)}"\nexit 0\n', encoding="utf-8", newline="\n")
+        nft_stub.chmod(0o755)
+
+        pidof_stub = stubs / "pidof"
+        pidof_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        pidof_stub.chmod(0o755)
+
+        logger_stub = stubs / "logger"
+        logger_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        logger_stub.chmod(0o755)
+
+        env = {
+            "LG_UCI_BIN": msys_path(uci_stub),
+            "LG_UBUS_BIN": msys_path(ubus_stub),
+            "LG_JSONFILTER_BIN": msys_path(jf_stub),
+            "LG_IP_BIN": msys_path(ip_stub),
+            "LG_NFT_BIN": msys_path(nft_stub),
+            "LG_PIDOF_BIN": msys_path(pidof_stub),
+            "LG_LOGGER_BIN": msys_path(logger_stub),
+            "LG_WANPROBE_STATE": msys_path(wp_state),
+            "LG_RESOLV_AUTO": msys_path(resolv_auto),
+            "LG_RESOLV_UPSTREAM": msys_path(resolv_up),
+            "LG_WAN6_ROUTES": msys_path(wan6_routes),
+        }
+
+        resolv_auto.write_text(
+            "# Interface wan\n"
+            "nameserver 192.0.2.53\n"
+            "nameserver 192.0.2.53\n"
+            "# Interface wwan\n"
+            "nameserver 198.51.100.53\n"
+            "nameserver 198.51.100.54\n",
+            encoding="utf-8", newline="\n",
+        )
+        wp_state.write_text("primary_iface=wan\nprimary_state=demoted\nactive_uplink=wwan\n", encoding="utf-8", newline="\n")
+
+        r1 = self._run_sh(WANPROBE_BIN, "on-switch", "wwan", "wan", "eth1", "192.0.2.10", "probe_timeout", env_extra=env)
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        self.assertIn("flush flowtable inet fw4 ft", nft_log.read_text(encoding="utf-8"))
+        # Upstream snapshot saved & active DNS filtered to wwan only.
+        self.assertIn("# Interface wan", resolv_up.read_text(encoding="utf-8"))
+        auto_txt = resolv_auto.read_text(encoding="utf-8")
+        self.assertIn("# lg6151m-wanprobe active=wwan", auto_txt)
+        self.assertIn("nameserver 198.51.100.53", auto_txt)
+        self.assertNotIn("192.0.2.53", auto_txt)
+        # IPv6 default route deleted with explicit dev eth1.
+        self.assertIn("-6 route del default from 2001:db8::/64 via fe80::1 proto static metric 12 pref medium dev eth1",
+                      ip_log.read_text(encoding="utf-8"))
+
+        # Recovery restores wan DNS from preserved upstream snapshot and restores IPv6 route.
+        wp_state.write_text("primary_iface=wan\nprimary_state=healthy\nactive_uplink=wan\n", encoding="utf-8", newline="\n")
+        r2 = self._run_sh(WANPROBE_BIN, "on-switch", "wan", "wwan", "wwan0", "10.0.0.5", "probe_ok", env_extra=env)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        auto_rec = resolv_auto.read_text(encoding="utf-8")
+        self.assertIn("# lg6151m-wanprobe active=wan", auto_rec)
+        self.assertEqual(auto_rec.count("192.0.2.53"), 1)
+        self.assertNotIn("198.51.100.53", auto_rec)
+        self.assertIn("-6 route replace default from 2001:db8::/64 via fe80::1 proto static metric 12 pref medium dev eth1",
+                      ip_log.read_text(encoding="utf-8"))
+        self.assertFalse(wan6_routes.exists())
+
+    def test_uci_defaults_upgrades_legacy_wanprobe_and_preserves_custom(self) -> None:
+        defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        stubs = self.tmp / "wp_upg_stubs"
+        stubs.mkdir()
+        uci_log = self.tmp / "wp_upg.log"
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f"""#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then cat >> "{msys_path(uci_log)}"; exit 0; fi
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+  case "$3" in
+    lg6151m.wanprobe) printf 'wanprobe' ;;
+    lg6151m.wanprobe.target) printf '%s' "${{WP_T:-gateway}}" ;;
+    lg6151m.wanprobe.interval) printf '%s' "${{WP_I:-5}}" ;;
+    lg6151m.wanprobe.timeout) printf '%s' "${{WP_TO:-2}}" ;;
+    lg6151m.wanprobe.fail_threshold) printf '%s' "${{WP_FT:-3}}" ;;
+    lg6151m.wanprobe.recover_threshold) printf '%s' "${{WP_RT:-2}}" ;;
+  esac
+  exit 0
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+
+        r_upg = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1"},
+        )
+        self.assertEqual(r_upg.returncode, 0, r_upg.stderr)
+        upg_txt = uci_log.read_text(encoding="utf-8")
+        self.assertIn("set lg6151m.wanprobe.target='auto'", upg_txt)
+        self.assertIn("set lg6151m.wanprobe.interval='1'", upg_txt)
+        self.assertIn("set lg6151m.wanprobe.recover_threshold='5'", upg_txt)
+
+        # Custom user interval is preserved untouched.
+        uci_log.write_text("", encoding="utf-8")
+        r_cust = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1", "WP_I": "10"},
+        )
+        self.assertEqual(r_cust.returncode, 0, r_cust.stderr)
+        self.assertNotIn("lg6151m.wanprobe", uci_log.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

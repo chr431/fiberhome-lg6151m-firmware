@@ -8,6 +8,7 @@
 #include "lg_util.h"
 #include "modemdoc.h"
 #include "modem_fsm.h"
+#include "modemd_query.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -434,10 +435,26 @@ int modemd_doc_cmd(int argc, char **argv)
     }
 }
 
+static int cfun_is_mode(const char *text, int want)
+{
+    const char *p = strstr(text, "+CFUN:");
+    int v = -1;
+
+    if (!p)
+        return 0;
+    p += 6;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (sscanf(p, "%d", &v) == 1 && v == want)
+        return 1;
+    return 0;
+}
+
 int modemd_reattach_cmd(void)
 {
     struct mipc_chan chan;
     char text[256];
+    int i;
 
     memset(&chan, 0, sizeof chan);
     chan.fd = -1;
@@ -445,16 +462,33 @@ int modemd_reattach_cmd(void)
         return 3;
     }
     (void)modemd_at_query(&chan, "AT+CFUN=0", text, sizeof text);
-    sleep(8);
+    for (i = 0; i < 12; i++) {
+        usleep(500000);
+        text[0] = '\0';
+        if (modemd_at_query(&chan, "AT+CFUN?", text, sizeof text) == 0 && cfun_is_mode(text, 0))
+            break;
+    }
     (void)modemd_at_query(&chan, "AT+CFUN=1", text, sizeof text);
+    for (i = 0; i < 30; i++) {
+        int st;
+        usleep(500000);
+        text[0] = '\0';
+        if (modemd_at_query(&chan, "AT+C5GREG?", text, sizeof text) == 0) {
+            st = modem_parse_reg(text);
+            if (st == 1 || st == 5)
+                break;
+        }
+        text[0] = '\0';
+        if (modemd_at_query(&chan, "AT+CEREG?", text, sizeof text) == 0) {
+            st = modem_parse_reg(text);
+            if (st == 1 || st == 5)
+                break;
+        }
+    }
     mipc_chan_close(&chan);
-    /* The modem comes back with no PDP context, but the interface may still
-     * carry the old address and the keep producer only re-dials a bearer that
-     * has none - so the bring-up runs here, where the reset is known.
-     * Measured 2026-11-20: a CFUN cycle from the cellular page left a stale
-     * 10.22.157.18/30 whose gateway answered nothing until lg6151m-modem-up was
-     * run by hand, and bearer.path read down for it. */
-    sleep(10);
+    /* Prefer the redial helper (ubus down/up) so stale PDP addresses are cleared
+     * cleanly before re-bringing the bearer; fall back to modem-up if absent. */
+    execl("/usr/sbin/lg6151m-modem-redial", "lg6151m-modem-redial", (char *)NULL);
     execl("/usr/sbin/lg6151m-modem-up", "lg6151m-modem-up", (char *)NULL);
     return 127;
 }

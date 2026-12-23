@@ -1,0 +1,16 @@
+#!/bin/sh
+# Sync active-uplink DNS into dnsmasq resolvfile and refresh lg6151m-wanprobed.
+
+case "${ACTION:-}" in
+	ifup|ifdown|ifupdate) ;;
+	*) exit 0 ;;
+esac
+
+case "${INTERFACE:-}" in
+	wan|wan6|wwan) ;;
+	*) exit 0 ;;
+esac
+
+[ -x /usr/sbin/lg6151m-wanprobe ] && /usr/sbin/lg6151m-wanprobe sync-dns >/dev/null 2>&1 || true
+killall -HUP lg6151m-wanprobed >/dev/null 2>&1 || true
+exit 0

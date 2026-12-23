@@ -8,12 +8,12 @@ start_service() {
 	mkdir -p /run/lg6151m /data/v6/logs
 	procd_open_instance modem_watch
 	procd_set_param command /bin/sh -c '
-		sleep 25
+		sleep 15
 		while true; do
 			if ! ubus call network.interface.wwan status 2>/dev/null | grep -Eq "\"(up|pending)\"[[:space:]]*:[[:space:]]*true"; then
-				ifup wwan >/dev/null 2>&1 || true
+				ubus call network.interface.wwan up >/dev/null 2>&1 || ifup wwan >/dev/null 2>&1 || true
 			fi
-			sleep 60
+			sleep 15
 		done
 	'
 	procd_set_param respawn 3600 5 5
