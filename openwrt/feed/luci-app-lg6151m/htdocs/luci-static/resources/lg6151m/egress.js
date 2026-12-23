@@ -119,13 +119,16 @@ return baseclass.extend({
 			: (active === 'wwan' ? this.badge(_('5G Cellular (wwan0)'), 'info') : this.badge(_('No Active Uplink'), 'err'));
 
 		var probeEnabled = (uci.get('lg6151m', 'wanprobe', 'enabled') !== '0');
+		var primaryIface = (probeKv.primary_iface || uci.get('lg6151m', 'wanprobe', 'primary_iface') || 'wan');
+		var primaryLabel = primaryIface === 'wwan' ? _('5G Cellular') : _('Wired WAN');
+		var backupLabel = primaryIface === 'wwan' ? _('Wired WAN') : _('5G');
 		var probeText = !probeEnabled
 			? _('Disabled (metric-only)')
 			: (probeKv.primary_state === 'healthy'
-				? _('Healthy (wired WAN reachable)')
+				? _('Healthy (%s reachable)').format(primaryLabel)
 				: (probeKv.primary_state === 'demoted'
-					? _('Failover active (wired WAN demoted to 5G)')
-					: _('Standby / Wired WAN unreachable')));
+					? _('Failover active (%s demoted to %s)').format(primaryLabel, backupLabel)
+					: _('Standby / %s unreachable').format(primaryLabel)));
 
 		return {
 			badge: activeBadge,
@@ -164,7 +167,9 @@ return baseclass.extend({
 			uci.set('network', 'wan', 'metric', '20');
 			uci.set('network', 'wwan', 'defaultroute', '1');
 			uci.set('network', 'wwan', 'metric', '10');
-			uci.set('lg6151m', 'wanprobe', 'enabled', '0');
+			uci.set('lg6151m', 'wanprobe', 'enabled', '1');
+			uci.set('lg6151m', 'wanprobe', 'primary_iface', 'wwan');
+			uci.set('lg6151m', 'wanprobe', 'backup_iface', 'wan');
 		} else if (mode === 'wan_only') {
 			uci.set('network', 'wan', 'defaultroute', '1');
 			uci.set('network', 'wan', 'metric', '10');

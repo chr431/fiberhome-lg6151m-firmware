@@ -19,4 +19,5 @@ start_service() {
 
 service_triggers() {
 	procd_add_config_trigger "config.change" "lg6151m" /etc/init.d/lg6151m_wanprobe reload
+	procd_add_config_trigger "config.change" "network" /etc/init.d/lg6151m_wanprobe reload
 }

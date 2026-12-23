@@ -39,7 +39,8 @@ DAEMONS := \
 	$(OUT)/lg6151m-modem-nvram \
 	$(OUT)/lg6151m-mdboot \
 	$(OUT)/lg6151m-rpcd \
-	$(OUT)/lg6151m-mdfs
+	$(OUT)/lg6151m-mdfs \
+	$(OUT)/lg6151m-wanprobed
 
 .PHONY: all clean
 all: $(DAEMONS)
@@ -74,6 +75,9 @@ $(OUT)/lg6151m-rpcd: common/lg_ccci.c common/port_write.c lg6151m-rpcd/rpc_msg.c
 
 $(OUT)/lg6151m-mdfs: common/lg_ccci.c lg6151m-mdfs/fs_msg.c lg6151m-mdfs/fs_serve.c lg6151m-mdfs/fs_serve_dir.c lg6151m-mdfs/fs_serve_find.c lg6151m-mdfs/fs_binregion.c common/port_write.c lg6151m-mdfs/lg6151m-mdfs.c | $(OUT)
 	$(CC) $(BASE_CFLAGS) -pthread $(INC_MD) $(BASE_LDFLAGS) -o $@ $^
+
+$(OUT)/lg6151m-wanprobed: lg6151m-wanprobe/wanprobe_core.c lg6151m-wanprobe/lg6151m-wanprobed.c | $(OUT)
+	$(CC) $(BASE_CFLAGS) -Ilg6151m-wanprobe $(BASE_LDFLAGS) -o $@ $^
 
 clean:
 	rm -rf $(OUT)

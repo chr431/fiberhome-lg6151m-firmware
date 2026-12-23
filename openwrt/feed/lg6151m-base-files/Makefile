@@ -10,6 +10,15 @@ include $(INCLUDE_DIR)/package.mk
 # Always injected by openwrt/scripts/v6_build_fast.sh from the root VERSION file.
 LG_V6_VERSION ?= 0.0.0-dev
 
+LG_FEED_TARGET := $(realpath $(TOPDIR)/feeds/lg6151m)
+LG_REPO_ROOT ?= $(if $(LG_FEED_TARGET),$(abspath $(LG_FEED_TARGET)/../..))
+ifeq ($(strip $(LG_REPO_ROOT)),)
+$(error cannot resolve the checkout root: $(TOPDIR)/feeds/lg6151m is not this feed and LG_REPO_ROOT is unset)
+endif
+
+LG_WP_CFLAGS := -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror $(TARGET_CPPFLAGS) $(TARGET_CFLAGS) -fPIE -fstack-protector-strong
+LG_WP_LDFLAGS := $(TARGET_LDFLAGS) -pie -Wl,--gc-sections -Wl,-z,relro,-z,now
+
 define Package/lg6151m-base-files
   SECTION:=base
   CATEGORY:=Base system
@@ -24,7 +33,11 @@ define Package/lg6151m-base-files/description
 endef
 
 define Build/Compile
-	true
+	mkdir -p $(PKG_BUILD_DIR)
+	$(TARGET_CC) $(LG_WP_CFLAGS) -I$(LG_REPO_ROOT)/src/lg6151m-wanprobe $(LG_WP_LDFLAGS) \
+		-o $(PKG_BUILD_DIR)/lg6151m-wanprobed \
+		$(LG_REPO_ROOT)/src/lg6151m-wanprobe/wanprobe_core.c \
+		$(LG_REPO_ROOT)/src/lg6151m-wanprobe/lg6151m-wanprobed.c
 endef
 
 define Package/lg6151m-base-files/install
@@ -58,6 +71,7 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
 	$(INSTALL_DATA) ./files/etc/hotplug.d/ntp/30-lg6151m-time $(1)/etc/hotplug.d/ntp/30-lg6151m-time
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
+	$(INSTALL_DATA) ./files/etc/hotplug.d/iface/90-lg6151m-wanprobe-dns $(1)/etc/hotplug.d/iface/90-lg6151m-wanprobe-dns
 	$(INSTALL_DATA) ./files/etc/hotplug.d/iface/95-lg6151m-pkg-online $(1)/etc/hotplug.d/iface/95-lg6151m-pkg-online
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wifi-eeprom $(1)/usr/sbin/lg6151m-wifi-eeprom
@@ -73,6 +87,7 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-watchdog $(1)/usr/sbin/lg6151m-watchdog
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-time $(1)/usr/sbin/lg6151m-time
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wanprobe $(1)/usr/sbin/lg6151m-wanprobe
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/lg6151m-wanprobed $(1)/usr/sbin/lg6151m-wanprobed
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-irq $(1)/usr/sbin/lg6151m-irq
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-health $(1)/usr/sbin/lg6151m-health
 	$(INSTALL_DIR) $(1)/usr/libexec/platform
