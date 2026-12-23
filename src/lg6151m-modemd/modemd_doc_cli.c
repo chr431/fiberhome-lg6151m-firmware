@@ -261,6 +261,7 @@ int modemd_doc_cmd(int argc, char **argv)
 {
     const char *sub = argc > 2 ? argv[2] : NULL;
     const char *path = argc > 3 ? argv[3] : NULL;
+    int no_reattach = 0;
     struct modem_doc d;
     struct mipc_chan chan;
     char text[MODEM_DOC_MAX];
@@ -268,6 +269,13 @@ int modemd_doc_cmd(int argc, char **argv)
     int act = -1, setting = -1, endc = -1, locked = -1;
     int have_doc = 0;
     int fd, rc = 0;
+    int ai;
+
+    for (ai = 4; ai < argc; ai++) {
+        if (strcmp(argv[ai], "--no-reattach") == 0) {
+            no_reattach = 1;
+        }
+    }
 
     if (sub == NULL || (strcmp(sub, "check") != 0 && strcmp(sub, "apply") != 0 &&
                         strcmp(sub, "show") != 0)) {
@@ -410,7 +418,7 @@ int modemd_doc_cmd(int argc, char **argv)
                rc == 0 ? "true" : "false", act, setting, endc, locked,
                reattach ? "true" : "false");
         mipc_chan_close(&chan);
-        if (reattach) {
+        if (reattach && !no_reattach) {
             /* Detached: a CFUN cycle costs the bearer ~30 s, and the control
              * plane's answer must not wait for the modem to re-attach. */
             pid_t pid = fork();

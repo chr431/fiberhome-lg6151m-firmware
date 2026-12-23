@@ -10,6 +10,7 @@ CFG=${LG_CONFIGFS:-/sys/kernel/config}
 UDC_DIR=${LG_UDC:-/sys/class/udc}
 ADDR=${LG_USB_ADDR:-169.254.9.1/16}
 FUNCS=${LG_USB_FUNCS:-ncm ecm}
+QMULT=${LG_USB_QMULT:-5}
 WAIT=${LG_USB_WAIT:-20}
 SYS_NET=${LG_SYS_NET:-/sys/class/net}
 G="$CFG/usb_gadget/g1"
@@ -74,6 +75,9 @@ for spec in $FUNCS; do
 	mkdir -p "$G/functions/$name" 2>/dev/null || { log "FAIL could not create functions/$name"; continue; }
 	if [ -n "$lan_mac" ]; then
 		printf '%s' "$lan_mac" > "$G/functions/$name/dev_addr" 2>/dev/null || true
+	fi
+	if [ -w "$G/functions/$name/qmult" ]; then
+		printf '%s' "$QMULT" > "$G/functions/$name/qmult" 2>/dev/null || true
 	fi
 	[ -L "$G/configs/c.1/$name" ] || ln -s "$G/functions/$name" "$G/configs/c.1/$name" 2>/dev/null || true
 	log "function $name"
