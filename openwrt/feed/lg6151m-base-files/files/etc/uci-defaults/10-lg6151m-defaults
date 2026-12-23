@@ -178,6 +178,9 @@ if [ "$POST_RESTORE" != "1" ]; then
 
 		set uhttpd.main.rfc1918_filter='1'
 
+		set firewall.@defaults[0].flow_offloading='1'
+		set firewall.@defaults[0].flow_offloading_hw='0'
+
 		del_list firewall.@zone[1].device='wwan0'
 		del_list firewall.@zone[1].network='wwan'
 		add_list firewall.@zone[1].network='wwan'
@@ -368,6 +371,13 @@ else
 	[ "$_net_dirty" = "1" ] && uci -q commit network
 
 	_fw_dirty=0
+	if [ -z "$(uci -q get firewall.@defaults[0].flow_offloading)" ]; then
+		uci -q batch <<-EOF
+			set firewall.@defaults[0].flow_offloading='1'
+			set firewall.@defaults[0].flow_offloading_hw='0'
+		EOF
+		_fw_dirty=1
+	fi
 	if ! uci -q show firewall 2>/dev/null | grep -q "network=.*'wwan'"; then
 		uci -q batch <<-EOF
 			del_list firewall.@zone[1].device='wwan0'

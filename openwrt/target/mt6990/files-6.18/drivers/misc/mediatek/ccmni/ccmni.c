@@ -105,7 +105,9 @@ struct proc_dir_entry *ccmni_proc_dir;
 
 /* Time in ns. This number must be less than 500ms. */
 #ifdef ENABLE_WQ_GRO
-long int gro_flush_timer __read_mostly = 2000000L;
+long int gro_flush_timer __read_mostly = 500000L;
+module_param(gro_flush_timer, long, 0644);
+MODULE_PARM_DESC(gro_flush_timer, "GRO flush timer in ns");
 #else
 long int gro_flush_timer;
 #endif
@@ -130,7 +132,6 @@ EXPORT_SYMBOL(get_eth_pdu_info);
 static unsigned long timeout_flush_num, clear_flush_num;
 
 // enable by echo 1 > /sys/module/ccmni/parameters/ccmni_gro
-static DEFINE_MUTEX(ccmni_gro_lock);
 static int ccmni_gro = 1;
 module_param(ccmni_gro, uint, 0644);
 MODULE_PARM_DESC(ccmni_gro, "enable ccmni_gro");
@@ -872,24 +873,20 @@ static inline int is_ack_skb(int md_id, struct sk_buff *skb)
 #ifdef ENABLE_WQ_GRO
 static int is_skb_gro(struct sk_buff *skb)
 {
-	int result;
+	int gro_mode = READ_ONCE(ccmni_gro);
 	u32 packet_type;
 
+	if (gro_mode == 0)
+		return 0;
+	if (gro_mode == 1)
+		return 1;
+
 	packet_type = skb->data[0] & 0xF0;
-	mutex_lock(&ccmni_gro_lock);
+	if ((packet_type == IPV4_VERSION && ip_hdr(skb)->protocol != IPPROTO_UDP) ||
+	    (packet_type == IPV6_VERSION && ipv6_hdr(skb)->nexthdr != IPPROTO_UDP))
+		return 1;
 
-	if (ccmni_gro == 0)
-		result = 0;
-	else if (ccmni_gro == 1)
-		result = 1;
-	else if ((packet_type == IPV4_VERSION && ip_hdr(skb)->protocol != IPPROTO_UDP) ||
-			 (packet_type == IPV6_VERSION && ipv6_hdr(skb)->nexthdr != IPPROTO_UDP))
-		result = 1;
-	else
-		result = 0;
-
-	mutex_unlock(&ccmni_gro_lock);
-	return result;
+	return 0;
 }
 
 void ccmni_clr_flush_timer(void)

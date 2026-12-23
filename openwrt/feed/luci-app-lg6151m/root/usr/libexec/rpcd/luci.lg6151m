@@ -304,7 +304,6 @@ case "${1:-}" in
 					END { printf "]" }
 				')
 				bands_json=$(printf '%s\n' "$bands_raw" | awk '
-					BEGIN { printf "["; first=1 }
 					$1 ~ /^band\.rat=/ {
 						rat="0"; band=""; arfcn="0"; cqi="0"; bw=""
 						for (i = 1; i <= NF; i++) {
@@ -318,12 +317,33 @@ case "${1:-}" in
 						}
 						gsub(/[^A-Za-z0-9_-]/, "", band)
 						gsub(/[^A-Za-z0-9.?_-]/, "", bw)
-						if (!first) printf ","
-						first=0
-						printf "{\"rat\":%d,\"band\":\"%s\",\"arfcn\":%d,\"cqi\":%d,\"bw\":\"%s\"}",
-							rat+0, band, arfcn+0, cqi+0, bw
+						rat_n = rat + 0
+						arfcn_n = arfcn + 0
+						cqi_n = cqi + 0
+						key = band "|" arfcn_n "|" bw
+						if (!(key in seen)) {
+							seen[key] = 1
+							order[++n] = key
+							best_rat[key] = rat_n
+							best_band[key] = band
+							best_arfcn[key] = arfcn_n
+							best_cqi[key] = cqi_n
+							best_bw[key] = bw
+						} else if (cqi_n > best_cqi[key] || (cqi_n == best_cqi[key] && rat_n > best_rat[key])) {
+							best_rat[key] = rat_n
+							best_cqi[key] = cqi_n
+						}
 					}
-					END { printf "]" }
+					END {
+						printf "["
+						for (i = 1; i <= n; i++) {
+							key = order[i]
+							if (i > 1) printf ","
+							printf "{\"rat\":%d,\"band\":\"%s\",\"arfcn\":%d,\"cqi\":%d,\"bw\":\"%s\"}",
+								best_rat[key], best_band[key], best_arfcn[key], best_cqi[key], best_bw[key]
+						}
+						printf "]"
+					}
 				')
 				printf '{"ok":true,"cells":%s,"bands":%s}\n' "$cells_json" "$bands_json"
 				;;

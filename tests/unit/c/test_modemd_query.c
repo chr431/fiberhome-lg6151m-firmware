@@ -44,8 +44,8 @@ static void build_cell(uint8_t *rec, int serving, const char *plmn, uint32_t cid
     put32(rec + 0x14, arfcn);
     put32(rec + 0x18, tac);
     put32(rec + 0x1c, (uint32_t)(rsrp_dbm + 156));
-    put32(rec + 0x20, (uint32_t)((sinr_db + 43) * 2));
-    put32(rec + 0x24, (uint32_t)((rsrq_db + 23) * 2));
+    put32(rec + 0x20, (uint32_t)((rsrq_db + 43) * 2));
+    put32(rec + 0x24, (uint32_t)((sinr_db + 23) * 2));
     put32(rec + 0x38, band);
 }
 
@@ -86,12 +86,40 @@ static void test_cells_decode(void)
         ok(cells[0].arfcn == 504990, "serving arfcn");
         ok(cells[0].tac == 0x1234, "serving tac");
         ok(cells[0].rsrp == -80, "serving rsrp offset 156");
-        ok(cells[0].sinr == 20, "serving sinr halving and 43 offset");
-        ok(cells[0].rsrq == -10, "serving rsrq halving and 23 offset");
+        ok(cells[0].sinr == 20, "serving sinr halving and 23 offset");
+        ok(cells[0].rsrq == -10, "serving rsrq halving and 43 offset");
         ok(cells[0].band == 41, "serving band");
         ok(cells[1].serving == 0, "second record is a neighbour");
         ok(cells[1].band == 78, "neighbour band");
         ok(cells[1].rsrp == -95, "neighbour rsrp");
+    }
+
+    /* Live AT+CESQ cross-check vector:
+     * +CESQ: ...,63,69,58 => SS-RSRQ -11.5 dB, SS-RSRP -87 dBm, SS-SINR +6.0 dB.
+     * Integer division truncates (63/2)-43 = -12, 69-156 = -87, (58/2)-23 = 6. */
+    {
+        uint8_t cesq_payload[256];
+        uint8_t cnt[4];
+        uint8_t rec[MODEM_CELL_REC];
+        size_t off = 0;
+
+        memset(rec, 0, sizeof rec);
+        rec[0] = 1;
+        put32(rec + 0x1c, 69);
+        put32(rec + 0x20, 63);
+        put32(rec + 0x24, 58);
+        put32(rec + 0x38, 41);
+        put32(cnt, 1);
+        ok(mipc_tlv_put(cesq_payload, sizeof cesq_payload, 0, 0x010a, cnt, 4, &off) == 0 &&
+           mipc_tlv_put(cesq_payload, sizeof cesq_payload, off, 0x010b, rec, sizeof rec, &off) == 0,
+           "cesq vector built");
+        k = modem_cells_decode(cesq_payload, off, cells, MODEM_CELL_MAX);
+        ok(k == 1, "cesq vector decoded");
+        if (k == 1) {
+            ok(cells[0].rsrp == -87, "cesq vector rsrp -87");
+            ok(cells[0].rsrq == -12, "cesq vector rsrq -12");
+            ok(cells[0].sinr == 6, "cesq vector sinr +6");
+        }
     }
 }
 
