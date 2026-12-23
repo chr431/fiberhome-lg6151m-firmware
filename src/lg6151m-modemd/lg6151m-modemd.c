@@ -1050,6 +1050,16 @@ static void data_call_deact(struct mipc_chan *chan, int cid)
 /* Data call: one 0x0201 request, one 0x0202 response. Prints the decoded
  * scalar fields and dumps every TLV so the address/DNS/MTU mapping can be
  * learned from a real answer instead of guessed. */
+static int is_zero_v6(const uint8_t addr[16])
+{
+    int i;
+    for (i = 0; i < 16; i++) {
+        if (addr[i] != 0)
+            return 0;
+    }
+    return 1;
+}
+
 static int query_data_call(struct mipc_chan *chan, const struct config *cfg)
 {
     uint8_t req[512];
@@ -1191,6 +1201,21 @@ static int query_data_call(struct mipc_chan *chan, const struct config *cfg)
                    (unsigned)(ctx.v4_alt >> 24) & 0xffu, (unsigned)(ctx.v4_alt >> 16) & 0xffu,
                    (unsigned)(ctx.v4_alt >> 8) & 0xffu, (unsigned)ctx.v4_alt & 0xffu);
         printf("dial.mtu=%u\n", ctx.mtu != 0 ? (unsigned)ctx.mtu : 1500u);
+        if (ctx.v6_addr_present && !is_zero_v6(ctx.v6_addr)) {
+            char v6buf[INET6_ADDRSTRLEN];
+            if (inet_ntop(AF_INET6, ctx.v6_addr, v6buf, sizeof v6buf) != NULL)
+                printf("dial.v6_addr=%s\n", v6buf);
+        }
+        if (!is_zero_v6(ctx.v6_dns1)) {
+            char v6buf[INET6_ADDRSTRLEN];
+            if (inet_ntop(AF_INET6, ctx.v6_dns1, v6buf, sizeof v6buf) != NULL)
+                printf("dial.v6_dns1=%s\n", v6buf);
+        }
+        if (!is_zero_v6(ctx.v6_dns2)) {
+            char v6buf[INET6_ADDRSTRLEN];
+            if (inet_ntop(AF_INET6, ctx.v6_dns2, v6buf, sizeof v6buf) != NULL)
+                printf("dial.v6_dns2=%s\n", v6buf);
+        }
         return 0;
     }
     printf("datacall.result=%u present=%u\n", out.result, out.result_present);

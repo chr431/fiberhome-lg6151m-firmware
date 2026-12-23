@@ -1236,11 +1236,12 @@ exit 0
             "185: 10 0 0 0 GICv3 216 Level CCIF_AP_DATA\n"
             "189: 10 0 0 0 GICv3 440 Level 15100000.ethernet\n"
             "190: 10 0 0 0 GICv3 432 Level 15100000.ethernet\n"
+            "194: 10 0 0 0 GICv3 306 Level 11201000.usb\n"
             "203: 10 0 0 0 GICv3 292 Level 11230000.mmc\n"
             "212: 10 0 0 0 MTK3-PCI-MSI 0 Edge mt7996e\n",
             encoding="utf-8", newline="\n",
         )
-        for irq_num in ("128", "183", "184", "185", "189", "190", "203", "212"):
+        for irq_num in ("128", "183", "184", "185", "189", "190", "194", "203", "212"):
             d = irq_dir / irq_num
             d.mkdir()
             (d / "smp_affinity").write_text("f\n", encoding="utf-8", newline="\n")
@@ -1279,13 +1280,14 @@ exit 0
 
         r_app = self._run_sh(steering_hook, "1", env_extra=env)
         self.assertEqual(r_app.returncode, 0, r_app.stderr)
-        self.assertIn("applied irqs=6 threads=4 netdevs=7", r_app.stdout)
+        self.assertIn("applied irqs=7 threads=4 netdevs=7", r_app.stdout)
 
-        # Verify CPU affinities: mt7996e & pwm-fan untouched (f), eth split 4/8, modem/mmc -> 8.
+        # Verify CPU affinities: mt7996e & pwm-fan untouched (f), eth split 4/8, usb -> 4, modem/mmc -> 8.
         self.assertEqual((irq_dir / "212" / "smp_affinity").read_text(encoding="utf-8").strip(), "f")
         self.assertEqual((irq_dir / "128" / "smp_affinity").read_text(encoding="utf-8").strip(), "f")
         self.assertEqual((irq_dir / "189" / "smp_affinity").read_text(encoding="utf-8").strip(), "4")
         self.assertEqual((irq_dir / "190" / "smp_affinity").read_text(encoding="utf-8").strip(), "8")
+        self.assertEqual((irq_dir / "194" / "smp_affinity").read_text(encoding="utf-8").strip(), "4")
         for c3_i in ("183", "184", "185", "203"):
             self.assertEqual((irq_dir / c3_i / "smp_affinity").read_text(encoding="utf-8").strip(), "8")
 
@@ -1314,6 +1316,7 @@ exit 0
         r_st = self._run_sh(irq_bin, "status", env_extra=env)
         self.assertEqual(r_st.returncode, 0, r_st.stderr)
         self.assertIn("irq=184 smp_affinity=8", r_st.stdout)
+        self.assertIn("irq=194 smp_affinity=4", r_st.stdout)
         self.assertIn("wwan0/rx-0 rps_cpus=4 rps_flow_cnt=0", r_st.stdout)
 
         r_clr = self._run_sh(steering_hook, "0", env_extra=env)

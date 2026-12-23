@@ -3,6 +3,7 @@
 'require ui';
 'require lg6151m.rpc as lgRpc';
 'require lg6151m.modem_ui as modemUi';
+'require lg6151m.egress as egress';
 
 var callModemCells = lgRpc.modemCells;
 var callModemConfigGet = lgRpc.modemConfigGet;
@@ -18,6 +19,7 @@ return view.extend({
 	},
 
 	render: function(results) {
+		egress.ensureCss();
 		var cellsRes = results[0] || {};
 		var cfgRes = results[1] || {};
 		var live = cfgRes.live || {};
@@ -25,6 +27,13 @@ return view.extend({
 
 		var cells = Array.isArray(cellsRes.cells) ? cellsRes.cells : [];
 		var bands = Array.isArray(cellsRes.bands) ? cellsRes.bands : [];
+		var rsrpHistory = [];
+		var sinrHistory = [];
+		var peakRsrp = null;
+		var peakSinr = null;
+		var alignTimer = null;
+		var alignRunning = false;
+		var alignInFlight = false;
 
 		var netMode = modemUi.inferNetMode(live, saved);
 		var nrMode = modemUi.inferNrMode(live, saved);
@@ -159,18 +168,159 @@ return view.extend({
 		}
 		lockSel.addEventListener('change', syncLockVisibility);
 
-		var bandsTable = modemUi.buildBandsTable(bands, cellsRes.error);
+		var alignBody = E('div', {});
+		var bandsHost = E('div', {});
+		var cellsHost = E('div', {});
+		var alignToggleBtn = E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-positive' }, _('Start Live Alignment (2s)'));
 
-		var cellsTable = modemUi.buildCellsTable(cells, cellsRes.error, function(guessRat, c) {
+		function onPickCell(guessRat, c) {
 			lockSel.value = 'cell';
 			syncLockVisibility();
 			cellList = [ { rat: guessRat, arfcn: String(c.arfcn), pci: String(c.pci) } ];
 			renderCellRows();
 			ui.addNotification(null, E('p', _('Pre-filled Cell Lock with PCI ') + c.pci + ' / ARFCN ' + c.arfcn + _('. Click "Apply & Save" to activate.')));
+		}
+
+		function replaceChild(host, node) {
+			while (host.firstChild)
+				host.removeChild(host.firstChild);
+			host.appendChild(node);
+		}
+
+		function renderTelemetry(curCells, curBands, errText) {
+			var serving = null;
+			for (var i = 0; i < curCells.length; i++) {
+				if (curCells[i].serving) { serving = curCells[i]; break; }
+			}
+			var q = serving ? modemUi.signalQuality(serving.rsrp, serving.sinr) : { label: _('Offline'), kind: 'err', rsrpPct: 0, sinrPct: 0 };
+			if (serving) {
+				var rVal = Number(serving.rsrp);
+				var sVal = Number(serving.sinr);
+				if (!isNaN(rVal)) {
+					rsrpHistory.push(rVal);
+					if (rsrpHistory.length > 30) rsrpHistory.shift();
+					if (peakRsrp === null || rVal > peakRsrp) peakRsrp = rVal;
+				}
+				if (!isNaN(sVal)) {
+					sinrHistory.push(sVal);
+					if (sinrHistory.length > 30) sinrHistory.shift();
+					if (peakSinr === null || sVal > peakSinr) peakSinr = sVal;
+				}
+			}
+			var coWarn = modemUi.detectCoChannelWarning(curCells);
+			var primaryBand = curBands.length ? curBands[0] : null;
+			var alignNodes = [];
+			if (coWarn) {
+				alignNodes.push(E('div', { 'class': 'lg-notice lg-notice-warn', 'style': 'margin-bottom:8px' },
+					_('Co-channel interference alert: neighbor PCI %s on ARFCN %s is %s dBm (only %d dB below serving). Try rotating or relocating the device.').format(
+						String(coWarn.pci), String(coWarn.arfcn), String(coWarn.rsrp), Math.round(coWarn.delta))));
+			}
+			var rsrpDelta = (serving && peakRsrp !== null) ? (Number(serving.rsrp) - peakRsrp) : 0;
+			var sinrDelta = (serving && peakSinr !== null) ? (Number(serving.sinr) - peakSinr) : 0;
+			var barColor = q.kind === 'ok' ? '#2dce89' : (q.kind === 'info' ? '#5e72e4' : (q.kind === 'warn' ? '#fb6340' : '#f5365c'));
+			alignNodes.push(E('div', { 'class': 'lg-align-grid' }, [
+				E('div', { 'class': 'lg-align-metric' }, [
+					E('div', { 'class': 'lg-kv' }, [
+						E('span', { 'class': 'lg-kv-label' }, 'RSRP'),
+						egress.badge(q.label, q.kind)
+					]),
+					E('div', { 'class': 'lg-align-val' }, serving ? (String(serving.rsrp) + ' dBm') : '-'),
+					E('div', { 'class': 'lg-bar' }, [ E('div', { 'class': 'lg-bar-fill', 'style': 'width:' + q.rsrpPct + '%;background:' + barColor }) ]),
+					E('div', { 'class': 'lg-align-peak' }, peakRsrp !== null ? (_('Peak: %d dBm (%s dB)').format(peakRsrp, rsrpDelta >= 0 ? ('+' + rsrpDelta) : String(rsrpDelta))) : _('Peak: -')),
+					modemUi.buildSparklineSvg(rsrpHistory, -120, -70, barColor)
+				]),
+				E('div', { 'class': 'lg-align-metric' }, [
+					E('div', { 'class': 'lg-kv' }, [
+						E('span', { 'class': 'lg-kv-label' }, 'SINR'),
+						E('span', { 'class': 'lg-kv-val' }, serving ? ('RSRQ ' + String(serving.rsrq) + ' dB') : '-')
+					]),
+					E('div', { 'class': 'lg-align-val' }, serving ? (String(serving.sinr) + ' dB') : '-'),
+					E('div', { 'class': 'lg-bar' }, [ E('div', { 'class': 'lg-bar-fill', 'style': 'width:' + q.sinrPct + '%;background:#5e72e4' }) ]),
+					E('div', { 'class': 'lg-align-peak' }, peakSinr !== null ? (_('Peak: %d dB (%s dB)').format(peakSinr, sinrDelta >= 0 ? ('+' + sinrDelta) : String(sinrDelta))) : _('Peak: -')),
+					modemUi.buildSparklineSvg(sinrHistory, -5, 30, '#5e72e4')
+				]),
+				E('div', { 'class': 'lg-align-metric' }, [
+					E('div', { 'class': 'lg-kv-label' }, _('Serving Carrier')),
+					E('div', { 'class': 'lg-align-val' }, serving ? (serving.band || '-') : '-'),
+					E('div', { 'class': 'lg-align-peak' }, serving ? ('PCI ' + serving.pci + ' / ARFCN ' + serving.arfcn) : (errText || _('No serving cell'))),
+					E('div', { 'class': 'lg-align-peak' }, primaryBand ? (_('BW %s / CQI %s / TA %s').format(primaryBand.bw || '-', String(primaryBand.cqi), String(serving ? serving.ta : '-'))) : _('BW: -'))
+				])
+			]));
+			var wrap = E('div', {}, alignNodes);
+			replaceChild(alignBody, wrap);
+			replaceChild(bandsHost, modemUi.buildBandsTable(curBands, errText));
+			replaceChild(cellsHost, modemUi.buildCellsTable(curCells, errText, onPickCell));
+		}
+
+		function pollOnce() {
+			if (alignInFlight) return Promise.resolve();
+			alignInFlight = true;
+			return L.resolveDefault(callModemCells(), {}).then(function(res) {
+				var c = Array.isArray(res.cells) ? res.cells : [];
+				var b = Array.isArray(res.bands) ? res.bands : [];
+				cells = c;
+				bands = b;
+				renderTelemetry(c, b, res.error);
+			}).finally(function() {
+				alignInFlight = false;
+			});
+		}
+
+		function stopAlignment() {
+			alignRunning = false;
+			if (alignTimer) {
+				clearInterval(alignTimer);
+				alignTimer = null;
+			}
+			alignToggleBtn.textContent = _('Start Live Alignment (2s)');
+			alignToggleBtn.className = 'cbi-button cbi-button-positive';
+		}
+
+		function startAlignment() {
+			if (alignRunning) return;
+			alignRunning = true;
+			alignToggleBtn.textContent = _('Pause Live Alignment');
+			alignToggleBtn.className = 'cbi-button cbi-button-negative';
+			pollOnce();
+			alignTimer = setInterval(function() {
+				if (!document.hidden && alignRunning)
+					pollOnce();
+			}, 2000);
+		}
+
+		alignToggleBtn.addEventListener('click', function() {
+			if (alignRunning) stopAlignment(); else startAlignment();
 		});
+		window.addEventListener('beforeunload', stopAlignment, { once: true });
+		renderTelemetry(cells, bands, cellsRes.error);
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('5G RF Telemetry & Modem Lock')),
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, _('Live 5G Signal Alignment (Placement Assistant)')),
+				alignBody,
+				E('div', { 'class': 'cbi-page-actions' }, [
+					alignToggleBtn,
+					' ',
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-neutral',
+						'click': function() {
+							rsrpHistory = [];
+							sinrHistory = [];
+							peakRsrp = null;
+							peakSinr = null;
+							renderTelemetry(cells, bands, cellsRes.error);
+						}
+					}, _('Reset Peak')),
+					' ',
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-neutral',
+						'click': function() { pollOnce(); }
+					}, _('Refresh Now'))
+				])
+			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Live Modem Radio State')),
 				E('table', { 'class': 'table' }, [
@@ -187,16 +337,9 @@ return view.extend({
 						E('td', { 'class': 'td left' }, live.cell_locked ? _('Yes') : _('No'))
 					])
 				]),
-				bandsTable,
+				bandsHost,
 				E('h3', {}, _('Serving & Neighbor Cells')),
-				cellsTable,
-				E('div', { 'class': 'cbi-page-actions' }, [
-					E('button', {
-						'type': 'button',
-						'class': 'cbi-button cbi-button-neutral',
-						'click': function() { window.location.reload(); }
-					}, _('Refresh RF Telemetry'))
-				])
+				cellsHost
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('RAT, Band & Cell Lock Configuration')),

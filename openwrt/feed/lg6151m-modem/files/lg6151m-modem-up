@@ -146,7 +146,24 @@ if [ -z "${LG_SKIP_CCCI_BOOT:-}" ]; then
 	done
 	[ "$(md1)" = "4" ] || { say "FAIL modem stuck at md1=$(md1)"; exit 2; }
 
+	MODEM_DOC=${LG_MODEM_DOC:-/etc/lg6151m/modem.json}
+	DOC_MARKER="$RUN_DIR/modem-doc.applied"
+	DOC_REATTACH=0
+	if [ -s "$MODEM_DOC" ] && [ ! -f "$DOC_MARKER" ]; then
+		DOC_OUT=$("$MODEMD" doc apply "$MODEM_DOC" --no-reattach 2>&1 || true)
+		say "boot doc apply: $(printf '%s' "$DOC_OUT" | tr '\r\n' ' ')"
+		touch "$DOC_MARKER" 2>/dev/null || true
+		case "$DOC_OUT" in
+			*'"reattach":true'*) DOC_REATTACH=1 ;;
+		esac
+	fi
+
 	if [ "$MD1_INIT" != "4" ]; then
+		at "AT+CFUN=1" >/dev/null 2>&1 || true
+		sleep 2
+	elif [ "$DOC_REATTACH" = "1" ]; then
+		at "AT+CFUN=0" >/dev/null 2>&1 || true
+		sleep 1
 		at "AT+CFUN=1" >/dev/null 2>&1 || true
 		sleep 2
 	fi
@@ -158,10 +175,10 @@ AUTO=0
 case "$APN" in
 	''|auto) AUTO=1; APN="" ;;
 esac
-IP_TYPE=$(sed -n 's/^ip_type=//p' "$CONF" 2>/dev/null | head -n 1 | tr -d '\r')
+IP_TYPE="${LG_IP_TYPE:-$(sed -n 's/^ip_type=//p' "$CONF" 2>/dev/null | head -n 1 | tr -d '\r')}"
 case "$IP_TYPE" in
 	1|2|3) ;;
-	*) IP_TYPE=1 ;;
+	*) IP_TYPE=3 ;;
 esac
 
 dial() {
@@ -171,6 +188,12 @@ dial() {
 
 PLAN=$(dial "$APN")
 RC=$?
+if [ "$RC" != 0 ] && [ "$IP_TYPE" = "3" ]; then
+	say "dual-stack dial (ip_type=3) failed rc=$RC; retrying IPv4-only (ip_type=1)"
+	IP_TYPE=1
+	PLAN=$(dial "$APN")
+	RC=$?
+fi
 NO_APN=0
 if [ "$RC" != 0 ] && [ "$AUTO" = 1 ]; then
 	GUESS=$(at 'AT+CGDCONT?' | tr -d '\r' \
@@ -232,9 +255,10 @@ say "dial rc=$RC"
 get_field() { printf '%s\n' "$PLAN" | sed -n "s/^dial\.$1=//p" | head -n 1 | tr -d '\r'; }
 IF=$(get_field ifname); ADDR=$(get_field v4_addr); PREFIX=$(get_field v4_prefix)
 GW=$(get_field v4_gw); MTU=$(get_field mtu); DNS1=$(get_field v4_dns1); DNS2=$(get_field v4_dns2)
+V6_ADDR=$(get_field v6_addr); V6_DNS1=$(get_field v6_dns1); V6_DNS2=$(get_field v6_dns2)
 [ -n "$IF" ] && [ -n "$ADDR" ] || { say "FAIL dial answer has no interface"; exit 4; }
 [ -n "$MTU" ] || MTU=1500
-say "bearer $IF $ADDR/$PREFIX gw=$GW mtu=$MTU dns=$DNS1"
+say "bearer $IF $ADDR/$PREFIX gw=$GW mtu=$MTU dns=$DNS1${V6_ADDR:+ v6=$V6_ADDR}"
 
 MAP="$RUN_DIR/wan.map"
 ORIG=$IF
@@ -274,12 +298,16 @@ PREFIX=$PREFIX
 GW=$GW
 DNS1=$DNS1
 DNS2=$DNS2
+V6_ADDR=$V6_ADDR
+V6_DNS1=$V6_DNS1
+V6_DNS2=$V6_DNS2
 MTU=$MTU
 EOF
 if [ "${LG_NETIFD_MANAGED:-0}" != "1" ]; then
 	ip route flush dev "$IF" 2>/dev/null || true
 	ip addr flush dev "$IF" 2>/dev/null || true
 	ip addr replace "$ADDR/$PREFIX" dev "$IF" 2>/dev/null || true
+	[ -n "$V6_ADDR" ] && ip -6 addr replace "$V6_ADDR/64" dev "$IF" 2>/dev/null || true
 fi
 ip link set "$IF" mtu "$MTU" up 2>/dev/null || true
 

@@ -148,7 +148,8 @@ class ModemUpTest(unittest.TestCase):
         res = self.run_script()
         self.assertEqual(res.returncode, 0, res.stderr + self.log_text())
         calls = self.calls_text()
-        self.assertEqual(calls.count("--dial "), 2)
+        self.assertEqual(calls.count("--dial "), 3)
+        self.assertIn("--dial --apn  --ip-type 3", calls)
         self.assertIn("--dial --apn  --ip-type 1", calls)
         self.assertIn("AT+CGDCONT?", calls)
         self.assertIn("--dial --apn operator.apn --ip-type 1", calls)
@@ -168,7 +169,7 @@ class ModemUpTest(unittest.TestCase):
         res = self.run_script(LG_TEST_FAIL_DIAL=str(self.calls))
         self.assertEqual(res.returncode, 1, res.stderr + self.log_text())
         self.assertIn("FAIL no apn available", self.log_text())
-        self.assertEqual(self.calls_text().count("--dial "), 1)
+        self.assertEqual(self.calls_text().count("--dial "), 2)
 
     def test_missing_bearer_netdev_is_exit_four(self) -> None:
         self.modemd = self._exe("modemd", self._modemd_script(plan_ifname="ccmni9"))

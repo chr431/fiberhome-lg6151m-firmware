@@ -100,6 +100,11 @@ cmd_apply() {
 		set_kthread_cpu "$pid" 1 && threads_ok=$((threads_ok + 1))
 	done
 
+	# CPU 2 (mask 4): 11201000.usb hard IRQ (keeps USB off CPU 0 while usb0 RPS runs on CPU 3).
+	for irq in $(find_irqs '11201000\.usb'); do
+		set_irq_affinity "$irq" 4 && irqs_ok=$((irqs_ok + 1))
+	done
+
 	# CPU 3 (mask 8): 5G modem + eMMC IRQs + dpmaif_rx_push thread.
 	# (pwm-fan is on mt-eint and ignores smp_affinity.)
 	for irq in $(find_irqs 'MED_RX_IRQ|DPMAIF_AP|CCIF_AP_DATA|11230000\.mmc'); do
@@ -154,7 +159,7 @@ cmd_clear() {
 cmd_status() {
 	local irq aff eff p comm cpus d base q rps cnt
 	printf '=== IRQs ===\n'
-	for irq in $(find_irqs 'mt7996e|15100000\.ethernet|MED_RX_IRQ|DPMAIF_AP|CCIF_AP_DATA|11230000\.mmc|pwm-fan'); do
+	for irq in $(find_irqs 'mt7996e|15100000\.ethernet|11201000\.usb|MED_RX_IRQ|DPMAIF_AP|CCIF_AP_DATA|11230000\.mmc|pwm-fan'); do
 		aff=$(cat "${IRQ_DIR}/${irq}/smp_affinity" 2>/dev/null || printf '?')
 		eff=$(cat "${IRQ_DIR}/${irq}/effective_affinity_list" 2>/dev/null || printf '?')
 		printf 'irq=%s smp_affinity=%s eff=%s\n' "$irq" "$aff" "$eff"
