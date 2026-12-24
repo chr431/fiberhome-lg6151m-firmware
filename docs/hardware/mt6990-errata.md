@@ -34,10 +34,22 @@
 
 ## 2. `mtk_soc_eth` QDMA TX IRQ and reclaim
 
-- **Race**: `xmit` vs. `poll` descriptor boundary races occur on MT6990 QDMA
-  (`netsys_v1`) under wired congestion. TX GIC IRQ must be rearmed across
-  `mtk_stop`/`mtk_open`, and lost-completion reclaim must run in the poll loop
-  with accurate linked-list `free_count`.
+- **Race**: Under concurrent multi-queue wired forwarding (`eth0` `q=0` + `eth1`
+  `q=1`), MT6990 QDMA (`netsys_v1`) completes queues out of order and permutes
+  `txd2`. Polling against `dtx_ptr` races with `mtk_tx_map()` and drops DQL
+  completions, while walking `cpu → … → nf` in reclaim loops over stale `drx`
+  links and clamps `free_count` to `0` (permanent TX deadlock).
+- **Required invariants**:
+  - Poll against `drx_ptr` with `dma_rmb()`, never `dtx_ptr`.
+  - Check `ctx == dtx && crx == drx` inside `page_lock` (and `budget > 0`)
+    before declaring a lost completion, and leave the final `drx` anchor's
+    `OWNER_CPU` untouched during reclaim.
+  - Count live buffers and free descriptors along the acyclic `[nf, cpu)` free
+    chain, and trigger DMA restart only when `mtk_queue_stopped(eth) &&
+    free_count <= thresh`.
+- **Verified**: `6.0.0-alpha.5.dev.3` passed all 18 `eth0 ↔ eth1` Gigabit NAT
+  cases (`A_no_offload`, `B_sw_offload`, `C_hw_offload_ppe0`) with zero
+  `TX reclaim`, zero `NETDEV WATCHDOG`, and zero hangs.
 - **Patches**: Maintained in `openwrt/target/mt6990/patches-6.18/9865-net-ethernet-mediatek-mt6990-tx-reclaim-and-ppe-fixes.patch`.
 
 ## 3. MT6685 RTC has no battery retention

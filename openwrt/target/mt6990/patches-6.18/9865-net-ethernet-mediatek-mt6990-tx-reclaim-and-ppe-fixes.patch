@@ -10,6 +10,7 @@ Consolidated from legacy 9865..9871 (TX IRQ/timeout recovery, poll-edge reclaim,
 - [PATCH] net: ethernet: mtk_soc_eth: fix MT6990 QDMA reclaim free_count inversion and GSO wake livelock
 - [PATCH] net: ethernet: mtk_soc_eth: rearm MT6990 TX GIC IRQ across mtk_stop/mtk_open
 - [PATCH] net: ethernet: mtk_soc_eth: disable MT6990 PPE0 and run PPE1 MD_TOAP_BYP on safe FOE table
+- [PATCH] net: ethernet: mtk_soc_eth: use drx_ptr and acyclic [nf, cpu) free-chain reclaim for MT6990 multi-queue QDMA TX
 
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
@@ -54,109 +55,18 @@ index 114bac6..dda2f97 100644
  		netif_tx_stop_all_queues(dev);
  		netif_err(eth, tx_queued, dev,
  			  "Tx Ring full when queue awake!\n");
-@@ -2879,6 +2897,101 @@ static int mtk_poll_tx_qdma(struct mtk_eth *eth, int budget,
- 			next_cpu &= ~((1U << eth->soc->tx.desc_shift) - 1);
+@@ -2866,8 +2884,8 @@ static int mtk_poll_tx_qdma(struct mtk_eth *eth, int budget,
+ 	u32 cpu, dma;
  
- 		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
-+			struct mtk_tx_dma *next;
-+			void *data;
-+			u32 ctx;
-+
-+			/* dtx_ptr names the first descriptor the engine has not
-+			 * taken. Nothing at it or beyond it is the poll's. The
-+			 * SDK loop ran until the anchor itself reached dtx, so
-+			 * its last step was that descriptor, stopped only by a
-+			 * NULL buffer - and a buffer is what it has when the xmit
-+			 * path on another CPU is filling it. Freed there, the
-+			 * descriptor is the poll's again while the xmit path goes
-+			 * on to attach its skb to it: behind the release pointer,
-+			 * it is never visited again, its completion never reaches
-+			 * DQL, the limit falls to zero and the queue stays stopped
-+			 * (the TX stalls of 2026-11-28 and 2026-11-29).
-+			 */
-+			if (next_cpu == dma) {
-+				next = mtk_qdma_phys_to_virt(ring, next_cpu);
-+
-+				ctx = mtk_r32(eth, reg_map->qdma.ctx_ptr);
-+				data = READ_ONCE(mtk_desc_to_tx_buf(ring, next,
-+								    eth->soc->tx.desc_shift)->data);
-+				if (data) {
-+					bool anchor_done;
-+					u32 holds = atomic_inc_return(&eth->tx_unfetched_holds);
-+					u32 mode = 0;
-+					atomic_t *kind;
-+					const char *what;
-+
-+					/* 1, 2, 4, 8 ...: each of the first times, then
-+					 * exponentially rarely.
-+					 */
-+					if (!(holds & (holds - 1)))
-+						dev_info(eth->dev,
-+							 "TX poll stood down from the unfetched "
-+							 "descriptor %#x, which already carries a "
-+							 "buffer (%u times)\n",
-+							 next_cpu, holds);
-+
-+					/* What a walk to dtx_ptr would have freed there.
-+					 * ctx_ptr is read first: the xmit path writes it
-+					 * after the buffer, so a buffer still marked as being
-+					 * filled, with ctx_ptr at this very descriptor, is one
-+					 * the xmit path is filling now, and nothing else.
-+					 */
-+					anchor_done = READ_ONCE(desc->txd3) & TX_DMA_OWNER_CPU;
-+					if (!anchor_done) {
-+						kind = &eth->tx_unfetched_anchor_busy;
-+						what = "its release anchor is still in flight";
-+					} else if (data != (void *)MTK_DMA_DUMMY_DESC ||
-+						   ctx != dma) {
-+						kind = &eth->tx_unfetched_committed;
-+						what = "the xmit path has committed it";
-+					} else {
-+						kind = &eth->tx_unfetched_building;
-+						what = "the xmit path is still filling it";
-+					}
-+					holds = atomic_inc_return(kind);
-+					if (!(holds & (holds - 1)))
-+						dev_info(eth->dev,
-+							 "TX poll stood down from the unfetched "
-+							 "descriptor %#x: %s (%u times)\n",
-+							 next_cpu, what, holds);
-+
-+					/* The detector's and the reclaim's test on the box
-+					 * (tx_orphan_once): a meeting like that, with the
-+					 * anchor done, is taken as the loop before 0018 took
-+					 * it - once, on purpose.
-+					 */
-+					if (anchor_done)
-+						mode = xchg(&tx_orphan_once, 0);
-+					if (mode) {
-+						struct mtk_tx_buf *tx_buf =
-+							mtk_desc_to_tx_buf(ring, next,
-+									   eth->soc->tx.desc_shift);
-+
-+						dev_info(eth->dev,
-+							 "TX poll: fault injection, mode %u: the "
-+							 "descriptor %#x is taken as the loop before "
-+							 "patch 0018 took it (%s)\n",
-+							 mode, next_cpu, what);
-+						if (mode == 2) {
-+							/* A microsecond: the xmit path has
-+							 * attached its buffer by now.
-+							 */
-+							udelay(1);
-+							mtk_tx_unmap(eth, tx_buf, &bq, true);
-+						}
-+						ring->last_free = next;
-+						atomic_inc(&ring->free_count);
-+						cpu = next_cpu;
-+					}
-+				}
-+				break;
-+			}
- 			/* Exact SDK order: DDONE belongs to the release anchor. */
- 			if ((desc->txd3 & TX_DMA_OWNER_CPU) == 0)
- 				break;
-@@ -2954,6 +3067,9 @@ static int mtk_poll_tx_pdma(struct mtk_eth *eth, int budget,
+ 	cpu = ring->last_free_ptr;
+-	dma = mtk_r32(eth, MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) ?
+-		      reg_map->qdma.dtx_ptr : reg_map->qdma.drx_ptr);
++	dma = mtk_r32(eth, reg_map->qdma.drx_ptr);
++	dma_rmb();
+ 
+ 	desc = mtk_qdma_phys_to_virt(ring, cpu);
+ 	xdp_frame_bulk_init(&bq);
+@@ -2954,6 +2972,9 @@ static int mtk_poll_tx_pdma(struct mtk_eth *eth, int budget,
  	return budget;
  }
  
@@ -166,7 +76,7 @@ index 114bac6..dda2f97 100644
  static int mtk_poll_tx(struct mtk_eth *eth, int budget)
  {
  	struct mtk_tx_ring *ring = &eth->tx_ring;
-@@ -2968,6 +3084,23 @@ static int mtk_poll_tx(struct mtk_eth *eth, int budget)
+@@ -2968,6 +2989,24 @@ static int mtk_poll_tx(struct mtk_eth *eth, int budget)
  	if (state.txq)
  		netdev_tx_completed_queue(state.txq, state.done, state.bytes);
  
@@ -178,6 +88,7 @@ index 114bac6..dda2f97 100644
 +	 */
 +	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
 +		if (!test_bit(MTK_TX_RECLAIMING, &eth->state) &&
++		    budget > 0 &&
 +		    time_after_eq(jiffies, READ_ONCE(eth->tx_lost_next)) &&
 +		    mtk_tx_lost_completion(eth)) {
 +			WRITE_ONCE(eth->tx_lost_next, jiffies + HZ);
@@ -190,7 +101,7 @@ index 114bac6..dda2f97 100644
  	dim_update_sample(eth->tx_events, eth->tx_packets, eth->tx_bytes,
  			  &dim_sample);
  	net_dim(&eth->tx_dim, &dim_sample);
-@@ -2999,6 +3132,20 @@ static u32 mtk_tx_done_mask(struct mtk_eth *eth)
+@@ -2999,6 +3038,20 @@ static u32 mtk_tx_done_mask(struct mtk_eth *eth)
  	return MTK_TX_DONE_INT;
  }
  
@@ -211,7 +122,7 @@ index 114bac6..dda2f97 100644
  static int mtk_napi_tx(struct napi_struct *napi, int budget)
  {
  	struct mtk_eth *eth = container_of(napi, struct mtk_eth, tx_napi);
-@@ -3026,8 +3173,7 @@ static int mtk_napi_tx(struct napi_struct *napi, int budget)
+@@ -3026,8 +3079,7 @@ static int mtk_napi_tx(struct napi_struct *napi, int budget)
  
  	if (napi_complete_done(napi, tx_done)) {
  		mtk_tx_irq_enable(eth, tx_done_mask);
@@ -221,7 +132,7 @@ index 114bac6..dda2f97 100644
  	}
  
  	return tx_done;
-@@ -3129,7 +3275,7 @@ static int mtk_tx_alloc(struct mtk_eth *eth)
+@@ -3129,7 +3181,7 @@ static int mtk_tx_alloc(struct mtk_eth *eth)
  	ring->next_free = ring->dma;
  	ring->last_free = (void *)txd;
  	ring->last_free_ptr = (u32)(ring->phys + TX_DESC_OFS(eth, ring_size - 1));
@@ -230,7 +141,7 @@ index 114bac6..dda2f97 100644
  
  	/* make sure that all changes to the dma ring are flushed before we
  	 * continue
-@@ -3778,6 +3924,448 @@ static bool mtk_hw_reset_check(struct mtk_eth *eth)
+@@ -3778,6 +3830,447 @@ static bool mtk_hw_reset_check(struct mtk_eth *eth)
  	       (val & MTK_FE_INT_TSO_ALIGN) || (val & MTK_FE_INT_TSO_ILLEGAL);
  }
  
@@ -245,26 +156,6 @@ index 114bac6..dda2f97 100644
 + * stack by its own count. It runs in the poll itself, asked for by the
 + * detector below or by the transmit timeout.
 + */
-+
-+static bool mtk_tx_stack_stopped(struct mtk_eth *eth)
-+{
-+	int i, q;
-+
-+	for (i = 0; i < MTK_MAX_DEVS; i++) {
-+		struct net_device *dev = eth->netdev[i];
-+
-+		if (!dev)
-+			continue;
-+		for (q = 0; q < dev->num_tx_queues; q++) {
-+			struct netdev_queue *txq = netdev_get_tx_queue(dev, q);
-+
-+			if (test_bit(__QUEUE_STATE_STACK_XOFF, &txq->state))
-+				return true;
-+		}
-+	}
-+
-+	return false;
-+}
 +
 +/* The queues that say something: stopped, or with bytes the stack counts as
 + * in flight.
@@ -387,11 +278,10 @@ index 114bac6..dda2f97 100644
 +	struct mtk_tx_ring *ring = &eth->tx_ring;
 +	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
 +	const u32 step = TX_DESC_OFS(eth, 1);
-+	const u32 span = (u32)ring->dma_size * step;
-+	const u32 base = (u32)ring->phys;
++	const u32 shift = eth->soc->tx.desc_shift;
 +	unsigned int inflight, found;
-+	u32 crx, nf, nf_off;
-+	int i, behind = 0;
++	u32 crx, nf, cur;
++	int i, total = 0, behind = 0;
 +
 +	WRITE_ONCE(eth->tx_lost_next, jiffies + 1);
 +	inflight = mtk_tx_inflight(eth);
@@ -399,23 +289,39 @@ index 114bac6..dda2f97 100644
 +		return false;
 +
 +	spin_lock(&eth->page_lock);
++	/* Do not declare a completion lost while QDMA still owes work. */
++	if (mtk_r32(eth, reg_map->qdma.ctx_ptr) !=
++	    mtk_r32(eth, reg_map->qdma.dtx_ptr) ||
++	    mtk_r32(eth, reg_map->qdma.crx_ptr) !=
++	    mtk_r32(eth, reg_map->qdma.drx_ptr)) {
++		spin_unlock(&eth->page_lock);
++		return false;
++	}
++
 +	crx = ring->last_free_ptr;
 +	nf = (u32)(ring->phys + ((char *)ring->next_free - (char *)ring->dma));
-+	nf_off = (nf - crx + span) % span / step;
 +	for (i = 0; i < ring->dma_size; i++) {
-+		u32 off;
-+
-+		if (!READ_ONCE(ring->buf[i].data))
-+			continue;
-+		off = (base + i * step - crx + span) % span / step;
-+		/* The pending stretch runs from the release anchor, exclusive,
-+		 * to the allocation pointer, inclusive: the allocation pointer
-+		 * itself is a descriptor being filled.
-+		 */
-+		if (off && off <= nf_off)
-+			goto reachable;
-+		behind++;
++		if (READ_ONCE(ring->buf[i].data))
++			total++;
 +	}
++	/* Count buffers on the acyclic free chain [nf, crx) plus crx itself.
++	 * QDMA can complete multi-queue TX out of order and permute txd2, so
++	 * linear address range checks misclassify live pending buffers.
++	 */
++	cur = nf;
++	for (i = 0; i < ring->dma_size && cur != crx; i++) {
++		struct mtk_tx_dma *desc = mtk_qdma_phys_to_virt(ring, cur);
++		struct mtk_tx_buf *tx_buf = mtk_desc_to_tx_buf(ring, desc, shift);
++
++		if (READ_ONCE(tx_buf->data))
++			behind++;
++		cur = READ_ONCE(desc->txd2) & ~(step - 1);
++	}
++	if (READ_ONCE(mtk_desc_to_tx_buf(ring, mtk_qdma_phys_to_virt(ring, crx),
++					 shift)->data))
++		behind++;
++	if (total > behind)
++		goto reachable;
 +	spin_unlock(&eth->page_lock);
 +
 +	/* 1, 2, 4, 8 ...: the reclaim runs at the first of these; any later
@@ -593,8 +499,11 @@ index 114bac6..dda2f97 100644
 +			mtk_tx_release_buffer(eth, tx_buf, "released, not polled");
 +			unpolled++;
 +		}
-+		/* The next poll judges this descriptor, as anchor, done. */
-+		WRITE_ONCE(desc->txd3, TX_DMA_LS0 | TX_DMA_OWNER_CPU);
++		/* The next poll judges this descriptor, as anchor, done.
++		 * Leave the final release anchor (drx) untouched.
++		 */
++		if (next != drx)
++			WRITE_ONCE(desc->txd3, TX_DMA_LS0 | TX_DMA_OWNER_CPU);
 +		cpu = next;
 +	}
 +	if (cpu != ring->last_free_ptr) {
@@ -630,23 +539,23 @@ index 114bac6..dda2f97 100644
 +		}
 +	}
 +
-+	/* 3. The count says what the ring says: walk the QDMA txd2 linked
-+	 *    list from cpu (last_free_ptr) to nf (next_free) rather than
-+	 *    subtracting physical addresses, which inverts free/pending when
-+	 *    multi-queue completions reorder drx past nf.
++	/* 3. The count says what the ring says: walk the free chain from nf
++	 *    (next_free) to cpu (last_free_ptr), which stays acyclic even when
++	 *    multi-queue completions reorder drx's outgoing txd2 link.
 +	 */
 +	{
-+		struct mtk_tx_dma *desc = mtk_qdma_phys_to_virt(ring, cpu);
++		u32 cur = nf;
++		int avail = 0;
 +
-+		pending = 0;
-+		next = READ_ONCE(desc->txd2) & ~(step - 1);
-+		while (pending < ring->dma_size && next != nf) {
-+			desc = mtk_qdma_phys_to_virt(ring, next);
-+			next = READ_ONCE(desc->txd2) & ~(step - 1);
-+			pending++;
++		while (avail < ring->dma_size && cur != cpu) {
++			struct mtk_tx_dma *desc = mtk_qdma_phys_to_virt(ring, cur);
++
++			cur = READ_ONCE(desc->txd2) & ~(step - 1);
++			avail++;
 +		}
++		expected = (cur == cpu && avail > 0) ? avail - 1 : 0;
++		pending = ring->dma_size - 2 - expected;
 +	}
-+	expected = ring->dma_size - 2 - pending;
 +	if (expected < 0)
 +		expected = 0;
 +	if (atomic_read(&ring->free_count) != expected) {
@@ -665,7 +574,8 @@ index 114bac6..dda2f97 100644
 +	    atomic_read(&ring->free_count) > ring->thresh)
 +		mtk_wake_queue(eth);
 +
-+	restart = mtk_tx_stack_stopped(eth);
++	restart = mtk_queue_stopped(eth) &&
++		  atomic_read(&ring->free_count) <= ring->thresh;
 +	dev_info(eth->dev,
 +		 "TX reclaim: %d released unpolled, %d returned early, %d counts started again, free=%d: %s\n",
 +		 unpolled, early, reset, atomic_read(&ring->free_count),
@@ -679,7 +589,7 @@ index 114bac6..dda2f97 100644
  static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
  {
  	struct mtk_mac *mac = netdev_priv(dev);
-@@ -3789,7 +4377,18 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
+@@ -3789,7 +4282,18 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
  	 */
  	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
  		struct mtk_tx_ring *ring = &eth->tx_ring;
@@ -699,7 +609,7 @@ index 114bac6..dda2f97 100644
  		netdev_err(dev,
  			   "MT6990 TX state: free=%d size=%u thresh=%u next=%td last=%td last_ptr=%#x ctx=%#x dtx=%#x crx=%#x drx=%#x int=%#x mask=%#x\n",
  			   atomic_read(&ring->free_count), ring->dma_size,
-@@ -3797,19 +4396,55 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
+@@ -3797,19 +4301,55 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
  			   (char *)ring->next_free - (char *)ring->dma,
  			   (char *)ring->last_free - (char *)ring->dma,
  			   ring->last_free_ptr,
@@ -764,7 +674,7 @@ index 114bac6..dda2f97 100644
  
  	eth->netdev[mac->id]->stats.tx_errors++;
  	netif_err(eth, tx_err, dev, "transmit timed out\n");
-@@ -3909,10 +4544,8 @@ static irqreturn_t mtk_handle_irq_tx(int irq, void *_eth)
+@@ -3909,10 +4449,8 @@ static irqreturn_t mtk_handle_irq_tx(int irq, void *_eth)
  	struct mtk_eth *eth = _eth;
  
  	eth->tx_events++;
@@ -776,7 +686,7 @@ index 114bac6..dda2f97 100644
  		mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
  		__napi_schedule(&eth->tx_napi);
  	}
-@@ -4204,6 +4837,7 @@ static int mtk_open(struct net_device *dev)
+@@ -4204,6 +4742,7 @@ static int mtk_open(struct net_device *dev)
  		napi_enable(&eth->tx_napi);
  		napi_enable(&eth->rx_napi);
  		mtk_tx_irq_enable(eth, mtk_tx_done_mask(eth));
@@ -784,7 +694,7 @@ index 114bac6..dda2f97 100644
  		mtk_rx_irq_enable(eth, soc->rx.irq_done_mask);
  		refcount_set(&eth->dma_refcnt, 1);
  	} else {
-@@ -4300,6 +4934,12 @@ static int mtk_stop(struct net_device *dev)
+@@ -4300,6 +4839,12 @@ static int mtk_stop(struct net_device *dev)
  		mtk_stop_dma(eth, eth->soc->reg_map->qdma.glo_cfg);
  	mtk_stop_dma(eth, eth->soc->reg_map->pdma.glo_cfg);
  
@@ -797,7 +707,7 @@ index 114bac6..dda2f97 100644
  	mtk_dma_free(eth);
  
  	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
-@@ -4841,6 +5481,47 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
+@@ -4841,6 +5386,47 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
  
  		/* Exact CONFIG_MEDIATEK_NETSYS_V2 MT6990 SDK value. */
  		mtk_w32(eth, 0x04000404, MTK_CDMW0_THRES);
@@ -845,7 +755,7 @@ index 114bac6..dda2f97 100644
  	} else {
  		mtk_w32(eth, mtk_tx_done_mask(eth), reg_map->pdma.int_grp);
  		mtk_w32(eth, eth->soc->rx.irq_done_mask,
-@@ -5050,6 +5731,33 @@ static void mtk_pending_work(struct work_struct *work)
+@@ -5050,6 +5636,33 @@ static void mtk_pending_work(struct work_struct *work)
  	rtnl_lock();
  	set_bit(MTK_RESETTING, &eth->state);
  
@@ -879,7 +789,7 @@ index 114bac6..dda2f97 100644
  	mtk_hw_dump(eth);
  
  	mtk_prepare_for_reset(eth);
-@@ -6036,6 +6744,12 @@ static int mtk_probe(struct platform_device *pdev)
+@@ -6036,6 +6649,12 @@ static int mtk_probe(struct platform_device *pdev)
  
  	eth->msg_enable = netif_msg_init(mtk_msg_level, MTK_DEFAULT_MSG_ENABLE);
  	INIT_WORK(&eth->pending_work, mtk_pending_work);
