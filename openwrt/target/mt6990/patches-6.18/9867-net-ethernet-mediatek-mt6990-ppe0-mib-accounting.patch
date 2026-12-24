@@ -1,0 +1,57 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] net: ethernet: mediatek: enable MT6990 PPE0 64-bit MIB accounting
+
+Enable hardware MIB flow accounting on MT6990 PPE0 (.has_accounting = true)
+and match the stock hw_nat.ko register contract:
+- Read 64-bit byte (R1:R0) and packet (R3:R2) counters in
+  mtk_ppe_mib_entry_read(), matching netsys_v3 layout (verified against
+  stock ppe_mib_dump_ppe0 at 0x233c..0x234c).
+- Fix upstream mtk_ppe_start() bug passing MTK_PPE_MIB_CFG_RD_CLR (BIT(1))
+  under mask MTK_PPE_MIB_CACHE_CTL_EN (BIT(0)), which cleared CACHE_CTL_EN
+  instead of enabling it (stock writes 0x1 to 0x2350).
+- Clear MTK_PPE_MIB_CFG (0x2334) in mtk_ppe_stop() when accounting is enabled
+  (matching stock ppe_eng_stop).
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -7143,7 +7143,7 @@
+ 	.offload_version = 2,
+ 	.ppe_num = 1,
+ 	.hash_offset = 4,
+-	.has_accounting = false,
++	.has_accounting = true,
+ 	.num_tx_queues = 16,
+ 	.foe_entry_size = MTK_FOE_ENTRY_V2_SIZE,
+ 	.tx = {
+--- a/drivers/net/ethernet/mediatek/mtk_ppe.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+@@ -127,7 +127,8 @@
+ 	cnt_r1 = readl(ppe->base + MTK_PPE_MIB_SER_R1);
+ 	cnt_r2 = readl(ppe->base + MTK_PPE_MIB_SER_R2);
+ 
+-	if (mtk_is_netsys_v3_or_greater(ppe->eth)) {
++	if (mtk_is_netsys_v3_or_greater(ppe->eth) ||
++	    MTK_HAS_CAPS(ppe->eth->soc->caps, MTK_SOC_MT6990)) {
+ 		/* 64 bit for each counter */
+ 		u32 cnt_r3 = readl(ppe->base + MTK_PPE_MIB_SER_R3);
+ 		acct->bytes += ((u64)cnt_r1 << 32) | cnt_r0;
+@@ -1470,7 +1471,7 @@
+ 		ppe_m32(ppe, MTK_PPE_MIB_CFG, MTK_PPE_MIB_CFG_RD_CLR,
+ 			MTK_PPE_MIB_CFG_RD_CLR);
+ 		ppe_m32(ppe, MTK_PPE_MIB_CACHE_CTL, MTK_PPE_MIB_CACHE_CTL_EN,
+-			MTK_PPE_MIB_CFG_RD_CLR);
++			MTK_PPE_MIB_CACHE_CTL_EN);
+ 	}
+ }
+ 
+@@ -1506,6 +1507,8 @@
+ 	/* disable offload engine */
+ 	ppe_clear(ppe, MTK_PPE_GLO_CFG, MTK_PPE_GLO_CFG_EN);
+ 	ppe_w32(ppe, MTK_PPE_FLOW_CFG, 0);
++	if (ppe->accounting)
++		ppe_w32(ppe, MTK_PPE_MIB_CFG, 0);
+ 
+ 	return 0;
+ }
