@@ -73,6 +73,46 @@
       `tso6`, `gso`, `gro`, `tx-vlan-offload`, and `hw-tc-offload` (`LRO` off).
     - **Post-stress**: `0` `TX reclaim`, `0` `NETDEV WATCHDOG`, `0` `BUG`/
       `WARNING`/`Oops`/`SLUB`, `wwan0` `5/5` 0% loss, `lg6151m-health` `10/10 ok`.
+- **PPE1 / MDMA bidirectional `wwan0` cellular offload (`9868`, opt-in)**:
+  - Maintained in `openwrt/target/mt6990/patches-6.18/9868-net-mediatek-mt6990-ppe1-mdma-wwan-offload.patch`
+    (zero proprietary blobs; uses `DEV_PATH_MTK_MDMA` + `include/linux/mtk_ppe_mdma.h`
+    instead of vendor `hw_nat.ko`).
+  - **Topology**: `eth0`/`eth1` stay bound to `PPE0` (`0x2200`); `PPE1`
+    (`0x2600`) is dedicated to `MEDMCU` downlink (`FPORT=4`,
+    `PSE_PPE1_PORT`). Uplink flows (`eth0`/`eth1` → `wwan0`) bind in `PPE0`
+    with `PSE_TDMA_PORT=10`, `MTK_FOE_IB2_WDMA_WINFO_V2`, and `l2->minfo =
+    0x8000 | (ntype << 12) | (chid << 4)` (matching stock `hw_nat.ko`
+    `set_modem_info()` + helper `a228`).
+  - **Hardware invariants**:
+    - `MTK_PPE_DEFAULT_CPU_PORT1` uses stock MT6990 value `0x0e7bb777`
+      (`ppe_eng_start` `0x224c`/`0x264c`).
+    - `mtk_hw_init()` always parks `PPE1` on `dummy_foe` in `MD_TOAP_BYP`
+      mode before `mtk_open()` starts `eth->ppe[1]`, and `mtk_ppe_stop()`
+      restores `MD_TOAP_BYP` instead of clearing `GLO_CFG_EN` so `wwan0` RX
+      survives when `eth0`/`eth1` are down.
+    - `ccmni_ppe_rx_modem_hook()` unconditionally calls
+      `ccmni_recycle_med_hnat_info()` before invoking `mtk_ppe_check_skb()`
+      so the `HNAT_INFO_HOST` ring never stalls after ~5.7k packets.
+    - `mtk_ppe_skb_dscp()` and `__mtk_ppe_check_skb()` guard unset
+      `mac_header` / `NULL skb->dev` for raw-IP `dpmaif` skbs.
+    - Kill-switch: `mt6990_ppe_mdma=0` keeps `PPE1` in bypass-only mode.
+  - **Verified on `6.0.0-alpha.6.dev.2` (Slot B trial, Aliyun CDN `41.1 MB`
+    over 5G `wwan0`, `eth0` ↔ `wwan0`)**:
+    - Mode B (`SW offload`, `1,0`): `4.25 Mbps` (`6.39 MB`), CPU `2.6%`
+      (`sirq 0.4%`), `ETH IRQ/s=186.4`, `DPMAIF IRQ/s=8.4`, `wwan0` SW
+      `rx=5,396,380 B / 3,804 pkt`, `tx=126,338 B / 2,344 pkt`.
+    - Mode C (`HW PPE0+PPE1/MDMA`, `1,1`, Run 1 & Run 2): `4.24 / 5.47 Mbps`
+      (`6.36 / 8.20 MB`), CPU `1.9% / 2.0%` (`sirq 0.1%`), `ETH IRQ/s=6.1 / 5.8`,
+      `DPMAIF IRQ/s=0.2 / 0.0`, `wwan0` SW `rx=228 B (3 pkt) / 40 B (1 pkt)`,
+      `tx=152 B (2 pkt) / 0 B (0 pkt)`.
+    - `PPE0` UL `BND`: `ib2=0x00f89400` (`dest_port=10`, `WDMA_WINFO_V2`,
+      `MIB_CNT_V2`), `2,235 / 3,237 pkt` (`154,832 / 230,588 B`).
+    - `PPE1` DL `BND`: `ib2=0x00f08300` (`dest_port=1`, `MIB_CNT_V2`),
+      `3,422 / 4,632 pkt` (`4,905,012 / 6,636,999 B`); combined `8,054` DL
+      packets (>5.7k ring depth) with `0` `recycle MED_HNAT_INFO_HOST fail`.
+    - `eth0 ↔ eth1` regression (Mode C): `945.54 Mbps`, CPU `1.9%`
+      (`sirq 0.1%`), `BND=2`; post-stress `0` `TX reclaim`/`WATCHDOG`/`BUG`/
+      `SLUB`, `lg6151m-health` `10/10 ok`.
 
 ## 2. `mtk_soc_eth` QDMA TX IRQ and reclaim
 
