@@ -29,13 +29,50 @@
     dummy FOE table.
   - A module/boot kill-switch (`mt6990_ppe=0`) routes GDMA directly to PDMA
     and skips `PPE0` initialization.
+  - **64-bit MIB flow accounting (`9867`)**:
+    `openwrt/target/mt6990/patches-6.18/9867-net-ethernet-mediatek-mt6990-ppe0-mib-accounting.patch`
+    enables `.has_accounting = true` on MT6990 `PPE0`, reads 64-bit counters
+    (`bytes = (R1 << 32) | R0`, `packets = (R3 << 32) | R2`, matching stock
+    `ppe_mib_dump_ppe0` at `0x233c..0x234c` and `netsys_v3` layout), fixes the
+    upstream `mtk_ppe_start()` bug that wrote `MTK_PPE_MIB_CFG_RD_CLR` under
+    mask `MTK_PPE_MIB_CACHE_CTL_EN` (disabling MIB cache instead of enabling
+    it), and clears `MTK_PPE_MIB_CFG` in `mtk_ppe_stop()`.
   - UCI keeps `flow_offloading_hw='0'` by default (opt-in) because HW PPE
-    bypasses `tc`/CAKE SQM, `.has_accounting` is currently `false`, and
-    IPv6/PPPoE/VLAN/24h soak remain to be verified.
-  - Verified on `6.0.0-alpha.5.dev.3` (`eth0 ↔ eth1` Gigabit NAT):
+    bypasses `tc`/CAKE SQM (empirically confirmed below), and PPPoE/VLAN/24h
+    soak remain to be verified.
+  - Verified on `6.0.0-alpha.5.dev.3` (`eth0 ↔ eth1` Gigabit NAT, pre-MIB):
     `933–949 Mbps` unidirectional / `1486 Mbps` bidirectional at `1.7–2.2%`
     CPU (`0.1%` softirq, `6.8–9.2` ETH IRQ/s, `BND=2/8`), with `wwan0`
     (`5/5`, 0% loss) and `ap-mld0` unaffected.
+  - Verified on `6.0.0-alpha.6.dev.1` (`eth0 ↔ eth1` Gigabit, Slot B trial,
+    with `9867`):
+    - **IPv4 TCP + 64-bit MIB**: `l2w_p1/p4` `945.64/948.97 Mbps`,
+      `w2l_p1/p4` `913.89/948.93 Mbps`, `bidir_p2` `1405.69 Mbps`, CPU
+      `1.8–2.2%` (`sirq 0.1%`, `4.2–7.0` ETH IRQ/s), real per-flow `bytes`
+      and `packets` in `/sys/kernel/debug/ppe0/bind` (e.g. `l2w_p1`
+      `587,815 pkts / 887,809,742 B`; reverse ACKs `58,668 pkts / 3,520,080 B`,
+      exact `60.0 B/pkt`).
+    - **IPv4 UDP (`800M`, `1400 B`)**: `l2w` `798.23 Mbps` (0% loss, `0.045 ms`
+      jitter, CPU `3.3%`, `sirq 0.1%`, `6.5` IRQ/s), PPE0 MIB `428,521 / 428,554`
+      pkts (`99.992%` HW-counted, `617,927,282 B` = exact `1442.0 B/pkt`);
+      `w2l` `240.40 Mbps` (sender-paced, 0% loss, `0.047 ms` jitter,
+      `129,008 / 129,026` pkts = `99.986%` HW-counted, exact `1442.0 B/pkt`).
+    - **IPv6 TCP `5T` routing**: `l2w_p1` `910.57 Mbps` (`CPU 1.8%`, `sirq 0.1%`,
+      `10.2` IRQ/s, `576,476 pkts / 864,196,920 B`), `w2l_p1` `935.31 Mbps`
+      (`CPU 1.7%`, `sirq 0.1%`, `8.0` IRQ/s, `595,034 pkts / 891,882,564 B`),
+      reverse ACKs exact `74.0 B/pkt`.
+    - **SQM/CAKE (`200 mbit` on `eth1`)**: SW offload (`1,0`) shaped to
+      `182.24 Mbps` (`CPU 20.6%`, `sirq 7.2%`, `10,255` IRQ/s); HW PPE0 (`1,1`)
+      bypassed CAKE at `947.39 Mbps` (`CPU 1.9%`, `sirq 0.1%`, `6.0` IRQ/s).
+    - **Track D crypto & NIC audit**: `/proc/crypto` on Cortex-A55 (41 entries,
+      identical on Slot A and B) selects `*-ce` (`prio=300`) for AES/CBC/CTR/
+      CCM/GCM/XTS (`ghash-ce-glue.c` registers fused PMULL `gcm-aes-ce` /
+      `rfc4106-gcm-aes-ce` on PMULL-capable CPUs) and `*-lib` (`prio=300`) for
+      SHA256/SHA512; `sha3` HW ISA is absent on A55 so `CRYPTO_SHA3_ARM64`
+      remains off. `eth0`/`eth1` already enable `rx/tx-csum`, `sg`, `tso`,
+      `tso6`, `gso`, `gro`, `tx-vlan-offload`, and `hw-tc-offload` (`LRO` off).
+    - **Post-stress**: `0` `TX reclaim`, `0` `NETDEV WATCHDOG`, `0` `BUG`/
+      `WARNING`/`Oops`/`SLUB`, `wwan0` `5/5` 0% loss, `lg6151m-health` `10/10 ok`.
 
 ## 2. `mtk_soc_eth` QDMA TX IRQ and reclaim
 
