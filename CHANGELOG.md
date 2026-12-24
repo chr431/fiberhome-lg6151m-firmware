@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.5] - 2026-12-24
+
+- **V6 alpha.5 checkpoint (`6.0.0-alpha.5`)**: MT6990 multi-queue QDMA TX stability fix (`#142`) and opt-in `PPE0` wired-only hardware NAT offload (`#143`), keeping UCI `flow_offloading_hw='0'` by default and `PPE1 MD_TOAP_BYP` intact for cellular `wwan0`. Live-verified on hardware (`6.0.0-alpha.5.dev.3`, Slot B trial, 18/18 `eth0 ↔ eth1` Gigabit NAT cases: `933–949 Mbps` unidirectional / `1486 Mbps` bidirectional at `1.7–2.2%` CPU and `6.8–9.2` ETH IRQ/s, `0` TX reclaim / watchdog, `wwan0` 5/5 0% loss, `lg6151m-health` 10/10 ok).
+- **MT6990 multi-queue QDMA TX reclaim fix (`#142`)**:
+  - Updated `9865-net-ethernet-mediatek-mt6990-tx-reclaim-and-ppe-fixes.patch` to poll `drx_ptr` with `dma_rmb()` instead of `dtx_ptr`, guard lost-completion checks with `budget > 0` and in-lock `ctx == dtx && crx == drx`, leave the final `drx` anchor untouched, count buffers and free descriptors along the acyclic `[nf, cpu)` free chain, and trigger DMA restart only when `mtk_queue_stopped(eth) && free_count <= thresh`.
+  - Documented the multi-queue `drx_ptr` and free-chain reclaim invariants in `docs/hardware/mt6990-errata.md` §2.
+- **Opt-in MT6990 `PPE0` wired-only HW NAT offload (`#143`)**:
+  - Added `9866-net-ethernet-mediatek-mt6990-ppe0-wired-offload.patch` decoupling PPE/FOE v2 field encoding (`mtk_ppe_is_v2_or_greater()`) from non-ADMAv2 DMA (`soc->version = 1`), setting `offload_version = 2`, `ppe_num = 1`, `hash_offset = 4`, `.has_accounting = false`, preserving `PPE1 MD_TOAP_BYP` on the dummy FOE buffer, and adding the `mt6990_ppe=0` boot/module kill-switch.
+  - Updated `docs/hardware/mt6990-errata.md` §1 with the opt-in status and default-off rationale (SQM/CAKE bypass, `.has_accounting = false`, pending IPv6/PPPoE/VLAN/24h soak).
+
 ## [6.0.0-alpha.4] - 2026-12-24
 
 - **V6 alpha.4 checkpoint (`6.0.0-alpha.4`)**: Performance optimization release covering 4-core IRQ/NAPI/RPS orchestration, lockless CCMNI GRO, event-driven sub-3s bidirectional multi-WAN fallback (`lg6151m-wanprobed`), SQM/CAKE + TCP BBR, 5G dual-stack IPv4v6 + boot-time `modem.json` auto-apply, LuCI 5G live signal alignment assistant, USB NCM IRQ pinning, V6 soak harness (`soak_poll.py --v6`), and S02/W06 exit-gate verification (`#137`-`#140`). Live-verified on hardware (Slot A, `6.0.0-alpha.4.dev.4`, committed, `boot_audit --v6 --bar health` 12/12 ok).
