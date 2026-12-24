@@ -21,16 +21,21 @@
   (`MTK_PPE_MD_TOAP_BYP_CRSN0..2`, `0x0e`) with `TB_CFG = 0` and `TB_BASE`
   pointing to the dummy FOE buffer. Zeroing `PPE1` completely breaks `wwan0`
   cellular RX (`TX > 0, RX = 0`).
-- **PPE0 HW offload feasibility (`alpha.4` No-Go)**:
-  - `mt6990_data` (`9842` / `9865`) sets `.offload_version = 0` and `.ppe_num = 0`
-    while mixing `NETSYS_V1` register maps with `MTK_FOE_ENTRY_V2_SIZE`.
-  - In `mtk_eth_soc.c`, enabling `offload_version` initializes `PPE` via
-    `mtk_ppe_init()` / `mtk_ppe_start()` without decoupling `PPE1`'s
-    `MD_TOAP_BYP` path, risking both `wwan0` RX breakage and low-DRAM
-    corruption.
-  - On this board, `eth0` (LAN) is 1G (already ~949 Mbps UL / ~885 Mbps DL
-    under software `flowtable ft`), `mt7996e` Wi-Fi 7 has no WED binding on
-    MT6990, and HW PPE bypasses `tc`/CAKE SQM. Keep `offload_version = 0`.
+- **PPE0 wired-only HW offload (opt-in)**:
+  - Enabled in `openwrt/target/mt6990/patches-6.18/9866-net-ethernet-mediatek-mt6990-ppe0-wired-offload.patch`
+    by decoupling PPE/FOE v2 field encoding (`mtk_ppe_is_v2_or_greater()`) from
+    DMA descriptor layout (`soc->version = 1`), setting `offload_version = 2`,
+    `ppe_num = 1`, `hash_offset = 4`, and keeping `PPE1` `MD_TOAP_BYP` on the
+    dummy FOE table.
+  - A module/boot kill-switch (`mt6990_ppe=0`) routes GDMA directly to PDMA
+    and skips `PPE0` initialization.
+  - UCI keeps `flow_offloading_hw='0'` by default (opt-in) because HW PPE
+    bypasses `tc`/CAKE SQM, `.has_accounting` is currently `false`, and
+    IPv6/PPPoE/VLAN/24h soak remain to be verified.
+  - Verified on `6.0.0-alpha.5.dev.3` (`eth0 ↔ eth1` Gigabit NAT):
+    `933–949 Mbps` unidirectional / `1486 Mbps` bidirectional at `1.7–2.2%`
+    CPU (`0.1%` softirq, `6.8–9.2` ETH IRQ/s, `BND=2/8`), with `wwan0`
+    (`5/5`, 0% loss) and `ap-mld0` unaffected.
 
 ## 2. `mtk_soc_eth` QDMA TX IRQ and reclaim
 

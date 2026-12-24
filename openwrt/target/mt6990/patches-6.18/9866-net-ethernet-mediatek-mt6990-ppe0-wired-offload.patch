@@ -1,0 +1,303 @@
+From: OpenWrt MT6990 integration <dev@local>
+Subject: [PATCH] net: ethernet: mediatek: enable MT6990 PPE0 wired-only offload
+
+Decouple PPE/FOE v2 field encoding from the DMA descriptor version check
+so MT6990 keeps its non-ADMAv2 16-byte RX descriptor layout (soc->version=1)
+while enabling PPE0 wired-only offload (offload_version=2, ppe_num=1,
+hash_offset=4, 96-byte FOE entries).
+
+Keep PPE1 (0x2600) in Modem-to-AP bypass mode on the dummy FOE table so
+MEDMCU MDMA downlink to wwan0 remains unaffected. Add a mt6990_ppe=0
+module/boot kill-switch to route GDMA directly to PDMA and skip PPE0 init.
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -56,6 +56,20 @@
+ module_param(tx_orphan_once, uint, 0600);
+ MODULE_PARM_DESC(tx_orphan_once,
+ 		 "1 or 2: lose the next TX completion on purpose, once");
++
++static bool mt6990_ppe = true;
++module_param(mt6990_ppe, bool, 0444);
++MODULE_PARM_DESC(mt6990_ppe,
++		 "Enable MT6990 PPE0 wired offload (default true; 0 disables PPE0)");
++
++static inline bool mtk_eth_ppe_enabled(const struct mtk_eth *eth)
++{
++	if (!eth->soc->offload_version)
++		return false;
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) && !mt6990_ppe)
++		return false;
++	return true;
++}
+ 
+ #define MTK_ETHTOOL_STAT(x) { #x, \
+ 			      offsetof(struct mtk_hw_stats, x) / sizeof(u64) }
+@@ -4719,7 +4733,7 @@
+ 				continue;
+ 
+ 			target_mac = netdev_priv(eth->netdev[i]);
+-			if (!soc->offload_version) {
++			if (!mtk_eth_ppe_enabled(eth)) {
+ 				target_mac->ppe_idx = 0;
+ 				gdm_config = MTK_GDMA_TO_PDMA;
+ 			} else if (ppe_num >= 3 && target_mac->id == 2) {
+@@ -5387,7 +5401,7 @@
+ 		/* Exact CONFIG_MEDIATEK_NETSYS_V2 MT6990 SDK value. */
+ 		mtk_w32(eth, 0x04000404, MTK_CDMW0_THRES);
+ 
+-		if (!eth->soc->offload_version) {
++		if (eth->soc->ppe_num < 2 || !mtk_eth_ppe_enabled(eth)) {
+ 			u32 ppe_base = reg_map->ppe_base;
+ 
+ 			if (!eth->ppe_dummy_foe) {
+@@ -5424,7 +5438,8 @@
+ 				     MTK_PPE_GLO_CFG_FLOW_DROP_UPDATE,
+ 				ppe_base + 0x400 + MTK_PPE_GLO_CFG);
+ 			dev_info(eth->dev,
+-				 "MT6990 PPE0 disabled, PPE1 MD_TOAP_BYP active (dummy FOE %pad)\n",
++				 "MT6990 PPE0 %s, PPE1 MD_TOAP_BYP active (dummy FOE %pad)\n",
++				 mtk_eth_ppe_enabled(eth) ? "armed for wired offload" : "disabled",
+ 				 &eth->ppe_dummy_foe_phys);
+ 		}
+ 	} else {
+@@ -6733,7 +6748,7 @@
+ 			goto err_free_dev;
+ 	}
+ 
+-	if (eth->soc->offload_version) {
++	if (mtk_eth_ppe_enabled(eth)) {
+ 		u8 ppe_num = eth->soc->ppe_num;
+ 
+ 		ppe_num = min_t(u8, ARRAY_SIZE(eth->ppe), ppe_num);
+@@ -7125,9 +7140,9 @@
+ 	 * metadata below expresses those SDK layouts without enabling SRAM.
+ 	 */
+ 	.version = 1,
+-	.offload_version = 0,
+-	.ppe_num = 0,
+-	.hash_offset = 0,
++	.offload_version = 2,
++	.ppe_num = 1,
++	.hash_offset = 4,
+ 	.has_accounting = false,
+ 	.num_tx_queues = 16,
+ 	.foe_entry_size = MTK_FOE_ENTRY_V2_SIZE,
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -1551,6 +1551,12 @@
+ }
+ #endif
+ 
++static inline bool mtk_ppe_is_v2_or_greater(struct mtk_eth *eth)
++{
++	return mtk_is_netsys_v2_or_greater(eth) ||
++	       MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990);
++}
++
+ static inline struct mtk_foe_entry *
+ mtk_foe_get_entry(struct mtk_ppe *ppe, u16 hash)
+ {
+@@ -1561,7 +1567,7 @@
+ 
+ static inline u32 mtk_get_ib1_ts_mask(struct mtk_eth *eth)
+ {
+-	if (mtk_is_netsys_v2_or_greater(eth))
++	if (mtk_ppe_is_v2_or_greater(eth))
+ 		return MTK_FOE_IB1_BIND_TIMESTAMP_V2;
+ 
+ 	return MTK_FOE_IB1_BIND_TIMESTAMP;
+@@ -1569,7 +1575,7 @@
+ 
+ static inline u32 mtk_get_ib1_ppoe_mask(struct mtk_eth *eth)
+ {
+-	if (mtk_is_netsys_v2_or_greater(eth))
++	if (mtk_ppe_is_v2_or_greater(eth))
+ 		return MTK_FOE_IB1_BIND_PPPOE_V2;
+ 
+ 	return MTK_FOE_IB1_BIND_PPPOE;
+@@ -1577,7 +1583,7 @@
+ 
+ static inline u32 mtk_get_ib1_vlan_tag_mask(struct mtk_eth *eth)
+ {
+-	if (mtk_is_netsys_v2_or_greater(eth))
++	if (mtk_ppe_is_v2_or_greater(eth))
+ 		return MTK_FOE_IB1_BIND_VLAN_TAG_V2;
+ 
+ 	return MTK_FOE_IB1_BIND_VLAN_TAG;
+@@ -1585,7 +1591,7 @@
+ 
+ static inline u32 mtk_get_ib1_vlan_layer_mask(struct mtk_eth *eth)
+ {
+-	if (mtk_is_netsys_v2_or_greater(eth))
++	if (mtk_ppe_is_v2_or_greater(eth))
+ 		return MTK_FOE_IB1_BIND_VLAN_LAYER_V2;
+ 
+ 	return MTK_FOE_IB1_BIND_VLAN_LAYER;
+@@ -1593,7 +1599,7 @@
+ 
+ static inline u32 mtk_prep_ib1_vlan_layer(struct mtk_eth *eth, u32 val)
+ {
+-	if (mtk_is_netsys_v2_or_greater(eth))
++	if (mtk_ppe_is_v2_or_greater(eth))
+ 		return FIELD_PREP(MTK_FOE_IB1_BIND_VLAN_LAYER_V2, val);
+ 
+ 	return FIELD_PREP(MTK_FOE_IB1_BIND_VLAN_LAYER, val);
+@@ -1601,7 +1607,7 @@
+ 
+ static inline u32 mtk_get_ib1_vlan_layer(struct mtk_eth *eth, u32 val)
+ {
+-	if (mtk_is_netsys_v2_or_greater(eth))
++	if (mtk_ppe_is_v2_or_greater(eth))
+ 		return FIELD_GET(MTK_FOE_IB1_BIND_VLAN_LAYER_V2, val);
+ 
+ 	return FIELD_GET(MTK_FOE_IB1_BIND_VLAN_LAYER, val);
+@@ -1609,7 +1615,7 @@
+ 
+ static inline u32 mtk_get_ib1_pkt_type_mask(struct mtk_eth *eth)
+ {
+-	if (mtk_is_netsys_v2_or_greater(eth))
++	if (mtk_ppe_is_v2_or_greater(eth))
+ 		return MTK_FOE_IB1_PACKET_TYPE_V2;
+ 
+ 	return MTK_FOE_IB1_PACKET_TYPE;
+@@ -1617,7 +1623,7 @@
+ 
+ static inline u32 mtk_get_ib1_pkt_type(struct mtk_eth *eth, u32 val)
+ {
+-	if (mtk_is_netsys_v2_or_greater(eth))
++	if (mtk_ppe_is_v2_or_greater(eth))
+ 		return FIELD_GET(MTK_FOE_IB1_PACKET_TYPE_V2, val);
+ 
+ 	return FIELD_GET(MTK_FOE_IB1_PACKET_TYPE, val);
+@@ -1625,7 +1631,7 @@
+ 
+ static inline u32 mtk_get_ib2_multicast_mask(struct mtk_eth *eth)
+ {
+-	if (mtk_is_netsys_v2_or_greater(eth))
++	if (mtk_ppe_is_v2_or_greater(eth))
+ 		return MTK_FOE_IB2_MULTICAST_V2;
+ 
+ 	return MTK_FOE_IB2_MULTICAST;
+diff --git a/drivers/net/ethernet/mediatek/mtk_ppe.c b/drivers/net/ethernet/mediatek/mtk_ppe.c
+--- a/drivers/net/ethernet/mediatek/mtk_ppe.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+@@ -236,7 +236,7 @@
+ 
+ 	memset(entry, 0, sizeof(*entry));
+ 
+-	if (mtk_is_netsys_v2_or_greater(eth)) {
++	if (mtk_ppe_is_v2_or_greater(eth)) {
+ 		val = FIELD_PREP(MTK_FOE_IB1_STATE, MTK_FOE_STATE_BIND) |
+ 		      FIELD_PREP(MTK_FOE_IB1_PACKET_TYPE_V2, type) |
+ 		      FIELD_PREP(MTK_FOE_IB1_UDP, l4proto == IPPROTO_UDP) |
+@@ -300,7 +300,7 @@
+ 	u32 *ib2 = mtk_foe_entry_ib2(eth, entry);
+ 	u32 val = *ib2;
+ 
+-	if (mtk_is_netsys_v2_or_greater(eth)) {
++	if (mtk_ppe_is_v2_or_greater(eth)) {
+ 		val &= ~MTK_FOE_IB2_DEST_PORT_V2;
+ 		val |= FIELD_PREP(MTK_FOE_IB2_DEST_PORT_V2, port);
+ 	} else {
+@@ -448,8 +448,10 @@
+ {
+ 	struct mtk_foe_mac_info *l2 = mtk_foe_entry_l2(eth, entry);
+ 	u32 *ib2 = mtk_foe_entry_ib2(eth, entry);
+-
+-	switch (eth->soc->version) {
++	u8 ver = MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) ?
++		 2 : eth->soc->version;
++
++	switch (ver) {
+ 	case 3:
+ 		*ib2 &= ~MTK_FOE_IB2_PORT_MG_V2;
+ 		*ib2 |=  FIELD_PREP(MTK_FOE_IB2_RX_IDX, txq) |
+@@ -661,7 +663,7 @@
+ 	u32 *ib2 = mtk_foe_entry_ib2(eth, entry);
+ 	struct mtk_foe_mac_info *l2;
+ 
+-	if (mtk_is_netsys_v2_or_greater(eth)) {
++	if (mtk_ppe_is_v2_or_greater(eth)) {
+ 		*ib2 &= ~MTK_FOE_IB2_QID_V2;
+ 		*ib2 |= FIELD_PREP(MTK_FOE_IB2_QID_V2, queue);
+ 		*ib2 |= MTK_FOE_IB2_PSE_QOS_V2;
+@@ -917,7 +919,7 @@
+ 	struct mtk_foe_entry *hwe;
+ 	u32 val;
+ 
+-	if (mtk_is_netsys_v2_or_greater(eth)) {
++	if (mtk_ppe_is_v2_or_greater(eth)) {
+ 		entry->ib1 &= ~MTK_FOE_IB1_BIND_TIMESTAMP_V2;
+ 		entry->ib1 |= FIELD_PREP(MTK_FOE_IB1_BIND_TIMESTAMP_V2,
+ 					 timestamp);
+@@ -933,7 +935,7 @@
+ 	hwe->ib1 = entry->ib1;
+ 
+ 	if (ppe->accounting) {
+-		if (mtk_is_netsys_v2_or_greater(eth))
++		if (mtk_ppe_is_v2_or_greater(eth))
+ 			val = MTK_FOE_IB2_MIB_CNT_V2;
+ 		else
+ 			val = MTK_FOE_IB2_MIB_CNT;
+@@ -1396,7 +1398,7 @@
+ 			 MTK_PPE_SCAN_MODE_CHECK_AGE) |
+ 	      FIELD_PREP(MTK_PPE_TB_CFG_ENTRY_NUM,
+ 			 MTK_PPE_ENTRIES_SHIFT);
+-	if (mtk_is_netsys_v2_or_greater(ppe->eth))
++	if (mtk_ppe_is_v2_or_greater(ppe->eth))
+ 		val |= MTK_PPE_TB_CFG_INFO_SEL;
+ 	if (!mtk_is_netsys_v3_or_greater(ppe->eth))
+ 		val |= MTK_PPE_TB_CFG_ENTRY_80B;
+@@ -1414,7 +1416,7 @@
+ 	      MTK_PPE_FLOW_CFG_IP4_NAPT |
+ 	      MTK_PPE_FLOW_CFG_IP4_DSLITE |
+ 	      MTK_PPE_FLOW_CFG_IP4_NAT_FRAG;
+-	if (mtk_is_netsys_v2_or_greater(ppe->eth))
++	if (mtk_ppe_is_v2_or_greater(ppe->eth))
+ 		val |= MTK_PPE_MD_TOAP_BYP_CRSN0 |
+ 		       MTK_PPE_MD_TOAP_BYP_CRSN1 |
+ 		       MTK_PPE_MD_TOAP_BYP_CRSN2 |
+@@ -1456,7 +1458,7 @@
+ 
+ 	ppe_w32(ppe, MTK_PPE_DEFAULT_CPU_PORT, 0);
+ 
+-	if (mtk_is_netsys_v2_or_greater(ppe->eth)) {
++	if (mtk_ppe_is_v2_or_greater(ppe->eth)) {
+ 		ppe_w32(ppe, MTK_PPE_DEFAULT_CPU_PORT1, 0xcb777);
+ 		ppe_w32(ppe, MTK_PPE_SBW_CTRL, 0x7f);
+ 	}
+diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
+--- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
+@@ -246,7 +246,7 @@
+ 	if (mtk_flow_get_wdma_info(dev, dest_mac, &info) == 0) {
+ 		mtk_foe_entry_set_wdma(eth, foe, info.wdma_idx, info.queue,
+ 				       info.bss, info.wcid, info.amsdu);
+-		if (mtk_is_netsys_v2_or_greater(eth)) {
++		if (mtk_ppe_is_v2_or_greater(eth)) {
+ 			switch (info.wdma_idx) {
+ 			case 0:
+ 				pse_port = PSE_WDMA0_PORT;
+@@ -353,7 +353,7 @@
+ 		struct flow_match_meta match;
+ 
+ 		flow_rule_match_meta(rule, &match);
+-		if (mtk_is_netsys_v2_or_greater(eth)) {
++		if (mtk_ppe_is_v2_or_greater(eth)) {
+ 			idev = __dev_get_by_index(&init_net, match.key->ingress_ifindex);
+ 			/*
+ 			 * If idev is a DSA user netdev, substitute it with
+@@ -792,7 +792,7 @@
+ 	struct flow_block_cb *block_cb;
+ 	flow_setup_cb_t *cb;
+ 
+-	if (!eth->soc->offload_version)
++	if (!eth->soc->offload_version || !eth->ppe[0])
+ 		return -EOPNOTSUPP;
+ 
+ 	if (f->binder_type != FLOW_BLOCK_BINDER_TYPE_CLSACT_INGRESS)
