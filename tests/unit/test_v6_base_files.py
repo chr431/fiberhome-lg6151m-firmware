@@ -1485,12 +1485,13 @@ exit 0
         self.assertEqual(st["ap_rro_coh_wait"], 0)
         self.assertEqual(st["ap_rro_fdbk_full"], 0)
 
-        # set 0 tx toggles hw_flow off immediately and marks reboot_required for wed_mode change
+        # set 0 tx toggles both sw_flow and hw_flow off immediately (SQM/CAKE safe)
         uci_cfg.write_text("", encoding="utf-8")
         r_set = self._run_sh(script, "set", "0", "tx", env_extra=env)
         self.assertEqual(r_set.returncode, 0, r_set.stderr)
         st2 = json.loads(r_set.stdout)
         self.assertTrue(st2["ok"])
+        self.assertFalse(st2["sw_flow_configured"])
         self.assertFalse(st2["hw_flow_configured"])
         self.assertFalse(st2["hw_flow_active"])
         self.assertEqual(st2["wed_mode_configured"], "tx")
@@ -1499,6 +1500,26 @@ exit 0
         self.assertEqual(offload_conf.read_text(encoding="utf-8").strip(), "wed_mode=tx")
         self.assertEqual(modconf.read_text(encoding="utf-8").strip(), "mt7996e wed_enable=1")
         self.assertIn("reload", fw_calls.read_text(encoding="utf-8"))
+
+        # --preinit peeks pending sysupgrade.tgz when overlay offload.conf is not yet restored
+        import io
+        import tarfile
+
+        upd_dir = root / "upd"
+        upd_dir.mkdir()
+        (upd_dir / "pending").write_text("mode=ab-apply\ntarget_slot=b\n", encoding="utf-8")
+        cmdline = root / "cmdline"
+        cmdline.write_text("root=/dev/mmcblk0p39 bootslot=b\n", encoding="utf-8")
+        with tarfile.open(upd_dir / "sysupgrade.tgz", "w:gz") as tf:
+            data = b"wed_mode=full\n"
+            info = tarfile.TarInfo("etc/lg6151m/offload.conf")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+        missing_conf = root / "missing_offload.conf"
+        env_peek = dict(env, LG_OFFLOAD_CONF=msys_path(missing_conf), LG_UPDATE_DIR=msys_path(upd_dir), LG_CMDLINE=msys_path(cmdline))
+        r_pk = self._run_sh(script, "--preinit", env_extra=env_peek)
+        self.assertEqual(r_pk.returncode, 0, r_pk.stderr)
+        self.assertEqual(wed_rx.read_text(encoding="utf-8").strip(), "3")
 
         # invalid set rejected
         for bad_args in (("2", "tx"), ("1", "wo")):

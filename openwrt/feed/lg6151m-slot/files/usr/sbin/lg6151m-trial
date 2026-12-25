@@ -65,7 +65,7 @@ check_once() {
     if [ "${up:-0}" -ge "$t_dead" ]; then
         log "trial on slot $cur expired (uptime ${up}s >= ${t_dead}s); rolling back to slot $t_peer"
         if "$SLOT_BIN" switch "$t_peer" --yes; then
-            rm -f "$TRIAL_FILE"
+            rm -f "$TRIAL_FILE" "$UPD/pkg-manifest" "$UPD/pkg-online-pending" "$UPD/sysupgrade.tgz"
             sync
             log "bootctrl flipped to $t_peer; forcing reboot"
             "$REBOOT_BIN" -f 2>/dev/null || reboot -f 2>/dev/null || true

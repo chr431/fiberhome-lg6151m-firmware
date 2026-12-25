@@ -123,13 +123,17 @@ bad_nodes=$(find "$STAGING" ! -type d ! -type f 2>/dev/null || true)
 
 # Re-check staged files individually for link count > 1 or oversized byte count.
 total_staged=0
-for f in $(find "$STAGING" -type f 2>/dev/null); do
-	nlink=$(ls -ld "$f" | awk '{print $2}')
+_list="$STAGING/.lg6151m_files.list"
+find "$STAGING" -type f 2>/dev/null > "$_list"
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	nlink=$(ls -ld -- "$f" | awk '{print $2}')
 	[ "${nlink:-1}" -eq 1 ] || die "hardlink not allowed: $f"
 	fsz=$(wc -c < "$f" | tr -d ' ')
 	total_staged=$((total_staged + fsz))
 	[ "$total_staged" -le "$MAX_BYTES" ] || die "staged size exceeds $MAX_BYTES B"
-done
+done < "$_list"
+rm -f "$_list"
 
 # Strip ROM-owned identity, trust key, gate flags, and uci-defaults before copying.
 # Older releases packed etc/uci-defaults/10_disable_services via stock sysupgrade -b;

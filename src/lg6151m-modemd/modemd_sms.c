@@ -403,7 +403,7 @@ static int sms_send_emgs(struct mipc_chan *chan, const char *num, const char *bo
 static int sms_delete_cmd(int argc, char **argv)
 {
     struct mipc_chan chan;
-    int idxs[SMS_MAX_PARTS];
+    int idxs[64];
     int nidx = 0;
     char text[256];
     struct lg_buf out;
@@ -412,7 +412,7 @@ static int sms_delete_cmd(int argc, char **argv)
         sms_err_json("lg6151m.sms.delete.v1", "delete requires at least one slot index");
         return 2;
     }
-    for (int i = 3; i < argc && nidx < SMS_MAX_PARTS; i++) {
+    for (int i = 3; i < argc && nidx < 64; i++) {
         char *end = NULL;
         long v = strtol(argv[i], &end, 10);
         if (end == argv[i] || *end != '\0' || v < 1 || v > 255) {

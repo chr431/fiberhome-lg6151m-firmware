@@ -12,7 +12,42 @@ CONF=${LG_USB_CONF:-/etc/lg6151m/usb.conf}
 LOG=${LG_USB_LOG:-/data/v6/logs/usb.log}
 
 log() {
+	if [ -f "$LOG" ]; then
+		_lsz=$(wc -c < "$LOG" 2>/dev/null | tr -d ' ')
+		case "$_lsz" in
+			''|*[!0-9]*) ;;
+			*)
+				if [ "$_lsz" -gt 262144 ]; then
+					tail -n 200 "$LOG" > "${LOG}.tmp" 2>/dev/null && mv "${LOG}.tmp" "$LOG" 2>/dev/null || : > "$LOG"
+				fi
+				;;
+		esac
+	fi
 	printf '%s usb-apply: %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo --)" "$*" >> "$LOG" 2>/dev/null || true
+}
+
+if_is_up() {
+	if [ -r "$SYS_NET/$IF/flags" ]; then
+		_fl=$(cat "$SYS_NET/$IF/flags" 2>/dev/null || echo 0)
+		[ $((_fl & 1)) -eq 1 ] && return 0
+	fi
+	return 1
+}
+
+if_has_v4() {
+	if command -v ip >/dev/null 2>&1; then
+		ip -4 -o addr show dev "$IF" 2>/dev/null | grep -q "inet "
+		return $?
+	fi
+	return 1
+}
+
+if_has_exact_v4() {
+	if command -v ip >/dev/null 2>&1; then
+		ip -4 -o addr show dev "$IF" 2>/dev/null | grep -q "inet $ADDR "
+		return $?
+	fi
+	return 1
 }
 
 mkdir -p "${LOG%/*}" 2>/dev/null || true
@@ -65,15 +100,23 @@ br_usable() {
 }
 
 if [ "$lan_bridge" = "1" ] && br_usable; then
-	ip addr flush dev "$IF" 2>/dev/null || true
+	changed=0
+	if if_has_v4; then
+		ip addr flush dev "$IF" 2>/dev/null || true
+		changed=1
+	fi
 	if [ ! -e "$SYS_NET/$BR/brif/$IF" ]; then
 		ip link set "$IF" master "$BR" 2>/dev/null || brctl addif "$BR" "$IF" 2>/dev/null || {
 			printf '{"ok":false,"error":"cannot bridge %s into %s"}\n' "$IF" "$BR"
 			exit 1
 		}
+		changed=1
 	fi
-	ip link set "$IF" up 2>/dev/null || true
-	log "$IF bridged to $BR"
+	if ! if_is_up; then
+		ip link set "$IF" up 2>/dev/null || true
+		changed=1
+	fi
+	[ "$changed" = "1" ] && log "$IF bridged to $BR"
 	printf '{"ok":true,"lan_bridge":true,"present":true,"bridged":true,"mode":"lan_bridge"}\n'
 	exit 0
 fi
@@ -81,14 +124,22 @@ fi
 reason="user_oob"
 [ "$lan_bridge" = "1" ] && reason="lan_unavailable"
 
+changed=0
 if [ -e "$SYS_NET/$BR/brif/$IF" ]; then
 	ip link set "$IF" nomaster 2>/dev/null || brctl delif "$BR" "$IF" 2>/dev/null || true
+	changed=1
 fi
-ip link set "$IF" up 2>/dev/null || true
-ip addr replace "$ADDR" dev "$IF" 2>/dev/null || {
-	printf '{"ok":false,"error":"cannot set OOB address on %s"}\n' "$IF"
-	exit 1
-}
-log "$IF in OOB mode ($ADDR, reason=$reason)"
+if ! if_is_up; then
+	ip link set "$IF" up 2>/dev/null || true
+	changed=1
+fi
+if ! if_has_exact_v4; then
+	ip addr replace "$ADDR" dev "$IF" 2>/dev/null || {
+		printf '{"ok":false,"error":"cannot set OOB address on %s"}\n' "$IF"
+		exit 1
+	}
+	changed=1
+fi
+[ "$changed" = "1" ] && log "$IF in OOB mode ($ADDR, reason=$reason)"
 printf '{"ok":true,"lan_bridge":%s,"present":true,"bridged":false,"mode":"oob","addr":"%s","reason":"%s"}\n' "$want_bool" "$ADDR" "$reason"
 exit 0

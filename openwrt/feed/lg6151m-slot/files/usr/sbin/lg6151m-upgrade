@@ -352,6 +352,12 @@ cmd_apply() {
     } > "$UPD/pending.new"
     sync_file "$UPD/pending.new" "$PENDING"
 
+    if [ "$no_backup" -eq 1 ]; then
+        rm -f "$BACKUP"
+    fi
+    if [ "$no_packages" -eq 1 ]; then
+        rm -f "$UPD/pkg-manifest" "$UPD/pkg-online-pending"
+    fi
     if [ "$no_packages" -eq 0 ] && [ -x "$PKG_SNAPSHOT" ]; then
         "$PKG_SNAPSHOT" --out "$UPD/pkg-manifest" --pending "$PENDING" \
             || log "WARN: package snapshot failed; continuing upgrade"

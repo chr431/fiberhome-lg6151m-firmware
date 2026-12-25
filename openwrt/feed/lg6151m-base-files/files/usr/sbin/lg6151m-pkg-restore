@@ -416,10 +416,16 @@ _run_online_body() {
 }
 
 cmd_online() {
-	local rv prev_restored prev_skipped prev_failed rc
+	local rv st_ver prev_restored prev_skipped prev_failed rc
 
 	[ -s "$ONLINE_PENDING" ] || exit 0
 	rv=$(lg_running_version "$RELEASE" 2>/dev/null || echo "unknown")
+	st_ver=$(status_get version 2>/dev/null || echo "")
+	if [ -n "$st_ver" ] && [ "$rv" != "unknown" ] && [ "$st_ver" != "$rv" ]; then
+		log "clearing stale pkg-online-pending ($st_ver != running $rv)"
+		rm -f "$ONLINE_PENDING"
+		exit 0
+	fi
 
 	prev_restored=$(status_get restored || echo 0)
 	prev_skipped=$(status_get skipped || echo 0)

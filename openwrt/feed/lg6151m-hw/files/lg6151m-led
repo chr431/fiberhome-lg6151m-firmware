@@ -203,6 +203,7 @@ step_once() {
 		csq=$(sed -n 's/.*csq=+CSQ: *\([0-9]*\).*/\1/p' "$MODEM_LOG" 2>/dev/null | tail -n 1)
 	fi
 
+	set_led_trigger "green:5g" "none"
 	if [ "$online" -eq 0 ]; then
 		set_led "green:5g" 0
 		set_led "amber:5g" 0
