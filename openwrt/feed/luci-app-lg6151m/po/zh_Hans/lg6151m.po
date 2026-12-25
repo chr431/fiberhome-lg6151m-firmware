@@ -1010,3 +1010,30 @@ msgstr "卸载设置请求失败："
 
 msgid "Cached UI assets detected. Please hard-refresh the page and try again."
 msgstr "检测到浏览器缓存了旧版界面脚本，请强制刷新页面后重试。"
+
+msgid "Reboot Required"
+msgstr "需要重启"
+
+msgid "Offload settings saved. Reboot now for the new WED1 mode to take effect?"
+msgstr "硬件卸载设置已保存，是否立刻重启设备以使新的 WED1 模式生效？"
+
+msgid "Reboot Now"
+msgstr "立刻重启"
+
+msgid "Later"
+msgstr "稍后重启"
+
+msgid "Reboot the router now?"
+msgstr "确定立刻重启路由器吗？"
+
+msgid "Rebooting…"
+msgstr "正在重启…"
+
+msgid "Waiting for device..."
+msgstr "正在等待设备重新上线…"
+
+msgid "Device unreachable! Still waiting for device..."
+msgstr "设备暂不可达，仍在等待重新上线…"
+
+msgid "Reboot command failed: "
+msgstr "重启命令执行失败："

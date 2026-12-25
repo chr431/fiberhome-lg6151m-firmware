@@ -14,6 +14,58 @@ var callSlotCommit = lgRpc.slotCommit;
 var callSlotRollback = lgRpc.slotRollback;
 var callUsbModeSet = lgRpc.usbModeSet;
 var callOffloadSet = lgRpc.offloadSet;
+var callSystemReboot = (typeof lgRpc.systemReboot === 'function')
+	? lgRpc.systemReboot
+	: null;
+
+function performReboot() {
+	if (typeof callSystemReboot !== 'function') {
+		ui.addNotification(null, E('p', _('Cached UI assets detected. Please hard-refresh the page and try again.')), 'error');
+		return Promise.resolve();
+	}
+	return callSystemReboot().then(function(res) {
+		if (res != 0) {
+			ui.addNotification(null, E('p', _('Reboot command failed: ') + String(res)), 'error');
+			return;
+		}
+		ui.showModal(_('Rebooting…'), [
+			E('p', { 'class': 'spinning' }, _('Waiting for device...'))
+		]);
+		window.setTimeout(function() {
+			ui.showModal(_('Rebooting…'), [
+				E('p', { 'class': 'spinning alert-message warning' }, _('Device unreachable! Still waiting for device...'))
+			]);
+		}, 150000);
+		ui.awaitReconnect();
+	}).catch(function(err) {
+		ui.addNotification(null, E('p', _('Reboot command failed: ') + (err && err.message ? err.message : String(err))), 'error');
+	});
+}
+
+function showRebootPromptModal() {
+	ui.showModal(_('Reboot Required'), [
+		E('p', {}, _('Offload settings saved. Reboot now for the new WED1 mode to take effect?')),
+		E('div', { 'class': 'right' }, [
+			E('button', {
+				'type': 'button',
+				'class': 'cbi-button cbi-button-neutral',
+				'click': function() {
+					ui.hideModal();
+					window.location.reload();
+				}
+			}, _('Later')),
+			' ',
+			E('button', {
+				'type': 'button',
+				'class': 'cbi-button cbi-button-action important',
+				'click': function(ev) {
+					ev.currentTarget.disabled = true;
+					performReboot();
+				}
+			}, _('Reboot Now'))
+		])
+	]);
+}
 
 function formatWedMode(mode) {
 	if (mode === 'full')
@@ -95,7 +147,20 @@ return view.extend({
 		if (offload.reboot_required) {
 			offloadRows.push(E('tr', { 'class': 'tr' }, [
 				E('td', { 'class': 'td left' }, _('Pending Change')),
-				E('td', { 'class': 'td left' }, _('WED1 configuration saved. Reboot required to activate the selected mode.'))
+				E('td', { 'class': 'td left' }, [
+					E('span', {}, _('WED1 configuration saved. Reboot required to activate the selected mode.')),
+					' ',
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-action',
+						'click': function(ev) {
+							if (!confirm(_('Reboot the router now?')))
+								return;
+							ev.currentTarget.disabled = true;
+							performReboot();
+						}
+					}, _('Reboot Now'))
+				])
 			]));
 		}
 		if (!hwFlowCfg && wedModeCfg !== 'off') {
@@ -239,11 +304,12 @@ return view.extend({
 							btn.disabled = true;
 							return callOffloadSet(nextHw, nextWed).then(function(res) {
 								if (res && res.ok) {
-									var msg = _('Offload settings applied.');
-									if (res.reboot_required)
-										msg += ' ' + _('Reboot required for WED1 change to take effect.');
-									ui.addNotification(null, E('p', msg));
-									window.location.reload();
+									if (res.reboot_required) {
+										showRebootPromptModal();
+									} else {
+										ui.addNotification(null, E('p', _('Offload settings applied.')));
+										window.location.reload();
+									}
 								} else {
 									ui.addNotification(null, E('p', _('Failed to apply offload settings: ') + ((res && res.error) || _('unknown error'))), 'error');
 								}

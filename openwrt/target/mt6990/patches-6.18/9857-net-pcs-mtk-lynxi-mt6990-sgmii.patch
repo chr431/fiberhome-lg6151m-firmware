@@ -9,6 +9,7 @@ Consolidated from legacy 9857 and 9859..9863.
 - [PATCH] net: pcs: mtk-lynxi: stop polling MT6990 fixed links
 - [PATCH] net: pcs: mtk-lynxi: do not run fallback poll on MT6990
 - [PATCH] net: pcs: mtk-lynxi: enable SGMII in-band AN on MT6990 1G lane
+- [PATCH] net: pcs: mtk-lynxi: skip T-PHY reset in get_state and keep phylink pcs.poll enabled on MT6990
 
 Upstream-Status: Pending [MT6990 LynxI PCS]
 
@@ -186,7 +187,22 @@ index 1f4045a..5185eb2 100644
  	if (interface == PHY_INTERFACE_MODE_SGMII)
  		sgm_mode = SGMII_IF_MODE_SGMII;
  	else
-@@ -356,6 +455,20 @@ static void mtk_pcs_lynxi_link_up(struct phylink_pcs *pcs,
+@@ -334,8 +433,13 @@ static void mtk_pcs_lynxi_get_state(struct phylink_pcs *pcs,
+ 	/* The XFI T-PHY's analog calibration may settle at a bad
+ 	 * operating point after hard reset, leaving the TX output
+ 	 * non-functional. Re-initialize to get another chance.
+ 	 */
+-	if (!state->link && mpcs->xfi_tphy) {
++	/* On MT6990, xfi_tphy is the analog SGMII PHY whose reset power-cycles
++	 * SGMII_TOP MTCMOS. BMSR_LSTATUS is latching-low, so resetting from
++	 * pcs_get_state() destroys the link right before phylink's re-read.
++	 */
++	if (!state->link && mpcs->xfi_tphy &&
++	    !(mpcs->flags & MTK_SGMII_FLAG_MT6990)) {
+ 		mpcs->interface = PHY_INTERFACE_MODE_NA;
+ 		mtk_pcs_lynxi_config(pcs, mpcs->neg_mode,
+ 				     state->interface, NULL, false);
+@@ -356,6 +460,20 @@ static void mtk_pcs_lynxi_link_up(struct phylink_pcs *pcs,
  {
  	struct mtk_pcs_lynxi *mpcs = pcs_to_mtk_pcs_lynxi(pcs);
  	unsigned int sgm_mode;
@@ -207,7 +223,7 @@ index 1f4045a..5185eb2 100644
  
  	/* In force mode the PCS provides no link status feedback,
  	 * so re-init the T-PHY here as the only chance to recover
-@@ -428,7 +541,8 @@ static int mtk_pcs_lynxi_enable(struct phylink_pcs *pcs)
+@@ -428,7 +546,8 @@ static int mtk_pcs_lynxi_enable(struct phylink_pcs *pcs)
  
  	if (mpcs->xfi_tphy) {
  		phy_power_on(mpcs->xfi_tphy);
@@ -217,7 +233,7 @@ index 1f4045a..5185eb2 100644
  	}
  
  	return 0;
-@@ -468,14 +582,18 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -468,14 +587,18 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
  					      struct mtk_pcs_lynxi *prealloc)
  {
  	struct mtk_pcs_lynxi *mpcs;
@@ -237,7 +253,7 @@ index 1f4045a..5185eb2 100644
  		dev_err(dev, "unknown PCS device id %08x\n", id);
  		return ERR_PTR(-ENODEV);
  	}
-@@ -485,7 +603,7 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -485,7 +608,7 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
  		return ERR_PTR(ret);
  
  	ver = FIELD_GET(SGMII_DEV_VERSION, ver);
@@ -246,7 +262,7 @@ index 1f4045a..5185eb2 100644
  		dev_err(dev, "unknown PCS device version %04x\n", ver);
  		return ERR_PTR(-ENODEV);
  	}
-@@ -493,6 +611,22 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -493,6 +616,22 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
  	if (fwnode_device_is_compatible(fwnode, "mediatek,mt7987-sgmii"))
  		flags |= MTK_SGMII_FLAG_PHYA_TRX_CK;
  
@@ -269,7 +285,7 @@ index 1f4045a..5185eb2 100644
  	dev_dbg(dev, "MediaTek LynxI SGMII PCS (id 0x%08x, ver 0x%04x)\n", id,
  		ver);
  
-@@ -505,9 +639,11 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -505,9 +644,11 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
  	};
  
  	mpcs->ana_rgc3 = ana_rgc3;
@@ -277,8 +293,7 @@ index 1f4045a..5185eb2 100644
 +	mpcs->xfi_tphy = serdes_phy;
  	mpcs->regmap = regmap;
  	mpcs->pcs.ops = &mtk_pcs_lynxi_ops;
--	mpcs->pcs.poll = true;
-+	mpcs->pcs.poll = !is_mt6990;
+ 	mpcs->pcs.poll = true;
  	mpcs->interface = PHY_INTERFACE_MODE_NA;
  	mpcs->flags = flags;
  	mpcs->fwnode = fwnode_handle_get(fwnode);
