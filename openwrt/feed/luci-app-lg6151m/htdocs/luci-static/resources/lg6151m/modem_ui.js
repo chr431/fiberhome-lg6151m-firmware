@@ -59,7 +59,7 @@ return baseclass.extend({
 			bandsTable.appendChild(E('tr', { 'class': 'tr' }, [
 				E('td', { 'class': 'td' }, b.rat === 2 ? 'NR' : (b.rat === 1 ? 'LTE' : String(b.rat))),
 				E('td', { 'class': 'td' }, b.band || '-'),
-				E('td', { 'class': 'td' }, String(b.arfcn || '-')),
+				E('td', { 'class': 'td' }, (b.arfcn !== undefined && b.arfcn !== null) ? String(b.arfcn) : '-'),
 				E('td', { 'class': 'td' }, String(b.cqi)),
 				E('td', { 'class': 'td' }, b.bw || '-')
 			]));
@@ -97,7 +97,7 @@ return baseclass.extend({
 				E('td', { 'class': 'td' }, String(c.rsrp)),
 				E('td', { 'class': 'td' }, String(c.rsrq)),
 				E('td', { 'class': 'td' }, String(c.sinr)),
-				E('td', { 'class': 'td' }, (c.tac || '-') + ' / ' + (c.plmn || '-')),
+				E('td', { 'class': 'td' }, ((c.tac !== undefined && c.tac !== null) ? c.tac : '-') + ' / ' + (c.plmn || '-')),
 				E('td', { 'class': 'td' }, [
 					E('button', {
 						'type': 'button',

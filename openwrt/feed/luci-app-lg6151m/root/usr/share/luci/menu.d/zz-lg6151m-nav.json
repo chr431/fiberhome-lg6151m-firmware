@@ -206,7 +206,7 @@
 		},
 		"depends": {
 			"acl": [ "luci-app-firewall" ],
-			"fs": { "/sbin/fw3": "executable" },
+			"fs": { "/sbin/fw4": "executable" },
 			"uci": { "firewall": true }
 		}
 	},

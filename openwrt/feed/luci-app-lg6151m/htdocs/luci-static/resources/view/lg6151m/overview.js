@@ -40,6 +40,7 @@ return view.extend({
 	},
 
 	buildCards: function(results) {
+		var self = this;
 		var slot = results[0] || {};
 		var thermal = results[1] || {};
 		var modem = results[2] || {};
@@ -91,8 +92,10 @@ return view.extend({
 					E('button', {
 						'type': 'button',
 						'class': 'cbi-button cbi-button-action',
+						'disabled': self._redialInFlight ? true : null,
 						'click': function(ev) {
 							var btn = ev.currentTarget;
+							self._redialInFlight = true;
 							btn.disabled = true;
 							return callModemRedial().then(function(res) {
 								if (res && res.ok === false) {
@@ -103,6 +106,7 @@ return view.extend({
 							}).catch(function(err) {
 								ui.addNotification(null, E('p', _('5G redial request failed: ') + (err && err.message ? err.message : String(err))), 'error');
 							}).finally(function() {
+								self._redialInFlight = false;
 								btn.disabled = false;
 							});
 						}
@@ -165,6 +169,7 @@ return view.extend({
 
 	render: function(results) {
 		var self = this;
+		self._redialInFlight = false;
 		var currentMode = egress.detectMode();
 		var egressInit = egress.buildStatus(results[5], results[6], results[7]);
 

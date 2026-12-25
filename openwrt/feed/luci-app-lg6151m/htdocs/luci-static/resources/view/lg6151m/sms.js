@@ -7,13 +7,37 @@ var callSmsList = lgRpc.smsList;
 var callSmsSend = lgRpc.smsSend;
 var callSmsDelete = lgRpc.smsDelete;
 
-function isGsm7Plain(str) {
+var GSM7_BASIC = '@\u00A3$\u00A5\u00E8\u00E9\u00F9\u00EC\u00F2\u00C7\n\u00D8\u00F8\r\u00C5\u00E5' +
+	'\u0394_\u03A6\u0393\u039B\u03A9\u03A0\u03A8\u03A3\u0398\u039E\u00C6\u00E6\u00DF\u00C9' +
+	' !"#\u00A4%&\'()*+,-./0123456789:;<=>?' +
+	'\u00A1ABCDEFGHIJKLMNOPQRSTUVWXYZ\u00C4\u00D6\u00D1\u00DC\u00A7' +
+	'\u00BFabcdefghijklmnopqrstuvwxyz\u00E4\u00F6\u00F1\u00FC\u00E0';
+var GSM7_EXT = '\f^{}\\[~]|\u20AC';
+
+function measureSms(str) {
+	var septets = 0;
+	for (var i = 0; i < str.length; i++) {
+		var ch = str.charAt(i);
+		if (ch === '\r')
+			return { gsm7: false, count: str.length, max: 70 };
+		if (GSM7_BASIC.indexOf(ch) >= 0) {
+			septets += 1;
+		} else if (GSM7_EXT.indexOf(ch) >= 0) {
+			septets += 2;
+		} else {
+			return { gsm7: false, count: str.length, max: 70 };
+		}
+	}
+	return { gsm7: true, count: septets, max: 160 };
+}
+
+function hasForbiddenCtrl(str) {
 	for (var i = 0; i < str.length; i++) {
 		var code = str.charCodeAt(i);
-		if (code < 0x20 || code > 0x7E || str[i] === '"')
-			return false;
+		if (code !== 0x0A && (code < 0x20 || code === 0x7F))
+			return true;
 	}
-	return true;
+	return false;
 }
 
 return view.extend({
@@ -47,10 +71,11 @@ return view.extend({
 
 		textInput.addEventListener('input', function() {
 			var v = textInput.value || '';
-			if (isGsm7Plain(v)) {
-				counterEl.textContent = _('Encoding: GSM-7 (') + v.length + ' / 160)';
+			var m = measureSms(v);
+			if (m.gsm7) {
+				counterEl.textContent = _('Encoding: GSM-7 (') + m.count + ' / ' + m.max + ')';
 			} else {
-				counterEl.textContent = _('Encoding: UCS-2 (') + v.length + ' / 70)';
+				counterEl.textContent = _('Encoding: UCS-2 (') + m.count + ' / ' + m.max + ')';
 			}
 		});
 
@@ -126,7 +151,7 @@ return view.extend({
 							var btn = ev.currentTarget;
 							var num = (numInput.value || '').trim();
 							var txt = textInput.value || '';
-							var maxLen = isGsm7Plain(txt) ? 160 : 70;
+							var m = measureSms(txt);
 							if (!/^\+?[0-9]{3,20}$/.test(num)) {
 								ui.addNotification(null, E('p', _('Invalid recipient number (3-20 digits, optional leading +).')), 'error');
 								return;
@@ -139,8 +164,12 @@ return view.extend({
 								ui.addNotification(null, E('p', _('Message text cannot begin with -.')), 'error');
 								return;
 							}
-							if (txt.length > maxLen) {
-								ui.addNotification(null, E('p', _('Message exceeds maximum length (') + maxLen + ').'), 'error');
+							if (hasForbiddenCtrl(txt)) {
+								ui.addNotification(null, E('p', _('Control characters forbidden in SMS text.')), 'error');
+								return;
+							}
+							if (m.count > m.max) {
+								ui.addNotification(null, E('p', _('Message exceeds maximum length (') + m.max + ').'), 'error');
 								return;
 							}
 							btn.disabled = true;
