@@ -167,6 +167,58 @@
       `rev_id=0x20030000 rx_offload=0 rro_bypass=0` in `25 ms` with zero
       `failed to attach` / `failed to disable wed-wo` on both attach and clean
       `rmmod`.
+- **WED1 + MT7992 zero-blob RX/UL offload with AP-driven RROQM (`9870`, `mt6990_wed_rx=3`)**:
+  - Maintained in `openwrt/target/mt6990/patches-6.18/9870-net-ethernet-mediatek-mt6990-wed-ap-rro.patch`
+    (with `997` forwarding `STA_REC_BA`/basic/key updates and re-enabling
+    `mt76_rx_aggr_reorder()` when `rx_rro_bypass` is set). Zero proprietary
+    blobs required; default remains `mt6990_wed_rx=0` pending Task 4 default
+    selection.
+  - **Silicon-verified MT6990 RROQM protocol (`WED1` DLM `0x152e8000`)**:
+    - `MIOD` ring (`0x152e8000`, 16 × 128 B entries): `+0x00..+0x0f` holds
+      `RXDMAD` (`MOD` is **in-place** at `MIOD[idx] + 0x04`, **not** `+0x70`),
+      `+0x10..+0x6f` holds 96 B of `MID` (Connac3 RXD), and `+0x70..+0x7f` is
+      uncopied DLM SRAM (for 98 B MT7992 `hdr_gap`, ethertype must be read from
+      DRAM via `phys_to_virt` + `dma_sync_single_for_cpu`, not DLM `+0x7e`).
+    - `MOD` update in `MIOD[idx] + 0x04`: `DW1[5:0] = hdr_gap >> 1` (HW strips
+      98 B RXD+pad before `WDMA_TX → PPE1`), `DW1[8:7]` = path (`0=PPE`,
+      `2=Host`), `DW1[10]` cleared to `0` releases `MOD` coherency,
+      `DW1[14]` = drop flag.
+    - `FDBK` ring (`0x152e8800`, 1024 × 4 B entries): `[1:0]` = cmd (`0=IND`,
+      `1=ENQ`, `2=ANC`, `3=ANC2H`), `[2]` = `VLD` (set by AP, cleared by HW
+      when consumed), `[15:8]` = `MOD_IDX` (`0..15` for `IND`/`ENQ`, `0xff`
+      for `ANC`/`ANC2H`), `[31:16]` = `MPDU_IDX` (`0..8191`).
+    - `WPDMA_MID_RDY` (`MTK_WED_EXT_INT_STATUS 0x020 BIT(27)`) drives AP
+      tasklet draining, and `mtk_wed_get_idev_ppe_idx()` routes WED-attached
+      WLAN ingress flows to `eth->ppe[1]`.
+    - `MTK_WED_RESET_RX_RRO_QM` (`0x008 BIT(20)`) resets the RROQM FSM and
+      MIBs (`0xc08` only resets ring indices).
+    - **Atomic FDBK/MOD invariant**: `ap_rro_emit_miod()` strictly checks
+      `FDBK` ring free space before clearing `DW1[10]` (`AP_RRO_MOD_COH_BIT`)
+      or advancing `rx_pkts`, and `ap_rro_kick_fdbk()` pipelines
+      `FDBK_CTRL2` doorbells every `>= 64` pending entries during BA window
+      flushes (preventing a 1024-frame flush from deadlocking against the
+      1023-slot `FDBK` ring).
+  - **Verified on `6.0.0-alpha.7.dev.7` (Slot B, 5 GHz `phy1.1-ap0`, `eth1` ↔
+    phone, `CLEAN_NO_WO_BLOB`)**:
+    - **Mode D (`rx=2`, `RROQM_BYPASS=1` + `mt76_rx_aggr_reorder`, `dev.3`)**:
+      DL `827.44 / 831.89 Mbps` (`retrans=0`, `CPU=8.0%`, RTT `9.339 ms`);
+      UL `800.43 / 817.67 Mbps` (`retrans=0`, `CPU=31.0%`, RTT `31.880 ms`,
+      unstripped 96 B RXD → `PPE1 rsn=0x7`).
+    - **Mode 3 (`rx=3`, AP-driven RROQM + BA reorder, `dev.7`)**:
+      10 s `-P 4` DL **`819.18 / 830.00 Mbps`** (`retrans=0`, `CPU=6.2%`,
+      `sirq=1.1%`, RTT `8.552 ms`); UL **`840.91 / 859.13 Mbps`** (`retrans=3`,
+      **`CPU=17.1%`**, `sirq=11.5%`, RTT `10.801 ms` — `1.8×` lower CPU and
+      `2.9×` lower RTT than Mode D; `8.6×` faster than `alpha.6` `WO1` UL).
+      30 s `-P 8` UL stress test: **`852.11 / 839.34 Mbps`** (`retrans=3`,
+      8/8 UL flows bound in `PPE1`, zero stalls across `ba_flush_win=2`).
+    - Mode 3 HW counters (`dev.7`): `MID == MOD == rx_pkts == 0x2d15bd`
+      (`2,954,685` pkts), `MOD_COHERENT_MIB = 0`, `coh_wait = 0`,
+      `fdbk_full = 0`, `mpdu_empty = 0`, `drop_err = 0`,
+      `WED_RTQM_Q2B_MIB = 0x2cfffa` (`2,949,114 / 2,952,898` = **99.87%**
+      bypassed in HW), `free_mpdu = 8192/8192`, `enq = 81,715 == anc + anc2h`,
+      and `WDMA_RING_TX(0)` confirmed `0x62` (98 B) stripped (`len=0x05ea` =
+      1514 B Eth+IP).
+    - Statistics exposed read-only at `/sys/kernel/debug/wed<N>/ap_rro`.
 
 ## 2. `mtk_soc_eth` QDMA TX IRQ and reclaim
 

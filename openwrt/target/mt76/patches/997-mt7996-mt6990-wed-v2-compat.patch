@@ -12,6 +12,9 @@ MT6990 integrates WED v2.3 (REV_ID=0x20030000, no HW-RRO v3):
   with DW0=0, DW1=BIT(31), DW6=0 (src=0, routing TX_FREE_DONE to Ring 2)
   in mt7996_wed_init_buf(), matching stock mt7992.ko wed_hif_txd_info_list,
   mtk_hwifi.ko fmac_hif_txd_v1_init(), and mtk_warp.ko wed_fdesc_init().
+- Forward STA_REC_BA/basic/key updates to WED v2 RX offload when active
+  (consumed by AP-driven RROQM in mode 3 or WO in mode 1).
+- Re-enable mt76_rx_aggr_reorder() when rx_rro_bypass is set (mode 2).
 
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
@@ -102,3 +105,62 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  		mt7996_irq_enable(dev, wed_irq_mask);
  		mt7996_irq_disable(dev, 0);
  	}
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -2996,6 +2996,14 @@
+ 	ba->tid = params->tid;
+ 	ba->ba_rdd_rro = !tx && enable && mt7996_has_hwrro(dev);
+ 
++	if (dev->mt76.mmio.wed.version < 3 &&
++	    mtk_wed_device_active(&dev->mt76.mmio.wed) &&
++	    mtk_wed_get_rx_capa(&dev->mt76.mmio.wed)) {
++		int wret = mt76_connac_mcu_sta_wed_update(&dev->mt76, skb);
++		if (wret)
++			dev_warn(dev->mt76.dev, "wed sta_ba update err=%d\n", wret);
++	}
++
+ 	return mt76_mcu_skb_send_msg(&dev->mt76, skb,
+ 				     MCU_WMWA_UNI_CMD(STA_REC_UPDATE), true);
+ }
+@@ -5228,6 +5236,14 @@
+ 	mt76_connac_mcu_sta_basic_tlv(&dev->mt76, skb, link_conf, link_sta,
+ 				      conn_state, newly);
+ 
++	if (dev->mt76.mmio.wed.version < 3 &&
++	    mtk_wed_device_active(&dev->mt76.mmio.wed) &&
++	    mtk_wed_get_rx_capa(&dev->mt76.mmio.wed)) {
++		int wret = mt76_connac_mcu_sta_wed_update(&dev->mt76, skb);
++		if (wret)
++			dev_warn(dev->mt76.dev, "wed sta_basic update err=%d\n", wret);
++	}
++
+ 	if (conn_state == CONN_STATE_DISCONNECT)
+ 		goto out;
+ 
+@@ -5567,6 +5583,14 @@
+ 		return ret;
+ 	}
+ 
++	if (dev->mmio.wed.version < 3 &&
++	    mtk_wed_device_active(&dev->mmio.wed) &&
++	    mtk_wed_get_rx_capa(&dev->mmio.wed)) {
++		int wret = mt76_connac_mcu_sta_wed_update(dev, skb);
++		if (wret)
++			dev_warn(dev->dev, "wed sta_key update err=%d\n", wret);
++	}
++
+ 	return mt76_mcu_skb_send_msg(dev, skb, mcu_cmd, true);
+ }
+ 
+--- a/mac80211.c
++++ b/mac80211.c
+@@ -1854,7 +1854,8 @@ void mt76_rx_poll_complete(struct mt76_d
+ 		mt76_check_sta(dev, skb);
+ 		if ((mt76_is_mmio(dev) &&
+ 		     mtk_wed_device_active(&dev->mmio.wed) &&
+-		     mtk_wed_get_rx_capa(&dev->mmio.wed)) ||
++		     mtk_wed_get_rx_capa(&dev->mmio.wed) &&
++		     !dev->mmio.wed.rx_rro_bypass) ||
+ 		    mt76_npu_device_active(dev))
+ 			__skb_queue_tail(&frames, skb);
+ 		else
