@@ -4,6 +4,7 @@
 #include "wanprobe_core.h"
 
 #include <ctype.h>
+#include <stdlib.h>
 #include <string.h>
 
 void wp_fsm_init(struct wp_fsm *fsm, enum wp_state initial,
@@ -175,7 +176,17 @@ int wp_icmp_match_reply(const uint8_t *pkt, size_t len,
 
 size_t wp_dns_build_probe(uint8_t *out, size_t cap, uint16_t txid)
 {
-    if (!out || cap < 17)
+    /* RFC 6761 reserved '.invalid' A IN query: compatible with ISP resolvers
+     * and stub proxies (e.g. Windows ICS, dnsmasq) that stall on root '.' NS. */
+    static const uint8_t qbody[19] = {
+        5, 'p', 'r', 'o', 'b', 'e',
+        7, 'i', 'n', 'v', 'a', 'l', 'i', 'd',
+        0,
+        0x00, 0x01, /* QTYPE: A (1) */
+        0x00, 0x01  /* QCLASS: IN (1) */
+    };
+
+    if (!out || cap < 31)
         return 0;
 
     out[0] = (uint8_t)(txid >> 8);
@@ -190,12 +201,8 @@ size_t wp_dns_build_probe(uint8_t *out, size_t cap, uint16_t txid)
     out[9] = 0x00;
     out[10] = 0x00; /* ARCOUNT=0 */
     out[11] = 0x00;
-    out[12] = 0x00; /* QNAME: root '.' */
-    out[13] = 0x00; /* QTYPE: NS (2) */
-    out[14] = 0x02;
-    out[15] = 0x00; /* QCLASS: IN (1) */
-    out[16] = 0x01;
-    return 17;
+    memcpy(out + 12, qbody, sizeof qbody);
+    return 31;
 }
 
 int wp_dns_match_reply(const uint8_t *pkt, size_t len, uint16_t expect_txid)
@@ -314,4 +321,169 @@ size_t wp_parse_resolv_iface(const char *text, const char *iface,
     }
 
     return count;
+}
+
+size_t wp_build_weighted_slots(const unsigned *weights, const int *healthy,
+                               size_t count, size_t *slots_out, size_t max_slots)
+{
+    unsigned rem[WP_MAX_MEMBERS];
+    size_t n = count > WP_MAX_MEMBERS ? WP_MAX_MEMBERS : count;
+    size_t emitted = 0;
+    size_t i;
+
+    if (!weights || !healthy || !slots_out || max_slots == 0 || n == 0)
+        return 0;
+
+    for (i = 0; i < n; i++) {
+        if (!healthy[i] || weights[i] == 0)
+            rem[i] = 0;
+        else if (weights[i] > 10U)
+            rem[i] = 10U;
+        else
+            rem[i] = weights[i];
+    }
+
+    while (emitted < max_slots) {
+        int any = 0;
+        for (i = 0; i < n && emitted < max_slots; i++) {
+            if (rem[i] > 0) {
+                slots_out[emitted++] = i;
+                rem[i]--;
+                any = 1;
+            }
+        }
+        if (!any)
+            break;
+    }
+
+    return emitted;
+}
+
+static int wp_valid_iface_name(const char *s)
+{
+    size_t len = 0;
+    if (!s || !*s)
+        return 0;
+    while (s[len]) {
+        unsigned char c = (unsigned char)s[len];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+            return 0;
+        len++;
+        if (len >= 32)
+            return 0;
+    }
+    return 1;
+}
+
+static int wp_valid_dev_name(const char *s)
+{
+    size_t len = 0;
+    if (!s)
+        return 0;
+    while (s[len]) {
+        unsigned char c = (unsigned char)s[len];
+        if (!isalnum(c) && c != '.' && c != '_' && c != '-')
+            return 0;
+        len++;
+        if (len >= 32)
+            return 0;
+    }
+    return 1;
+}
+
+static int wp_parse_strict_uint(const char *s, unsigned *out)
+{
+    unsigned long v = 0;
+    const char *p = s;
+
+    if (!s || !*s)
+        return -1;
+    while (*p) {
+        if (!isdigit((unsigned char)*p))
+            return -1;
+        v = v * 10UL + (unsigned long)(*p - '0');
+        if (v > 65535UL)
+            return -1;
+        p++;
+    }
+    *out = (unsigned)v;
+    return 0;
+}
+
+static int wp_parse_strict_hex32(const char *s, uint32_t *out)
+{
+    char *end = NULL;
+    unsigned long v;
+
+    if (!s || !*s)
+        return -1;
+    if (s[0] == '-' || s[0] == '+')
+        return -1;
+    if (isspace((unsigned char)s[0]))
+        return -1;
+    v = strtoul(s, &end, 16);
+    if (!end || *end != '\0' || v == 0 || v > 0xffffffffUL)
+        return -1;
+    *out = (uint32_t)v;
+    return 0;
+}
+
+int wp_parse_member_spec(const char *spec, struct wp_member_spec *out)
+{
+    char buf[256];
+    char *fields[8];
+    size_t len;
+    int f = 0;
+    char *p;
+    unsigned up_val = 0, weight_val = 0, table_val = 0;
+    uint32_t mark_val = 0;
+
+    if (!spec || !out)
+        return -1;
+    len = strlen(spec);
+    if (len == 0 || len >= sizeof buf)
+        return -1;
+    memcpy(buf, spec, len + 1);
+
+    fields[f++] = buf;
+    for (p = buf; *p; p++) {
+        if (*p == ':') {
+            if (f >= 8)
+                return -1;
+            *p = '\0';
+            fields[f++] = p + 1;
+        }
+    }
+    if (f != 8)
+        return -1;
+
+    if (!wp_valid_iface_name(fields[0]))
+        return -1;
+    if (!wp_valid_dev_name(fields[1]))
+        return -1;
+    if (fields[2][0] && !wp_is_valid_ipv4(fields[2]))
+        return -1;
+    if (fields[3][0] && !wp_is_valid_ipv4(fields[3]))
+        return -1;
+    if (wp_parse_strict_uint(fields[4], &up_val) != 0 || up_val > 1U)
+        return -1;
+    if (wp_parse_strict_uint(fields[5], &weight_val) != 0 || weight_val > 10U)
+        return -1;
+    if (wp_parse_strict_uint(fields[6], &table_val) != 0 || table_val < 100U || table_val > 250U)
+        return -1;
+    if (wp_parse_strict_hex32(fields[7], &mark_val) != 0)
+        return -1;
+
+    memset(out, 0, sizeof *out);
+    memcpy(out->iface, fields[0], strlen(fields[0]) + 1);
+    memcpy(out->dev, fields[1], strlen(fields[1]) + 1);
+    if (fields[2][0])
+        memcpy(out->gw, fields[2], strlen(fields[2]) + 1);
+    if (fields[3][0])
+        memcpy(out->ip, fields[3], strlen(fields[3]) + 1);
+    out->up = (int)up_val;
+    out->weight = weight_val;
+    out->table_id = table_val;
+    out->mark = mark_val;
+    return 0;
 }

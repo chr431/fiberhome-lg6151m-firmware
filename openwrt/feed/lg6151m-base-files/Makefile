@@ -67,6 +67,7 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_watchdog $(1)/etc/init.d/lg6151m_watchdog
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_time $(1)/etc/init.d/lg6151m_time
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_wanprobe $(1)/etc/init.d/lg6151m_wanprobe
+	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_wifi_relay $(1)/etc/init.d/lg6151m_wifi_relay
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_irq $(1)/etc/init.d/lg6151m_irq
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_pkg_online $(1)/etc/init.d/lg6151m_pkg_online
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
@@ -90,6 +91,8 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-time $(1)/usr/sbin/lg6151m-time
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wanprobe $(1)/usr/sbin/lg6151m-wanprobe
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/lg6151m-wanprobed $(1)/usr/sbin/lg6151m-wanprobed
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-egress $(1)/usr/sbin/lg6151m-egress
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wifi-relay $(1)/usr/sbin/lg6151m-wifi-relay
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-irq $(1)/usr/sbin/lg6151m-irq
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-health $(1)/usr/sbin/lg6151m-health
 	$(INSTALL_DIR) $(1)/usr/libexec/platform

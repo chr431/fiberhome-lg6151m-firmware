@@ -161,6 +161,11 @@ if [ "$POST_RESTORE" != "1" ]; then
 		set network.wwan=interface
 		set network.wwan.proto='lg6151m_5g'
 		set network.wwan.metric='20'
+		set network.wifiwan=interface
+		set network.wifiwan.proto='dhcp'
+		set network.wifiwan.metric='30'
+		set network.wifiwan.defaultroute='1'
+		set network.wifiwan.auto='0'
 
 		set network.br_guest=device
 		set network.br_guest.name='br-guest'
@@ -184,6 +189,8 @@ if [ "$POST_RESTORE" != "1" ]; then
 		del_list firewall.@zone[1].device='wwan0'
 		del_list firewall.@zone[1].network='wwan'
 		add_list firewall.@zone[1].network='wwan'
+		del_list firewall.@zone[1].network='wifiwan'
+		add_list firewall.@zone[1].network='wifiwan'
 
 		set firewall.zone_usb=zone
 		set firewall.zone_usb.name='usb'
@@ -254,6 +261,7 @@ if [ "$POST_RESTORE" != "1" ]; then
 		add_list dhcp.@dnsmasq[0].notinterface='usb0'
 		add_list dhcp.@dnsmasq[0].notinterface='wwan0'
 		add_list dhcp.@dnsmasq[0].notinterface='eth1'
+		add_list dhcp.@dnsmasq[0].notinterface='wifiwan'
 		set dhcp.@dnsmasq[0].nonwildcard='1'
 		set dhcp.@dnsmasq[0].localservice='1'
 
@@ -353,6 +361,16 @@ else
 		uci -q set network.wwan.metric='20'
 		_net_dirty=1
 	fi
+	if [ -z "$(uci -q get network.wifiwan)" ]; then
+		uci -q batch <<-EOF
+			set network.wifiwan=interface
+			set network.wifiwan.proto='dhcp'
+			set network.wifiwan.metric='30'
+			set network.wifiwan.defaultroute='1'
+			set network.wifiwan.auto='0'
+		EOF
+		_net_dirty=1
+	fi
 	if [ -z "$(uci -q get network.guest)" ]; then
 		uci -q batch <<-EOF
 			set network.br_guest=device
@@ -383,6 +401,13 @@ else
 			del_list firewall.@zone[1].device='wwan0'
 			del_list firewall.@zone[1].network='wwan'
 			add_list firewall.@zone[1].network='wwan'
+		EOF
+		_fw_dirty=1
+	fi
+	if ! uci -q show firewall 2>/dev/null | grep -q "network=.*'wifiwan'"; then
+		uci -q batch <<-EOF
+			del_list firewall.@zone[1].network='wifiwan'
+			add_list firewall.@zone[1].network='wifiwan'
 		EOF
 		_fw_dirty=1
 	fi
@@ -499,7 +524,11 @@ else
 			add_list dhcp.@dnsmasq[0].notinterface='usb0'
 			add_list dhcp.@dnsmasq[0].notinterface='wwan0'
 			add_list dhcp.@dnsmasq[0].notinterface='eth1'
+			add_list dhcp.@dnsmasq[0].notinterface='wifiwan'
 		EOF
+		_dhcp_dirty=1
+	elif ! uci -q get dhcp.@dnsmasq[0].notinterface 2>/dev/null | grep -qw 'wifiwan'; then
+		uci -q add_list dhcp.@dnsmasq[0].notinterface='wifiwan'
 		_dhcp_dirty=1
 	fi
 	for _pair in "dhcp.@dnsmasq[0].nonwildcard:1" "dhcp.@dnsmasq[0].localservice:1" \
@@ -656,6 +685,31 @@ if [ -z "$(uci -q get lg6151m.offload)" ]; then
 	EOF
 fi
 [ -x /usr/sbin/lg6151m-offload-apply ] && /usr/sbin/lg6151m-offload-apply --sync-modules >/dev/null 2>&1 || true
+
+if [ -z "$(uci -q get lg6151m.egress)" ]; then
+	uci -q batch <<-EOF
+		set lg6151m.egress=egress
+		set lg6151m.egress.mode='wan_failover'
+		set lg6151m.egress.policy='flow'
+		set lg6151m.egress.weight_wan='1'
+		set lg6151m.egress.weight_wwan='1'
+		set lg6151m.egress.weight_wifiwan='1'
+		commit lg6151m
+	EOF
+fi
+
+if [ -z "$(uci -q get lg6151m.wifi_relay)" ]; then
+	uci -q batch <<-EOF
+		set lg6151m.wifi_relay=wifi_relay
+		set lg6151m.wifi_relay.enabled='0'
+		set lg6151m.wifi_relay.device='radio1'
+		set lg6151m.wifi_relay.encryption='psk2'
+		set lg6151m.wifi_relay.watchdog='1'
+		set lg6151m.wifi_relay.watchdog_timeout='30'
+		set lg6151m.wifi_relay.watchdog_retry='60'
+		commit lg6151m
+	EOF
+fi
 
 # Ensure uhttpd handles concurrent LuCI/ubus requests smoothly (avoid default max_requests=3 queueing).
 _cur_maxreq=$(uci -q get uhttpd.main.max_requests || true)

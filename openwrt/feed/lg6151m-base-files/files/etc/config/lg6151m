@@ -33,3 +33,18 @@ config wanprobe 'wanprobe'
 
 config offload 'offload'
 	option wed_mode 'tx'
+
+config egress 'egress'
+	option mode 'wan_failover'
+	option policy 'flow'
+	option weight_wan '1'
+	option weight_wwan '1'
+	option weight_wifiwan '1'
+
+config wifi_relay 'wifi_relay'
+	option enabled '0'
+	option device 'radio1'
+	option encryption 'psk2'
+	option watchdog '1'
+	option watchdog_timeout '30'
+	option watchdog_retry '60'

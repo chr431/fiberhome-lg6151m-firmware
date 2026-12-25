@@ -155,7 +155,7 @@ eval_all() {
 	WP_PSTATE=$(kv_get "$RUN_DIR/wanprobe.state" "primary_state")
 	WP_UPLINK=$(kv_get "$RUN_DIR/wanprobe.state" "active_uplink")
 	case "${WP_PSTATE}:${WP_UPLINK}" in
-		down:wan|down:wwan|down:none|healthy:wan|healthy:wwan|healthy:none|demoted:wan|demoted:wwan|demoted:none)
+		down:wan|down:wwan|down:wifiwan|down:balanced|down:none|healthy:wan|healthy:wwan|healthy:wifiwan|healthy:balanced|healthy:none|demoted:wan|demoted:wwan|demoted:wifiwan|demoted:balanced|demoted:none)
 			V_WANP="ok"
 			D_WANP="primary=${WP_PSTATE},uplink=${WP_UPLINK}"
 			;;

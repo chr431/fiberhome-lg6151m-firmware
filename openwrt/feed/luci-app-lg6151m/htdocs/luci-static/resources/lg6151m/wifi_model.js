@@ -465,7 +465,148 @@ function applyDraft(uci, draft, radios) {
 	return sid;
 }
 
+var RELAY_ENCRYPTIONS = [
+	{ value: 'psk2',      label: 'WPA2-PSK (Most Compatible)' },
+	{ value: 'sae-mixed', label: 'WPA2-PSK/WPA3-SAE Mixed' },
+	{ value: 'sae',       label: 'WPA3-SAE' },
+	{ value: 'owe',       label: 'OWE (Enhanced Open)' },
+	{ value: 'none',      label: 'Open (No Encryption)' }
+];
+
+var BSSID_RE = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
+
+function hasApOnRadio(allIfaces, radioName) {
+	if (!radioName) return false;
+	var arr = Array.isArray(allIfaces) ? allIfaces : [];
+	for (var i = 0; i < arr.length; i++) {
+		var sec = arr[i];
+		if (!sec || sec['.name'] === 'wifi_relay_sta') continue;
+		if (sec.mode && sec.mode !== 'ap') continue;
+		if (isTrueFlag(sec.disabled)) continue;
+		if (toArray(sec.device).indexOf(radioName) >= 0)
+			return true;
+	}
+	return false;
+}
+
+function hasMloOnRadio(allIfaces, radioName) {
+	if (!radioName) return false;
+	var arr = Array.isArray(allIfaces) ? allIfaces : [];
+	for (var i = 0; i < arr.length; i++) {
+		var sec = arr[i];
+		if (!sec || sec['.name'] === 'wifi_relay_sta') continue;
+		if (sec.mode && sec.mode !== 'ap') continue;
+		if (isTrueFlag(sec.disabled)) continue;
+		if (!isTrueFlag(sec.mlo)) continue;
+		if (toArray(sec.device).indexOf(radioName) >= 0)
+			return true;
+	}
+	return false;
+}
+
+function detectScanEncryption(encInfo) {
+	if (!encInfo || !encInfo.enabled)
+		return 'none';
+	var auth = Array.isArray(encInfo.authentication) ? encInfo.authentication : [];
+	var hasSae = auth.indexOf('sae') >= 0;
+	var hasPsk = auth.indexOf('psk') >= 0;
+	if (auth.indexOf('owe') >= 0 && !hasSae && !hasPsk)
+		return 'owe';
+	if (hasSae && hasPsk)
+		return 'sae-mixed';
+	if (hasSae)
+		return 'sae';
+	return 'psk2';
+}
+
+function validateRelayDraft(draft, allIfaces) {
+	var errors = [];
+	if (!draft || (draft.device !== 'radio0' && draft.device !== 'radio1'))
+		errors.push('Please select a valid radio (2.4 GHz or 5 GHz).');
+	if (!draft.enabled)
+		return errors;
+
+	var ssid = String(draft.ssid || '');
+	var ssidBytes = utf8ByteLength(ssid);
+	if (ssidBytes < 1 || ssidBytes > 32)
+		errors.push('SSID must be between 1 and 32 bytes (UTF-8).');
+
+	if (draft.bssid && !BSSID_RE.test(String(draft.bssid)))
+		errors.push('BSSID must be a valid 6-byte colon-separated MAC address.');
+
+	var enc = String(draft.encryption || 'psk2');
+	var allowed = [ 'psk2', 'sae-mixed', 'sae', 'owe', 'none' ];
+	if (allowed.indexOf(enc) < 0)
+		errors.push('Unsupported encryption mode for WiFi relay.');
+
+	if (needsPassphrase(enc)) {
+		var key = String(draft.key || '');
+		if (key.length < 8 || key.length > 63)
+			errors.push('Wireless password must be between 8 and 63 characters.');
+	}
+
+	if (hasMloOnRadio(allIfaces, draft.device))
+		errors.push('Wi-Fi 7 MLO is active on this radio. Disable MLO or pick the other radio for WiFi relay.');
+
+	return errors;
+}
+
+function applyRelayDraft(uci, draft, allIfaces) {
+	if (!uci.get('lg6151m', 'wifi_relay'))
+		uci.add('lg6151m', 'wifi_relay', 'wifi_relay');
+
+	uci.set('lg6151m', 'wifi_relay', 'enabled', draft.enabled ? '1' : '0');
+	uci.set('lg6151m', 'wifi_relay', 'device', String(draft.device || 'radio1'));
+	uci.set('lg6151m', 'wifi_relay', 'ssid', String(draft.ssid || ''));
+	if (draft.bssid)
+		uci.set('lg6151m', 'wifi_relay', 'bssid', String(draft.bssid));
+	else
+		uci.unset('lg6151m', 'wifi_relay', 'bssid');
+	uci.set('lg6151m', 'wifi_relay', 'encryption', String(draft.encryption || 'psk2'));
+	if (needsPassphrase(draft.encryption))
+		uci.set('lg6151m', 'wifi_relay', 'key', String(draft.key || ''));
+	else
+		uci.unset('lg6151m', 'wifi_relay', 'key');
+	uci.set('lg6151m', 'wifi_relay', 'watchdog', draft.watchdog === false ? '0' : '1');
+
+	if (draft.enabled) {
+		if (!uci.get('network', 'wifiwan')) {
+			uci.add('network', 'interface', 'wifiwan');
+			uci.set('network', 'wifiwan', 'proto', 'dhcp');
+			uci.set('network', 'wifiwan', 'metric', '30');
+			uci.set('network', 'wifiwan', 'defaultroute', '1');
+		}
+		uci.set('network', 'wifiwan', 'auto', '1');
+
+		if (!uci.get('wireless', 'wifi_relay_sta'))
+			uci.add('wireless', 'wifi-iface', 'wifi_relay_sta');
+		uci.set('wireless', draft.device, 'disabled', '0');
+		if (hasApOnRadio(allIfaces, draft.device))
+			uci.set('wireless', draft.device, 'channel', 'auto');
+		uci.set('wireless', 'wifi_relay_sta', 'device', String(draft.device));
+		uci.set('wireless', 'wifi_relay_sta', 'mode', 'sta');
+		uci.set('wireless', 'wifi_relay_sta', 'network', 'wifiwan');
+		uci.set('wireless', 'wifi_relay_sta', 'ssid', String(draft.ssid || ''));
+		if (draft.bssid)
+			uci.set('wireless', 'wifi_relay_sta', 'bssid', String(draft.bssid));
+		else
+			uci.unset('wireless', 'wifi_relay_sta', 'bssid');
+		uci.set('wireless', 'wifi_relay_sta', 'encryption', String(draft.encryption || 'psk2'));
+		if (needsPassphrase(draft.encryption))
+			uci.set('wireless', 'wifi_relay_sta', 'key', String(draft.key || ''));
+		else
+			uci.unset('wireless', 'wifi_relay_sta', 'key');
+		uci.set('wireless', 'wifi_relay_sta', 'disabled', '0');
+	} else {
+		if (uci.get('wireless', 'wifi_relay_sta'))
+			uci.set('wireless', 'wifi_relay_sta', 'disabled', '1');
+		if (uci.get('network', 'wifiwan'))
+			uci.set('network', 'wifiwan', 'auto', '0');
+	}
+}
+
 return baseclass.extend({
+	RELAY_ENCRYPTIONS: RELAY_ENCRYPTIONS,
 	toArray: toArray,
 	isTrueFlag: isTrueFlag,
 	utf8ByteLength: utf8ByteLength,
@@ -488,5 +629,10 @@ return baseclass.extend({
 	validateDraft: validateDraft,
 	findPeerRedundantIfaces: findPeerRedundantIfaces,
 	nextIfaceSid: nextIfaceSid,
-	applyDraft: applyDraft
+	applyDraft: applyDraft,
+	hasApOnRadio: hasApOnRadio,
+	hasMloOnRadio: hasMloOnRadio,
+	detectScanEncryption: detectScanEncryption,
+	validateRelayDraft: validateRelayDraft,
+	applyRelayDraft: applyRelayDraft
 });

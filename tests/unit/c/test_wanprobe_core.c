@@ -91,14 +91,23 @@ static void test_icmp(void)
 
 static void test_dns(void)
 {
-    uint8_t q[32];
+    static const uint8_t expect_qname[] = {
+        5, 'p', 'r', 'o', 'b', 'e',
+        7, 'i', 'n', 'v', 'a', 'l', 'i', 'd',
+        0
+    };
+    uint8_t q[64];
     uint8_t resp[16];
     size_t n;
 
+    ok(wp_dns_build_probe(q, 30, 0xabcd) == 0, "dns probe rejects cap < 31");
     n = wp_dns_build_probe(q, sizeof q, 0xabcd);
-    ok(n == 17, "dns probe len 17");
+    ok(n == 31, "dns probe len 31");
     ok(q[0] == 0xab && q[1] == 0xcd, "dns txid");
     ok(q[2] == 0x01 && q[5] == 0x01, "dns RD=1 QDCOUNT=1");
+    ok(memcmp(q + 12, expect_qname, sizeof expect_qname) == 0, "dns qname probe.invalid");
+    ok(q[27] == 0x00 && q[28] == 0x01, "dns qtype A");
+    ok(q[29] == 0x00 && q[30] == 0x01, "dns qclass IN");
     ok(wp_dns_match_reply(q, n, 0xabcd) == 0, "query (QR=0) rejected");
 
     memcpy(resp, q, 12);
@@ -141,12 +150,71 @@ static void test_resolv(void)
     ok(n == 0, "wan6 ipv6-only yields 0 ipv4");
 }
 
+static void test_weighted_slots(void)
+{
+    size_t slots[WP_MAX_SLOTS];
+    unsigned w_eq[3] = { 1, 1, 1 };
+    int h_all[3] = { 1, 1, 1 };
+    size_t n;
+
+    n = wp_build_weighted_slots(w_eq, h_all, 3, slots, WP_MAX_SLOTS);
+    ok(n == 3 && slots[0] == 0 && slots[1] == 1 && slots[2] == 2, "equal weights 1:1:1");
+
+    unsigned w_un[3] = { 3, 2, 1 };
+    n = wp_build_weighted_slots(w_un, h_all, 3, slots, WP_MAX_SLOTS);
+    ok(n == 6 && slots[0] == 0 && slots[1] == 1 && slots[2] == 2 &&
+       slots[3] == 0 && slots[4] == 1 && slots[5] == 0, "interleaved 3:2:1");
+
+    int h_mid_down[3] = { 1, 0, 1 };
+    n = wp_build_weighted_slots(w_un, h_mid_down, 3, slots, WP_MAX_SLOTS);
+    ok(n == 4 && slots[0] == 0 && slots[1] == 2 && slots[2] == 0 && slots[3] == 0, "unhealthy skipped");
+
+    unsigned w_zero[3] = { 2, 0, 1 };
+    n = wp_build_weighted_slots(w_zero, h_all, 3, slots, WP_MAX_SLOTS);
+    ok(n == 3 && slots[0] == 0 && slots[1] == 2 && slots[2] == 0, "weight 0 skipped");
+
+    unsigned w_big[2] = { 25, 1 };
+    int h_two[2] = { 1, 1 };
+    n = wp_build_weighted_slots(w_big, h_two, 2, slots, WP_MAX_SLOTS);
+    ok(n == 11 && slots[0] == 0 && slots[1] == 1 && slots[2] == 0, "weight >10 clamped to 10");
+
+    int h_none[3] = { 0, 0, 0 };
+    n = wp_build_weighted_slots(w_un, h_none, 3, slots, WP_MAX_SLOTS);
+    ok(n == 0, "all down yields 0 slots");
+}
+
+static void test_member_spec(void)
+{
+    struct wp_member_spec m;
+
+    ok(wp_parse_member_spec("wan:eth1:192.0.2.1:192.0.2.2:1:3:101:0x100", &m) == 0, "valid wan spec");
+    ok(strcmp(m.iface, "wan") == 0 && strcmp(m.dev, "eth1") == 0, "parsed iface/dev");
+    ok(strcmp(m.gw, "192.0.2.1") == 0 && strcmp(m.ip, "192.0.2.2") == 0, "parsed gw/ip");
+    ok(m.up == 1 && m.weight == 3 && m.table_id == 101 && m.mark == 0x100U, "parsed flags/mark");
+
+    ok(wp_parse_member_spec("wwan:wwan0::10.0.0.2:1:2:102:200", &m) == 0, "raw-ip empty gw allowed");
+    ok(m.gw[0] == '\0' && m.mark == 0x200U, "raw-ip fields");
+
+    ok(wp_parse_member_spec("wifiwan:phy1-sta0:::0:1:103:0x300", &m) == 0, "down empty gw/ip allowed");
+    ok(m.up == 0 && m.table_id == 103 && m.mark == 0x300U, "down fields");
+
+    ok(wp_parse_member_spec("bad-name:eth1:::1:1:101:0x100", &m) != 0, "invalid iface rejected");
+    ok(wp_parse_member_spec("wan:eth1:999.0.0.1:::1:101:0x100", &m) != 0, "bad gw rejected");
+    ok(wp_parse_member_spec("wan:eth1:::2:1:101:0x100", &m) != 0, "up=2 rejected");
+    ok(wp_parse_member_spec("wan:eth1:::1:11:101:0x100", &m) != 0, "weight=11 rejected");
+    ok(wp_parse_member_spec("wan:eth1:::1:1:99:0x100", &m) != 0, "table=99 rejected");
+    ok(wp_parse_member_spec("wan:eth1:::1:1:101:0x0", &m) != 0, "mark=0 rejected");
+    ok(wp_parse_member_spec("wan:eth1:::1:1:101", &m) != 0, "too few fields rejected");
+}
+
 int main(void)
 {
     test_fsm();
     test_icmp();
     test_dns();
     test_resolv();
+    test_weighted_slots();
+    test_member_spec();
     printf("test_wanprobe: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

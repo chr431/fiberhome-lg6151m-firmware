@@ -104,6 +104,9 @@ struct wp_cfg {
     const char *resolv_file;
     const char *hook;
     const char *flush_ct_ip;
+    const char *mode;
+    struct wp_member_spec members[WP_MAX_MEMBERS];
+    size_t member_count;
 };
 
 struct ct_entry {
@@ -850,7 +853,7 @@ static int run_daemon(const struct wp_cfg *cfg)
                 int sent = 0;
                 seq++;
                 if (probe_use_dns) {
-                    uint8_t q[32];
+                    uint8_t q[64];
                     size_t qlen = wp_dns_build_probe(q, sizeof q, seq);
                     close_udp_fds(udp_fds);
                     for (i = 0; i < target_count && i < WP_MAX_TARGETS; i++) {
@@ -1036,6 +1039,622 @@ static int run_daemon(const struct wp_cfg *cfg)
     return g_reload ? WP_EXIT_RELOAD : 0;
 }
 
+struct wp_member_rt {
+    struct wp_member_spec spec;
+    struct wp_fsm fsm;
+    unsigned ifindex;
+    int icmp_fd;
+    int udp_fds[WP_MAX_TARGETS];
+    int probe_inflight;
+    int probe_use_dns;
+    uint16_t probe_id;
+    uint16_t seq;
+    uint64_t sent_at_ms;
+    uint64_t probe_deadline;
+    uint64_t next_probe_at;
+    uint32_t last_rtt_ms;
+    int has_rtt;
+    int target_count;
+    char targets[WP_MAX_TARGETS][16];
+};
+
+static int resolve_targets_for_member(const struct wp_cfg *cfg,
+                                      const struct wp_member_spec *spec,
+                                      char out[][16], int *use_dns,
+                                      size_t max_out)
+{
+    size_t count = 0;
+
+    *use_dns = 0;
+    if (!cfg->target || !*cfg->target || strcmp(cfg->target, "auto") == 0) {
+        char *txt = read_file_text(cfg->resolv_file);
+        if (!txt)
+            txt = read_file_text("/tmp/resolv.conf.d/resolv.conf.auto");
+        if (txt) {
+            count = wp_parse_resolv_iface(txt, spec->iface, out, max_out > 2 ? 2 : max_out);
+            free(txt);
+            if (count > 0) {
+                *use_dns = 1;
+                return (int)count;
+            }
+        }
+        if (spec->gw[0] && wp_is_valid_ipv4(spec->gw)) {
+            snprintf(out[0], 16, "%s", spec->gw);
+            return 1;
+        }
+        return 0;
+    }
+
+    if (strcmp(cfg->target, "gateway") == 0) {
+        if (spec->gw[0] && wp_is_valid_ipv4(spec->gw)) {
+            snprintf(out[0], 16, "%s", spec->gw);
+            return 1;
+        }
+        return 0;
+    }
+
+    {
+        const char *p = cfg->target;
+        while (*p && count < max_out) {
+            char tok[16];
+            size_t tlen = 0;
+            while (*p == ' ' || *p == ',' || *p == '\t')
+                p++;
+            while (*p && *p != ' ' && *p != ',' && *p != '\t' && tlen < sizeof tok - 1)
+                tok[tlen++] = *p++;
+            tok[tlen] = '\0';
+            if (wp_is_valid_ipv4(tok)) {
+                snprintf(out[count], 16, "%s", tok);
+                count++;
+            } else if (strcmp(tok, "gateway") == 0 && spec->gw[0] && wp_is_valid_ipv4(spec->gw)) {
+                snprintf(out[count], 16, "%s", spec->gw);
+                count++;
+            }
+        }
+    }
+    return (int)count;
+}
+
+static enum wp_state load_member_initial_state(const char *state_file, const char *iface)
+{
+    FILE *fp = fopen(state_file, "r");
+    char key[64];
+    char line[256];
+    size_t klen;
+    enum wp_state st = WP_DOWN;
+
+    if (!fp)
+        return WP_DOWN;
+    snprintf(key, sizeof key, "member_%.31s_state=", iface);
+    klen = strlen(key);
+    while (fgets(line, sizeof line, fp)) {
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+            line[--len] = '\0';
+        if (strncmp(line, key, klen) == 0) {
+            const char *val = line + klen;
+            if (strcmp(val, "demoted") == 0)
+                st = WP_DEMOTED;
+            else if (strcmp(val, "healthy") == 0)
+                st = WP_HEALTHY;
+            else
+                st = WP_DOWN;
+            break;
+        }
+    }
+    fclose(fp);
+    return st;
+}
+
+static void balance_healthy_csv(const struct wp_member_rt *members, size_t count,
+                                char *out, size_t cap,
+                                size_t *healthy_cnt, size_t *weighted_cnt,
+                                const char **sole_weighted_iface)
+{
+    size_t i, off = 0;
+    size_t hcnt = 0, wcnt = 0;
+    const char *sole_w = NULL;
+
+    out[0] = '\0';
+    for (i = 0; i < count; i++) {
+        if (members[i].spec.up && members[i].fsm.state == WP_HEALTHY) {
+            int n;
+            hcnt++;
+            if (members[i].spec.weight > 0) {
+                wcnt++;
+                sole_w = members[i].spec.iface;
+            }
+            n = snprintf(out + off, cap - off, "%s%s", off ? "," : "", members[i].spec.iface);
+            if (n > 0 && (size_t)n < cap - off)
+                off += (size_t)n;
+        }
+    }
+    if (off == 0)
+        snprintf(out, cap, "none");
+    if (healthy_cnt)
+        *healthy_cnt = hcnt;
+    if (weighted_cnt)
+        *weighted_cnt = wcnt;
+    if (sole_weighted_iface)
+        *sole_weighted_iface = sole_w;
+}
+
+static void balance_write_state(const struct wp_cfg *cfg,
+                                const struct wp_member_rt *members, size_t count,
+                                const char *trigger, uint64_t last_switch_ms, int last_ct)
+{
+    char tmp[512];
+    char healthy_csv[192];
+    size_t healthy_cnt = 0, weighted_cnt = 0, i;
+    const char *sole_w = NULL;
+    const char *active_uplink = "none";
+    const char *primary_state = "down";
+    FILE *fp;
+    unsigned long long epoch = (unsigned long long)time(NULL);
+
+    balance_healthy_csv(members, count, healthy_csv, sizeof healthy_csv,
+                        &healthy_cnt, &weighted_cnt, &sole_w);
+    if (weighted_cnt >= 2)
+        active_uplink = "balanced";
+    else if (weighted_cnt == 1 && sole_w)
+        active_uplink = sole_w;
+    else if (healthy_cnt >= 1) {
+        for (i = 0; i < count; i++) {
+            if (members[i].spec.up && members[i].fsm.state == WP_HEALTHY) {
+                active_uplink = members[i].spec.iface;
+                break;
+            }
+        }
+    }
+    if (healthy_cnt > 0) {
+        primary_state = "healthy";
+    } else {
+        for (i = 0; i < count; i++) {
+            if (members[i].spec.up && members[i].fsm.state == WP_DEMOTED) {
+                primary_state = "demoted";
+                break;
+            }
+        }
+    }
+
+    snprintf(tmp, sizeof tmp, "%s.tmp.%ld", cfg->state_file, (long)getpid());
+    fp = fopen(tmp, "w");
+    if (!fp)
+        return;
+
+    fprintf(fp, "enabled=1\n");
+    fprintf(fp, "mode=balance\n");
+    fprintf(fp, "primary_iface=%s\n", count > 0 ? members[0].spec.iface : "wan");
+    fprintf(fp, "primary_state=%s\n", primary_state);
+    fprintf(fp, "active_uplink=%s\n", active_uplink);
+    fprintf(fp, "healthy_uplinks=%s\n", healthy_csv);
+    fprintf(fp, "epoch=%llu\n", epoch);
+    fprintf(fp, "last_switch_ms=%llu\n", (unsigned long long)last_switch_ms);
+    fprintf(fp, "conntrack_flushed=%d\n", last_ct);
+    fprintf(fp, "trigger=%s\n", trigger ? trigger : "probe");
+
+    for (i = 0; i < count; i++) {
+        const struct wp_member_rt *m = &members[i];
+        fprintf(fp, "member_%s_state=%s\n", m->spec.iface, wp_state_name(m->fsm.state));
+        fprintf(fp, "member_%s_up=%d\n", m->spec.iface, m->spec.up);
+        fprintf(fp, "member_%s_dev=%s\n", m->spec.iface, m->spec.dev);
+        fprintf(fp, "member_%s_ip=%s\n", m->spec.iface, m->spec.ip);
+        fprintf(fp, "member_%s_weight=%u\n", m->spec.iface, m->spec.weight);
+        fprintf(fp, "member_%s_rtt_ms=%u\n", m->spec.iface, m->last_rtt_ms);
+        fprintf(fp, "member_%s_fail=%u\n", m->spec.iface, m->fsm.fail_count);
+    }
+
+    fflush(fp);
+    fclose(fp);
+    (void)rename(tmp, cfg->state_file);
+}
+
+static void balance_notify_change(const struct wp_cfg *cfg,
+                                  struct wp_member_rt *members, size_t count,
+                                  int dead_idx, const char *trigger,
+                                  uint64_t *last_switch_ms, int *last_ct)
+{
+    uint64_t t0 = now_mono_ms();
+    char healthy_csv[192];
+    int ct = 0;
+    const char *dead_iface = (dead_idx >= 0) ? members[dead_idx].spec.iface : "";
+    const char *dead_dev = (dead_idx >= 0) ? members[dead_idx].spec.dev : "";
+    const char *dead_ip = (dead_idx >= 0) ? members[dead_idx].spec.ip : "";
+
+    balance_healthy_csv(members, count, healthy_csv, sizeof healthy_csv, NULL, NULL, NULL);
+    /* Update nft/ip-rule/DNS and flush flowtable BEFORE deleting dead-IP conntrack. */
+    if (cfg->hook && cfg->hook[0]) {
+        char *argv[] = {
+            (char *)cfg->hook,
+            "on-balance-change",
+            healthy_csv,
+            (char *)dead_iface,
+            (char *)dead_dev,
+            (char *)dead_ip,
+            (char *)(trigger ? trigger : "probe"),
+            NULL
+        };
+        (void)run_cmd(argv);
+    }
+
+    if (dead_idx >= 0 && dead_ip[0]) {
+        ct = wp_flush_conntrack_v4(dead_ip);
+        if (ct < 0)
+            ct = 0;
+    }
+
+    *last_ct = ct;
+    *last_switch_ms = now_mono_ms() - t0;
+    balance_write_state(cfg, members, count, trigger, *last_switch_ms, *last_ct);
+}
+
+static int drain_rtnetlink_multi(int nl_fd, const struct wp_member_rt *members, size_t count,
+                                 int *carrier_events, int *addr_changed)
+{
+    uint8_t buf[8192];
+    ssize_t n;
+    int got = 0;
+    size_t i;
+
+    for (i = 0; i < count; i++)
+        carrier_events[i] = 0;
+    *addr_changed = 0;
+
+    while ((n = recv(nl_fd, buf, sizeof buf, 0)) > 0) {
+        const struct nlmsghdr *h = (const struct nlmsghdr *)buf;
+        size_t rem = (size_t)n;
+        got = 1;
+        while (rem >= sizeof(*h)) {
+            size_t mlen = (size_t)h->nlmsg_len;
+            if (mlen < sizeof(*h) || mlen > rem)
+                break;
+            if ((h->nlmsg_type == RTM_NEWLINK || h->nlmsg_type == RTM_DELLINK) &&
+                mlen >= sizeof(*h) + sizeof(struct ifinfomsg)) {
+                const struct ifinfomsg *ifi = (const struct ifinfomsg *)((const uint8_t *)h + sizeof(*h));
+                for (i = 0; i < count; i++) {
+                    if (members[i].ifindex != 0 && (unsigned)ifi->ifi_index == members[i].ifindex) {
+                        if (h->nlmsg_type == RTM_DELLINK ||
+                            !(ifi->ifi_flags & IFF_UP) ||
+                            !(ifi->ifi_flags & IFF_LOWER_UP)) {
+                            carrier_events[i] = -1;
+                        } else {
+                            carrier_events[i] = 1;
+                        }
+                    }
+                }
+            } else if ((h->nlmsg_type == RTM_NEWADDR || h->nlmsg_type == RTM_DELADDR) &&
+                       mlen >= sizeof(*h) + sizeof(struct ifaddrmsg)) {
+                const struct ifaddrmsg *ifa = (const struct ifaddrmsg *)((const uint8_t *)h + sizeof(*h));
+                for (i = 0; i < count; i++) {
+                    if (members[i].ifindex != 0 && (unsigned)ifa->ifa_index == members[i].ifindex) {
+                        *addr_changed = 1;
+                        break;
+                    }
+                }
+            }
+            mlen = (size_t)NLMSG_ALIGN(mlen);
+            if (mlen > rem)
+                break;
+            h = (const struct nlmsghdr *)((const uint8_t *)h + mlen);
+            rem -= mlen;
+        }
+    }
+    return got;
+}
+
+static int member_has_other_healthy(const struct wp_member_rt *members, size_t count, size_t self_idx)
+{
+    size_t i;
+    for (i = 0; i < count; i++) {
+        if (i != self_idx && members[i].spec.up && members[i].fsm.state == WP_HEALTHY)
+            return 1;
+    }
+    return 0;
+}
+
+static int run_balance_daemon(const struct wp_cfg *cfg)
+{
+    struct wp_member_rt members[WP_MAX_MEMBERS];
+    size_t count = cfg->member_count;
+    int nl_fd = -1;
+    uint64_t last_switch_ms = 0;
+    uint64_t last_state_write_ms = 0;
+    int last_ct = 0;
+    size_t i, j;
+
+    if (count == 0) {
+        fprintf(stderr, "balance mode requires at least one --member\n");
+        return 2;
+    }
+
+    signal(SIGTERM, on_sig);
+    signal(SIGINT, on_sig);
+    signal(SIGHUP, on_sig);
+
+    memset(members, 0, sizeof members);
+    for (i = 0; i < count; i++) {
+        enum wp_state orig;
+        members[i].spec = cfg->members[i];
+        members[i].icmp_fd = -1;
+        for (j = 0; j < WP_MAX_TARGETS; j++)
+            members[i].udp_fds[j] = -1;
+        members[i].probe_id = (uint16_t)(((unsigned)getpid() & 0x0fffU) | ((unsigned)(i + 1) << 12));
+        orig = load_member_initial_state(cfg->state_file, members[i].spec.iface);
+        if (!members[i].spec.up || !members[i].spec.dev[0]) {
+            wp_fsm_init(&members[i].fsm, WP_DOWN, cfg->fail_thresh, cfg->recover_thresh);
+        } else {
+            enum wp_state init_st = (orig == WP_DEMOTED) ? WP_DEMOTED : WP_HEALTHY;
+            wp_fsm_init(&members[i].fsm, init_st, cfg->fail_thresh, cfg->recover_thresh);
+            members[i].ifindex = if_nametoindex(members[i].spec.dev);
+            members[i].icmp_fd = open_bound_sock(SOCK_RAW, IPPROTO_ICMP, members[i].spec.dev);
+        }
+        members[i].next_probe_at = now_mono_ms();
+    }
+
+    nl_fd = open_rtnetlink();
+    balance_notify_change(cfg, members, count, -1, "start", &last_switch_ms, &last_ct);
+    last_state_write_ms = now_mono_ms();
+
+    while (!g_stop && !g_reload) {
+        struct pollfd fds[1 + WP_MAX_MEMBERS * (1 + WP_MAX_TARGETS)];
+        nfds_t nfds = 0;
+        int idx_nl = -1;
+        int idx_icmp[WP_MAX_MEMBERS];
+        int idx_udp[WP_MAX_MEMBERS][WP_MAX_TARGETS];
+        uint64_t now = now_mono_ms();
+        uint64_t next_wake = now + 5000ULL;
+        int timeout_ms;
+        int rc;
+
+        for (i = 0; i < count; i++) {
+            idx_icmp[i] = -1;
+            for (j = 0; j < WP_MAX_TARGETS; j++)
+                idx_udp[i][j] = -1;
+        }
+
+        for (i = 0; i < count; i++) {
+            struct wp_member_rt *m = &members[i];
+            if (!m->probe_inflight && m->spec.up && m->spec.dev[0] && now >= m->next_probe_at) {
+                m->target_count = resolve_targets_for_member(cfg, &m->spec, m->targets,
+                                                             &m->probe_use_dns, WP_MAX_TARGETS);
+                if (m->target_count > 0) {
+                    int sent = 0;
+                    m->seq++;
+                    if (m->probe_use_dns) {
+                        uint8_t q[64];
+                        size_t qlen = wp_dns_build_probe(q, sizeof q, m->seq);
+                        close_udp_fds(m->udp_fds);
+                        for (j = 0; j < (size_t)m->target_count && j < WP_MAX_TARGETS; j++) {
+                            int ufd = open_connected_udp_probe(m->spec.dev, m->targets[j]);
+                            if (ufd >= 0) {
+                                if (send(ufd, q, qlen, 0) > 0) {
+                                    m->udp_fds[j] = ufd;
+                                    sent++;
+                                } else {
+                                    close(ufd);
+                                }
+                            }
+                        }
+                    } else if (m->icmp_fd >= 0) {
+                        uint8_t pkt[32];
+                        size_t plen = wp_icmp_build_echo(pkt, sizeof pkt, m->probe_id, m->seq, now);
+                        for (j = 0; j < (size_t)m->target_count; j++) {
+                            struct sockaddr_in dst;
+                            memset(&dst, 0, sizeof dst);
+                            dst.sin_family = AF_INET;
+                            if (inet_pton(AF_INET, m->targets[j], &dst.sin_addr) == 1) {
+                                if (sendto(m->icmp_fd, pkt, plen, 0, (struct sockaddr *)&dst, sizeof dst) > 0)
+                                    sent++;
+                            }
+                        }
+                    }
+                    if (sent > 0) {
+                        m->probe_inflight = 1;
+                        m->sent_at_ms = now;
+                        m->probe_deadline = now + cfg->timeout_ms;
+                    } else {
+                        int has_other = member_has_other_healthy(members, count, i);
+                        enum wp_action act = wp_fsm_step(&m->fsm, WP_EV_PROBE_FAIL, has_other);
+                        if (act == WP_ACT_DEMOTE) {
+                            m->last_rtt_ms = 0;
+                            m->has_rtt = 0;
+                            balance_notify_change(cfg, members, count, (int)i, "send_fail", &last_switch_ms, &last_ct);
+                        } else {
+                            balance_write_state(cfg, members, count, "send_fail", last_switch_ms, last_ct);
+                        }
+                        last_state_write_ms = now_mono_ms();
+                        m->next_probe_at = now + cfg->interval_ms;
+                    }
+                } else {
+                    m->next_probe_at = now + cfg->interval_ms;
+                }
+            }
+        }
+
+        now = now_mono_ms();
+        for (i = 0; i < count; i++) {
+            struct wp_member_rt *m = &members[i];
+            if (m->probe_inflight) {
+                if (m->probe_deadline < next_wake)
+                    next_wake = m->probe_deadline;
+            } else if (m->spec.up && m->spec.dev[0]) {
+                if (m->next_probe_at < next_wake)
+                    next_wake = m->next_probe_at;
+            }
+        }
+        timeout_ms = (now < next_wake) ? (int)(next_wake - now) : 0;
+        if (timeout_ms > 5000)
+            timeout_ms = 5000;
+
+        if (nl_fd >= 0) {
+            idx_nl = (int)nfds;
+            fds[nfds].fd = nl_fd;
+            fds[nfds].events = POLLIN;
+            fds[nfds].revents = 0;
+            nfds++;
+        }
+        for (i = 0; i < count; i++) {
+            struct wp_member_rt *m = &members[i];
+            if (m->probe_inflight && !m->probe_use_dns && m->icmp_fd >= 0) {
+                idx_icmp[i] = (int)nfds;
+                fds[nfds].fd = m->icmp_fd;
+                fds[nfds].events = POLLIN;
+                fds[nfds].revents = 0;
+                nfds++;
+            }
+            if (m->probe_inflight && m->probe_use_dns) {
+                for (j = 0; j < WP_MAX_TARGETS; j++) {
+                    if (m->udp_fds[j] >= 0) {
+                        idx_udp[i][j] = (int)nfds;
+                        fds[nfds].fd = m->udp_fds[j];
+                        fds[nfds].events = POLLIN;
+                        fds[nfds].revents = 0;
+                        nfds++;
+                    }
+                }
+            }
+        }
+
+        rc = poll(fds, nfds, timeout_ms);
+        if (rc < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+
+        if (idx_nl >= 0 && (fds[idx_nl].revents & POLLIN)) {
+            int cevs[WP_MAX_MEMBERS];
+            int achange = 0;
+            (void)drain_rtnetlink_multi(nl_fd, members, count, cevs, &achange);
+            for (i = 0; i < count; i++) {
+                struct wp_member_rt *m = &members[i];
+                if (cevs[i] < 0) {
+                    enum wp_state before = m->fsm.state;
+                    int has_other = member_has_other_healthy(members, count, i);
+                    enum wp_action act = wp_fsm_step(&m->fsm, WP_EV_CARRIER_DOWN, has_other);
+                    close_udp_fds(m->udp_fds);
+                    m->probe_inflight = 0;
+                    m->last_rtt_ms = 0;
+                    m->has_rtt = 0;
+                    if (act == WP_ACT_DEMOTE || (before == WP_HEALTHY && m->fsm.state != WP_HEALTHY)) {
+                        balance_notify_change(cfg, members, count, (int)i, "carrier_down", &last_switch_ms, &last_ct);
+                        last_state_write_ms = now_mono_ms();
+                    } else if (before != m->fsm.state) {
+                        balance_write_state(cfg, members, count, "carrier_down", last_switch_ms, last_ct);
+                        last_state_write_ms = now_mono_ms();
+                    }
+                    m->next_probe_at = now_mono_ms() + cfg->interval_ms;
+                } else if (cevs[i] > 0) {
+                    enum wp_state before = m->fsm.state;
+                    (void)wp_fsm_step(&m->fsm, WP_EV_CARRIER_UP, member_has_other_healthy(members, count, i));
+                    if (before == WP_DOWN && m->fsm.state == WP_HEALTHY) {
+                        balance_notify_change(cfg, members, count, -1, "carrier_up", &last_switch_ms, &last_ct);
+                        last_state_write_ms = now_mono_ms();
+                    }
+                    m->next_probe_at = now_mono_ms();
+                }
+            }
+            if (achange)
+                g_reload = 1;
+        }
+
+        now = now_mono_ms();
+        for (i = 0; i < count; i++) {
+            struct wp_member_rt *m = &members[i];
+            int got_ok = 0;
+            if (!m->probe_inflight)
+                continue;
+            if (idx_icmp[i] >= 0 && (fds[idx_icmp[i]].revents & POLLIN)) {
+                uint8_t rbuf[512];
+                ssize_t rn;
+                while ((rn = recv(m->icmp_fd, rbuf, sizeof rbuf, 0)) > 0) {
+                    if (wp_icmp_match_reply(rbuf, (size_t)rn, m->probe_id, m->seq, NULL)) {
+                        got_ok = 1;
+                        break;
+                    }
+                }
+            }
+            if (m->probe_use_dns) {
+                for (j = 0; j < WP_MAX_TARGETS; j++) {
+                    if (idx_udp[i][j] >= 0 && (fds[idx_udp[i][j]].revents & POLLIN)) {
+                        uint8_t rbuf[512];
+                        ssize_t rn;
+                        while ((rn = recv(m->udp_fds[j], rbuf, sizeof rbuf, 0)) > 0) {
+                            if (wp_dns_match_reply(rbuf, (size_t)rn, m->seq)) {
+                                got_ok = 1;
+                                break;
+                            }
+                        }
+                    } else if (idx_udp[i][j] >= 0 &&
+                               (fds[idx_udp[i][j]].revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                        int so_err = 0;
+                        socklen_t slen = sizeof so_err;
+                        (void)getsockopt(m->udp_fds[j], SOL_SOCKET, SO_ERROR, &so_err, &slen);
+                        close(m->udp_fds[j]);
+                        m->udp_fds[j] = -1;
+                    }
+                }
+                if (!got_ok) {
+                    int any_open = 0;
+                    for (j = 0; j < WP_MAX_TARGETS; j++) {
+                        if (m->udp_fds[j] >= 0) {
+                            any_open = 1;
+                            break;
+                        }
+                    }
+                    if (!any_open)
+                        m->probe_deadline = now;
+                }
+            }
+
+            if (got_ok) {
+                enum wp_state before = m->fsm.state;
+                unsigned before_pass = m->fsm.pass_count;
+                uint32_t rtt = (now > m->sent_at_ms) ? (uint32_t)(now - m->sent_at_ms) : 1;
+                int first_rtt = !m->has_rtt;
+                enum wp_action act;
+                m->has_rtt = 1;
+                m->last_rtt_ms = rtt;
+                act = wp_fsm_step(&m->fsm, WP_EV_PROBE_OK, member_has_other_healthy(members, count, i));
+                close_udp_fds(m->udp_fds);
+                m->probe_inflight = 0;
+                if (act == WP_ACT_RECOVER) {
+                    balance_notify_change(cfg, members, count, -1, "probe_ok", &last_switch_ms, &last_ct);
+                    last_state_write_ms = now;
+                } else if (before != m->fsm.state || before_pass != m->fsm.pass_count ||
+                           first_rtt || (now >= last_state_write_ms + 10000ULL)) {
+                    balance_write_state(cfg, members, count, "probe_ok", last_switch_ms, last_ct);
+                    last_state_write_ms = now;
+                }
+                m->next_probe_at = now + cfg->interval_ms;
+            } else if (now >= m->probe_deadline) {
+                enum wp_action act = wp_fsm_step(&m->fsm, WP_EV_PROBE_FAIL,
+                                                 member_has_other_healthy(members, count, i));
+                close_udp_fds(m->udp_fds);
+                m->probe_inflight = 0;
+                if (act == WP_ACT_DEMOTE) {
+                    m->last_rtt_ms = 0;
+                    m->has_rtt = 0;
+                    balance_notify_change(cfg, members, count, (int)i, "probe_timeout", &last_switch_ms, &last_ct);
+                } else {
+                    balance_write_state(cfg, members, count, "probe_timeout", last_switch_ms, last_ct);
+                }
+                last_state_write_ms = now;
+                m->next_probe_at = now + cfg->interval_ms;
+            }
+        }
+    }
+
+    for (i = 0; i < count; i++) {
+        close_udp_fds(members[i].udp_fds);
+        if (members[i].icmp_fd >= 0)
+            close(members[i].icmp_fd);
+    }
+    if (nl_fd >= 0)
+        close(nl_fd);
+    return g_reload ? WP_EXIT_RELOAD : 0;
+}
+
 int main(int argc, char **argv)
 {
     struct wp_cfg cfg;
@@ -1061,6 +1680,7 @@ int main(int argc, char **argv)
     cfg.state_file = "/run/lg6151m/wanprobe.state";
     cfg.resolv_file = "/run/lg6151m/resolv.conf.upstream";
     cfg.hook = "/usr/sbin/lg6151m-wanprobe";
+    cfg.mode = "failover";
 
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -1070,6 +1690,18 @@ int main(int argc, char **argv)
         }
         const char *v = argv[++i];
         if (strcmp(a, "--flush-ct") == 0) cfg.flush_ct_ip = v;
+        else if (strcmp(a, "--mode") == 0) cfg.mode = v;
+        else if (strcmp(a, "--member") == 0) {
+            if (cfg.member_count >= WP_MAX_MEMBERS) {
+                fprintf(stderr, "too many --member entries (max %d)\n", WP_MAX_MEMBERS);
+                return 2;
+            }
+            if (wp_parse_member_spec(v, &cfg.members[cfg.member_count]) != 0) {
+                fprintf(stderr, "invalid --member spec: %s\n", v);
+                return 2;
+            }
+            cfg.member_count++;
+        }
         else if (strcmp(a, "--primary-iface") == 0) cfg.primary_iface = v;
         else if (strcmp(a, "--primary-dev") == 0) cfg.primary_dev = v;
         else if (strcmp(a, "--primary-gw") == 0) cfg.primary_gw = v;
@@ -1109,5 +1741,11 @@ int main(int argc, char **argv)
     if (cfg.timeout_ms < 100) cfg.timeout_ms = 100;
     if (cfg.fail_thresh < 1) cfg.fail_thresh = 1;
     if (cfg.recover_thresh < 1) cfg.recover_thresh = 1;
+    if (strcmp(cfg.mode, "balance") == 0)
+        return run_balance_daemon(&cfg);
+    if (strcmp(cfg.mode, "failover") != 0) {
+        fprintf(stderr, "unknown mode: %s\n", cfg.mode);
+        return 2;
+    }
     return run_daemon(&cfg);
 }

@@ -161,11 +161,31 @@ class V6WifiUiTests(unittest.TestCase):
             "validateDraft",
             "findPeerRedundantIfaces",
             "applyDraft",
+            "hasApOnRadio",
+            "hasMloOnRadio",
+            "detectScanEncryption",
+            "validateRelayDraft",
+            "applyRelayDraft",
         }
         self.assertEqual(sorted(required_funcs - model_funcs), [])
 
         view_methods = set(re.findall(r"^\t([A-Za-z_][A-Za-z0-9_]*):\s*function\s*\(", WIFI_VIEW.read_text(encoding="utf-8"), re.M))
-        self.assertTrue({"load", "render", "openSsidModal", "openHardwareModal", "refreshState"}.issubset(view_methods))
+        self.assertTrue({"load", "render", "openSsidModal", "openHardwareModal", "buildRelayCard", "openRelayModal", "refreshState"}.issubset(view_methods))
+
+    def test_egress_and_uplink_js_clean_and_balanced(self) -> None:
+        for rel in (
+            "htdocs/luci-static/resources/lg6151m/egress.js",
+            "htdocs/luci-static/resources/lg6151m/rpc.js",
+            "htdocs/luci-static/resources/view/lg6151m/uplink.js",
+            "htdocs/luci-static/resources/view/lg6151m/overview.js",
+        ):
+            path = LUCI_FEED / rel
+            raw = path.read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"{path.name} has UTF-8 BOM")
+            self.assertFalse(b"\r\n" in raw, f"{path.name} has CRLF")
+            text = raw.decode("utf-8")
+            self.assertIsNone(SECURE_CONTEXT_RE.search(text), f"{path.name} uses secure-context API")
+            self.assertEqual(_check_balanced(text), [], f"{path.name} delimiter imbalance")
 
     def test_po_file_clean_and_has_wifi_translations(self) -> None:
         raw = PO_FILE.read_bytes()

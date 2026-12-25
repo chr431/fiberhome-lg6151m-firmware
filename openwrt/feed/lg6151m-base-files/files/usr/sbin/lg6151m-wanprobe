@@ -11,6 +11,7 @@ PIDOF_BIN="${LG_PIDOF_BIN:-pidof}"
 JSONFILTER_BIN="${LG_JSONFILTER_BIN:-jsonfilter}"
 LOGGER_BIN="${LG_LOGGER_BIN:-logger}"
 WANPROBED_BIN="${LG_WANPROBED_BIN:-/usr/sbin/lg6151m-wanprobed}"
+EGRESS_BIN="${LG_EGRESS_BIN:-/usr/sbin/lg6151m-egress}"
 WANPROBE_STATE="${LG_WANPROBE_STATE:-/run/lg6151m/wanprobe.state}"
 RESOLV_AUTO="${LG_RESOLV_AUTO:-/tmp/resolv.conf.d/resolv.conf.auto}"
 RESOLV_UPSTREAM="${LG_RESOLV_UPSTREAM:-/run/lg6151m/resolv.conf.upstream}"
@@ -53,6 +54,11 @@ load_config() {
 	CFG_RECOVER_THRESH=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wanprobe.recover_threshold 2>/dev/null || printf '5')" 5 1 10)
 	CFG_DEMOTE_METRIC=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wanprobe.demote_metric 2>/dev/null || printf '250')" 250 100 1000)
 	CFG_BASE_METRIC=$(clamp_uint "$("$UCI_BIN" -q get "network.${CFG_PRIMARY}.metric" 2>/dev/null || printf '10')" 10 0 99)
+	CFG_EGRESS_MODE=$("$UCI_BIN" -q get lg6151m.egress.mode 2>/dev/null || printf 'wan_failover')
+	[ -n "$CFG_EGRESS_MODE" ] || CFG_EGRESS_MODE="wan_failover"
+	CFG_W_WAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.weight_wan 2>/dev/null || printf '1')" 1 0 10)
+	CFG_W_WWAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.weight_wwan 2>/dev/null || printf '1')" 1 0 10)
+	CFG_W_WIFIWAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.weight_wifiwan 2>/dev/null || printf '1')" 1 0 10)
 }
 
 iface_info() {
@@ -62,6 +68,7 @@ iface_info() {
 	dev=$(printf '%s' "$json" | "$JSONFILTER_BIN" -e '@.l3_device' 2>/dev/null | head -n1 || true)
 	[ -n "$dev" ] || dev=$(printf '%s' "$json" | "$JSONFILTER_BIN" -e '@.device' 2>/dev/null | head -n1 || true)
 	gw=$(printf '%s' "$json" | "$JSONFILTER_BIN" -e '@.route[@.target="0.0.0.0" && @.mask=0].nexthop' 2>/dev/null | head -n1 || true)
+	[ "$gw" = "0.0.0.0" ] && gw=""
 	ip4=$(printf '%s' "$json" | "$JSONFILTER_BIN" -e '@["ipv4-address"][0].address' 2>/dev/null | head -n1 || true)
 	[ "$up" = "true" ] && up=1 || up=0
 	printf '%s|%s|%s|%s' "$up" "$dev" "$gw" "$ip4"
@@ -73,12 +80,16 @@ read_prev_state() {
 	PREV_PASS=0
 	PREV_ACTIVE=""
 	PREV_PRIMARY_IFACE=""
+	PREV_MODE=""
+	PREV_HEALTHY=""
 	[ -r "$WANPROBE_STATE" ] || return 0
 	while IFS='=' read -r k v; do
 		case "$k" in
 			primary_state) [ -n "$v" ] && PREV_STATE="$v" ;;
 			primary_iface) [ -n "$v" ] && PREV_PRIMARY_IFACE="$v" ;;
 			active_uplink) [ -n "$v" ] && PREV_ACTIVE="$v" ;;
+			mode) [ -n "$v" ] && PREV_MODE="$v" ;;
+			healthy_uplinks) [ -n "$v" ] && PREV_HEALTHY="$v" ;;
 			fail_count) is_uint "$v" && PREV_FAIL="$v" ;;
 			pass_count) is_uint "$v" && PREV_PASS="$v" ;;
 		esac
@@ -174,9 +185,11 @@ cmd_flush_flows() {
 }
 
 cmd_sync_dns() {
+	local healthy_override=${1:-}
 	local first="" active="" pstate="" piface="" dir tmp filtered="" pids=""
 	load_config
 	read_prev_state
+	[ -n "$healthy_override" ] && { PREV_MODE="balance"; PREV_HEALTHY="$healthy_override"; }
 	active="$PREV_ACTIVE"
 	pstate="$PREV_STATE"
 	piface="$PREV_PRIMARY_IFACE"
@@ -199,30 +212,60 @@ cmd_sync_dns() {
 	[ -r "$RESOLV_UPSTREAM" ] || return 0
 	[ -n "$active" ] && [ "$active" != "none" ] || active="$CFG_PRIMARY"
 
-	filtered=$(awk -v act="$active" -v pif="$piface" -v pst="$pstate" '
-		/^# Interface / {
-			cur = $3
-			next
-		}
-		$1 == "nameserver" && $2 != "" {
-			if (cur == act || (act == pif && pst != "demoted" && cur == act "6")) {
-				if (!seen[$2]++) {
-					print "nameserver " $2
-					n++
-				}
+	if [ "$CFG_EGRESS_MODE" = "balance" ] || [ "$PREV_MODE" = "balance" ]; then
+		local hlist="${PREV_HEALTHY:-}"
+		[ -n "$hlist" ] && [ "$hlist" != "none" ] || hlist="wan,wwan,wifiwan"
+		filtered=$(awk -v hcsv="$hlist" '
+			function is_h(name) { return index("," hcsv ",", "," name ",") > 0 }
+			/^# Interface / {
+				cur = $3
+				next
 			}
-			all_lines[++m] = $2
-		}
-		END {
-			if (n == 0) {
-				for (i = 1; i <= m; i++) {
-					if (!aseen[all_lines[i]]++) {
-						print "nameserver " all_lines[i]
+			$1 == "nameserver" && $2 != "" {
+				if (is_h(cur) || (is_h("wan") && cur == "wan6")) {
+					if (!seen[$2]++) {
+						print "nameserver " $2
+						n++
+					}
+				}
+				all_lines[++m] = $2
+			}
+			END {
+				if (n == 0) {
+					for (i = 1; i <= m; i++) {
+						if (!aseen[all_lines[i]]++) {
+							print "nameserver " all_lines[i]
+						}
 					}
 				}
 			}
-		}
-	' "$RESOLV_UPSTREAM" 2>/dev/null || true)
+		' "$RESOLV_UPSTREAM" 2>/dev/null || true)
+	else
+		filtered=$(awk -v act="$active" -v pif="$piface" -v pst="$pstate" '
+			/^# Interface / {
+				cur = $3
+				next
+			}
+			$1 == "nameserver" && $2 != "" {
+				if (cur == act || (act == pif && pst != "demoted" && cur == act "6")) {
+					if (!seen[$2]++) {
+						print "nameserver " $2
+						n++
+					}
+				}
+				all_lines[++m] = $2
+			}
+			END {
+				if (n == 0) {
+					for (i = 1; i <= m; i++) {
+						if (!aseen[all_lines[i]]++) {
+							print "nameserver " all_lines[i]
+						}
+					}
+				}
+			}
+		' "$RESOLV_UPSTREAM" 2>/dev/null || true)
+	fi
 
 	[ -n "$filtered" ] || return 0
 
@@ -230,7 +273,11 @@ cmd_sync_dns() {
 	mkdir -p "$dir"
 	tmp="${RESOLV_AUTO}.tmp.$$"
 	{
-		printf '# lg6151m-wanprobe active=%s\n' "$active"
+		if [ "$CFG_EGRESS_MODE" = "balance" ] || [ "$PREV_MODE" = "balance" ]; then
+			printf '# lg6151m-wanprobe active=balanced healthy=%s\n' "${PREV_HEALTHY:-auto}"
+		else
+			printf '# lg6151m-wanprobe active=%s\n' "$active"
+		fi
 		printf '%s\n' "$filtered"
 	} > "$tmp"
 
@@ -314,6 +361,28 @@ cmd_on_switch() {
 	"$LOGGER_BIN" -t lg6151m-wanprobe \
 		"switch active=${active} dead=${dead_iface}(${dead_dev}/${dead_ip}) reason=${reason}" \
 		>/dev/null 2>&1 || true
+}
+
+cmd_on_balance_change() {
+	local healthy_csv=${1:-none} dead_iface=${2:-} dead_dev=${3:-} dead_ip=${4:-} reason=${5:-probe}
+	load_config
+	if [ -x "$EGRESS_BIN" ]; then
+		"$EGRESS_BIN" apply "$healthy_csv" >/dev/null 2>&1 || true
+	fi
+	cmd_flush_flows
+	cmd_sync_dns "$healthy_csv"
+	"$LOGGER_BIN" -t lg6151m-wanprobe \
+		"balance change healthy=${healthy_csv} dead=${dead_iface}(${dead_dev}/${dead_ip}) reason=${reason}" \
+		>/dev/null 2>&1 || true
+}
+
+build_member_arg() {
+	local iface=$1 weight=$2 tid=$3 mark=$4 minfo m_up m_dev m_gw m_ip
+	minfo=$(iface_info "$iface")
+	m_up=${minfo%%|*}; minfo=${minfo#*|}
+	m_dev=${minfo%%|*}; minfo=${minfo#*|}
+	m_gw=${minfo%%|*}; m_ip=${minfo#*|}
+	printf '%s:%s:%s:%s:%s:%s:%s:%s' "$iface" "$m_dev" "$m_gw" "$m_ip" "$m_up" "$weight" "$tid" "$mark"
 }
 
 cmd_once() {
@@ -416,6 +485,45 @@ cmd_daemon() {
 		trap 'stop_req=1; [ -n "$child_pid" ] && kill -TERM "$child_pid" 2>/dev/null || true' TERM INT
 		while [ "$stop_req" = "0" ]; do
 			load_config
+			interval_ms=$((CFG_INTERVAL * 1000))
+			if [ "$CFG_TIMEOUT" -eq 1 ]; then
+				timeout_ms=800
+			else
+				timeout_ms=$((CFG_TIMEOUT * 1000))
+			fi
+
+			if [ "$CFG_EGRESS_MODE" = "balance" ]; then
+				local m_wan m_wwan m_wifiwan
+				m_wan=$(build_member_arg "wan" "$CFG_W_WAN" "101" "0x100")
+				m_wwan=$(build_member_arg "wwan" "$CFG_W_WWAN" "102" "0x200")
+				m_wifiwan=$(build_member_arg "wifiwan" "$CFG_W_WIFIWAN" "103" "0x300")
+
+				"$WANPROBED_BIN" \
+					--mode balance \
+					--member "$m_wan" \
+					--member "$m_wwan" \
+					--member "$m_wifiwan" \
+					--target "$CFG_TARGET" \
+					--interval-ms "$interval_ms" \
+					--timeout-ms "$timeout_ms" \
+					--fail-threshold "$CFG_FAIL_THRESH" \
+					--recover-threshold "$CFG_RECOVER_THRESH" \
+					--state-file "$WANPROBE_STATE" \
+					--resolv-file "$RESOLV_UPSTREAM" \
+					--hook "$SELF_PATH" &
+				child_pid=$!
+				wait "$child_pid"
+				rc=$?
+				child_pid=""
+				[ "$stop_req" = "1" ] && exit 0
+				if [ "$rc" -eq 75 ]; then
+					sleep 1
+					continue
+				fi
+				exit "$rc"
+			fi
+
+			[ -x "$EGRESS_BIN" ] && "$EGRESS_BIN" clear >/dev/null 2>&1 || true
 			[ "$CFG_ENABLED" = "0" ] && exit 0
 
 			p_info=$(iface_info "$CFG_PRIMARY")
@@ -433,13 +541,6 @@ cmd_daemon() {
 			b_info=${b_info#*|}
 			b_info=${b_info#*|}
 			B_IP=${b_info}
-
-			interval_ms=$((CFG_INTERVAL * 1000))
-			if [ "$CFG_TIMEOUT" -eq 1 ]; then
-				timeout_ms=800
-			else
-				timeout_ms=$((CFG_TIMEOUT * 1000))
-			fi
 
 			cmd_sync_dns >/dev/null 2>&1 || true
 
@@ -514,11 +615,15 @@ case "${1:-status}" in
 		shift
 		cmd_on_switch "$@"
 		;;
+	on-balance-change)
+		shift
+		cmd_on_balance_change "$@"
+		;;
 	status)
 		cmd_status
 		;;
 	*)
-		echo "usage: $0 {once|daemon|sync-dns|sync-v6|flush-flows|on-switch|status}" >&2
+		echo "usage: $0 {once|daemon|sync-dns|sync-v6|flush-flows|on-switch|on-balance-change|status}" >&2
 		exit 2
 		;;
 esac

@@ -35,6 +35,7 @@ return view.extend({
 			L.resolveDefault(egress.callWanStatus(), {}),
 			L.resolveDefault(egress.callWwanStatus(), {}),
 			L.resolveDefault(fs.read('/run/lg6151m/wanprobe.state'), ''),
+			L.resolveDefault(egress.callWifiwanStatus(), {}),
 			uci.load(['network', 'lg6151m'])
 		]);
 	},
@@ -171,7 +172,7 @@ return view.extend({
 		var self = this;
 		self._redialInFlight = false;
 		var currentMode = egress.detectMode();
-		var egressInit = egress.buildStatus(results[5], results[6], results[7]);
+		var egressInit = egress.buildStatus(results[5], results[6], results[7], results[8]);
 
 		var egressBadgeWrap = E('span', {}, [ egressInit.badge ]);
 		var egressStatusWrap = E('div', {}, [ egressInit.rows ]);
@@ -206,9 +207,10 @@ return view.extend({
 				L.resolveDefault(callUsbStatus(), {}),
 				L.resolveDefault(egress.callWanStatus(), {}),
 				L.resolveDefault(egress.callWwanStatus(), {}),
-				L.resolveDefault(fs.read('/run/lg6151m/wanprobe.state'), '')
+				L.resolveDefault(fs.read('/run/lg6151m/wanprobe.state'), ''),
+				L.resolveDefault(egress.callWifiwanStatus(), {})
 			]).then(function(next) {
-				var eg = egress.buildStatus(next[5], next[6], next[7]);
+				var eg = egress.buildStatus(next[5], next[6], next[7], next[8]);
 				while (egressBadgeWrap.firstChild)
 					egressBadgeWrap.removeChild(egressBadgeWrap.firstChild);
 				egressBadgeWrap.appendChild(eg.badge);

@@ -1163,3 +1163,147 @@ msgstr "USB-C 模式切换请求失败："
 
 msgid "Wired WAN"
 msgstr "有线 WAN"
+
+msgid "Multi-Uplink Weighted Aggregation (Load Balance)"
+msgstr "多出口加权聚合（负载均衡）"
+
+msgid "Multi-Uplink Routing & Aggregation (Wired / 5G / WiFi)"
+msgstr "多出口路由与加权聚合（有线 / 5G / WiFi）"
+
+msgid "WiFi Relay (wifiwan)"
+msgstr "WiFi 中继 (wifiwan)"
+
+msgid "WiFi Relay First (Wired WAN Backup)"
+msgstr "WiFi 中继优先（有线作备用）"
+
+msgid "WiFi Relay Only"
+msgstr "仅使用 WiFi 中继 (wifiwan)"
+
+msgid "Aggregated (%d uplinks)"
+msgstr "已聚合（%d 路出口）"
+
+msgid "Weighted Load Balance"
+msgstr "加权负载均衡"
+
+msgid "Active balance pool: "
+msgstr "当前聚合出口池："
+
+msgid "Standby / No healthy uplinks"
+msgstr "待命 / 无健康出口"
+
+msgid "Distribution Policy"
+msgstr "分发策略"
+
+msgid "Per-Connection Round-Robin (Best for Multi-Thread Downloads)"
+msgstr "按连接轮询（多线程大文件下载最优）"
+
+msgid "Host-Pair Sticky (Banking / Gaming)"
+msgstr "源目的 IP 粘滞（网银 / 游戏防跳 IP）"
+
+msgid "Wired WAN (eth1) Weight"
+msgstr "有线 WAN (eth1) 权重"
+
+msgid "5G Cellular (wwan0) Weight"
+msgstr "5G 蜂窝 (wwan0) 权重"
+
+msgid "WiFi Relay (wifiwan) Weight"
+msgstr "WiFi 中继 (wifiwan) 权重"
+
+msgid "0 (Exclude)"
+msgstr "0（不参与）"
+
+msgid "At least one uplink must have a weight greater than 0."
+msgstr "至少需要一个出口的权重大于 0。"
+
+msgid "Distributes concurrent IPv4 connections across healthy uplinks using native nftables while preserving PPE/WED hardware offload. Set weight to 0 to exclude an uplink from aggregation."
+msgstr "基于原生 nftables 将并发 IPv4 连接分发至健康出口，同时保留 PPE/WED 硬件卸载。将某出口权重设为 0 可排除出聚合池。"
+
+msgid "WiFi Uplink Relay (WISP Client)"
+msgstr "WiFi 上行中继（WISP 客户端）"
+
+msgid "Scan & Configure Relay"
+msgstr "扫描并配置中继"
+
+msgid "Scan Nearby Wi-Fi"
+msgstr "扫描附近 Wi-Fi"
+
+msgid "Scanning..."
+msgstr "正在扫描…"
+
+msgid "No networks found."
+msgstr "未扫描到无线网络。"
+
+msgid "Select"
+msgstr "选择"
+
+msgid "Enable WiFi Relay"
+msgstr "启用 WiFi 中继"
+
+msgid "Radio"
+msgstr "射频"
+
+msgid "5 GHz (radio1)"
+msgstr "5 GHz (radio1)"
+
+msgid "2.4 GHz (radio0)"
+msgstr "2.4 GHz (radio0)"
+
+msgid "Upstream SSID"
+msgstr "上级 Wi-Fi SSID"
+
+msgid "BSSID"
+msgstr "BSSID"
+
+msgid "Optional (auto)"
+msgstr "可选（自动）"
+
+msgid "AP Watchdog"
+msgstr "本地 AP 防死锁守护"
+
+msgid "Protect local AP if upstream Wi-Fi disconnects"
+msgstr "上级 Wi-Fi 断联时自动释放射频以保本地 AP"
+
+msgid "wifiwan IPv4"
+msgstr "wifiwan IPv4"
+
+msgid "Status Detail"
+msgstr "状态详情"
+
+msgid "Yielding to AP"
+msgstr "已让出射频给 AP"
+
+msgid "Connecting"
+msgstr "连接中"
+
+msgid "Error"
+msgstr "异常"
+
+msgid "WiFi relay disabled."
+msgstr "WiFi 中继已停用。"
+
+msgid "WiFi relay settings saved and applied."
+msgstr "WiFi 中继设置已保存并应用。"
+
+msgid "Failed to update WiFi relay: "
+msgstr "更新 WiFi 中继失败："
+
+msgid "WPA2-PSK (Most Compatible)"
+msgstr "WPA2-PSK（兼容性最佳）"
+
+msgid "MLO is enabled on this radio. Disable MLO or choose the other radio for WiFi relay."
+msgstr "当前射频已开启 MLO，请先关闭 MLO 或改用另一射频进行中继。"
+
+msgid "An AP shares this radio. Channel will follow the upstream hotspot automatically, and the watchdog protects your local AP if the hotspot disappears."
+msgstr "该射频与本地 AP 共用。信道将自动跟随上级热点，且守护会在热点消失后自动保住本地 AP。"
+
+msgid "Please select a valid radio (2.4 GHz or 5 GHz)."
+msgstr "请选择有效的射频（2.4 GHz 或 5 GHz）。"
+
+msgid "BSSID must be a valid 6-byte colon-separated MAC address."
+msgstr "BSSID 必须为有效的 6 字节冒号分隔 MAC 地址。"
+
+msgid "Unsupported encryption mode for WiFi relay."
+msgstr "不支持的 WiFi 中继加密方式。"
+
+msgid "Wi-Fi 7 MLO is active on this radio. Disable MLO or pick the other radio for WiFi relay."
+msgstr "该射频正在运行 Wi-Fi 7 MLO，请先关闭 MLO 或改选另一射频进行中继。"

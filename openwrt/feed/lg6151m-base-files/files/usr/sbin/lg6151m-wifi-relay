@@ -1,0 +1,375 @@
+#!/bin/sh
+# WiFi Relay (WISP routed STA uplink) controller and shared-radio anti-deadlock watchdog.
+# Zero wpa_cli dependency; uses UCI, ubus, iwinfo, and wifi reload <radio>.
+set -u
+
+UCI_BIN="${LG_UCI_BIN:-uci}"
+UBUS_BIN="${LG_UBUS_BIN:-ubus}"
+WIFI_BIN="${LG_WIFI_BIN:-wifi}"
+IFUP_BIN="${LG_IFUP_BIN:-ifup}"
+IFDOWN_BIN="${LG_IFDOWN_BIN:-ifdown}"
+IWINFO_BIN="${LG_IWINFO_BIN:-iwinfo}"
+JSONFILTER_BIN="${LG_JSONFILTER_BIN:-jsonfilter}"
+LOGGER_BIN="${LG_LOGGER_BIN:-logger}"
+STATE_FILE="${LG_WIFI_RELAY_STATE:-/run/lg6151m/wifi-relay.state}"
+FIRSTBOOT_FLAG="${LG_FIRSTBOOT_FLAG:-/run/lg6151m/firstboot.pending}"
+
+is_uint() {
+	case "${1:-}" in
+		''|*[!0-9]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+clamp_uint() {
+	local val=$1 def=$2 min=$3 max=$4
+	is_uint "$val" || val=$def
+	[ "$val" -lt "$min" ] && val=$min
+	[ "$val" -gt "$max" ] && val=$max
+	printf '%d' "$val"
+}
+
+to_bool01() {
+	case "${1:-0}" in
+		1|true|TRUE|yes|YES|on|ON) printf '1' ;;
+		*) printf '0' ;;
+	esac
+}
+
+utf8_byte_len() {
+	printf '%s' "${1:-}" | wc -c | tr -d ' '
+}
+
+load_cfg() {
+	CFG_ENABLED=$(to_bool01 "$("$UCI_BIN" -q get lg6151m.wifi_relay.enabled 2>/dev/null || printf '0')")
+	CFG_DEVICE=$("$UCI_BIN" -q get lg6151m.wifi_relay.device 2>/dev/null || printf 'radio1')
+	[ -n "$CFG_DEVICE" ] || CFG_DEVICE="radio1"
+	CFG_SSID=$("$UCI_BIN" -q get lg6151m.wifi_relay.ssid 2>/dev/null || printf '')
+	CFG_BSSID=$("$UCI_BIN" -q get lg6151m.wifi_relay.bssid 2>/dev/null || printf '')
+	CFG_ENC=$("$UCI_BIN" -q get lg6151m.wifi_relay.encryption 2>/dev/null || printf 'psk2')
+	[ -n "$CFG_ENC" ] || CFG_ENC="psk2"
+	CFG_KEY=$("$UCI_BIN" -q get lg6151m.wifi_relay.key 2>/dev/null || printf '')
+	CFG_WD=$(to_bool01 "$("$UCI_BIN" -q get lg6151m.wifi_relay.watchdog 2>/dev/null || printf '1')")
+	CFG_WD_TIMEOUT=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wifi_relay.watchdog_timeout 2>/dev/null || printf '30')" 30 15 300)
+	CFG_WD_RETRY=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wifi_relay.watchdog_retry 2>/dev/null || printf '60')" 60 20 600)
+}
+
+write_state() {
+	local st=$1 bssid=${2:-} sig=${3:-} ifname=${4:-} shared=${5:-0} mlo=${6:-0} err=${7:-}
+	local dir tmp epoch
+	dir=$(dirname "$STATE_FILE")
+	mkdir -p "$dir"
+	tmp="${STATE_FILE}.tmp.$$"
+	epoch=$(date +%s 2>/dev/null || echo 0)
+	{
+		printf 'enabled=%s\n' "$CFG_ENABLED"
+		printf 'state=%s\n' "$st"
+		printf 'device=%s\n' "$CFG_DEVICE"
+		printf 'ssid=%s\n' "$CFG_SSID"
+		printf 'bssid=%s\n' "$bssid"
+		printf 'signal=%s\n' "$sig"
+		printf 'ifname=%s\n' "$ifname"
+		printf 'shared_ap=%s\n' "$shared"
+		printf 'mlo_conflict=%s\n' "$mlo"
+		printf 'error=%s\n' "$err"
+		printf 'epoch=%s\n' "$epoch"
+	} > "$tmp" && mv "$tmp" "$STATE_FILE"
+}
+
+# Inspect wireless UCI config for enabled APs sharing $1 and enabled MLO APs on $1.
+# Outputs "<shared_ap_01>|<mlo_conflict_01>".
+inspect_radio_conflicts() {
+	local target_radio=$1 raw
+	raw=$("$UCI_BIN" -q show wireless 2>/dev/null || true)
+	printf '%s\n' "$raw" | awk -v rad="$target_radio" '
+		/^wireless\.[^.=]+=wifi-iface$/ {
+			sec = $0
+			sub(/^wireless\./, "", sec)
+			sub(/=wifi-iface$/, "", sec)
+			secs[sec] = 1
+			next
+		}
+		/^wireless\.[^.]+\.(device|mode|disabled|mlo)=/ {
+			rest = $0
+			sub(/^wireless\./, "", rest)
+			eq = index(rest, "=")
+			lhs = substr(rest, 1, eq - 1)
+			val = substr(rest, eq + 1)
+			dot = index(lhs, ".")
+			sec = substr(lhs, 1, dot - 1)
+			opt = substr(lhs, dot + 1)
+			gsub(/\047/, "", val)
+			if (opt == "device") dev[sec] = val
+			else if (opt == "mode") mode[sec] = val
+			else if (opt == "disabled") dis[sec] = val
+			else if (opt == "mlo") mlo[sec] = val
+		}
+		END {
+			shared = 0
+			mlo_c = 0
+			for (s in secs) {
+				if (s == "wifi_relay_sta") continue
+				m = (mode[s] == "" ? "ap" : mode[s])
+				if (m != "ap") continue
+				if (dis[s] == "1") continue
+				if (index(" " dev[s] " ", " " rad " ") > 0) {
+					shared = 1
+					if (mlo[s] == "1") mlo_c = 1
+				}
+			}
+			printf "%d|%d", shared, mlo_c
+		}
+	'
+}
+
+validate_relay_cfg() {
+	case "$CFG_DEVICE" in
+		radio0|radio1) ;;
+		*) printf 'invalid radio device'; return 1 ;;
+	esac
+	local slen
+	slen=$(utf8_byte_len "$CFG_SSID")
+	if [ "$slen" -lt 1 ] || [ "$slen" -gt 32 ]; then
+		printf 'SSID must be 1..32 bytes'
+		return 1
+	fi
+	case "$CFG_ENC" in
+		psk2|sae-mixed|sae|owe|none) ;;
+		*) printf 'unsupported encryption'; return 1 ;;
+	esac
+	case "$CFG_ENC" in
+		owe|none) ;;
+		*)
+			local klen=${#CFG_KEY}
+			if [ "$klen" -lt 8 ] || [ "$klen" -gt 63 ]; then
+				printf 'passphrase must be 8..63 characters'
+				return 1
+			fi
+			;;
+	esac
+	if [ -n "$CFG_BSSID" ]; then
+		if ! printf '%s\n' "$CFG_BSSID" | grep -Eiq '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'; then
+			printf 'invalid BSSID format'
+			return 1
+		fi
+	fi
+	return 0
+}
+
+cmd_apply() {
+	local conflicts shared mlo err
+	load_cfg
+
+	if [ "$CFG_ENABLED" = "0" ]; then
+		if [ -n "$("$UCI_BIN" -q get wireless.wifi_relay_sta 2>/dev/null || true)" ]; then
+			"$UCI_BIN" -q set wireless.wifi_relay_sta.disabled='1'
+			"$UCI_BIN" -q commit wireless
+		fi
+		if [ -n "$("$UCI_BIN" -q get network.wifiwan 2>/dev/null || true)" ]; then
+			"$UCI_BIN" -q set network.wifiwan.auto='0'
+			"$UCI_BIN" -q commit network
+		fi
+		"$IFDOWN_BIN" wifiwan >/dev/null 2>&1 || true
+		"$WIFI_BIN" reload >/dev/null 2>&1 || true
+		write_state "disabled" "" "" "" "0" "0" ""
+		return 0
+	fi
+
+	# Respect first-boot claim gate: never enable radios before root password is set.
+	if [ -e "$FIRSTBOOT_FLAG" ]; then
+		write_state "error" "" "" "" "0" "0" "first-boot password must be set first"
+		return 1
+	fi
+
+	err=$(validate_relay_cfg) || {
+		write_state "error" "" "" "" "0" "0" "$err"
+		return 1
+	}
+
+	conflicts=$(inspect_radio_conflicts "$CFG_DEVICE")
+	shared=${conflicts%%|*}
+	mlo=${conflicts#*|}
+	if [ "$mlo" = "1" ]; then
+		write_state "error" "" "" "" "$shared" "1" "MLO is enabled on ${CFG_DEVICE}; disable MLO or choose the other radio"
+		"$LOGGER_BIN" -t lg6151m-wifi-relay "refused relay on ${CFG_DEVICE}: MLO conflict" >/dev/null 2>&1 || true
+		return 1
+	fi
+
+	# Ensure network.wifiwan exists and is auto-enabled.
+	if [ -z "$("$UCI_BIN" -q get network.wifiwan 2>/dev/null || true)" ]; then
+		"$UCI_BIN" -q batch <<-EOF
+			set network.wifiwan=interface
+			set network.wifiwan.proto='dhcp'
+			set network.wifiwan.metric='30'
+			set network.wifiwan.defaultroute='1'
+			set network.wifiwan.auto='1'
+			commit network
+		EOF
+	else
+		"$UCI_BIN" -q set network.wifiwan.auto='1'
+		"$UCI_BIN" -q commit network
+	fi
+
+	# Configure STA interface and auto-follow upstream channel when sharing radio with an AP.
+	"$UCI_BIN" -q set "wireless.${CFG_DEVICE}.disabled=0"
+	if [ "$shared" = "1" ]; then
+		"$UCI_BIN" -q set "wireless.${CFG_DEVICE}.channel=auto"
+	fi
+	"$UCI_BIN" -q set wireless.wifi_relay_sta=wifi-iface
+	"$UCI_BIN" -q set "wireless.wifi_relay_sta.device=${CFG_DEVICE}"
+	"$UCI_BIN" -q set wireless.wifi_relay_sta.mode='sta'
+	"$UCI_BIN" -q set wireless.wifi_relay_sta.network='wifiwan'
+	"$UCI_BIN" -q set "wireless.wifi_relay_sta.ssid=${CFG_SSID}"
+	if [ -n "$CFG_BSSID" ]; then
+		"$UCI_BIN" -q set "wireless.wifi_relay_sta.bssid=${CFG_BSSID}"
+	else
+		"$UCI_BIN" -q delete wireless.wifi_relay_sta.bssid >/dev/null 2>&1 || true
+	fi
+	"$UCI_BIN" -q set "wireless.wifi_relay_sta.encryption=${CFG_ENC}"
+	case "$CFG_ENC" in
+		owe|none)
+			"$UCI_BIN" -q delete wireless.wifi_relay_sta.key >/dev/null 2>&1 || true
+			;;
+		*)
+			"$UCI_BIN" -q set "wireless.wifi_relay_sta.key=${CFG_KEY}"
+			;;
+	esac
+	"$UCI_BIN" -q set wireless.wifi_relay_sta.disabled='0'
+	"$UCI_BIN" -q commit wireless
+
+	"$WIFI_BIN" reload "$CFG_DEVICE" >/dev/null 2>&1 || true
+	"$IFUP_BIN" wifiwan >/dev/null 2>&1 || true
+	write_state "connecting" "" "" "" "$shared" "0" ""
+	"$LOGGER_BIN" -t lg6151m-wifi-relay "applied relay ssid=${CFG_SSID} device=${CFG_DEVICE} shared_ap=${shared}" >/dev/null 2>&1 || true
+	return 0
+}
+
+find_sta_ifname() {
+	local wjson
+	wjson=$("$UBUS_BIN" call network.wireless status 2>/dev/null || printf '{}')
+	printf '%s' "$wjson" | "$JSONFILTER_BIN" -e "@.${CFG_DEVICE}.interfaces[@.section='wifi_relay_sta'].ifname" 2>/dev/null | head -n1 || true
+}
+
+find_ap_ifname_on_radio() {
+	local wjson
+	wjson=$("$UBUS_BIN" call network.wireless status 2>/dev/null || printf '{}')
+	printf '%s' "$wjson" | "$JSONFILTER_BIN" -e "@.${CFG_DEVICE}.interfaces[@.config.mode='ap'].ifname" 2>/dev/null | head -n1 || true
+}
+
+probe_sta_assoc() {
+	local ifname=$1 out ap sig
+	[ -n "$ifname" ] || return 1
+	out=$("$IWINFO_BIN" "$ifname" info 2>/dev/null || true)
+	ap=$(printf '%s\n' "$out" | sed -n 's/.*Access Point:[[:space:]]*\([0-9A-Fa-f:]*\).*/\1/p' | head -n1)
+	sig=$(printf '%s\n' "$out" | sed -n 's/.*Signal:[[:space:]]*\(-*[0-9]*\).*/\1/p' | head -n1)
+	case "$ap" in
+		''|'unknown') return 1 ;;
+		*)
+			[ -n "$(printf '%s' "$ap" | tr -d '0:')" ] || return 1
+			printf '%s|%s' "$ap" "$sig"
+			return 0
+			;;
+	esac
+}
+
+scan_sees_ssid() {
+	local dev=$1 target=$2
+	[ -n "$dev" ] && [ -n "$target" ] || return 1
+	"$IWINFO_BIN" "$dev" scan 2>/dev/null | grep -Fq "ESSID: \"${target}\""
+}
+
+cmd_daemon() {
+	local stop_req=0 unassoc_s=0 yielding=0 retry_s=0
+	local conflicts shared mlo ifname assoc bssid sig scan_dev
+	trap 'stop_req=1' TERM INT
+
+	load_cfg
+	if [ "$CFG_ENABLED" = "0" ]; then
+		write_state "disabled" "" "" "" "0" "0" ""
+		exit 0
+	fi
+	cmd_apply || exit 0
+
+	while [ "$stop_req" = "0" ]; do
+		load_cfg
+		[ "$CFG_ENABLED" = "0" ] && {
+			write_state "disabled" "" "" "" "0" "0" ""
+			exit 0
+		}
+		conflicts=$(inspect_radio_conflicts "$CFG_DEVICE")
+		shared=${conflicts%%|*}
+		mlo=${conflicts#*|}
+		if [ "$mlo" = "1" ]; then
+			write_state "error" "" "" "" "$shared" "1" "MLO conflict on ${CFG_DEVICE}"
+			sleep 10
+			continue
+		fi
+
+		if [ "$yielding" = "1" ]; then
+			retry_s=$((retry_s + 5))
+			if [ "$retry_s" -ge "$CFG_WD_RETRY" ]; then
+				retry_s=0
+				scan_dev=$(find_ap_ifname_on_radio)
+				[ -n "$scan_dev" ] || scan_dev="$CFG_DEVICE"
+				if scan_sees_ssid "$scan_dev" "$CFG_SSID"; then
+					"$LOGGER_BIN" -t lg6151m-wifi-relay "upstream ssid=${CFG_SSID} reappeared, re-enabling STA" >/dev/null 2>&1 || true
+					"$UCI_BIN" -q set wireless.wifi_relay_sta.disabled='0'
+					"$UCI_BIN" -q commit wireless
+					"$WIFI_BIN" reload "$CFG_DEVICE" >/dev/null 2>&1 || true
+					"$IFUP_BIN" wifiwan >/dev/null 2>&1 || true
+					yielding=0
+					unassoc_s=0
+					write_state "connecting" "" "" "" "$shared" "0" ""
+				fi
+			fi
+			sleep 5
+			continue
+		fi
+
+		ifname=$(find_sta_ifname)
+		if assoc=$(probe_sta_assoc "$ifname"); then
+			bssid=${assoc%%|*}
+			sig=${assoc#*|}
+			unassoc_s=0
+			write_state "connected" "$bssid" "$sig" "$ifname" "$shared" "0" ""
+		else
+			unassoc_s=$((unassoc_s + 5))
+			if [ "$CFG_WD" = "1" ] && [ "$shared" = "1" ] && [ "$unassoc_s" -ge "$CFG_WD_TIMEOUT" ]; then
+				"$LOGGER_BIN" -t lg6151m-wifi-relay "STA unassociated for ${unassoc_s}s on shared ${CFG_DEVICE}, yielding radio to local AP" >/dev/null 2>&1 || true
+				"$UCI_BIN" -q set wireless.wifi_relay_sta.disabled='1'
+				"$UCI_BIN" -q commit wireless
+				"$WIFI_BIN" reload "$CFG_DEVICE" >/dev/null 2>&1 || true
+				yielding=1
+				retry_s=0
+				write_state "yielding" "" "" "$ifname" "$shared" "0" "upstream unreachable; yielded to local AP"
+			else
+				write_state "connecting" "" "" "$ifname" "$shared" "0" ""
+			fi
+		fi
+		sleep 5
+	done
+}
+
+cmd_status() {
+	if [ -r "$STATE_FILE" ]; then
+		cat "$STATE_FILE"
+	else
+		printf 'enabled=0\nstate=disabled\n'
+	fi
+}
+
+case "${1:-status}" in
+	apply)
+		cmd_apply
+		;;
+	daemon)
+		cmd_daemon
+		;;
+	status)
+		cmd_status
+		;;
+	*)
+		echo "usage: $0 {apply|daemon|status}" >&2
+		exit 2
+		;;
+esac

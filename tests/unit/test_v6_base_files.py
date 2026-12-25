@@ -1103,6 +1103,10 @@ if [ "$1" = "-q" ] && [ "$2" = "set" ]; then
     echo "set $3" >> "{msys_path(uci_log)}"
     exit 0
 fi
+if [ "$1" = "-q" ] && [ "$2" = "add_list" ]; then
+    echo "add_list $3" >> "{msys_path(uci_log)}"
+    exit 0
+fi
 if [ "$1" = "-q" ] && [ "$2" = "show" ] && [ "$3" = "firewall" ]; then
     echo "firewall.@zone[1].network='wan' 'wwan'"
     exit 0
@@ -1119,9 +1123,9 @@ if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
         network.guest) echo "interface" ;;
         firewall.zone_usb|firewall.allow_usb_ssh|firewall.allow_usb_icmp) echo "ok" ;;
         firewall.zone_guest|firewall.guest_wan|firewall.allow_guest_dhcp|firewall.allow_guest_dhcpv6|firewall.allow_guest_dns|firewall.allow_guest_icmp) echo "ok" ;;
-        dhcp.@dnsmasq[0].interface) echo "lan" ;;
-        dhcp.@dnsmasq[0].notinterface) echo "eth1" ;;
-        dhcp.@dnsmasq[0].nonwildcard|dhcp.@dnsmasq[0].localservice) echo "1" ;;
+        "dhcp.@dnsmasq[0].interface") echo "lan" ;;
+        "dhcp.@dnsmasq[0].notinterface") echo "usb0 wwan0 eth1" ;;
+        "dhcp.@dnsmasq[0].nonwildcard"|"dhcp.@dnsmasq[0].localservice") echo "1" ;;
         dhcp.lan.start) echo "50" ;;
         dhcp.lan.limit) echo "100" ;;
         dhcp.lan.leasetime) echo "6h" ;;
@@ -1174,6 +1178,7 @@ exit 0
         self.assertNotIn("uhttpd.main.max_requests", applied)
         self.assertIn("PasswordAuth='off'", applied)
         self.assertIn("RootPasswordAuth='off'", applied)
+        self.assertIn("add_list dhcp.@dnsmasq[0].notinterface=wifiwan", applied)
         self.assertEqual(v6_ak.read_text(encoding="utf-8"), "ssh-ed25519 AAAA user-v6-key\n")
 
     def test_ota_order_restore_then_defaults_then_firstboot_preserves_wifi_psk(self) -> None:
@@ -1749,6 +1754,329 @@ exit 0
         )
         self.assertEqual(r_cust.returncode, 0, r_cust.stderr)
         self.assertNotIn("lg6151m.wanprobe", uci_log.read_text(encoding="utf-8"))
+
+    def test_egress_balance_apply_and_clear(self) -> None:
+        egress_bin = BASE_FILES / "usr" / "sbin" / "lg6151m-egress"
+        stubs = self.tmp / "eg_stubs"
+        stubs.mkdir()
+        eg_cfg = self.tmp / "eg_cfg.env"
+        eg_cfg.write_text("MODE=balance\nPOLICY=flow\nWWAN=2\nWWWAN=1\nWWIFI=1\n", encoding="utf-8", newline="\n")
+        ip_log = self.tmp / "eg_ip.log"
+        nft_log = self.tmp / "eg_nft.log"
+        resolv_up = self.tmp / "eg_resolv.up"
+        resolv_up.write_text(
+            "# Interface wan\nnameserver 192.0.2.53\n"
+            "# Interface wwan\nnameserver 198.51.100.53\n"
+            "# Interface wifiwan\nnameserver 203.0.113.53\n",
+            encoding="utf-8", newline="\n",
+        )
+
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f'''#!/bin/sh
+. "{msys_path(eg_cfg)}"
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+  case "$3" in
+    lg6151m.egress.mode) printf '%s' "$MODE" ;;
+    lg6151m.egress.policy) printf '%s' "$POLICY" ;;
+    lg6151m.egress.weight_wan) printf '%s' "$WWAN" ;;
+    lg6151m.egress.weight_wwan) printf '%s' "$WWWAN" ;;
+    lg6151m.egress.weight_wifiwan) printf '%s' "$WWIFI" ;;
+  esac
+fi
+exit 0
+''',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+
+        ubus_stub = stubs / "ubus"
+        ubus_stub.write_text(
+            '''#!/bin/sh
+case "$2" in
+  network.interface.wan) printf '1|eth1|192.0.2.1|192.0.2.2|24\\n' ;;
+  network.interface.wwan) printf '1|wwan0|0.0.0.0|10.0.0.2|29\\n' ;;
+  network.interface.wifiwan) printf '1|phy1-sta0|203.0.113.1|203.0.113.2|24\\n' ;;
+  network.interface.lan) printf '1|br-lan||192.168.9.1|24\\n' ;;
+  network.interface.guest) printf '1|br-guest||192.168.10.1|24\\n' ;;
+esac
+''',
+            encoding="utf-8", newline="\n",
+        )
+        ubus_stub.chmod(0o755)
+
+        jf_stub = stubs / "jsonfilter"
+        jf_stub.write_text(
+            '''#!/bin/sh
+IFS='|' read -r up dev gw ip4 mask
+case "$2" in
+  "@.up") [ "$up" = "1" ] && printf 'true' || printf 'false' ;;
+  "@.l3_device"|"@.device") printf '%s' "$dev" ;;
+  '@.route[@.target="0.0.0.0" && @.mask=0].nexthop') printf '%s' "$gw" ;;
+  '@["ipv4-address"][0].address') printf '%s' "$ip4" ;;
+  '@["ipv4-address"][0].mask') printf '%s' "$mask" ;;
+esac
+''',
+            encoding="utf-8", newline="\n",
+        )
+        jf_stub.chmod(0o755)
+
+        ip_stub = stubs / "ip"
+        ip_stub.write_text(
+            f'''#!/bin/sh
+echo "$*" >> "{msys_path(ip_log)}"
+if [ "$1" = "rule" ] && [ "$2" = "del" ]; then exit 1; fi
+exit 0
+''',
+            encoding="utf-8", newline="\n",
+        )
+        ip_stub.chmod(0o755)
+
+        nft_stub = stubs / "nft"
+        nft_stub.write_text(
+            f'''#!/bin/sh
+if [ "$1" = "-f" ]; then
+  cat > "{msys_path(nft_log)}"
+fi
+exit 0
+''',
+            encoding="utf-8", newline="\n",
+        )
+        nft_stub.chmod(0o755)
+
+        logger_stub = stubs / "logger"
+        logger_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        logger_stub.chmod(0o755)
+
+        env = {
+            "LG_UCI_BIN": msys_path(uci_stub),
+            "LG_UBUS_BIN": msys_path(ubus_stub),
+            "LG_JSONFILTER_BIN": msys_path(jf_stub),
+            "LG_IP_BIN": msys_path(ip_stub),
+            "LG_NFT_BIN": msys_path(nft_stub),
+            "LG_LOGGER_BIN": msys_path(logger_stub),
+            "LG_RESOLV_UPSTREAM": msys_path(resolv_up),
+            "LG_RESOLV_AUTO": msys_path(resolv_up),
+        }
+
+        r = self._run_sh(egress_bin, "apply", "wan,wwan,wifiwan", env_extra=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ip_txt = ip_log.read_text(encoding="utf-8")
+        self.assertIn("rule add pref 100 from all lookup main suppress_prefixlength 0", ip_txt)
+        self.assertIn("route replace default via 192.0.2.1 dev eth1 onlink table 101", ip_txt)
+        self.assertIn("route replace default dev wwan0 scope link src 10.0.0.2 table 102", ip_txt)
+        self.assertNotIn("via 0.0.0.0", ip_txt)
+        self.assertIn("route replace default via 203.0.113.1 dev phy1-sta0 onlink table 103", ip_txt)
+        self.assertIn("to 192.0.2.53/32 lookup 101", ip_txt)
+        self.assertIn("to 198.51.100.53/32 lookup 102", ip_txt)
+        self.assertIn("to 203.0.113.53/32 lookup 103", ip_txt)
+        self.assertIn("rule add pref 201 fwmark 0x00000100/0x00000f00 lookup 101", ip_txt)
+
+        nft_txt = nft_log.read_text(encoding="utf-8")
+        self.assertIn("table inet lg6151m_egress", nft_txt)
+        # Critical ordering: ct mark restore MUST precede iifname filter.
+        self.assertLess(nft_txt.index("ct mark & 0x00000f00 != 0"), nft_txt.index("iifname !="))
+        self.assertIn("numgen inc mod 4 map { 0 : 0x00000100, 1 : 0x00000200, 2 : 0x00000300, 3 : 0x00000100 }", nft_txt)
+
+        # Sticky policy emits jhash.
+        eg_cfg.write_text("MODE=balance\nPOLICY=sticky\nWWAN=2\nWWWAN=1\nWWIFI=0\n", encoding="utf-8", newline="\n")
+        r_st = self._run_sh(egress_bin, "apply", "wan,wwan", env_extra=env)
+        self.assertEqual(r_st.returncode, 0, r_st.stderr)
+        nft_st = nft_log.read_text(encoding="utf-8")
+        self.assertIn("jhash ip saddr . ip daddr mod 3 map", nft_st)
+
+        # Single healthy uplink pins directly without map.
+        r_one = self._run_sh(egress_bin, "apply", "wwan", env_extra=env)
+        self.assertEqual(r_one.returncode, 0, r_one.stderr)
+        self.assertIn("meta mark set 0x00000200", nft_log.read_text(encoding="utf-8"))
+
+        # Clear flushes tables 101/102/103.
+        ip_log.write_text("", encoding="utf-8")
+        r_clr = self._run_sh(egress_bin, "clear", env_extra=env)
+        self.assertEqual(r_clr.returncode, 0, r_clr.stderr)
+        clr_txt = ip_log.read_text(encoding="utf-8")
+        self.assertIn("route flush table 101", clr_txt)
+        self.assertIn("route flush table 102", clr_txt)
+        self.assertIn("route flush table 103", clr_txt)
+
+    def test_wanprobe_on_balance_change_merges_healthy_dns(self) -> None:
+        stubs = self.tmp / "wpbal_stubs"
+        stubs.mkdir()
+        wp_state = self.tmp / "wpbal.state"
+        resolv_up = self.tmp / "wpbal_resolv.up"
+        resolv_auto = self.tmp / "wpbal_resolv.auto"
+        eg_log = self.tmp / "wpbal_eg.log"
+        nft_log = self.tmp / "wpbal_nft.log"
+
+        resolv_up.write_text(
+            "# Interface wan\nnameserver 192.0.2.53\n"
+            "# Interface wwan\nnameserver 198.51.100.53\n"
+            "# Interface wifiwan\nnameserver 203.0.113.53\n",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            '#!/bin/sh\n[ "$3" = "lg6151m.egress.mode" ] && printf "balance"\nexit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        eg_stub = stubs / "egress"
+        eg_stub.write_text(f'#!/bin/sh\necho "$*" >> "{msys_path(eg_log)}"\nexit 0\n', encoding="utf-8", newline="\n")
+        eg_stub.chmod(0o755)
+        nft_stub = stubs / "nft"
+        nft_stub.write_text(f'#!/bin/sh\necho "$*" >> "{msys_path(nft_log)}"\nexit 0\n', encoding="utf-8", newline="\n")
+        nft_stub.chmod(0o755)
+        logger_stub = stubs / "logger"
+        logger_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        logger_stub.chmod(0o755)
+        pidof_stub = stubs / "pidof"
+        pidof_stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+        pidof_stub.chmod(0o755)
+
+        env = {
+            "LG_UCI_BIN": msys_path(uci_stub),
+            "LG_EGRESS_BIN": msys_path(eg_stub),
+            "LG_NFT_BIN": msys_path(nft_stub),
+            "LG_LOGGER_BIN": msys_path(logger_stub),
+            "LG_PIDOF_BIN": msys_path(pidof_stub),
+            "LG_WANPROBE_STATE": msys_path(wp_state),
+            "LG_RESOLV_UPSTREAM": msys_path(resolv_up),
+            "LG_RESOLV_AUTO": msys_path(resolv_auto),
+        }
+        r = self._run_sh(WANPROBE_BIN, "on-balance-change", "wan,wifiwan", "wwan", "wwan0", "10.0.0.2", "probe_timeout", env_extra=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("apply wan,wifiwan", eg_log.read_text(encoding="utf-8"))
+        self.assertIn("flush flowtable inet fw4 ft", nft_log.read_text(encoding="utf-8"))
+        auto_txt = resolv_auto.read_text(encoding="utf-8")
+        self.assertIn("192.0.2.53", auto_txt)
+        self.assertIn("203.0.113.53", auto_txt)
+        self.assertNotIn("198.51.100.53", auto_txt)
+
+    def test_wifi_relay_apply_mlo_guard_and_firstboot_gate(self) -> None:
+        relay_bin = BASE_FILES / "usr" / "sbin" / "lg6151m-wifi-relay"
+        stubs = self.tmp / "wr_stubs"
+        stubs.mkdir()
+        wr_env = self.tmp / "wr.env"
+        wr_state = self.tmp / "wifi-relay.state"
+        uci_log = self.tmp / "wr_uci.log"
+        wifi_log = self.tmp / "wr_wifi.log"
+        fb_flag = self.tmp / "wr_fb.pending"
+
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f'''#!/bin/sh
+. "{msys_path(wr_env)}"
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+  case "$3" in
+    lg6151m.wifi_relay.enabled) printf '%s' "$EN" ;;
+    lg6151m.wifi_relay.device) printf '%s' "$DEV" ;;
+    lg6151m.wifi_relay.ssid) printf '%s' "$SSID" ;;
+    lg6151m.wifi_relay.bssid) printf '' ;;
+    lg6151m.wifi_relay.encryption) printf 'psk2' ;;
+    lg6151m.wifi_relay.key) printf 'TestPass1234' ;;
+    lg6151m.wifi_relay.watchdog) printf '1' ;;
+    network.wifiwan) printf 'interface' ;;
+  esac
+  exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "show" ] && [ "$3" = "wireless" ]; then
+  if [ "$MLO" = "1" ]; then
+    printf "wireless.ap0=wifi-iface\\nwireless.ap0.device='radio0 radio1'\\nwireless.ap0.mode='ap'\\nwireless.ap0.mlo='1'\\nwireless.ap0.disabled='0'\\n"
+  elif [ "$SHARED" = "1" ]; then
+    printf "wireless.ap0=wifi-iface\\nwireless.ap0.device='radio1'\\nwireless.ap0.mode='ap'\\nwireless.ap0.disabled='0'\\n"
+  fi
+  exit 0
+fi
+if [ "$1" = "-q" ] && [ "$2" = "set" ]; then
+  echo "set $3" >> "{msys_path(uci_log)}"
+fi
+exit 0
+''',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+        wifi_stub = stubs / "wifi"
+        wifi_stub.write_text(f'#!/bin/sh\necho "$*" >> "{msys_path(wifi_log)}"\n', encoding="utf-8", newline="\n")
+        wifi_stub.chmod(0o755)
+        if_stub = stubs / "ifcmd"
+        if_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        if_stub.chmod(0o755)
+        logger_stub = stubs / "logger"
+        logger_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        logger_stub.chmod(0o755)
+
+        env = {
+            "LG_UCI_BIN": msys_path(uci_stub),
+            "LG_WIFI_BIN": msys_path(wifi_stub),
+            "LG_IFUP_BIN": msys_path(if_stub),
+            "LG_IFDOWN_BIN": msys_path(if_stub),
+            "LG_LOGGER_BIN": msys_path(logger_stub),
+            "LG_WIFI_RELAY_STATE": msys_path(wr_state),
+            "LG_FIRSTBOOT_FLAG": msys_path(fb_flag),
+        }
+
+        # 1. First-boot gate blocks enabling relay.
+        fb_flag.write_text("", encoding="utf-8")
+        wr_env.write_text("EN=1\nDEV=radio1\nSSID=TestAP\nMLO=0\nSHARED=0\n", encoding="utf-8", newline="\n")
+        r_fb = self._run_sh(relay_bin, "apply", env_extra=env)
+        self.assertNotEqual(r_fb.returncode, 0)
+        self.assertIn("first-boot", wr_state.read_text(encoding="utf-8"))
+        fb_flag.unlink()
+
+        # 2. MLO conflict refused.
+        wr_env.write_text("EN=1\nDEV=radio1\nSSID=TestAP\nMLO=1\nSHARED=1\n", encoding="utf-8", newline="\n")
+        r_mlo = self._run_sh(relay_bin, "apply", env_extra=env)
+        self.assertNotEqual(r_mlo.returncode, 0)
+        self.assertIn("mlo_conflict=1", wr_state.read_text(encoding="utf-8"))
+
+        # 3. Shared AP auto-follows channel and enables STA.
+        wr_env.write_text("EN=1\nDEV=radio1\nSSID=TestAP\nMLO=0\nSHARED=1\n", encoding="utf-8", newline="\n")
+        r_ok = self._run_sh(relay_bin, "apply", env_extra=env)
+        self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+        ut = uci_log.read_text(encoding="utf-8")
+        self.assertIn("set wireless.radio1.channel=auto", ut)
+        self.assertIn("set wireless.wifi_relay_sta.mode=sta", ut)
+        self.assertIn("set wireless.wifi_relay_sta.network=wifiwan", ut)
+        self.assertIn("reload radio1", wifi_log.read_text(encoding="utf-8"))
+        self.assertIn("state=connecting", wr_state.read_text(encoding="utf-8"))
+
+    def test_health_accepts_balanced_and_wifiwan(self) -> None:
+        stubs = self.tmp / "hl2_stubs"
+        stubs.mkdir()
+        hl_run = self.tmp / "hl2_run"
+        hl_run.mkdir()
+        hl_wdt = self.tmp / "hl2_wdt"
+        hl_wdt.mkdir()
+        hl_leds = self.tmp / "hl2_leds"
+        hl_leds.mkdir()
+        (hl_leds / "green:wan").mkdir()
+        (hl_wdt / "state").write_text("active\n", encoding="utf-8", newline="\n")
+        (hl_run / "lg6151m-hwmon.state").write_text("hw.temp_max=50000\nhw.zones=13\nhw.temp_ok=1\n", encoding="utf-8", newline="\n")
+        ubus_stub = stubs / "ubus"
+        ubus_stub.write_text("#!/bin/sh\necho OK\n", encoding="utf-8", newline="\n")
+        ubus_stub.chmod(0o755)
+        jf_stub = stubs / "jsonfilter"
+        jf_stub.write_text(
+            '#!/bin/sh\ncase "$2" in @.instances[*].running|@.up) echo true;; @.instances[*].pid) echo 1;; @.instances[*].command[0]) echo /x;; @.status) echo running;; esac\n',
+            encoding="utf-8", newline="\n",
+        )
+        jf_stub.chmod(0o755)
+        time_stub = stubs / "lg6151m-time"
+        time_stub.write_text("#!/bin/sh\nprintf 'state=synced\\nntpd_running=1\\nenable_server=0\\n'\n", encoding="utf-8", newline="\n")
+        time_stub.chmod(0o755)
+        hl_env = {
+            "LG_COMMON_SH": msys_path(ROOT / "openwrt" / "feed" / "lg6151m-base-files" / "files" / "lib" / "lg6151m" / "common.sh"),
+            "LG_UBUS_BIN": msys_path(ubus_stub),
+            "LG_JSONFILTER_BIN": msys_path(jf_stub),
+            "LG_RUN_DIR": msys_path(hl_run),
+            "LG_WATCHDOG_ROOT": msys_path(hl_wdt),
+            "LG_LEDS_ROOT": msys_path(hl_leds),
+            "LG_TIME_BIN": msys_path(time_stub),
+        }
+        for uplink in ("balanced", "wifiwan"):
+            (hl_run / "wanprobe.state").write_text(f"primary_state=healthy\nactive_uplink={uplink}\n", encoding="utf-8", newline="\n")
+            doc = json.loads(self._run_sh(HEALTH_BIN, "json", env_extra=hl_env).stdout)
+            self.assertEqual(doc["checks"]["net.wanprobe"]["value"], "ok", uplink)
 
 
 if __name__ == "__main__":

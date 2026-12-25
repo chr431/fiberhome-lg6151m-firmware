@@ -7,14 +7,27 @@ USE_PROCD=1
 PROG=/usr/sbin/lg6151m-wanprobe
 
 start_service() {
-	local enabled
+	local enabled egress_mode
 	enabled=$(uci -q get lg6151m.wanprobe.enabled 2>/dev/null || echo 1)
-	[ "$enabled" = "0" ] && return 0
+	egress_mode=$(uci -q get lg6151m.egress.mode 2>/dev/null || echo wan_failover)
+	if [ "$egress_mode" != "balance" ] && [ "$enabled" = "0" ]; then
+		[ -x /usr/sbin/lg6151m-egress ] && /usr/sbin/lg6151m-egress clear >/dev/null 2>&1 || true
+		return 0
+	fi
 
 	procd_open_instance
 	procd_set_param command "$PROG" daemon
 	procd_set_param respawn 3600 5 5
 	procd_close_instance
+}
+
+stop_service() {
+	[ -x /usr/sbin/lg6151m-egress ] && /usr/sbin/lg6151m-egress clear >/dev/null 2>&1 || true
+}
+
+reload_service() {
+	stop
+	start
 }
 
 service_triggers() {
