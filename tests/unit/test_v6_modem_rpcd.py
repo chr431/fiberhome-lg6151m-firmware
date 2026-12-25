@@ -313,6 +313,33 @@ class V6ModemRpcdTests(unittest.TestCase):
         self.assertEqual(data["pkg_restore_failed"], 0)
         self.assertIn("kmod-wireguard", data["pkg_restore_detail"])
 
+    def test_jshn_subshells_tolerate_unset_vars_under_set_u(self) -> None:
+        jshn_mock = self.tmp / "jshn.sh"
+        jshn_mock.write_text(
+            'json_init() { :; }\n'
+            'json_load() {\n'
+            '  _p="${JSON_PREFIX}"\n'
+            '  _JSON_RAW="$1"\n'
+            '}\n'
+            'json_get_var() {\n'
+            '  case "$2" in\n'
+            '    k1) _val=$(printf "%s" "$_JSON_RAW" | python3 -c "import sys,json; print(json.load(sys.stdin)[\'indices\'][0])") ;;\n'
+            '    k2) _val=$(printf "%s" "$_JSON_RAW" | python3 -c "import sys,json; print(json.load(sys.stdin)[\'indices\'][1])") ;;\n'
+            '    *) _val=$(printf "%s" "$_JSON_RAW" | python3 -c "import sys,json; v=json.load(sys.stdin).get(sys.argv[1],\'\'); print(1 if v is True else (0 if v is False else v))" "$2") ;;\n'
+            '  esac\n'
+            '  eval "$1=\\$_val"\n'
+            '}\n'
+            'json_select() { return 0; }\n'
+            'json_get_keys() { eval "$1=\\"k1 k2\\""; }\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        jshn_env = {"LG_JSHN": msys_path(jshn_mock)}
+        self.assertTrue(json.loads(self._call("call", "offload_set", '{"hw_flow":true,"wed_mode":"full"}', **jshn_env).stdout)["ok"])
+        self.assertTrue(json.loads(self._call("call", "usb_mode_set", '{"lan_bridge":true}', **jshn_env).stdout)["ok"])
+        self.assertTrue(json.loads(self._call("call", "sms_send", '{"number":"+8613800138000","text":"hi"}', **jshn_env).stdout)["ok"])
+        self.assertTrue(json.loads(self._call("call", "sms_delete", '{"indices":[1,2]}', **jshn_env).stdout)["ok"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

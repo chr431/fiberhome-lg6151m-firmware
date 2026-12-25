@@ -50,6 +50,7 @@ json_extract_str() {
 	local input=$1 key=$2
 	if [ -r "$JSHN_SH" ]; then
 		(
+			set +u
 			. "$JSHN_SH"
 			json_init
 			json_load "$input" 2>/dev/null || exit 1
@@ -71,6 +72,7 @@ json_extract_indices() {
 	local input=$1
 	if [ -r "$JSHN_SH" ]; then
 		(
+			set +u
 			. "$JSHN_SH"
 			json_init
 			json_load "$input" 2>/dev/null || exit 1
