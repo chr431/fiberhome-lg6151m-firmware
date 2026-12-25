@@ -1502,7 +1502,9 @@ exit 0
         self.assertIn("reload", fw_calls.read_text(encoding="utf-8"))
 
         # --preinit peeks pending sysupgrade.tgz when overlay offload.conf is not yet restored
-        import io, tarfile
+        import io
+        import tarfile
+
         upd_dir = root / "upd"
         upd_dir.mkdir()
         (upd_dir / "pending").write_text("mode=ab-apply\ntarget_slot=b\n", encoding="utf-8")
