@@ -219,6 +219,53 @@
       and `WDMA_RING_TX(0)` confirmed `0x62` (98 B) stripped (`len=0x05ea` =
       1514 B Eth+IP).
     - Statistics exposed read-only at `/sys/kernel/debug/wed<N>/ap_rro`.
+- **Cross-path and protocol offload matrix (`6.0.0-alpha.7.dev.7`/`dev.8`, `WED1`
+  Mode 3, `CLEAN_NO_WO_BLOB`)**:
+  - **5G `wwan0 ↔ Wi-Fi 7 (phy1.1-ap0)` (`PPE1/MDMA ↔ WED1`)**:
+    - DL (`mirrors.tuna.tsinghua.edu.cn`, 4 streams): HW OFF `114.33 Mbps` /
+      CPU `18.4%` (`sirq 8.7%`) → HW ON **`132.98 Mbps`** / CPU **`3.6%`**
+      (`sirq 0.9%`, `5.1×` lower CPU, `9.7×` lower `sirq`), `PPE1=16`
+      (`ib2=0x00fa9200` → `WED1`), `wwan0` netdev saw only `0.19 Mbps`
+      (**99.8%** bypassed).
+    - UL (`speed.cloudflare.com/__up`, 4 streams, 12 s): HW OFF `11.45 Mbps`
+      (`17.2 MB`) → HW ON **`18.92 Mbps`** (`28.4 MB`), CPU `3.6%`, `PPE1=11`
+      (`ib2=0x00f89400` → MDMA), `Q2B+=4,008`, `free_mpdu=8192`.
+  - **2.4 GHz standalone (`phy1.0-ap0`, `EHT20`, 172 Mbps PHY)**: DL
+    `107.35 / 108.63 Mbps` (`retrans=0`, CPU `5.1%`, RTT `13.295 ms`); UL
+    `162.75 / 176.54 Mbps` (`retrans=4`, CPU `7.8%`, RTT `20.215 ms`); `PPE1`
+    (`ib2=0x00f89200`), `Q2B=158,101 / 159,353` (**99.21%**),
+    `free_mpdu=8192`, `coh_wait=0`.
+  - **Wi-Fi 7 MLO (`ap-mld0`, 2.4G+5G `wpa3` `11be`)**: DL
+    `702.47 / 704.42 Mbps` (`retrans=0`, CPU `7.0%`, RTT `13.783 ms`); UL
+    `837.37 / 858.52 Mbps` (`retrans=9`, CPU `18.5%`, RTT `32.691 ms`); `PPE1`
+    (`ib2=0x00fa9200`), `MID == MOD == rx_pkts = 913,501`,
+    `enq == anc = 501,746`, `Q2B=909,164 / 911,816` (**99.71%**),
+    `free_mpdu=8192`, `coh_wait=0`, zero `dmesg` errors.
+  - **IPv6 (`eth1 ↔ phy1.1-ap0`, ULA `fd95:b3a8:f2f9:: ↔ fd00:50::10`)**: DL
+    `816.28 / 823.08 Mbps` (CPU `5.2%`, `sirq 1.3%`); UL **`924.56 / 947.57 Mbps`**
+    (`retrans=80`, CPU `18.8%`, `sirq 13.8%`, `Q2B+=643,159 / 643,340` =
+    **99.97%**); `PPE0=8` + `PPE1=8` (`BND IPv6 5T`), `free_mpdu=8192`.
+  - **802.1Q VLAN 100 (`eth1.100 ↔ phy1.1-ap0`, patch `9871`)**:
+    - **Bug found**: `mtk_tx_set_dma_desc_mt6990()` hardcodes `desc->txd6 = 0`
+      and ignores `info->vlan` / `info->vlan_tci`, yet `mt6990_data`
+      advertised `NETIF_F_HW_VLAN_CTAG_TX` (`tx-vlan-offload: on`), silently
+      stripping 802.1Q tags from every Linux-transmitted frame (ARP/ICMP/non-offloaded).
+    - **Fix (`9871`)**: Clear `NETIF_F_HW_VLAN_CTAG_TX` in
+      `mt6990_data.hw_features` (`tx-vlan-offload: off [fixed]`); slow-path TX
+      inserts tags in software while PPE continues HW VLAN insertion
+      (`vlan=100,0`).
+    - **Verified on `dev.8` (no `ethtool` workaround)**: ping `< 1 ms`, DL
+      `833.00 / 838.17 Mbps` (CPU `5.0%`, `sirq 1.0%`), UL
+      `893.73 / 910.63 Mbps` (`retrans=15`, CPU `18.8%`, `sirq 13.4%`,
+      `Q2B+=612,021 / 612,186` = **99.97%**), `PPE1=8` (`vlan=100,0`,
+      `ib1=0x205440a1`, `ib2=0x00f08501`) + `PPE0=8`, `free_mpdu=8192`.
+  - **PPPoE (code audit only; no `pppoe-server` in test rig)**:
+    `pppoe_fill_forward_path()` (`drivers/net/ppp/pppoe.c:989`),
+    `ppp_fill_forward_path()` (`drivers/net/ppp/ppp_generic.c:1600`),
+    `FLOW_ACTION_PPPOE_PUSH` (`mtk_ppe_offload.c:526`),
+    `mtk_foe_entry_set_pppoe()` (`mtk_ppe.c:431`), and `ETH_P_PPP_SES`
+    parsing (`mtk_ppe.c:614`) are all wired; `pppoe.ko` and `pppd` are present
+    on Slot B.
 
 ## 2. `mtk_soc_eth` QDMA TX IRQ and reclaim
 
