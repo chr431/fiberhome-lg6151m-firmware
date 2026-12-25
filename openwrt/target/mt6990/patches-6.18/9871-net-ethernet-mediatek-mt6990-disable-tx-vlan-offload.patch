@@ -1,0 +1,26 @@
+From: FiberHome LG6151M Project <dev@local>
+Subject: [PATCH] net: ethernet: mediatek: disable broken TX VLAN offload on MT6990
+
+mtk_tx_set_dma_desc_mt6990() hardcodes desc->txd6 = 0 and ignores
+info->vlan / info->vlan_tci, so advertising NETIF_F_HW_VLAN_CTAG_TX
+causes all Linux-transmitted 802.1Q frames (ARP, ICMP, PPPoE discovery,
+and non-offloaded flows) to silently lose their VLAN tag.
+
+Clear NETIF_F_HW_VLAN_CTAG_TX in mt6990_data.hw_features so Linux
+inserts 802.1Q tags in software for slow-path TX while PPE hardware
+offload continues inserting VLAN tags (vlan=100,0) in hardware.
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+---
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -7173,7 +7173,7 @@ static const struct mtk_soc_data mt6990_data = {
+ 	.reg_map = &mt6990_reg_map,
+ 	.ana_rgc3 = 0x128,
+ 	.caps = MT6990_CAPS,
+-	.hw_features = MTK_HW_FEATURES,
++	.hw_features = MTK_HW_FEATURES & ~NETIF_F_HW_VLAN_CTAG_TX,
+ 	.required_clks = MT6990_CLKS_BITMAP,
+ 	.required_pctl = false,
+ 	/* The SDK uses a 32-byte TX descriptor and a 16-byte RX descriptor
