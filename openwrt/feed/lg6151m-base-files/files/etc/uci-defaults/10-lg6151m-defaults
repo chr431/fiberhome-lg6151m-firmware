@@ -677,15 +677,23 @@ if [ -d /www/luci-static/aurora ]; then
 	fi
 fi
 
-# Bump apk package DB mtime deterministically so LuCI pkgs_update_time busts browser JS cache after OTA
-# even when early boot runs before NTP sync (Sep 2026 SOURCE_DATE_EPOCH=1788941999).
-if [ -f /lib/apk/db/installed ]; then
+# Bump apk package DB mtime deterministically so LuCI pkgs_update_time busts browser JS cache
+# after every OTA, even when early boot runs before NTP sync or SOURCE_DATE_EPOCH advances.
+_apk_db="${LG_APK_DB:-/lib/apk/db/installed}"
+_ui_root="${LG_UI_ROOT:-}"
+if [ -f "$_apk_db" ]; then
+	_hash=$(cat \
+		"$_ui_root/etc/lg6151m-release" \
+		"$_ui_root"/usr/share/luci/menu.d/*.json \
+		"$_ui_root"/www/luci-static/resources/lg6151m/*.js \
+		"$_ui_root"/www/luci-static/resources/view/lg6151m/*.js \
+		2>/dev/null | cksum | awk '{print $1}')
+	_off=$(( (${_hash:-0} % 30000000) + 1 ))
 	_now=$(date +%s 2>/dev/null || echo 0)
-	if [ "$_now" -gt 1790000000 ]; then
-		touch /lib/apk/db/installed 2>/dev/null || true
+	if [ "$_now" -gt 1830000000 ]; then
+		touch "$_apk_db" 2>/dev/null || true
 	else
-		_off=$(cat /usr/share/luci/menu.d/zz-lg6151m-nav.json /www/luci-static/resources/view/lg6151m/overview.js 2>/dev/null | cksum | awk '{print ($1 % 86400) + 1}')
-		touch -d "@$((1788942000 + ${_off:-1}))" /lib/apk/db/installed 2>/dev/null || touch /lib/apk/db/installed 2>/dev/null || true
+		touch -d "@$((1800000000 + _off))" "$_apk_db" 2>/dev/null || touch "$_apk_db" 2>/dev/null || true
 	fi
 fi
 

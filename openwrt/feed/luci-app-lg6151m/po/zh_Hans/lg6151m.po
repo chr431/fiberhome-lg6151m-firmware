@@ -1007,3 +1007,6 @@ msgstr "应用卸载设置失败："
 
 msgid "Offload request failed: "
 msgstr "卸载设置请求失败："
+
+msgid "Cached UI assets detected. Please hard-refresh the page and try again."
+msgstr "检测到浏览器缓存了旧版界面脚本，请强制刷新页面后重试。"
