@@ -179,7 +179,7 @@ if [ "$POST_RESTORE" != "1" ]; then
 		set uhttpd.main.rfc1918_filter='1'
 
 		set firewall.@defaults[0].flow_offloading='1'
-		set firewall.@defaults[0].flow_offloading_hw='0'
+		set firewall.@defaults[0].flow_offloading_hw='1'
 
 		del_list firewall.@zone[1].device='wwan0'
 		del_list firewall.@zone[1].network='wwan'
@@ -374,7 +374,7 @@ else
 	if [ -z "$(uci -q get firewall.@defaults[0].flow_offloading)" ]; then
 		uci -q batch <<-EOF
 			set firewall.@defaults[0].flow_offloading='1'
-			set firewall.@defaults[0].flow_offloading_hw='0'
+			set firewall.@defaults[0].flow_offloading_hw='1'
 		EOF
 		_fw_dirty=1
 	fi
@@ -647,6 +647,15 @@ else
 		EOF
 	fi
 fi
+
+if [ -z "$(uci -q get lg6151m.offload)" ]; then
+	uci -q batch <<-EOF
+		set lg6151m.offload=offload
+		set lg6151m.offload.wed_mode='tx'
+		commit lg6151m
+	EOF
+fi
+[ -x /usr/sbin/lg6151m-offload-apply ] && /usr/sbin/lg6151m-offload-apply --sync-modules >/dev/null 2>&1 || true
 
 # Ensure uhttpd handles concurrent LuCI/ubus requests smoothly (avoid default max_requests=3 queueing).
 _cur_maxreq=$(uci -q get uhttpd.main.max_requests || true)

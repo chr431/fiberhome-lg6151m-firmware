@@ -7,9 +7,25 @@ var callSlotStatus = lgRpc.slotStatus;
 var callThermalFan = lgRpc.thermalFan;
 var callUpgradeStatus = lgRpc.upgradeStatus;
 var callUsbStatus = lgRpc.usbStatus;
+var callOffloadStatus = lgRpc.offloadStatus;
 var callSlotCommit = lgRpc.slotCommit;
 var callSlotRollback = lgRpc.slotRollback;
 var callUsbModeSet = lgRpc.usbModeSet;
+var callOffloadSet = lgRpc.offloadSet;
+
+function formatWedMode(mode) {
+	if (mode === 'full')
+		return _('Bidirectional (TX + RX AP-RRO)');
+	if (mode === 'tx')
+		return _('Downlink Only (TX, Recommended)');
+	if (mode === 'off')
+		return _('Disabled (Standard mt76)');
+	if (mode === 'wo')
+		return _('External WO (debug)');
+	if (mode === 'bypass')
+		return _('RROQM Bypass (debug)');
+	return String(mode || '-');
+}
 
 return view.extend({
 	load: function() {
@@ -17,7 +33,8 @@ return view.extend({
 			L.resolveDefault(callSlotStatus(), {}),
 			L.resolveDefault(callThermalFan(), {}),
 			L.resolveDefault(callUpgradeStatus(), {}),
-			L.resolveDefault(callUsbStatus(), {})
+			L.resolveDefault(callUsbStatus(), {}),
+			L.resolveDefault(callOffloadStatus(), {})
 		]);
 	},
 
@@ -26,6 +43,65 @@ return view.extend({
 		var thermal = results[1] || {};
 		var upg = results[2] || {};
 		var usb = results[3] || {};
+		var offload = results[4] || {};
+
+		var hwFlowCfg = offload.hw_flow_configured !== false && !!offload.hw_flow_configured;
+		var wedModeCfg = offload.wed_mode_configured || 'tx';
+		var wedModeAct = offload.wed_mode_active || 'off';
+		var hwFlowSelect = E('select', { 'class': 'cbi-input-select', 'id': 'lg-hw-flow' }, [
+			E('option', { 'value': '1', 'selected': hwFlowCfg ? '' : null }, _('Enabled (Recommended)')),
+			E('option', { 'value': '0', 'selected': !hwFlowCfg ? '' : null }, _('Disabled'))
+		]);
+		var wedModeSelect = E('select', { 'class': 'cbi-input-select', 'id': 'lg-wed-mode' }, [
+			E('option', { 'value': 'off', 'selected': wedModeCfg === 'off' ? '' : null }, _('Disabled (Standard mt76)')),
+			E('option', { 'value': 'tx', 'selected': wedModeCfg === 'tx' ? '' : null }, _('Downlink Only (TX, Recommended)')),
+			E('option', { 'value': 'full', 'selected': wedModeCfg === 'full' ? '' : null }, _('Bidirectional (TX + RX AP-RRO)'))
+		]);
+		var ppeStatusStr = (offload.hw_flow_active ? _('Active') : _('Inactive')) +
+			' (PPE0: ' + (offload.ppe0_bound || 0) + ', PPE1: ' + (offload.ppe1_bound || 0) + ')';
+		var wedStatusStr = formatWedMode(wedModeAct);
+		if (wedModeAct === 'full') {
+			wedStatusStr += ' [rx_pkts=' + (offload.ap_rro_rx_pkts || 0) +
+				', free_mpdu=' + (offload.ap_rro_free_mpdu || 0) +
+				', coh_wait=' + (offload.ap_rro_coh_wait || 0) +
+				', fdbk_full=' + (offload.ap_rro_fdbk_full || 0) + ']';
+		}
+		var offloadRows = [
+			E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td left', 'width': '33%' }, _('Hardware Flow Offload (Wired + 5G PPE)')),
+				E('td', { 'class': 'td left' }, [
+					hwFlowSelect,
+					E('div', { 'class': 'cbi-value-description' }, _('Applies immediately via firewall reload. Disable if using software SQM/CAKE on 5G wwan0.'))
+				])
+			]),
+			E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td left' }, _('Wi-Fi 7 Wireless Offload (WED1)')),
+				E('td', { 'class': 'td left' }, [
+					wedModeSelect,
+					E('div', { 'class': 'cbi-value-description' }, _('Reboot required to take effect. Full mode enables zero-blob AP-driven RROQM uplink offload.'))
+				])
+			]),
+			E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td left' }, _('PPE Hardware Offload')),
+				E('td', { 'class': 'td left' }, ppeStatusStr)
+			]),
+			E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td left' }, _('WED1 Active Mode')),
+				E('td', { 'class': 'td left' }, wedStatusStr)
+			])
+		];
+		if (offload.reboot_required) {
+			offloadRows.push(E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td left' }, _('Pending Change')),
+				E('td', { 'class': 'td left' }, _('WED1 configuration saved. Reboot required to activate the selected mode.'))
+			]));
+		}
+		if (!hwFlowCfg && wedModeCfg !== 'off') {
+			offloadRows.push(E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td left' }, _('Note')),
+				E('td', { 'class': 'td left' }, _('WED1 wireless offload requires Hardware Flow Offload (PPE) to be enabled for full acceleration.'))
+			]));
+		}
 
 		var tempC = thermal.max_temp_mc ? (thermal.max_temp_mc / 1000).toFixed(1) + ' °C' : '-';
 		var pwmStr = (thermal.pwm !== undefined && thermal.pwm !== null) ? String(thermal.pwm) : '-';
@@ -140,6 +216,38 @@ return view.extend({
 							});
 						}
 					}, _('Rollback Upgrade'))
+				])
+			]),
+
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, _('Hardware Offload')),
+				E('table', { 'class': 'table' }, offloadRows),
+				E('div', { 'class': 'cbi-page-actions' }, [
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-apply',
+						'click': function(ev) {
+							var btn = ev.currentTarget;
+							var nextHw = hwFlowSelect.value === '1';
+							var nextWed = wedModeSelect.value;
+							btn.disabled = true;
+							return callOffloadSet(nextHw, nextWed).then(function(res) {
+								if (res && res.ok) {
+									var msg = _('Offload settings applied.');
+									if (res.reboot_required)
+										msg += ' ' + _('Reboot required for WED1 change to take effect.');
+									ui.addNotification(null, E('p', msg));
+									window.location.reload();
+								} else {
+									ui.addNotification(null, E('p', _('Failed to apply offload settings: ') + ((res && res.error) || _('unknown error'))), 'error');
+								}
+							}).catch(function(err) {
+								ui.addNotification(null, E('p', _('Offload request failed: ') + (err && err.message ? err.message : String(err))), 'error');
+							}).finally(function() {
+								btn.disabled = false;
+							});
+						}
+					}, _('Apply Offload Settings'))
 				])
 			]),
 

@@ -20,7 +20,8 @@
 					"modem_cells",
 					"modem_config_get",
 					"sms_list",
-					"usb_status"
+					"usb_status",
+					"offload_status"
 				]
 			}
 		},
@@ -38,7 +39,8 @@
 					"modem_reattach",
 					"sms_send",
 					"sms_delete",
-					"usb_mode_set"
+					"usb_mode_set",
+					"offload_set"
 				]
 			}
 		}

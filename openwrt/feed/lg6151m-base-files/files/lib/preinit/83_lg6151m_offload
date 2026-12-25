@@ -1,0 +1,10 @@
+# shellcheck shell=dash
+# Configure MT6990 WED1 RX mode and mt7996e wed_enable before kmodloader runs.
+
+lg6151m_prepare_offload() {
+	if [ -x /usr/sbin/lg6151m-offload-apply ]; then
+		/usr/sbin/lg6151m-offload-apply --preinit >/dev/null 2>&1 || true
+	fi
+}
+
+[ "$INITRAMFS" = "1" ] || boot_hook_add preinit_mount_root lg6151m_prepare_offload

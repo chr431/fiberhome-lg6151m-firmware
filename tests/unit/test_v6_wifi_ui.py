@@ -136,8 +136,8 @@ class V6WifiUiTests(unittest.TestCase):
         self.assertNotIn("unauthenticated", acl)
         read_methods = acl["luci-app-lg6151m"]["read"]["ubus"]["luci.lg6151m"]
         write_methods = acl["luci-app-lg6151m"]["write"]["ubus"]["luci.lg6151m"]
-        self.assertEqual(len(read_methods), 8)
-        self.assertEqual(len(write_methods), 8)
+        self.assertEqual(len(read_methods), 9)
+        self.assertEqual(len(write_methods), 9)
 
     def test_js_syntax_security_and_key_exports(self) -> None:
         for path in (WIFI_MODEL, WIFI_VIEW):

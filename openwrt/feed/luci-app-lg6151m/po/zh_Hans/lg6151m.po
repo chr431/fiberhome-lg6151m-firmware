@@ -941,3 +941,69 @@ msgstr "2.4 GHz 仅支持 20 MHz 或 40 MHz 频宽。"
 
 msgid "Channel 165 only supports 20 MHz width."
 msgstr "信道 165 仅支持 20 MHz 频宽。"
+
+msgid "Hardware Offload"
+msgstr "硬件卸载"
+
+msgid "Hardware Flow Offload (Wired + 5G PPE)"
+msgstr "硬件流卸载（有线 + 5G PPE）"
+
+msgid "Enabled (Recommended)"
+msgstr "已启用（推荐）"
+
+msgid "Applies immediately via firewall reload. Disable if using software SQM/CAKE on 5G wwan0."
+msgstr "重载防火墙即时生效；若需在 5G wwan0 上使用软件 SQM/CAKE 请关闭此项。"
+
+msgid "Wi-Fi 7 Wireless Offload (WED1)"
+msgstr "Wi-Fi 7 无线卸载 (WED1)"
+
+msgid "Disabled (Standard mt76)"
+msgstr "关闭（标准 mt76）"
+
+msgid "Downlink Only (TX, Recommended)"
+msgstr "仅下行（TX，推荐）"
+
+msgid "Bidirectional (TX + RX AP-RRO)"
+msgstr "双向（TX + RX AP-RRO）"
+
+msgid "External WO (debug)"
+msgstr "外部 WO（调试）"
+
+msgid "RROQM Bypass (debug)"
+msgstr "RROQM 旁路（调试）"
+
+msgid "Reboot required to take effect. Full mode enables zero-blob AP-driven RROQM uplink offload."
+msgstr "需重启生效。双向模式启用零闭源固件的 AP 驱动 RROQM 上行卸载。"
+
+msgid "PPE Hardware Offload"
+msgstr "PPE 硬件卸载"
+
+msgid "WED1 Active Mode"
+msgstr "WED1 当前生效模式"
+
+msgid "Pending Change"
+msgstr "待生效变更"
+
+msgid "WED1 configuration saved. Reboot required to activate the selected mode."
+msgstr "WED1 配置已保存，重启设备后生效。"
+
+msgid "Note"
+msgstr "提示"
+
+msgid "WED1 wireless offload requires Hardware Flow Offload (PPE) to be enabled for full acceleration."
+msgstr "WED1 无线卸载需同时开启硬件流卸载 (PPE) 才能发挥完整加速效果。"
+
+msgid "Apply Offload Settings"
+msgstr "应用卸载设置"
+
+msgid "Offload settings applied."
+msgstr "硬件卸载设置已应用。"
+
+msgid "Reboot required for WED1 change to take effect."
+msgstr "WED1 变更需重启设备后生效。"
+
+msgid "Failed to apply offload settings: "
+msgstr "应用卸载设置失败："
+
+msgid "Offload request failed: "
+msgstr "卸载设置请求失败："

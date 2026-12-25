@@ -294,6 +294,53 @@
       `WARN_ON(!(old_q->flags & TCQ_F_BUILTIN))` messages at
       `net/sched/sch_htb.c:1944` (`pfifo_fast` prior to `htb offload` avoids
       it).
+- **Productization defaults, two-switch controls, and 10-minute mixed soak
+  (`6.0.0-alpha.7.dev.10`, `CLEAN_NO_WO_BLOB`)**:
+  - **Two-switch model**:
+    1. **Hardware Flow Offload (Wired + 5G PPE)**: reuses standard OpenWrt
+       `firewall.@defaults[0].flow_offloading_hw` (**default `'1'`**, keeping
+       `flow_offloading='1'`), applied immediately via firewall reload (disable
+       when running software SQM/CAKE on `wwan0`).
+    2. **Wi-Fi 7 Wireless Offload (`WED1`)**: `lg6151m.offload.wed_mode`
+       (`off` | `tx` | `full`, **default `'tx'`**), persisted to
+       `/etc/lg6151m/offload.conf` (in `keep.d`) and applied before
+       `kmodloader` via preinit hook `83_lg6151m_offload` +
+       `lg6151m-offload-apply` (`off` → `mt7996e` / `rx=0`; `tx` →
+       `mt7996e wed_enable=1` / `rx=0`; `full` → `mt7996e wed_enable=1` /
+       `rx=3`). Requires reboot; `mt6990_wed_rx=1` (external WO) remains hidden
+       at kernel-parameter level only.
+  - Managed via `luci.lg6151m` RPCD (`offload_status`, `offload_set`) and the
+    LuCI **Hardware Offload** card in `system.js`.
+  - **Cold-boot defaults (`dev.10`, Slot B, `tx` mode)**: `wed_enable=Y`,
+    `mt6990_wed_rx=0`, `/etc/modules.d/mt7996e == mt7996e wed_enable=1`,
+    `flags offload`, `lg6151m-health` `10/10 ok`, 10 s `-P 4` 5 GHz Wi-Fi 7
+    (`phy0.1-ap0` ↔ `eth1`): DL **`684.58 / 689.66 Mbps`** (`retrans=0`), UL
+    **`853.41 / 873.55 Mbps`** (`retrans=20`).
+  - **Instant toggle & mode transitions**: `set 0 tx` → `hw_flow_active=false`
+    immediately; `set 1 tx` → `hw_flow_active=true`; `set 1 full` →
+    `reboot_required=true` → cold boot `wed_enable=Y`, `mt6990_wed_rx=3`,
+    `free_mpdu=8192`; `set 1 off` → cold boot `wed_enable=N`,
+    `mt6990_wed_rx=0`, `lg6151m-health` `10/10 ok`.
+  - **600 s continuous mixed soak (`dev.10`, `hw_flow=1` + `wed_mode=full`,
+    9 cycles)**:
+    - 5 GHz Wi-Fi 7 DL: `615.90–748.12 Mbps` (`retrans=0` across all cycles);
+      UL: `781.46–862.98 Mbps` (`retrans=22–101`).
+    - 5G `wwan0` DL (4 streams, Tsinghua mirror): `61.99–109.64 Mbps`.
+    - Mid-soak QDMA HQoS (`tc tbf 200mbit` on `eth1`): DL `715.99 / 719.61 Mbps`
+      (`retrans=0`), UL shaped **`187.77 / 197.41 Mbps`** (`retrans=10`,
+      `98.7%` accuracy).
+    - **Exact HW MIBs after `16,550,812` packets (`0x00fc8b9c`)**:
+      `WED_WPDMA_RX_D_MIB(1) == WED_WPDMA_RX_D_PROCESSED_MIB(1) ==
+      WED_RROQM_MID_MIB == WED_RROQM_MOD_MIB == rx_pkts`,
+      `WED_WPDMA_RX_D_COHERENT_MIB = 0`, `WED_RROQM_MOD_COHERENT_MIB = 0`,
+      `ENQ == ANC == 3,392,761` (`0x0033c4f9`), `ANC2H = 0`,
+      `WED_RTQM_Q2H_MIB(1) = 14,862` vs `R2Q = 16,549,520` (**99.91%** HW
+      bypass), `ba_add = 4 == ba_del = 4`, `ba_flush_win = 11`,
+      `free_mpdu = 8192/8192`, `coh_wait = 0`, `fdbk_full = 0`,
+      `mpdu_empty = 0`, `drop_err = 0`.
+    - Zero `SLUB`/`BUG`/`Oops`/`WARNING`/`WATCHDOG`/`TX reclaim` in `dmesg`,
+      `lg6151m-health` `10/10 ok`, max SoC temp `52.0–55.1 °C`, `drop_caches`
+      returned `MemFree` to `1,426,648 kB` (`Slab: 85,884 kB`, zero leak).
 
 ## 2. `mtk_soc_eth` QDMA TX IRQ and reclaim
 

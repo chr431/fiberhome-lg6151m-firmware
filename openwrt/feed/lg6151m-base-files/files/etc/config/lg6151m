@@ -30,3 +30,6 @@ config wanprobe 'wanprobe'
 	option fail_threshold '3'
 	option recover_threshold '5'
 	option demote_metric '250'
+
+config offload 'offload'
+	option wed_mode 'tx'

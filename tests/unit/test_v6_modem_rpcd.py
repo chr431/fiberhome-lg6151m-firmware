@@ -26,10 +26,12 @@ SH = shutil.which("sh")
 EXPECTED_READ = {
     "slot_status", "thermal_fan", "modem_status", "upgrade_status",
     "modem_cells", "modem_config_get", "sms_list", "usb_status",
+    "offload_status",
 }
 EXPECTED_WRITE = {
     "slot_commit", "slot_rollback", "modem_redial", "modem_config_set",
     "modem_reattach", "sms_send", "sms_delete", "usb_mode_set",
+    "offload_set",
 }
 
 
@@ -116,6 +118,7 @@ class V6ModemRpcdTests(unittest.TestCase):
         self._stub("slot", '#!/bin/sh\nprintf "bootctrl=0f000100000e00010000\\nslot_a=pri:0x0f try:0x00 succ:0x01\\nslot_b=pri:0x0e try:0x00 succ:0x01\\n"\n')
         self._stub("upgrade", '#!/bin/sh\nprintf "upgrade %s\\n" "$*" >> "$LG_TEST_CALLS"\ncase "$1" in status) printf "running=6.0.0-alpha.1\\nfloor=6.0.0-alpha.1\\nactive_slot=a\\ntrial=none\\n";; *) echo "OK";; esac\n')
         self._stub("usb-apply", '#!/bin/sh\nprintf "usb-apply %s\\n" "$*" >> "$LG_TEST_CALLS"\nprintf \'{"ok":true,"mode":"%s"}\\n\' "$([ "$1" = 1 ] && echo lan_bridge || echo oob)"\n')
+        self._stub("offload-apply", '#!/bin/sh\nprintf "offload-apply %s\\n" "$*" >> "$LG_TEST_CALLS"\nif [ "$1" = "status" ]; then printf \'{"ok":true,"hw_flow_configured":true,"hw_flow_active":true,"wed_mode_configured":"tx","wed_mode_active":"tx","reboot_required":false}\\n\'; else printf \'{"ok":true,"hw_flow_configured":%s,"wed_mode_configured":"%s","reboot_required":false}\\n\' "$([ "$2" = 1 ] && echo true || echo false)" "$3"; fi\n')
         self._stub("ifup", '#!/bin/sh\nprintf "ifup %s\\n" "$*" >> "$LG_TEST_CALLS"\n')
 
     def _stub(self, name: str, body: str) -> Path:
@@ -137,6 +140,7 @@ class V6ModemRpcdTests(unittest.TestCase):
             "LG_UPGRADE_BIN": msys_path(self.stubs / "upgrade"),
             "LG_FIRSTBOOT_BIN": msys_path(FIRSTBOOT_BIN),
             "LG_USB_APPLY": msys_path(self.stubs / "usb-apply"),
+            "LG_OFFLOAD_APPLY": msys_path(self.stubs / "offload-apply"),
             "LG_IFUP_BIN": msys_path(self.stubs / "ifup"),
             "LG_SHADOW": msys_path(self.shadow),
             "LG_FIRSTBOOT_FLAG": msys_path(self.flag),
@@ -204,6 +208,7 @@ class V6ModemRpcdTests(unittest.TestCase):
             "modem_config_get": lambda d: d["ok"] and d["live"]["act"] == 2 and d["saved"]["network_mode"] == "auto",
             "sms_list": lambda d: d["ok"] and d["schema"] == "lg6151m.sms.list.v1",
             "usb_status": lambda d: d["present"] and not d["bridged"] and d["mode"] == "oob",
+            "offload_status": lambda d: d["ok"] and d["hw_flow_active"] and d["wed_mode_configured"] == "tx",
         }
         for method, check in expectations.items():
             with self.subTest(method=method):
@@ -245,6 +250,11 @@ class V6ModemRpcdTests(unittest.TestCase):
         # 4. usb_mode_set validation & success
         self.assertFalse(json.loads(self._call("call", "usb_mode_set", '{"lan_bridge":"maybe"}').stdout)["ok"])
         self.assertTrue(json.loads(self._call("call", "usb_mode_set", '{"lan_bridge":true}').stdout)["ok"])
+
+        # 4b. offload_set validation & success
+        self.assertFalse(json.loads(self._call("call", "offload_set", '{"hw_flow":"maybe","wed_mode":"tx"}').stdout)["ok"])
+        self.assertFalse(json.loads(self._call("call", "offload_set", '{"hw_flow":true,"wed_mode":"wo"}').stdout)["ok"])
+        self.assertTrue(json.loads(self._call("call", "offload_set", '{"hw_flow":true,"wed_mode":"full"}').stdout)["ok"])
 
         # 5. slot_commit, slot_rollback, modem_redial, modem_reattach, unknown method
         self.assertTrue(json.loads(self._call("call", "slot_commit").stdout)["ok"])

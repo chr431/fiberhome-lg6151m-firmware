@@ -51,6 +51,7 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_DATA) ./files/lib/lg6151m/common.sh $(1)/lib/lg6151m/common.sh
 	$(INSTALL_DIR) $(1)/lib/preinit
 	$(INSTALL_DATA) ./files/lib/preinit/82_lg6151m_wifi_eeprom $(1)/lib/preinit/82_lg6151m_wifi_eeprom
+	$(INSTALL_DATA) ./files/lib/preinit/83_lg6151m_offload $(1)/lib/preinit/83_lg6151m_offload
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/etc/uci-defaults/00-lg6151m-restore $(1)/etc/uci-defaults/00-lg6151m-restore
 	$(INSTALL_BIN) ./files/etc/uci-defaults/10-lg6151m-defaults $(1)/etc/uci-defaults/10-lg6151m-defaults
@@ -77,6 +78,7 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wifi-eeprom $(1)/usr/sbin/lg6151m-wifi-eeprom
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-usb-setup $(1)/usr/sbin/lg6151m-usb-setup
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-usb-apply $(1)/usr/sbin/lg6151m-usb-apply
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-offload-apply $(1)/usr/sbin/lg6151m-offload-apply
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-backup-stage $(1)/usr/sbin/lg6151m-backup-stage
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-restore $(1)/usr/sbin/lg6151m-restore
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-pkg $(1)/usr/sbin/lg6151m-pkg

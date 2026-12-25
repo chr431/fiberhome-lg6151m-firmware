@@ -39,6 +39,17 @@ return baseclass.extend({
 		params: [ 'lan_bridge' ],
 		expect: {}
 	}),
+	offloadStatus: rpc.declare({
+		object: 'luci.lg6151m',
+		method: 'offload_status',
+		expect: {}
+	}),
+	offloadSet: rpc.declare({
+		object: 'luci.lg6151m',
+		method: 'offload_set',
+		params: [ 'hw_flow', 'wed_mode' ],
+		expect: {}
+	}),
 	modemStatus: rpc.declare({
 		object: 'luci.lg6151m',
 		method: 'modem_status',
