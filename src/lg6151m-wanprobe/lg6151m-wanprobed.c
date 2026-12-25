@@ -653,26 +653,20 @@ static void handle_transition(const struct wp_cfg *cfg, const struct wp_fsm *fsm
     if (act == WP_ACT_DEMOTE) {
         apply_default_route(cfg, cfg->demote_metric, cfg->primary_metric);
         *cur_metric = cfg->demote_metric;
-        ct = wp_flush_conntrack_v4(cfg->primary_ip);
         dead_iface = cfg->primary_iface;
         dead_dev = cfg->primary_dev;
         dead_ip = cfg->primary_ip;
     } else {
         apply_default_route(cfg, cfg->primary_metric, cfg->demote_metric);
         *cur_metric = cfg->primary_metric;
-        ct = wp_flush_conntrack_v4(cfg->backup_ip);
         dead_iface = cfg->backup_iface;
         dead_dev = cfg->backup_dev;
         dead_ip = cfg->backup_ip;
     }
-    if (ct < 0)
-        ct = 0;
-
-    *last_ct_flushed = ct;
-    *last_switch_ms = now_mono_ms() - t0;
-    write_state(cfg, fsm, *cur_metric, *last_switch_ms, ct, trigger);
 
     active = active_uplink_name(cfg, fsm->state);
+    /* Flush nft flowtable BEFORE deleting conntrack entries so hardware-
+     * offloaded flows clear IPS_OFFLOAD_BIT and CTNETLINK delete succeeds. */
     if (cfg->hook && cfg->hook[0]) {
         char *argv[] = {
             (char *)cfg->hook,
@@ -686,6 +680,14 @@ static void handle_transition(const struct wp_cfg *cfg, const struct wp_fsm *fsm
         };
         (void)run_cmd(argv);
     }
+
+    ct = wp_flush_conntrack_v4(dead_ip);
+    if (ct < 0)
+        ct = 0;
+
+    *last_ct_flushed = ct;
+    *last_switch_ms = now_mono_ms() - t0;
+    write_state(cfg, fsm, *cur_metric, *last_switch_ms, ct, trigger);
 }
 
 static int drain_rtnetlink(int nl_fd, unsigned primary_idx, unsigned backup_idx,
@@ -807,6 +809,8 @@ static int run_daemon(const struct wp_cfg *cfg)
             init_state = WP_HEALTHY;
         wp_fsm_init(&fsm, init_state, cfg->fail_thresh, cfg->recover_thresh);
         cur_metric = (fsm.state == WP_DEMOTED) ? cfg->demote_metric : cfg->primary_metric;
+        if (fsm.state == WP_DEMOTED)
+            apply_default_route(cfg, cfg->demote_metric, cfg->primary_metric);
         write_state(cfg, &fsm, cur_metric, 0, 0, "start");
     }
     if (fsm.state != orig_state && cfg->hook && cfg->hook[0]) {
@@ -976,7 +980,25 @@ static int run_daemon(const struct wp_cfg *cfg)
                                 break;
                             }
                         }
+                    } else if (idx_udp[i] >= 0 &&
+                               (fds[idx_udp[i]].revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                        int so_err = 0;
+                        socklen_t slen = sizeof so_err;
+                        (void)getsockopt(udp_fds[i], SOL_SOCKET, SO_ERROR, &so_err, &slen);
+                        close(udp_fds[i]);
+                        udp_fds[i] = -1;
                     }
+                }
+                if (!got_ok) {
+                    int any_open = 0;
+                    for (i = 0; i < WP_MAX_TARGETS; i++) {
+                        if (udp_fds[i] >= 0) {
+                            any_open = 1;
+                            break;
+                        }
+                    }
+                    if (!any_open)
+                        probe_deadline = now_mono_ms();
                 }
             }
 

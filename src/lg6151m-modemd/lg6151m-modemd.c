@@ -404,11 +404,12 @@ static void collect(struct modem_snapshot *s, const struct config *cfg, struct m
                     int allow_mipc)
 {
     (void)read_boot(s);
-    /* Probing every port costs an open/close per node; in the daemon loop that
-     * happens once a minute, not every cycle, so a vendor client starting up
-     * between probes is not raced every 5 s. */
+    /* Probing every port costs an open/close per node (and emits EBUSY dmesg
+     * lines on ports we already hold). Enumerate once at startup and again
+     * only if no port has been seen yet and our channel is closed. */
     s->cycles++;
-    if (allow_mipc && (s->cycles == 1 || (s->cycles % 12u) == 0u)) {
+    if (allow_mipc &&
+        (s->cycles == 1 || (s->port_count == 0 && !mipc_chan_is_open(chan)))) {
         s->port_count = 0;
         (void)mipc_port_enumerate(s->ports, MIPC_MAX_PORTS, &s->port_count);
     }
@@ -427,7 +428,7 @@ static void collect(struct modem_snapshot *s, const struct config *cfg, struct m
         s->chan_open = rc == 0 ? 1 : 0;
         s->chan_errno = rc == 0 ? 0 : errno;
     } else {
-        s->chan_open = 1;
+        s->chan_open = mipc_chan_is_open(chan) ? 1 : 0;
     }
     if (s->chan_open) {
         s->chan_index = chan->index;
@@ -980,6 +981,27 @@ static int query_raw(struct mipc_chan *chan, const struct config *cfg)
     return 0;
 }
 
+static int poll_for_msgid(struct mipc_chan *chan, uint16_t want_msgid,
+                          int timeout_ms, struct mipc_frame *out)
+{
+    unsigned long long deadline = lg_mono_ms() + (unsigned long long)(timeout_ms > 0 ? timeout_ms : 0);
+
+    for (;;) {
+        unsigned long long now = lg_mono_ms();
+        int rem;
+        int rc;
+
+        if (now >= deadline)
+            return 0;
+        rem = (int)(deadline - now);
+        rc = mipc_chan_poll(chan, rem, out);
+        if (rc <= 0)
+            return rc;
+        if (out->hdr.msgid == want_msgid)
+            return rc;
+    }
+}
+
 /* Register this client the way the vendor client does before a data call:
  * 0x0305 (hello, empty) then 0x0301 with {type=2, name, 1}.  Captured from the
  * vendor client's wire; the modem answers 0x0302 with a result TLV. */
@@ -988,11 +1010,17 @@ static void data_call_register(struct mipc_chan *chan, const char *name)
     uint8_t pay[128];
     size_t off = 0;
     size_t nlen = strlen(name) + 1;
-    uint8_t rsp[MIPC_MAX_PAYLOAD];
+    size_t padded;
     struct mipc_frame f;
 
+    padded = (4 + nlen + 7) & ~(size_t)7;
+    if (8 + padded + 8 > sizeof pay) {
+        fprintf(stderr, "lg6151m-modemd: register name too long (%zu bytes)\n", nlen - 1);
+        return;
+    }
+
     (void)mipc_chan_send_typed(chan, 0x0305, 0, 0xff, NULL, 0);
-    if (mipc_chan_poll(chan, 1000, &f) <= 0)
+    if (poll_for_msgid(chan, 0x0306u, 1000, &f) <= 0)
         fprintf(stderr, "lg6151m-modemd: register hello timed out\n");
 
     memset(pay, 0, sizeof pay);
@@ -1002,18 +1030,17 @@ static void data_call_register(struct mipc_chan *chan, const char *name)
     pay[off + 0] = 0x01; pay[off + 1] = 0x01;
     pay[off + 2] = (uint8_t)nlen; pay[off + 3] = 0x00;
     memcpy(pay + off + 4, name, nlen);
-    off += (4 + nlen + 7) & ~(size_t)7;
+    off += padded;
     pay[off + 0] = 0x02; pay[off + 1] = 0x01;
     pay[off + 2] = 0x01; pay[off + 3] = 0x00;
     pay[off + 4] = 0x01;
     off += 8;
 
     (void)mipc_chan_send_typed(chan, 0x0301, 1, 0xff, pay, off);
-    if (mipc_chan_poll(chan, 3000, &f) <= 0)
+    if (poll_for_msgid(chan, 0x0302u, 3000, &f) <= 0)
         fprintf(stderr, "lg6151m-modemd: register timed out\n");
     else
         printf("datacall.register=ok len=%zu\n", f.payload_len);
-    (void)rsp;
 }
 
 /* Data call deactivation: one 0x0203 request (TLV 0x0101 = cid) and one
@@ -1033,7 +1060,7 @@ static void data_call_deact(struct mipc_chan *chan, int cid)
         fprintf(stderr, "lg6151m-modemd: deactivate send failed\n");
         return;
     }
-    if (mipc_chan_poll(chan, 2000, &f) <= 0)
+    if (poll_for_msgid(chan, (uint16_t)(MIPC_DATACALL_DEACT_MSGID + 1u), 2000, &f) <= 0)
         fprintf(stderr, "lg6151m-modemd: deactivate timed out\n");
     else
         printf("datacall.deact=ok len=%zu\n", f.payload_len);
@@ -1041,7 +1068,7 @@ static void data_call_deact(struct mipc_chan *chan, int cid)
      * (captured 2026-11-11); without it the deactivate may stay pending in
      * the modem's own state machine. */
     (void)mipc_chan_send_typed(chan, 0x0303u, 0, 0xff, NULL, 0);
-    if (mipc_chan_poll(chan, 2000, &f) <= 0)
+    if (poll_for_msgid(chan, 0x0304u, 2000, &f) <= 0)
         fprintf(stderr, "lg6151m-modemd: commit after deactivate timed out\n");
     else
         printf("datacall.commit=ok len=%zu\n", f.payload_len);
@@ -1090,7 +1117,14 @@ static int query_data_call(struct mipc_chan *chan, const struct config *cfg)
 
         memset(apn_pad, 0, sizeof apn_pad);
         if (cfg->apn != NULL) {
-            memcpy(apn_pad, cfg->apn, strlen(cfg->apn));
+            size_t alen = strlen(cfg->apn);
+
+            if (alen > sizeof apn_pad) {
+                fprintf(stderr, "lg6151m-modemd: APN too long (%zu > %zu bytes)\n",
+                        alen, sizeof apn_pad);
+                return 2;
+            }
+            memcpy(apn_pad, cfg->apn, alen);
         }
         r.apn = apn_pad;
         r.apn_len = sizeof apn_pad;
@@ -1138,7 +1172,7 @@ static int query_data_call(struct mipc_chan *chan, const struct config *cfg)
     }
     {
         struct mipc_frame f;
-        int rc = mipc_chan_poll(chan, 20000, &f);
+        int rc = poll_for_msgid(chan, MIPC_DATACALL_RSP_MSGID, 20000, &f);
 
         if (rc <= 0) {
             fprintf(stderr, "lg6151m-modemd: data call got no response (%d)\n", rc);

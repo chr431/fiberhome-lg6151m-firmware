@@ -81,7 +81,7 @@ if [ -f "$PENDING_FILE" ]; then
             && [ "$(sed -n 's/^slot=//p' "$TRIAL_FILE" 2>/dev/null | head -n 1 | tr -d '\r')" = "$job_slot" ]; then
             rm -f "$TRIAL_FILE"
         fi
-        rm -f "$PENDING_FILE"
+        rm -f "$PENDING_FILE" "$UPD/pkg-manifest" "$UPD/pkg-online-pending" "$UPD/sysupgrade.tgz"
         sync
     fi
 fi

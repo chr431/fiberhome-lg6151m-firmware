@@ -361,11 +361,13 @@ int main(int argc, char **argv)
         last_pass = now;
 
         (void)read_int_file(pwm_path, &duty_now);
-        if (zone_path[0] != '\0' && read_int_file(zone_path, &temp) != 0) {
+        if (zone_path[0] == '\0' || read_int_file(zone_path, &temp) != 0) {
             temp = -1;
-            /* the zone may have been re-enumerated: look for it again */
+            /* the zone may have been re-enumerated or absent at start: retry */
             if (find_zone(thermal_root, zone_name, zone_path, sizeof(zone_path)) != 0) {
                 zone_path[0] = '\0';
+            } else {
+                (void)read_int_file(zone_path, &temp);
             }
         }
         if (conf[0] != '\0') {

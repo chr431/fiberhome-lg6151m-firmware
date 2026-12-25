@@ -9,8 +9,21 @@ start_service() {
 	procd_open_instance modem_watch
 	procd_set_param command /bin/sh -c '
 		sleep 15
+		stuck=0
 		while true; do
-			if ! ubus call network.interface.wwan status 2>/dev/null | grep -Eq "\"(up|pending)\"[[:space:]]*:[[:space:]]*true"; then
+			st=$(ubus call network.interface.wwan status 2>/dev/null || true)
+			if printf "%s" "$st" | grep -Eq "\"up\"[[:space:]]*:[[:space:]]*true"; then
+				stuck=0
+			elif printf "%s" "$st" | grep -Eq "\"pending\"[[:space:]]*:[[:space:]]*true"; then
+				stuck=$((stuck + 1))
+				if [ "$stuck" -ge 3 ]; then
+					ubus call network.interface.wwan down >/dev/null 2>&1 || true
+					sleep 1
+					ubus call network.interface.wwan up >/dev/null 2>&1 || ifup wwan >/dev/null 2>&1 || true
+					stuck=0
+				fi
+			else
+				stuck=0
 				ubus call network.interface.wwan up >/dev/null 2>&1 || ifup wwan >/dev/null 2>&1 || true
 			fi
 			sleep 15

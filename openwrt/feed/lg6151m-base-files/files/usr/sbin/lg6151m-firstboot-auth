@@ -145,8 +145,15 @@ uhttpd_gate_on() {
 }
 
 uhttpd_gate_off() {
+	local cur_prefix cur_err
 	[ -z "${LG_SHADOW:-}" ] || return 0
 	command -v uci >/dev/null 2>&1 || return 0
+	cur_prefix=$(uci -q get uhttpd.main.ucode_prefix 2>/dev/null || true)
+	cur_err=$(uci -q get uhttpd.main.error_page 2>/dev/null || true)
+	case "$cur_prefix$cur_err" in
+		*lg6151m-firstboot*|*redirect308*) ;;
+		*) return 0 ;;
+	esac
 	uci -q batch <<-EOF
 		del uhttpd.main.ucode_prefix
 		add_list uhttpd.main.ucode_prefix='/cgi-bin/luci=/usr/share/ucode/luci/uhttpd.uc'

@@ -201,6 +201,9 @@ cmd_enable() {
 	write_conf 1 1 "$cert" "$key" "$host"
 	apply_uci_https "$cert" "$key"
 	write_status "https" "1" "1" "$HSTS_MAX_AGE" "none"
+	if [ "${LG_DEFER_UHTTPD_RELOAD:-0}" != "1" ] && [ -x "${LG_UHTTPD_INIT:-/etc/init.d/uhttpd}" ]; then
+		"${LG_UHTTPD_INIT:-/etc/init.d/uhttpd}" reload >/dev/null 2>&1 || true
+	fi
 	log "forced HTTPS enabled (host=$host, HSTS max-age=$HSTS_MAX_AGE)"
 }
 
@@ -233,6 +236,9 @@ cmd_disable() {
 	write_conf 0 0 "" "" ""
 	apply_uci_http
 	write_status "http" "0" "0" "0" "none"
+	if [ "${LG_DEFER_UHTTPD_RELOAD:-0}" != "1" ] && [ -x "${LG_UHTTPD_INIT:-/etc/init.d/uhttpd}" ]; then
+		"${LG_UHTTPD_INIT:-/etc/init.d/uhttpd}" reload >/dev/null 2>&1 || true
+	fi
 	log "forced HTTPS explicitly disabled; returned to default LAN HTTP mode"
 }
 

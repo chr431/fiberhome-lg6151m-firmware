@@ -20,19 +20,53 @@ valid_wed_mode() {
 	esac
 }
 
+extract_wed_mode_from_uci_stream() {
+	awk '
+		$1 == "config" && $2 == "offload" { in_sec = 1; next }
+		$1 == "config" { in_sec = 0; next }
+		in_sec && $1 == "option" && $2 == "wed_mode" {
+			v = $3
+			gsub(/[\047"]/, "", v)
+			print v
+			exit
+		}
+	' 2>/dev/null || true
+}
+
+peek_pending_wed_mode() {
+	local upd_dir="${LG_UPDATE_DIR:-/data/v6/update}"
+	local pending="$upd_dir/pending"
+	local backup="$upd_dir/sysupgrade.tgz"
+	local cmdline="${LG_CMDLINE:-/proc/cmdline}"
+	local active="" target="" val=""
+
+	[ -f "$pending" ] && [ -f "$backup" ] || return 1
+	case " $(cat "$cmdline" 2>/dev/null) " in
+		*" bootslot=a "*) active="a" ;;
+		*" bootslot=b "*) active="b" ;;
+		*) return 1 ;;
+	esac
+	target=$(sed -n 's/^target_slot=//p' "$pending" 2>/dev/null | head -n1 | tr -d '\r')
+	[ -n "$target" ] && [ "$target" = "$active" ] || return 1
+
+	val=$(tar -xzOf "$backup" etc/lg6151m/offload.conf 2>/dev/null | sed -n 's/^wed_mode=\([a-z]*\)$/\1/p' | head -n1)
+	if ! valid_wed_mode "$val"; then
+		val=$(tar -xzOf "$backup" etc/config/lg6151m 2>/dev/null | extract_wed_mode_from_uci_stream)
+	fi
+	if valid_wed_mode "$val"; then
+		printf '%s\n' "$val"
+		return 0
+	fi
+	return 1
+}
+
 read_wed_mode() {
 	local val="" allow_uci=${1:-1}
-	if [ -r "$UCI_CONFIG" ]; then
-		val=$(awk '
-			$1 == "config" && $2 == "offload" { in_sec = 1; next }
-			$1 == "config" { in_sec = 0; next }
-			in_sec && $1 == "option" && $2 == "wed_mode" {
-				v = $3
-				gsub(/[\047"]/, "", v)
-				print v
-				exit
-			}
-		' "$UCI_CONFIG" 2>/dev/null || true)
+	if [ "$allow_uci" = "0" ] && [ ! -r "$OFFLOAD_CONF" ]; then
+		val=$(peek_pending_wed_mode 2>/dev/null || true)
+	fi
+	if [ -z "$val" ] && [ -r "$UCI_CONFIG" ]; then
+		val=$(extract_wed_mode_from_uci_stream < "$UCI_CONFIG")
 	fi
 	if [ -z "$val" ] && [ "$allow_uci" = "1" ] && command -v "$UCI_BIN" >/dev/null 2>&1; then
 		val=$("$UCI_BIN" -q get lg6151m.offload.wed_mode 2>/dev/null || true)
@@ -196,9 +230,7 @@ cmd_set() {
 		return 1
 	fi
 	if command -v "$UCI_BIN" >/dev/null 2>&1; then
-		if [ "$hw_flow" = "1" ]; then
-			"$UCI_BIN" -q set firewall.@defaults[0].flow_offloading='1' || true
-		fi
+		"$UCI_BIN" -q set firewall.@defaults[0].flow_offloading="$hw_flow" || true
 		"$UCI_BIN" -q set firewall.@defaults[0].flow_offloading_hw="$hw_flow" || true
 		"$UCI_BIN" -q commit firewall || true
 		"$UCI_BIN" -q set lg6151m.offload=offload || true
