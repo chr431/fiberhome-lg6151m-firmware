@@ -1,7 +1,7 @@
 #!/bin/sh
 # RPCD backend for LG6151M hardware, slot, 5G modem, RF lock, SMS, and USB actions.
 # Enforces ADR-0064 decision 4 (first-boot password gate) and decision 6 (strict
-# per-handler validation across the 16 ACL-allowlisted methods).
+# per-handler validation across the 18 ACL-allowlisted methods).
 set -u
 
 RUN_DIR="${LG_RUN_DIR:-/run/lg6151m}"
@@ -14,6 +14,7 @@ SLOT_BIN="${LG_SLOT_BIN:-/usr/sbin/lg6151m-slot}"
 UPGRADE_BIN="${LG_UPGRADE_BIN:-/usr/sbin/lg6151m-upgrade}"
 FIRSTBOOT_BIN="${LG_FIRSTBOOT_BIN:-/usr/sbin/lg6151m-firstboot-auth}"
 USB_APPLY="${LG_USB_APPLY:-/usr/sbin/lg6151m-usb-apply}"
+OFFLOAD_APPLY="${LG_OFFLOAD_APPLY:-/usr/sbin/lg6151m-offload-apply}"
 IFUP_BIN="${LG_IFUP_BIN:-ifup}"
 JSHN_SH="${LG_JSHN:-/usr/share/libubox/jshn.sh}"
 
@@ -96,7 +97,7 @@ json_extract_indices() {
 
 case "${1:-}" in
 	list)
-		echo '{"slot_status":{},"thermal_fan":{},"modem_status":{},"upgrade_status":{},"modem_cells":{},"modem_config_get":{},"sms_list":{},"usb_status":{},"slot_commit":{},"slot_rollback":{},"modem_redial":{},"modem_config_set":{"network_mode":"str","nr_mode":"str","band_lock":{},"cell_lock":{}},"modem_reattach":{},"sms_send":{"number":"str","text":"str"},"sms_delete":{"indices":[]},"usb_mode_set":{"lan_bridge":true}}'
+		echo '{"slot_status":{},"thermal_fan":{},"modem_status":{},"upgrade_status":{},"modem_cells":{},"modem_config_get":{},"sms_list":{},"usb_status":{},"offload_status":{},"slot_commit":{},"slot_rollback":{},"modem_redial":{},"modem_config_set":{"network_mode":"str","nr_mode":"str","band_lock":{},"cell_lock":{}},"modem_reattach":{},"sms_send":{"number":"str","text":"str"},"sms_delete":{"indices":[]},"usb_mode_set":{"lan_bridge":true},"offload_set":{"hw_flow":true,"wed_mode":"str"}}'
 		;;
 	call)
 		if [ -x "$FIRSTBOOT_BIN" ] && ! "$FIRSTBOOT_BIN" check-rpc >/dev/null 2>&1; then
@@ -642,6 +643,51 @@ case "${1:-}" in
 				case "$out" in
 					\{*\}) printf '%s\n' "$out" ;;
 					*) printf '{"ok":false,"error":"lg6151m-usb-apply failed"}\n' ;;
+				esac
+				;;
+
+			offload_status)
+				if [ ! -x "$OFFLOAD_APPLY" ]; then
+					printf '{"ok":false,"error":"lg6151m-offload-apply not installed"}\n'
+					exit 0
+				fi
+				out=$("$OFFLOAD_APPLY" status 2>/dev/null || true)
+				case "$out" in
+					\{*\}) printf '%s\n' "$out" ;;
+					*) printf '{"ok":false,"error":"lg6151m-offload-apply status failed"}\n' ;;
+				esac
+				;;
+
+			offload_set)
+				if [ ! -x "$OFFLOAD_APPLY" ]; then
+					printf '{"ok":false,"error":"lg6151m-offload-apply not installed"}\n'
+					exit 0
+				fi
+				input=$(read_bounded_stdin 1024) || {
+					printf '{"ok":false,"error":"request exceeds 1024 byte cap"}\n'
+					exit 0
+				}
+				hw=$(json_extract_str "$input" hw_flow 2>/dev/null || true)
+				case "$hw" in
+					1|true|True) hw_arg="1" ;;
+					0|false|False) hw_arg="0" ;;
+					*)
+						printf '{"ok":false,"error":"hw_flow boolean required"}\n'
+						exit 0
+						;;
+				esac
+				wm=$(json_extract_str "$input" wed_mode 2>/dev/null || true)
+				case "$wm" in
+					off|tx|full) ;;
+					*)
+						printf '{"ok":false,"error":"wed_mode must be off, tx, or full"}\n'
+						exit 0
+						;;
+				esac
+				out=$("$OFFLOAD_APPLY" set "$hw_arg" "$wm" 2>/dev/null || true)
+				case "$out" in
+					\{*\}) printf '%s\n' "$out" ;;
+					*) printf '{"ok":false,"error":"lg6151m-offload-apply set failed"}\n' ;;
 				esac
 				;;
 

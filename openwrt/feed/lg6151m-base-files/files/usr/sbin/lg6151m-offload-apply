@@ -1,0 +1,243 @@
+#!/bin/sh
+# lg6151m-offload-apply - Manage MT6990 PPE hardware flow offload (instant)
+# and MT7992 WED1 wireless offload mode (off|tx|full, persisted for next boot).
+set -u
+
+UCI_CONFIG="${LG_UCI_CONFIG:-/etc/config/lg6151m}"
+OFFLOAD_CONF="${LG_OFFLOAD_CONF:-/etc/lg6151m/offload.conf}"
+MODCONF="${LG_MT7996_MODCONF:-/etc/modules.d/mt7996e}"
+WED_RX_PARAM="${LG_WED_RX_PARAM:-/sys/module/mtk_eth/parameters/mt6990_wed_rx}"
+MT7996_WED_PARAM="${LG_MT7996_WED_PARAM:-/sys/module/mt7996e/parameters/wed_enable}"
+DEBUGFS="${LG_DEBUGFS:-/sys/kernel/debug}"
+FW_INIT="${LG_FW_INIT:-/etc/init.d/firewall}"
+NFT_BIN="${LG_NFT_BIN:-nft}"
+UCI_BIN="${LG_UCI_BIN:-uci}"
+
+valid_wed_mode() {
+	case "${1:-}" in
+		off|tx|full) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+read_wed_mode() {
+	local val="" allow_uci=${1:-1}
+	if [ -r "$UCI_CONFIG" ]; then
+		val=$(awk '
+			$1 == "config" && $2 == "offload" { in_sec = 1; next }
+			$1 == "config" { in_sec = 0; next }
+			in_sec && $1 == "option" && $2 == "wed_mode" {
+				v = $3
+				gsub(/[\047"]/, "", v)
+				print v
+				exit
+			}
+		' "$UCI_CONFIG" 2>/dev/null || true)
+	fi
+	if [ -z "$val" ] && [ "$allow_uci" = "1" ] && command -v "$UCI_BIN" >/dev/null 2>&1; then
+		val=$("$UCI_BIN" -q get lg6151m.offload.wed_mode 2>/dev/null || true)
+	fi
+	if [ -z "$val" ] && [ -r "$OFFLOAD_CONF" ]; then
+		val=$(sed -n 's/^wed_mode=\([a-z]*\)$/\1/p' "$OFFLOAD_CONF" 2>/dev/null | head -n1)
+	fi
+	if valid_wed_mode "$val"; then
+		printf '%s\n' "$val"
+	else
+		printf 'tx\n'
+	fi
+}
+
+persist_offload_conf() {
+	local mode=$1 dir cur
+	dir="${OFFLOAD_CONF%/*}"
+	mkdir -p "$dir" 2>/dev/null || return 1
+	cur=""
+	[ -r "$OFFLOAD_CONF" ] && cur=$(cat "$OFFLOAD_CONF" 2>/dev/null || true)
+	if [ "$cur" != "wed_mode=$mode" ]; then
+		printf 'wed_mode=%s\n' "$mode" > "$OFFLOAD_CONF" 2>/dev/null || return 1
+	fi
+	return 0
+}
+
+write_modconf() {
+	local mode=$1 want dir cur
+	case "$mode" in
+		off) want="mt7996e" ;;
+		tx|full) want="mt7996e wed_enable=1" ;;
+		*) return 1 ;;
+	esac
+	dir="${MODCONF%/*}"
+	mkdir -p "$dir" 2>/dev/null || return 1
+	cur=""
+	[ -r "$MODCONF" ] && cur=$(cat "$MODCONF" 2>/dev/null || true)
+	if [ "$cur" != "$want" ]; then
+		printf '%s\n' "$want" > "$MODCONF" 2>/dev/null || return 1
+	fi
+	return 0
+}
+
+read_active_wed_mode() {
+	local we="N" rx="0"
+	if [ -r "$MT7996_WED_PARAM" ]; then
+		we=$(head -n1 "$MT7996_WED_PARAM" 2>/dev/null | tr -d '\r\n' || echo "N")
+	fi
+	case "$we" in
+		Y|y|1)
+			if [ -r "$WED_RX_PARAM" ]; then
+				rx=$(head -n1 "$WED_RX_PARAM" 2>/dev/null | tr -d '\r\n' || echo "0")
+			fi
+			case "$rx" in
+				3) printf 'full\n' ;;
+				0) printf 'tx\n' ;;
+				1) printf 'wo\n' ;;
+				2) printf 'bypass\n' ;;
+				*) printf 'tx\n' ;;
+			esac
+			;;
+		*)
+			printf 'off\n'
+			;;
+	esac
+}
+
+count_ppe_bound() {
+	local pfile=$1 cnt
+	if [ ! -r "$pfile" ]; then
+		printf '0\n'
+		return 0
+	fi
+	cnt=$(grep -c 'BND' "$pfile" 2>/dev/null || true)
+	case "$cnt" in
+		''|*[!0-9]*) printf '0\n' ;;
+		*) printf '%s\n' "$cnt" ;;
+	esac
+}
+
+parse_ap_rro() {
+	local rfile="$DEBUGFS/wed1/ap_rro"
+	AP_RX_PKTS=0
+	AP_FREE_MPDU=0
+	AP_COH_WAIT=0
+	AP_FDBK_FULL=0
+	[ -r "$rfile" ] || return 0
+	local raw v
+	raw=$(cat "$rfile" 2>/dev/null || true)
+	[ -n "$raw" ] || return 0
+	v=$(printf '%s\n' "$raw" | sed -n 's/.*rx_pkts=\([0-9][0-9]*\).*/\1/p' | head -n1)
+	[ -n "$v" ] && AP_RX_PKTS="$v"
+	v=$(printf '%s\n' "$raw" | sed -n 's/.*free_mpdu=\([0-9][0-9]*\).*/\1/p' | head -n1)
+	[ -n "$v" ] && AP_FREE_MPDU="$v"
+	v=$(printf '%s\n' "$raw" | sed -n 's/.*coh_wait=\([0-9][0-9]*\).*/\1/p' | head -n1)
+	[ -n "$v" ] && AP_COH_WAIT="$v"
+	v=$(printf '%s\n' "$raw" | sed -n 's/.*fdbk_full=\([0-9][0-9]*\).*/\1/p' | head -n1)
+	[ -n "$v" ] && AP_FDBK_FULL="$v"
+	return 0
+}
+
+cmd_preinit() {
+	local mode rx_val
+	mode=$(read_wed_mode 0)
+	case "$mode" in
+		full) rx_val=3 ;;
+		off|tx) rx_val=0 ;;
+		*) rx_val=0 ;;
+	esac
+	if [ -w "$WED_RX_PARAM" ]; then
+		printf '%s\n' "$rx_val" > "$WED_RX_PARAM" 2>/dev/null || true
+	fi
+	write_modconf "$mode" || true
+	return 0
+}
+
+cmd_sync_modules() {
+	local mode
+	mode=$(read_wed_mode 1)
+	persist_offload_conf "$mode" || true
+	write_modconf "$mode" || true
+	return 0
+}
+
+emit_status() {
+	local sw_cfg="0" hw_cfg="0" sw_b="false" hw_b="false" hw_act="false"
+	local wm_cfg wm_act reboot_req="false" ppe0 ppe1
+	if command -v "$UCI_BIN" >/dev/null 2>&1; then
+		sw_cfg=$("$UCI_BIN" -q get firewall.@defaults[0].flow_offloading 2>/dev/null || echo "0")
+		hw_cfg=$("$UCI_BIN" -q get firewall.@defaults[0].flow_offloading_hw 2>/dev/null || echo "0")
+	fi
+	[ "$sw_cfg" = "1" ] && sw_b="true"
+	[ "$hw_cfg" = "1" ] && hw_b="true"
+	if command -v "$NFT_BIN" >/dev/null 2>&1; then
+		if "$NFT_BIN" list flowtables 2>/dev/null | grep -q 'flags offload'; then
+			hw_act="true"
+		fi
+	fi
+	wm_cfg=$(read_wed_mode 1)
+	wm_act=$(read_active_wed_mode)
+	[ "$wm_cfg" != "$wm_act" ] && reboot_req="true"
+	ppe0=$(count_ppe_bound "$DEBUGFS/ppe0/bind")
+	ppe1=$(count_ppe_bound "$DEBUGFS/ppe1/bind")
+	parse_ap_rro
+	printf '{"ok":true,"sw_flow_configured":%s,"hw_flow_configured":%s,"hw_flow_active":%s,"wed_mode_configured":"%s","wed_mode_active":"%s","reboot_required":%s,"ppe0_bound":%s,"ppe1_bound":%s,"ap_rro_rx_pkts":%s,"ap_rro_free_mpdu":%s,"ap_rro_coh_wait":%s,"ap_rro_fdbk_full":%s}\n' \
+		"$sw_b" "$hw_b" "$hw_act" "$wm_cfg" "$wm_act" "$reboot_req" \
+		"$ppe0" "$ppe1" "$AP_RX_PKTS" "$AP_FREE_MPDU" "$AP_COH_WAIT" "$AP_FDBK_FULL"
+}
+
+cmd_set() {
+	local hw_flow="${1:-}" wed_mode="${2:-}"
+	case "$hw_flow" in
+		0|1) ;;
+		*)
+			printf '{"ok":false,"error":"hw_flow must be 0 or 1"}\n'
+			return 1
+			;;
+	esac
+	if ! valid_wed_mode "$wed_mode"; then
+		printf '{"ok":false,"error":"wed_mode must be off, tx, or full"}\n'
+		return 1
+	fi
+	if command -v "$UCI_BIN" >/dev/null 2>&1; then
+		if [ "$hw_flow" = "1" ]; then
+			"$UCI_BIN" -q set firewall.@defaults[0].flow_offloading='1' || true
+		fi
+		"$UCI_BIN" -q set firewall.@defaults[0].flow_offloading_hw="$hw_flow" || true
+		"$UCI_BIN" -q commit firewall || true
+		"$UCI_BIN" -q set lg6151m.offload=offload || true
+		"$UCI_BIN" -q set lg6151m.offload.wed_mode="$wed_mode" || true
+		"$UCI_BIN" -q commit lg6151m || true
+	fi
+	persist_offload_conf "$wed_mode" || {
+		printf '{"ok":false,"error":"failed to persist offload.conf"}\n'
+		return 1
+	}
+	write_modconf "$wed_mode" || {
+		printf '{"ok":false,"error":"failed to update mt7996e module options"}\n'
+		return 1
+	}
+	if [ -x "$FW_INIT" ]; then
+		"$FW_INIT" reload >/dev/null 2>&1 || true
+	fi
+	emit_status
+}
+
+case "${1:-status}" in
+	--preinit)
+		cmd_preinit
+		;;
+	--sync-modules)
+		cmd_sync_modules
+		;;
+	status)
+		emit_status
+		;;
+	set)
+		if [ $# -lt 3 ]; then
+			printf '{"ok":false,"error":"usage: lg6151m-offload-apply set <0|1> <off|tx|full>"}\n'
+			exit 1
+		fi
+		cmd_set "$2" "$3"
+		;;
+	*)
+		printf '{"ok":false,"error":"unknown subcommand"}\n'
+		exit 1
+		;;
+esac

@@ -52,6 +52,7 @@ ALLOWED_READ_METHODS = {
     "modem_config_get",
     "sms_list",
     "usb_status",
+    "offload_status",
 }
 ALLOWED_WRITE_METHODS = {
     "slot_commit",
@@ -62,6 +63,7 @@ ALLOWED_WRITE_METHODS = {
     "sms_send",
     "sms_delete",
     "usb_mode_set",
+    "offload_set",
 }
 
 SECURE_CONTEXT_API_RE = re.compile(

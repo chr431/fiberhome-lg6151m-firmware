@@ -6,6 +6,7 @@ import pytest
 pytestmark = pytest.mark.needs('sh')
 
 
+import json
 import os
 import re
 import shutil
@@ -1338,35 +1339,172 @@ exit 0
             f'if [ "$1" = "-q" ] && [ "$2" = "get" ] && [ "$3" = "firewall.@defaults[0].flow_offloading" ]; then\n'
             f'  printf "%s" "${{TEST_FLOW_OFFLOAD:-}}"; exit 0\n'
             f'fi\n'
+            f'if [ "$1" = "-q" ] && [ "$2" = "get" ] && [ "$3" = "lg6151m.offload" ]; then\n'
+            f'  printf "%s" "${{TEST_OFFLOAD_SEC:-}}"; exit 0\n'
+            f'fi\n'
             f'exit 0\n',
             encoding="utf-8", newline="\n",
         )
         uci_stub.chmod(0o755)
 
-        # Fresh boot sets software flow offloading on, hardware offload off.
+        # Fresh boot sets software+hardware flow offloading on and wed_mode='tx'.
         r_fresh = self._run_sh(defaults_script, env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}"})
         self.assertEqual(r_fresh.returncode, 0, r_fresh.stderr)
         txt = uci_log.read_text(encoding="utf-8")
         self.assertIn("set firewall.@defaults[0].flow_offloading='1'", txt)
-        self.assertIn("set firewall.@defaults[0].flow_offloading_hw='0'", txt)
+        self.assertIn("set firewall.@defaults[0].flow_offloading_hw='1'", txt)
+        self.assertIn("set lg6151m.offload.wed_mode='tx'", txt)
 
-        # Post-restore with absent option seeds default.
+        # Post-restore with absent option seeds defaults.
         uci_log.write_text("", encoding="utf-8")
         r_empty = self._run_sh(
             defaults_script,
             env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1", "TEST_FLOW_OFFLOAD": ""},
         )
         self.assertEqual(r_empty.returncode, 0, r_empty.stderr)
-        self.assertIn("set firewall.@defaults[0].flow_offloading='1'", uci_log.read_text(encoding="utf-8"))
+        txt_empty = uci_log.read_text(encoding="utf-8")
+        self.assertIn("set firewall.@defaults[0].flow_offloading='1'", txt_empty)
+        self.assertIn("set firewall.@defaults[0].flow_offloading_hw='1'", txt_empty)
+        self.assertIn("set lg6151m.offload.wed_mode='tx'", txt_empty)
 
-        # Post-restore with explicit user opt-out ('0') preserves it.
+        # Post-restore with explicit user opt-out ('0') and existing offload section preserves them.
         uci_log.write_text("", encoding="utf-8")
         r_optout = self._run_sh(
             defaults_script,
-            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1", "TEST_FLOW_OFFLOAD": "0"},
+            env_extra={
+                "PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}",
+                "LG_POST_RESTORE": "1",
+                "TEST_FLOW_OFFLOAD": "0",
+                "TEST_OFFLOAD_SEC": "offload",
+            },
         )
         self.assertEqual(r_optout.returncode, 0, r_optout.stderr)
-        self.assertNotIn("flow_offloading", uci_log.read_text(encoding="utf-8"))
+        txt_optout = uci_log.read_text(encoding="utf-8")
+        self.assertNotIn("flow_offloading", txt_optout)
+        self.assertNotIn("lg6151m.offload.wed_mode", txt_optout)
+
+    def test_offload_apply_preinit_status_and_set(self) -> None:
+        script = BASE_FILES / "usr" / "sbin" / "lg6151m-offload-apply"
+        root = self.tmp / "offload_apply"
+        root.mkdir()
+        uci_cfg = root / "lg6151m"
+        offload_conf = root / "etc" / "offload.conf"
+        modconf = root / "modules.d" / "mt7996e"
+        wed_rx = root / "mt6990_wed_rx"
+        wed_en = root / "wed_enable"
+        debugfs = root / "debug"
+        (debugfs / "ppe0").mkdir(parents=True)
+        (debugfs / "ppe1").mkdir(parents=True)
+        (debugfs / "wed1").mkdir(parents=True)
+        (debugfs / "ppe0" / "bind").write_text("0001 BND IPv4\n0002 BND IPv4\n", encoding="utf-8")
+        (debugfs / "ppe1" / "bind").write_text("0010 BND IPv6\n", encoding="utf-8")
+        (debugfs / "wed1" / "ap_rro").write_text(
+            "rx_pkts=12345 free_mpdu=8192 coh_wait=0 fdbk_full=0\n", encoding="utf-8"
+        )
+        wed_rx.write_text("0\n", encoding="utf-8")
+        wed_en.write_text("Y\n", encoding="utf-8")
+        uci_state = root / "uci_state.env"
+        uci_state.write_text("SW=1\nHW=1\nWM=tx\n", encoding="utf-8")
+        fw_calls = root / "fw.log"
+        fw_stub = root / "firewall"
+        fw_stub.write_text(f'#!/bin/sh\necho "$1" >> "{msys_path(fw_calls)}"\n', encoding="utf-8", newline="\n")
+        fw_stub.chmod(0o755)
+        nft_stub = root / "nft"
+        nft_stub.write_text(
+            '#!/bin/sh\n'
+            f'. "{msys_path(uci_state)}"\n'
+            'if [ "$HW" = "1" ]; then echo "table inet fw4 { flowtable ft { flags offload; } }"; fi\n',
+            encoding="utf-8", newline="\n",
+        )
+        nft_stub.chmod(0o755)
+        uci_stub = root / "uci"
+        uci_stub.write_text(
+            '#!/bin/sh\n'
+            f'SF="{msys_path(uci_state)}"\n'
+            '. "$SF"\n'
+            'if [ "$1" = "-q" ] && [ "$2" = "get" ]; then\n'
+            '  case "$3" in\n'
+            '    *flow_offloading) echo "$SW" ;;\n'
+            '    *flow_offloading_hw) echo "$HW" ;;\n'
+            '    lg6151m.offload.wed_mode) echo "$WM" ;;\n'
+            '  esac\n'
+            '  exit 0\n'
+            'fi\n'
+            'if [ "$1" = "-q" ] && [ "$2" = "set" ]; then\n'
+            '  case "$3" in\n'
+            '    *flow_offloading=*) SW="${3#*=}" ;;\n'
+            '    *flow_offloading_hw=*) HW="${3#*=}" ;;\n'
+            '    lg6151m.offload.wed_mode=*) WM="${3#*=}" ;;\n'
+            '  esac\n'
+            '  printf "SW=%s\\nHW=%s\\nWM=%s\\n" "$SW" "$HW" "$WM" > "$SF"\n'
+            '  exit 0\n'
+            'fi\n'
+            'exit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+
+        env = {
+            "LG_UCI_CONFIG": msys_path(uci_cfg),
+            "LG_OFFLOAD_CONF": msys_path(offload_conf),
+            "LG_MT7996_MODCONF": msys_path(modconf),
+            "LG_WED_RX_PARAM": msys_path(wed_rx),
+            "LG_MT7996_WED_PARAM": msys_path(wed_en),
+            "LG_DEBUGFS": msys_path(debugfs),
+            "LG_FW_INIT": msys_path(fw_stub),
+            "LG_NFT_BIN": msys_path(nft_stub),
+            "LG_UCI_BIN": msys_path(uci_stub),
+        }
+
+        # --preinit across off / tx / full
+        for mode, want_rx, want_mc in (
+            ("off", "0", "mt7996e"),
+            ("tx", "0", "mt7996e wed_enable=1"),
+            ("full", "3", "mt7996e wed_enable=1"),
+        ):
+            uci_cfg.write_text(f"config offload 'offload'\n\toption wed_mode '{mode}'\n", encoding="utf-8")
+            r = self._run_sh(script, "--preinit", env_extra=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(wed_rx.read_text(encoding="utf-8").strip(), want_rx)
+            self.assertEqual(modconf.read_text(encoding="utf-8").strip(), want_mc)
+
+        # status in full active mode
+        wed_rx.write_text("3\n", encoding="utf-8")
+        r_st = self._run_sh(script, "status", env_extra=env)
+        self.assertEqual(r_st.returncode, 0, r_st.stderr)
+        st = json.loads(r_st.stdout)
+        self.assertTrue(st["ok"])
+        self.assertTrue(st["hw_flow_active"])
+        self.assertEqual(st["wed_mode_configured"], "full")
+        self.assertEqual(st["wed_mode_active"], "full")
+        self.assertFalse(st["reboot_required"])
+        self.assertEqual(st["ppe0_bound"], 2)
+        self.assertEqual(st["ppe1_bound"], 1)
+        self.assertEqual(st["ap_rro_rx_pkts"], 12345)
+        self.assertEqual(st["ap_rro_free_mpdu"], 8192)
+        self.assertEqual(st["ap_rro_coh_wait"], 0)
+        self.assertEqual(st["ap_rro_fdbk_full"], 0)
+
+        # set 0 tx toggles hw_flow off immediately and marks reboot_required for wed_mode change
+        uci_cfg.write_text("", encoding="utf-8")
+        r_set = self._run_sh(script, "set", "0", "tx", env_extra=env)
+        self.assertEqual(r_set.returncode, 0, r_set.stderr)
+        st2 = json.loads(r_set.stdout)
+        self.assertTrue(st2["ok"])
+        self.assertFalse(st2["hw_flow_configured"])
+        self.assertFalse(st2["hw_flow_active"])
+        self.assertEqual(st2["wed_mode_configured"], "tx")
+        self.assertEqual(st2["wed_mode_active"], "full")
+        self.assertTrue(st2["reboot_required"])
+        self.assertEqual(offload_conf.read_text(encoding="utf-8").strip(), "wed_mode=tx")
+        self.assertEqual(modconf.read_text(encoding="utf-8").strip(), "mt7996e wed_enable=1")
+        self.assertIn("reload", fw_calls.read_text(encoding="utf-8"))
+
+        # invalid set rejected
+        for bad_args in (("2", "tx"), ("1", "wo")):
+            r_bad = self._run_sh(script, "set", *bad_args, env_extra=env)
+            self.assertNotEqual(r_bad.returncode, 0)
+            self.assertFalse(json.loads(r_bad.stdout)["ok"])
 
     def test_wanprobe_sync_dns_and_v6_and_on_switch(self) -> None:
         stubs = self.tmp / "wp2_stubs"
