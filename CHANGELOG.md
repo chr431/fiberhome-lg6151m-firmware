@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.6] - 2026-12-25
+
+- **V6 alpha.6 checkpoint (`6.0.0-alpha.6`)**: Zero-blob MT6990 hardware offload suite covering `PPE0` 64-bit MIB flow accounting + IPv4/IPv6/UDP/CAKE & Crypto CE audit (`#145`), `PPE1`/MDMA bidirectional `wwan0` 5G cellular offload (`#146`), and `WED1` + `MT7992` Wi-Fi 7 hardware offload (`#147`). All hardware offload paths remain opt-in by default (`flow_offloading_hw='0'`, `mt7996e.wed_enable=0`, `mtk_eth.mt6990_wed_rx=0`) pending `alpha.7` (Wi-Fi RX BA-session sync, direct `wwan0 ↔ Wi-Fi`, 2.4 GHz/MLO/PPPoE/VLAN, hardware HQoS, UCI/LuCI toggles, and 24h mixed-load soak).
+- **Tracks A & D — `PPE0` 64-bit MIB accounting, protocol matrix & Crypto/NIC audit (`#145`)**:
+  - Added `9867-net-ethernet-mediatek-mt6990-ppe0-mib-accounting.patch` enabling `.has_accounting = true` on MT6990 `PPE0`, fixing the upstream `mtk_ppe_start()` MIB cache-enable mask bug, and clearing `MTK_PPE_MIB_CFG` in `mtk_ppe_stop()`.
+  - Live-verified on `6.0.0-alpha.6.dev.1` (`eth0 ↔ eth1`): IPv4 TCP (`914–949 Mbps`, `1.8–2.2%` CPU, exact 64-bit byte/pkt accounting), IPv4 UDP (`798 Mbps`, `99.99%` HW-counted, 0% loss), IPv6 TCP 5-tuple (`911–935 Mbps`, `1.7–1.8%` CPU), and SQM/CAKE bypass confirmation.
+  - Audited Cortex-A55 `/proc/crypto` (`*-ce` AES/PMULL `gcm-aes-ce`, `*-lib` SHA256/512) and `eth0`/`eth1` offloads (`csum`, `sg`, `tso`/`tso6`, `gso`/`gro`, `tx-vlan-offload`, `hw-tc-offload`).
+- **Track B — `PPE1`/MDMA bidirectional zero-blob `wwan0` cellular offload (`#146`)**:
+  - Added `9868-net-mediatek-mt6990-ppe1-mdma-wwan-offload.patch` introducing `DEV_PATH_MTK_MDMA` and `include/linux/mtk_ppe_mdma.h` without vendor `hw_nat.ko`, dedicating `PPE1` to `MEDMCU` DL (`FPORT=4`) and `PPE0` (`PSE_TDMA_PORT=10`) to UL while preserving `MD_TOAP_BYP` low-DRAM protection and `mt6990_ppe_mdma=0` kill-switch.
+  - Live-verified on `6.0.0-alpha.6.dev.2` (5G `wwan0 ↔ eth0`): `DPMAIF IRQ/s` `8.4 → 0.0–0.2`, `wwan0` SW path reduced to `0–3 pkt`, `>8,000` DL packets with `0` `MED_HNAT_INFO_HOST` recycle errors, and `eth0 ↔ eth1` regression `945.54 Mbps` at `1.9%` CPU.
+- **Track C — `WED1` + `MT7992` Wi-Fi 7 zero-blob HW offload (`#147`)**:
+  - Updated `board/lg6151m/mt6990-fiberhome-lg6151m.dts` (and pins `board/lg6151m/dts.sha256`, `tests/unit/test_board_dts.py`) and added `9869-net-ethernet-mediatek-mt6990-wed-support.patch` + `openwrt/target/mt76/patches/997-mt7996-mt6990-wed-v2-compat.patch` with zero proprietary WO firmware blobs.
+  - Fixed `HIF_TXD_V1` `src=0` (`DW0=0, DW1=BIT(31), DW6=0`) so `TX_FREE_DONE` routes to WA Ring 2 monitored by `WED1`, applied stock PSE IQ/OQ thresholds (`0x36`/`0x1b`) and WDMA prefetch ordering, and added `mt6990_wed_rx=0/1/2` (`0`=TX-only default, `1`=optional external `mt6990_wo_<idx>.bin` using `request_firmware_direct()` for clean `-ENOENT` fallback, `2`=experimental zero-blob `RROQM_BYPASS`).
+  - Live-verified all 4 modes on 5 GHz (`phy1.1-ap0`, `dev.9` vs baseline `dev.4`): TX-only (`rx=0`) reached `669.56 Mbps` DL at `7.1%` CPU / `0.8%` sirq / `7.619 ms` ping (vs baseline `650.50 Mbps`, `40.9%` CPU, `20.459 ms`, `0` retrans, `648,585` `TX_BM` recycled); experimental `RROQM_BYPASS` (`rx=2`) beat external `WO1` (`rx=1`) `2.2×` on UL (`216.31` vs `99.46 Mbps`); `dev.10` verified 25 ms missing-WO fallback to TX-only with zero attach/unload errors.
+
 ## [6.0.0-alpha.5] - 2026-12-24
 
 - **V6 alpha.5 checkpoint (`6.0.0-alpha.5`)**: MT6990 multi-queue QDMA TX stability fix (`#142`) and opt-in `PPE0` wired-only hardware NAT offload (`#143`), keeping UCI `flow_offloading_hw='0'` by default and `PPE1 MD_TOAP_BYP` intact for cellular `wwan0`. Live-verified on hardware (`6.0.0-alpha.5.dev.3`, Slot B trial, 18/18 `eth0 ↔ eth1` Gigabit NAT cases: `933–949 Mbps` unidirectional / `1486 Mbps` bidirectional at `1.7–2.2%` CPU and `6.8–9.2` ETH IRQ/s, `0` TX reclaim / watchdog, `wwan0` 5/5 0% loss, `lg6151m-health` 10/10 ok).
