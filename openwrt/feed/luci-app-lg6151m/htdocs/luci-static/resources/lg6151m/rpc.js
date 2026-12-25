@@ -107,5 +107,10 @@ return baseclass.extend({
 		object: 'network.interface.wwan',
 		method: 'status',
 		expect: {}
+	}),
+	systemReboot: rpc.declare({
+		object: 'system',
+		method: 'reboot',
+		expect: { result: 0 }
 	})
 });
