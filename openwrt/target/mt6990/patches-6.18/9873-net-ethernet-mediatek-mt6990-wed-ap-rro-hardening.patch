@@ -1,0 +1,366 @@
+From: FiberHome LG6151M Project <dev@local>
+Subject: [PATCH] net: ethernet: mediatek: harden MT6990 WED and AP-RRO lifecycle and reset
+
+Fix WED/AP-RRO concurrency, reset, leak, and headless RX bugs:
+- Synchronize IRQ and stop AP-RRO before freeing state in mtk_wed_stop()/__mtk_wed_detach().
+- Clear WDMA prefetch bits on MT6990 in mtk_wed_dma_disable().
+- Guard mtk_wed_setup_tc_block()/_cb() against NULL eth->ppe[].
+- Serialize wed<N>/diag and wed<N>/ap_rro debugfs reads with hw_lock/rro->lock.
+- Full AP-RRO BA/MPDU/DLM SRAM reset in mtk_wed_ap_rro_start() and stop before rx_reset().
+- Handle STA_REC_BASIC disconnect, drain FDBK on flush_all -ENOSPC, start BA timeout at i=0,
+  flush residual delta==0 slots, reclaim FDBK on mpdu_empty, and force to_host on runt frames
+  or when dma_refcnt == 0 (no wired Ethernet ports up).
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed.h
++++ b/drivers/net/ethernet/mediatek/mtk_wed.h
+@@ -216,6 +216,8 @@
+ void mtk_wed_ap_rro_irq(struct mtk_wed_device *dev);
+ int mtk_wed_ap_rro_sta_rec(struct mtk_wed_device *dev, void *data, int len);
+ void mtk_wed_ap_rro_dump(struct mtk_wed_hw *hw, struct seq_file *s);
++void mtk_wed_hw_lock(void);
++void mtk_wed_hw_unlock(void);
+ #else
+ static inline void
+ mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+@@ -57,6 +57,16 @@
+ static struct mtk_wed_hw *hw_list[3];
+ static DEFINE_MUTEX(hw_lock);
+ 
++void mtk_wed_hw_lock(void)
++{
++	mutex_lock(&hw_lock);
++}
++
++void mtk_wed_hw_unlock(void)
++{
++	mutex_unlock(&hw_lock);
++}
++
+ /* Used by the flow priority query from the receive path, without hw_lock */
+ static struct mtk_wed_device __rcu *flow_prio_dev[ARRAY_SIZE(hw_list)];
+ 
+@@ -1100,7 +1110,8 @@
+ 		wed_clr(dev, MTK_WED_WDMA_GLO_CFG,
+ 			MTK_WED_WDMA_GLO_CFG_TX_DDONE_CHK);
+ 
+-		if (mtk_wed_is_v3_or_greater(dev->hw) &&
++		if ((mtk_wed_is_v3_or_greater(dev->hw) ||
++		     mtk_wed_is_mt6990(dev->hw)) &&
+ 		    mtk_wed_get_rx_capa(dev)) {
+ 			wdma_clr(dev, MTK_WDMA_PREF_TX_CFG,
+ 				 MTK_WDMA_PREF_TX_CFG_PREF_EN);
+@@ -1117,6 +1128,8 @@
+ {
+ 	mtk_wed_dma_disable(dev);
+ 	mtk_wed_set_ext_int(dev, false);
++	if (dev->irq > 0)
++		synchronize_irq(dev->irq);
+ 	mtk_wed_ap_rro_stop(dev);
+ 
+ 	wed_w32(dev, MTK_WED_WPDMA_INT_TRIGGER, 0);
+@@ -1179,8 +1192,8 @@
+ 	rcu_assign_pointer(flow_prio_dev[hw->index], NULL);
+ 	synchronize_rcu();
+ 
++	mtk_wed_deinit(dev);
+ 	mtk_wed_ap_rro_deinit(dev);
+-	mtk_wed_deinit(dev);
+ 
+ 	mtk_wdma_rx_reset(dev);
+ 	mtk_wed_reset(dev, MTK_WED_RESET_WED);
+@@ -2013,6 +2026,8 @@
+ 		mtk_wed_reset(dev, MTK_WED_RESET_TX_AMSDU);
+ 	}
+ 
++	if (dev->rx_ap_rro)
++		mtk_wed_ap_rro_stop(dev);
+ 	if (mtk_wed_get_rx_capa(dev))
+ 		mtk_wed_rx_reset(dev);
+ }
+@@ -2969,7 +2984,15 @@
+ 		return -EOPNOTSUPP;
+ 
+ 	hw = priv->hw;
+-	return mtk_flow_offload_cmd(hw->eth, cls, hw->index);
++	{
++		int ppe_idx = hw->index;
++
++		if (ppe_idx >= hw->eth->soc->ppe_num || !hw->eth->ppe[ppe_idx])
++			ppe_idx = 0;
++		if (!hw->eth->ppe[ppe_idx])
++			return -EOPNOTSUPP;
++		return mtk_flow_offload_cmd(hw->eth, cls, ppe_idx);
++	}
+ }
+ 
+ static int
+@@ -2982,7 +3005,7 @@
+ 	struct mtk_eth *eth = hw->eth;
+ 	flow_setup_cb_t *cb;
+ 
+-	if (!eth->soc->offload_version)
++	if (!eth->soc->offload_version || !eth->ppe[0])
+ 		return -EOPNOTSUPP;
+ 
+ 	if (f->binder_type != FLOW_BLOCK_BINDER_TYPE_CLSACT_INGRESS)
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed_debugfs.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed_debugfs.c
+@@ -606,8 +606,15 @@
+ 		0x164c, 0x1650,
+ 	};
+ 	struct mtk_wed_hw *hw = s->private;
+-	struct mtk_wed_device *dev = hw->wed_dev;
++	struct mtk_wed_device *dev;
+ 	int i;
++
++	mtk_wed_hw_lock();
++	dev = hw->wed_dev;
++	if (!dev) {
++		mtk_wed_hw_unlock();
++		return 0;
++	}
+ 
+ 	seq_puts(s, "======== WED:\n");
+ 	for (i = 0; i < ARRAY_SIZE(wed_regs); i++) {
+@@ -663,6 +670,7 @@
+ 		}
+ 	}
+ 
++	mtk_wed_hw_unlock();
+ 	return 0;
+ }
+ DEFINE_SHOW_ATTRIBUTE(wed_diag);
+@@ -672,7 +680,9 @@
+ {
+ 	struct mtk_wed_hw *hw = s->private;
+ 
++	mtk_wed_hw_lock();
+ 	mtk_wed_ap_rro_dump(hw, s);
++	mtk_wed_hw_unlock();
+ 	return 0;
+ }
+ DEFINE_SHOW_ATTRIBUTE(wed_ap_rro);
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed_ap_rro.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed_ap_rro.c
+@@ -29,6 +29,7 @@
+ #include <linux/unaligned.h>
+ #include <linux/delay.h>
+ 
++#include "mtk_eth_soc.h"
+ #include "mtk_wed.h"
+ #include "mtk_wed_regs.h"
+ 
+@@ -86,7 +87,9 @@
+ #define C3_RXD10_QOS_CTL_MASK	GENMASK(31, 16)
+ 
+ /* STA_REC_BA TLV (verified against mt76_connac_mcu.h & mt7996/mcu.h) */
++#define C3_STA_REC_BASIC_TAG	0
+ #define C3_STA_REC_BA_TAG	6
++#define C3_CONN_STATE_DISCONNECT	0
+ #define C3_BA_TYPE_RECIPIENT	2
+ 
+ struct ap_rro_sta_req_hdr {
+@@ -384,10 +387,20 @@
+ 
+ 	for (i = 0; i < AP_RRO_BA_WIN_MAX; i++) {
+ 		u16 sn = (ba->head_sn + i) & 0xfff;
+-
+-		if (ba->slots[sn & AP_RRO_BA_WIN_MASK].head_mpdu !=
+-		    AP_RRO_MPDU_NONE)
++		int retry = 0;
++
++		while (ba->slots[sn & AP_RRO_BA_WIN_MASK].head_mpdu !=
++		       AP_RRO_MPDU_NONE) {
+ 			ap_rro_flush_slot(rro, ba, sn);
++			if (ba->slots[sn & AP_RRO_BA_WIN_MASK].head_mpdu ==
++			    AP_RRO_MPDU_NONE)
++				break;
++			if (++retry > 50)
++				break;
++			ap_rro_kick_fdbk(rro);
++			udelay(10);
++			ap_rro_reclaim_fdbk(rro);
++		}
+ 	}
+ 	ba->buffered = 0;
+ }
+@@ -476,7 +489,12 @@
+ 			rro->last_ethertype = ethertype;
+ 			if (ethertype != ETH_P_IP && ethertype != ETH_P_IPV6)
+ 				to_host = true;
+-		}
++		} else {
++			to_host = true;
++		}
++		if (!to_host && rro->dev->hw->eth &&
++		    refcount_read(&rro->dev->hw->eth->dma_refcnt) == 0)
++			to_host = true;
+ 	}
+ 
+ 	/* Safety: ensure room for at least 1 FDBK command before mutating state */
+@@ -525,6 +543,9 @@
+ 				rro->ind_ppe++;
+ 
+ 			if (is_last) {
++				if (ba->slots[ba->head_sn & AP_RRO_BA_WIN_MASK].head_mpdu !=
++				    AP_RRO_MPDU_NONE)
++					*fdbk_pushed += ap_rro_flush_slot(rro, ba, ba->head_sn);
+ 				ba->head_sn = (ba->head_sn + 1) & 0xfff;
+ 				*fdbk_pushed += ap_rro_flush_inorder(rro, ba);
+ 			}
+@@ -591,10 +612,25 @@
+ 			mpdu = ap_rro_free_mpdu_pop(rro);
+ 			if (mpdu == AP_RRO_MPDU_NONE) {
+ 				rro->mpdu_empty++;
+-				/* Fall back to flushing oldest slot & passing through */
+-				*fdbk_pushed += ap_rro_flush_upto(rro, ba,
+-								  (ba->head_sn + 1) & 0xfff);
+-				mpdu = ap_rro_free_mpdu_pop(rro);
++				/* Reclaim completed FDBKs & flush first buffered slot */
++				{
++					u16 k;
++
++					ap_rro_kick_fdbk(rro);
++					ap_rro_reclaim_fdbk(rro);
++					mpdu = ap_rro_free_mpdu_pop(rro);
++					for (k = 0; mpdu == AP_RRO_MPDU_NONE && k < ba->win_size; k++) {
++						u16 fsn = (ba->head_sn + k) & 0xfff;
++
++						if (ba->slots[fsn & AP_RRO_BA_WIN_MASK].head_mpdu !=
++						    AP_RRO_MPDU_NONE) {
++							*fdbk_pushed += ap_rro_flush_upto(rro, ba, (fsn + 1) & 0xfff);
++							ap_rro_kick_fdbk(rro);
++							ap_rro_reclaim_fdbk(rro);
++							mpdu = ap_rro_free_mpdu_pop(rro);
++						}
++					}
++				}
+ 				if (mpdu == AP_RRO_MPDU_NONE) {
+ 					u32 ifdbk = ((u32)idx << 8) | AP_RRO_FDBK_VLD |
+ 						    AP_RRO_FDBK_CMD_IND;
+@@ -651,7 +687,7 @@
+ 			if (!ba || !ba->active || !ba->buffered)
+ 				continue;
+ 
+-			for (i = 1; i < ba->win_size; i++) {
++			for (i = 0; i < ba->win_size; i++) {
+ 				u16 sn = (ba->head_sn + i) & 0xfff;
+ 				struct mtk_wed_ap_ba_slot *s =
+ 					&ba->slots[sn & AP_RRO_BA_WIN_MASK];
+@@ -718,7 +754,8 @@
+ 			(rro->miod_idx - 1) & AP_RRO_MIOD_MASK);
+ 	}
+ 
+-	if ((miod_done >= 64 || ret == -ENOSPC) && rro->running &&
++	if ((miod_done >= 64 || ret == -ENOSPC || (ret == -EAGAIN && !from_timer)) &&
++	    rro->running &&
+ 	    rro->miod_idx != (wed_r32(dev, MTK_WED_RROQM_MIOD_CTRL3) & AP_RRO_MIOD_MASK))
+ 		need_resched = true;
+ 
+@@ -780,16 +817,37 @@
+ {
+ 	struct mtk_wed_ap_rro *rro = dev->hw->ap_rro;
+ 	unsigned long flags;
++	int w, t;
++	u32 i;
+ 
+ 	if (!rro)
+ 		return;
+ 
+ 	spin_lock_irqsave(&rro->lock, flags);
++	for (w = 0; w < AP_RRO_MAX_WCID; w++) {
++		for (t = 0; t < AP_RRO_MAX_TID; t++) {
++			if (rro->ba[w][t]) {
++				kvfree(rro->ba[w][t]);
++				rro->ba[w][t] = NULL;
++			}
++		}
++	}
++	for (i = 0; i < AP_RRO_FDBK_CNT; i++)
++		rro->fdbk_mpdu[i] = AP_RRO_MPDU_NONE;
++	for (i = 0; i < AP_RRO_MPDU_CNT; i++) {
++		rro->free_mpdu[i] = i;
++		rro->next_mpdu[i] = AP_RRO_MPDU_NONE;
++	}
++	rro->free_head = 0;
++	rro->free_tail = 0;
++	rro->free_cnt = AP_RRO_MPDU_CNT;
++	if (dev->rro.dlm_va)
++		memset_io(dev->rro.dlm_va, 0, 0x1800);
+ 	rro->miod_idx = 0;
+ 	rro->fdbk_cidx = 0;
+ 	rro->fdbk_hw_cidx = 0;
+ 	rro->fdbk_tail = 0;
+-	rro->running = true;
++	WRITE_ONCE(rro->running, true);
+ 	spin_unlock_irqrestore(&rro->lock, flags);
+ 
+ 	mod_timer(&rro->timer, jiffies + msecs_to_jiffies(AP_RRO_TIMER_MS));
+@@ -828,13 +886,15 @@
+ 		}
+ 	}
+ 
+-	dev->hw->ap_rro = NULL;
++	WRITE_ONCE(dev->hw->ap_rro, NULL);
++	if (dev->irq > 0)
++		synchronize_irq(dev->irq);
+ 	vfree(rro);
+ }
+ 
+ void mtk_wed_ap_rro_irq(struct mtk_wed_device *dev)
+ {
+-	struct mtk_wed_ap_rro *rro = dev->hw->ap_rro;
++	struct mtk_wed_ap_rro *rro = READ_ONCE(dev->hw->ap_rro);
+ 
+ 	if (!rro || !READ_ONCE(rro->running))
+ 		return;
+@@ -870,7 +930,28 @@
+ 		if (tlen < sizeof(*tlv) || tlen > rem)
+ 			break;
+ 
+-		if (tag == C3_STA_REC_BA_TAG &&
++		if (tag == C3_STA_REC_BASIC_TAG && tlen >= 9 &&
++		    p[8] == C3_CONN_STATE_DISCONNECT) {
++			struct mtk_wed_ap_ba *old_ba[AP_RRO_MAX_TID];
++			unsigned long flags;
++			int tid;
++
++			spin_lock_irqsave(&rro->lock, flags);
++			for (tid = 0; tid < AP_RRO_MAX_TID; tid++) {
++				old_ba[tid] = rro->ba[wcid][tid];
++				if (old_ba[tid]) {
++					if (rro->running && dev->rro.dlm_va) {
++						ap_rro_flush_all(rro, old_ba[tid]);
++						ap_rro_kick_fdbk(rro);
++					}
++					rro->ba[wcid][tid] = NULL;
++					rro->ba_del++;
++				}
++			}
++			spin_unlock_irqrestore(&rro->lock, flags);
++			for (tid = 0; tid < AP_RRO_MAX_TID; tid++)
++				kvfree(old_ba[tid]);
++		} else if (tag == C3_STA_REC_BA_TAG &&
+ 		    tlen >= sizeof(struct ap_rro_sta_rec_ba)) {
+ 			const struct ap_rro_sta_rec_ba *ba_tlv =
+ 				(const struct ap_rro_sta_rec_ba *)p;
+@@ -934,10 +1015,12 @@
+ 	if (!rro)
+ 		return;
+ 
++	spin_lock_bh(&rro->lock);
+ 	for (w = 0; w < AP_RRO_MAX_WCID; w++)
+ 		for (t = 0; t < AP_RRO_MAX_TID; t++)
+ 			if (rro->ba[w][t] && rro->ba[w][t]->active)
+ 				active++;
++	spin_unlock_bh(&rro->lock);
+ 
+ 	seq_printf(s, "\n======== AP_RRO:\n");
+ 	seq_printf(s, "running=%d miod_idx=%u fdbk_cidx=%u fdbk_tail=%u free_mpdu=%u ba_active=%d\n",

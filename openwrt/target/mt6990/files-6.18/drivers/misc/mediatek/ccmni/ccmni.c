@@ -176,7 +176,6 @@ static struct ctl_table tcp_pacing_table[] = {
 		.mode		= 0644,
 		.proc_handler	= proc_dointvec_minmax,
 	},
-	{}
 };
 /* LG6851F Stage5J: removed legacy nested sysctl wrapper tcp_pacing_sysctl_root; path is supplied to register_sysctl(). */
 

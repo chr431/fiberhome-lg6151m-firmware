@@ -96,35 +96,40 @@ void (*ppe_usb_suspend_queue_hook)(struct net_device *net, int dma_id,
 EXPORT_SYMBOL(ppe_usb_suspend_queue_hook);
 
 
+extern int (*ra_sw_nat_hook_rx)(struct sk_buff *skb);
+extern int (*ra_sw_nat_hook_tx)(struct sk_buff *skb, int gmac_no);
+
+static inline bool hwnat_hooks_inactive(void)
+{
+	return likely(!READ_ONCE(ra_sw_nat_hook_rx) &&
+		      !READ_ONCE(ra_sw_nat_hook_tx));
+}
+
 void  hwnat_magic_tag_set_zero(struct sk_buff *skb)
 {
-	if (FOE_MAGIC_VALID(FOE_MAGIC_TAG_HEAD(skb))) {
-		if (IS_SPACE_AVAILABLE_HEAD(skb)) {
-			/* FOE_MAGIC_TAG_HEAD(skb) = 0; */
-			/* FOE_TAG_PROTECT_HEAD(skb) = 0; */
-			memset(FOE_INFO_START_ADDR_HEAD(skb), 0, FOE_INFO_LEN);
-		}
+	if (hwnat_hooks_inactive() || !skb || !skb->head || skb_cloned(skb))
+		return;
+	if (IS_SPACE_AVAILABLE_HEAD(skb) &&
+	    IS_MAGIC_TAG_PROTECT_VALID_HEAD(skb) &&
+	    FOE_MAGIC_VALID(FOE_MAGIC_TAG_HEAD(skb))) {
+		memset(FOE_INFO_START_ADDR_HEAD(skb), 0, FOE_INFO_LEN);
 	}
-	if (FOE_MAGIC_VALID(FOE_MAGIC_TAG_TAIL(skb))) {
-		if (IS_SPACE_AVAILABLE_TAIL(skb)) {
-			/* FOE_MAGIC_TAG_TAIL(skb) = 0; */
-			/* FOE_TAG_PROTECT_TAIL(skb) = 0; */
-			memset(FOE_INFO_START_ADDR_TAIL(skb), 0, FOE_INFO_LEN);
-		}
+	if (IS_SPACE_AVAILABLE_TAIL(skb) &&
+	    IS_MAGIC_TAG_PROTECT_VALID_TAIL(skb) &&
+	    FOE_MAGIC_VALID(FOE_MAGIC_TAG_TAIL(skb))) {
+		memset(FOE_INFO_START_ADDR_TAIL(skb), 0, FOE_INFO_LEN);
 	}
 }
 EXPORT_SYMBOL(hwnat_magic_tag_set_zero);
 
 void hwnat_check_magic_tag(struct sk_buff *skb)
 {
+	if (hwnat_hooks_inactive() || !skb || !skb->head || skb_cloned(skb))
+		return;
 	if (IS_SPACE_AVAILABLE_HEAD(skb)) {
-		/* FOE_MAGIC_TAG_HEAD(skb) = 0; */
-		/* FOE_AI(skb) = UN_HIT; */
 		memset(FOE_INFO_START_ADDR_HEAD(skb), 0, FOE_INFO_LEN);
 	}
 	if (IS_SPACE_AVAILABLE_TAIL(skb)) {
-		/* FOE_MAGIC_TAG_TAIL(skb) = 0; */
-		/* FOE_AI_TAIL(skb) = UN_HIT; */
 		memset(FOE_INFO_START_ADDR_TAIL(skb), 0, FOE_INFO_LEN);
 	}
 }
@@ -132,44 +137,48 @@ EXPORT_SYMBOL(hwnat_check_magic_tag);
 
 void hwnat_set_headroom_zero(struct sk_buff *skb)
 {
-	if (skb->cloned != 1 && skb->head) {
-		if (IS_SPACE_AVAILABLE_HEAD(skb))  {
-			if (IS_MAGIC_TAG_PROTECT_VALID_HEAD(skb))
-				memset(FOE_INFO_START_ADDR_HEAD(skb), 0,
-				       FOE_INFO_LEN);
-		}
+	if (hwnat_hooks_inactive() || !skb || !skb->head || skb_cloned(skb))
+		return;
+	if (IS_SPACE_AVAILABLE_HEAD(skb))  {
+		if (IS_MAGIC_TAG_PROTECT_VALID_HEAD(skb))
+			memset(FOE_INFO_START_ADDR_HEAD(skb), 0,
+			       FOE_INFO_LEN);
 	}
 }
 EXPORT_SYMBOL(hwnat_set_headroom_zero);
 
 void hwnat_set_tailroom_zero(struct sk_buff *skb)
 {
-	if (skb->cloned != 1 && skb->head) {
-		if (IS_SPACE_AVAILABLE_TAIL(skb))  {
-			if (IS_MAGIC_TAG_PROTECT_VALID_TAIL(skb))
-				memset(FOE_INFO_START_ADDR_TAIL(skb), 0,
-				       FOE_INFO_LEN);
-		}
+	if (hwnat_hooks_inactive() || !skb || !skb->head || skb_cloned(skb))
+		return;
+	if (IS_SPACE_AVAILABLE_TAIL(skb))  {
+		if (IS_MAGIC_TAG_PROTECT_VALID_TAIL(skb))
+			memset(FOE_INFO_START_ADDR_TAIL(skb), 0,
+			       FOE_INFO_LEN);
 	}
 }
 EXPORT_SYMBOL(hwnat_set_tailroom_zero);
 
 void hwnat_copy_headroom(u8 *data, struct sk_buff *skb)
 {
-	if (IS_MAGIC_TAG_PROTECT_VALID_HEAD(skb))
-		if (IS_SPACE_AVAILABLE_HEAD(skb))
-			memcpy(data, skb->head, FOE_INFO_LEN);
+	if (hwnat_hooks_inactive() || !skb || !skb->head || !data)
+		return;
+	if (IS_SPACE_AVAILABLE_HEAD(skb) &&
+	    IS_MAGIC_TAG_PROTECT_VALID_HEAD(skb))
+		memcpy(data, skb->head, FOE_INFO_LEN);
 }
 EXPORT_SYMBOL(hwnat_copy_headroom);
 
 void hwnat_copy_tailroom(u8 *data, int size, struct sk_buff *skb)
 {
-	if (IS_MAGIC_TAG_PROTECT_VALID_TAIL(skb)) {
-		if (size - (skb_tail_pointer(skb) - skb->head) >= FOE_INFO_LEN)
-			memcpy((data + size - FOE_INFO_LEN),
-			       (skb_end_pointer(skb) - FOE_INFO_LEN),
-			       FOE_INFO_LEN);
-	}
+	if (hwnat_hooks_inactive() || !skb || !skb->head || !data)
+		return;
+	if (IS_SPACE_AVAILABLE_TAIL(skb) &&
+	    IS_MAGIC_TAG_PROTECT_VALID_TAIL(skb) &&
+	    size - (skb_tail_pointer(skb) - skb->head) >= FOE_INFO_LEN)
+		memcpy((data + size - FOE_INFO_LEN),
+		       (skb_end_pointer(skb) - FOE_INFO_LEN),
+		       FOE_INFO_LEN);
 }
 EXPORT_SYMBOL(hwnat_copy_tailroom);
 

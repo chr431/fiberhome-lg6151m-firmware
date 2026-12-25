@@ -197,7 +197,7 @@ struct cb_rx_desc_info4 {
 
 
 
-#define FOE_INFO_LEN		    12
+#define FOE_INFO_LEN		    14
 #define WIFI_INFO_LEN		    6
 
 

@@ -1,0 +1,66 @@
+From: FiberHome LG6151M Project <dev@local>
+Subject: [PATCH] usb: mtu3: avoid sleeping under spinlock and cache qmu-gpd-checksum
+
+Move ssusb_device_mode_program() out of atomic mtu3_start() into
+mtu3_gadget_start() before taking mtu->lock, and cache the
+mediatek,qmu-gpd-checksum DT property once during mtu3_hw_init().
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+--- a/drivers/usb/mtu3/mtu3.h
++++ b/drivers/usb/mtu3/mtu3.h
+@@ -358,6 +358,7 @@
+ 	unsigned u3_capable:1;
+ 	unsigned delayed_status:1;
+ 	unsigned gen2cp:1;
++	unsigned qmu_gpd_checksum:1;
+ 	unsigned connected:1;
+ 	unsigned async_callbacks:1;
+ 	unsigned separate_fifo:1;
+
+--- a/drivers/usb/mtu3/mtu3_core.c
++++ b/drivers/usb/mtu3/mtu3_core.c
+@@ -421,8 +421,6 @@
+ 	 * with the host enumerating. Re-apply the device-mode programme
+ 	 * after csr_init, on every start.
+ 	 */
+-	if (mtu->ssusb->dr_mode != USB_DR_MODE_OTG)
+-		ssusb_device_mode_program(mtu->ssusb);
+ 	mtu3_set_speed(mtu, mtu->speed);
+ 
+ 	/* Initialize the default interrupts */
+@@ -927,6 +925,8 @@
+ 	 * original QMU GPD layout.  The extended layout makes a 24-byte RX
+ 	 * buffer look like one byte to hardware and breaks ADB's CNXN packet.
+ 	 */
++	mtu->qmu_gpd_checksum = device_property_read_bool(mtu->dev,
++							"mediatek,qmu-gpd-checksum");
+ 	if (device_property_read_bool(mtu->dev,
+ 				      "mediatek,original-qmu-gpd")) {
+ 		mtu->gen2cp = false;
+
+--- a/drivers/usb/mtu3/mtu3_gadget.c
++++ b/drivers/usb/mtu3/mtu3_gadget.c
+@@ -529,6 +529,9 @@
+ 	dev_dbg(mtu->dev, "bind driver %s\n", driver->function);
+ 	pm_runtime_get_sync(mtu->dev);
+ 
++	if (mtu->ssusb->dr_mode == USB_DR_MODE_PERIPHERAL)
++		ssusb_device_mode_program(mtu->ssusb);
++
+ 	spin_lock_irqsave(&mtu->lock, flags);
+ 
+ 	mtu->softconnect = 0;
+
+--- a/drivers/usb/mtu3/mtu3_qmu.c
++++ b/drivers/usb/mtu3/mtu3_qmu.c
+@@ -132,8 +132,7 @@
+ /* MT6990's original 16-byte GPD format uses byte 1 as a checksum. */
+ static bool mtu3_qmu_gpd_checksum_enabled(struct mtu3 *mtu)
+ {
+-	return device_property_read_bool(mtu->dev,
+-					 "mediatek,qmu-gpd-checksum");
++	return mtu->qmu_gpd_checksum;
+ }
+ 
+ static void mtu3_qmu_set_gpd_checksum(struct qmu_gpd *gpd)
