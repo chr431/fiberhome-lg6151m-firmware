@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.8] - 2026-12-25
+
+- **V6 alpha.8 checkpoint (`6.0.0-alpha.8`)**: Pre-release stability, correctness, and hardening milestone fixing all real defects uncovered by post-`alpha.7` live testing and full static audits across kernel/offload, userspace/boot/upgrade, and LuCI/RPCD/SMS (`#154`–`#159`). Live-verified on `6.0.0-alpha.8.dev.2` (Slot A, committed, 9/9 checks passed, 3/3 unassisted reboots, `CLEAN_NO_WO_BLOB`, `188/188` licenses).
+- **OTA LuCI cache-bust & RPCD `jshn.sh` fixes (`#154`, `#155`)**:
+  - Updated `10-lg6151m-defaults` for deterministic `apk` DB-based LuCI cache-busting across OTAs and guarded stale `rpc.js` assets in `system.js`.
+  - Disabled `set -u` before sourcing `jshn.sh` in `luci.lg6151m` subshells so strict-mode RPCD validation works reliably on device.
+- **Post-reboot `eth0` SGMII fix & LuCI Reboot Now flow (`#156`)**:
+  - Guarded T-PHY reset in `mtk_pcs_lynxi_get_state()` (`9857-net-pcs-mtk-lynxi-mt6990-sgmii.patch`) and retained in-band SGMII polling so `eth0` recovers reliably across unassisted reboots.
+  - Added `systemReboot` (`rpc.js`, ACL `"system": ["reboot"]`) and immediate "Reboot Now" modal + inline button in `system.js` after WED1 mode changes.
+- **Kernel & hardware offload hardening (`#157`)**:
+  - Guarded `hook_ext.c` against inactive hooks/short/cloned skbs (`CONFIG_HW_NAT=y` retained for `PPE1` MDMA), raised `FOE_INFO_LEN` `12 → 14` (`ra_nat.h`), and removed trailing empty `tcp_pacing_table[]` entry in `ccmni.c` (eliminating `sysctl table check failed`).
+  - Added `9873` (WED/AP-RRO detach ordering, locking, SRAM reset, `STA_REC_BASIC` cleanup, FDBK drain/reclaim), `9874` (SGMII `gen2` tracking, `MAC_MCR_MAX_RX_2048`, `mtk_eth_hqos_restore()` + TBF replay across link bounce, `mtk_poll_controller`, `mtk_pending_work`, `PPE1` dummy table pointer restore), `9885` (MTU3 atomic-sleep move & `qmu_gpd_checksum` cache), and `9896` (DPMAIF `rx_processing`/wakelock ordering).
+- **Userspace, daemons, boot & upgrade hardening (`#158`)**:
+  - Hardened `lg6151m-modemd` (`poll_for_msgid`, bounds checks, `ttyCMIPC` enumeration gating eliminating 25 s `EBUSY` spam), raised `modemd_sms.c` part index cap to 64, fixed `lg6151m-wanprobed` (`POLLERR`, startup `demote_metric`, flush flowtable before conntrack), and stripped `expires` in `lg6151m-wanprobe`.
+  - Made `lg6151m-usb-apply` idempotent with 256 KiB log rotation (eliminating constant `usb.log` eMMC writes), added `--preinit` pending `sysupgrade.tgz` peek to `lg6151m-offload-apply` so `wed_mode` applies on Reboot #1, synced `flow_offloading` with `flow_offloading_hw` for SQM/CAKE toggle, preserved `/etc/lg6151m/modem.conf` with stuck-`wwan` recovery, cleaned stale upgrade artifacts on rollback/`--no-backup`, and fixed `lg6151m-fan`, `lg6151m-restore`, `lg6151m-https`, `lg6151m-firstboot-auth`, and `lg6151m-led`.
+- **LuCI, RPCD, TS 23.038 SMS GSM-7 table & `zh_Hans` i18n (`#159`)**:
+  - Fixed missing `A-Z` in `gsm7_def` and `[ ] |` in `gsm7_ext` (`src/lg6151m-modemd/sms_pdu.c`) to conform to 3GPP TS 23.038 (updating `test_sms_pdu.c` and adding uppercase/ext roundtrip test).
+  - Hardened `luci.lg6151m`: UTF-8 character count in `sms_send` (fixing 55-char Chinese SMS rejection), prefer `lg6151m-modem-redial`, `slot_commit` trial fallback, suppress stale modem log when `wwan0` is down, propagate `modem_cells` exit status, and back up/restore `modem.json` on failed `doc apply`.
+  - Aligned `wan6` route/metric in `egress.js`; serialized MIPC queries, handled `0` PCI/ARFCN/TAC, and surfaced config errors in `modem.js`/`modem_ui.js`; matched TS 23.038 GSM-7 counting in `sms.js`; added rollback reboot modal and offload-failure guard in `system.js`; added fallback selects, `uci.unload`/`load` on cancel/error, non-AP protection, `info2g`/`info5g` polling, and translatable channel width errors in `wifi.js`/`wifi_model.js`; preserved Redial disabled state across polls in `overview.js`; switched Firewall menu check to `/sbin/fw4`; added all 42 missing `zh_Hans` translations (0 missing, 0 duplicates).
+- **Live verification (`6.0.0-alpha.8.dev.2`, Slot A, committed)**:
+  - Reboot #1 (B→A, unassisted): `120.1 s`, `overall=ok ok=10 degraded=0 down=0`, `wed_mode_active="full"` on first boot (`ap_rro_rx_pkts=1295`, `free_mpdu=8192`), `dot1x-md5-authd` preserved.
+  - `usb.log` (`201 → 201` over 35 s), `ttyCMIPC` (`85 → 85` over 60 s), `sysctl table check failed` (`0`), 55-char Chinese SMS (`ok:true`), SQM offload toggle (`FO=0/FH=0` ↔ `FO=1/FH=1` + `flags offload`), AP-RRO `rmmod mt7996e` detach (`Oops/BUG/WARNING 0 → 0`; note bare hot `modprobe` without PCIe FLR/reset hits MT7996 patch semaphore `-11`), HQoS TBF `200mbit` persistence across `eth1 down/up`, and Reboots #2 (`45.2 s`) & #3 (`80.4 s`) unassisted (`10/10 ok`, `wed_mode_active="full"`, `ap-mld0` up, `bad_dmesg=0`).
+
 ## [6.0.0-alpha.7] - 2026-12-25
 
 - **V6 alpha.7 checkpoint (`6.0.0-alpha.7`)**: Completes the zero-blob MT6990/T830 + MT7992 hardware offload stack with AP-driven Wi-Fi 7 UL RX RROQM (`#149`), cross-path & protocol matrix + TX VLAN offload bug fix (`#150`), QDMA hardware HQoS `tc` offload (`#151`), and two-switch UCI/LuCI productization + 10-minute mixed soak verification (`#152`).
