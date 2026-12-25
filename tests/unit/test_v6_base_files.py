@@ -1506,6 +1506,44 @@ exit 0
             self.assertNotEqual(r_bad.returncode, 0)
             self.assertFalse(json.loads(r_bad.stdout)["ok"])
 
+    def test_uci_defaults_bumps_apk_db_mtime_deterministically_per_ui_change(self) -> None:
+        defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        ui_root = self.tmp / "ui_root"
+        (ui_root / "etc").mkdir(parents=True)
+        (ui_root / "usr" / "share" / "luci" / "menu.d").mkdir(parents=True)
+        (ui_root / "www" / "luci-static" / "resources" / "lg6151m").mkdir(parents=True)
+        (ui_root / "www" / "luci-static" / "resources" / "view" / "lg6151m").mkdir(parents=True)
+        apk_db = self.tmp / "installed"
+        apk_db.write_text("pkg\n", encoding="utf-8")
+        rel = ui_root / "etc" / "lg6151m-release"
+        rpc = ui_root / "www" / "luci-static" / "resources" / "lg6151m" / "rpc.js"
+        rel.write_text('{"version":"6.0.0-alpha.7"}\n', encoding="utf-8")
+        rpc.write_text("v1\n", encoding="utf-8")
+
+        stubs = self.tmp / "cachebust_stubs"
+        stubs.mkdir()
+        uci_stub = stubs / "uci"
+        uci_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        uci_stub.chmod(0o755)
+        env = {
+            "PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}",
+            "LG_APK_DB": msys_path(apk_db),
+            "LG_UI_ROOT": msys_path(ui_root),
+            "LG_POST_RESTORE": "1",
+        }
+
+        r1 = self._run_sh(defaults_script, env_extra=env)
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        m1 = int(apk_db.stat().st_mtime)
+        self.assertGreater(m1, 1800000000)
+
+        rpc.write_text("v2-with-offloadStatus\n", encoding="utf-8")
+        r2 = self._run_sh(defaults_script, env_extra=env)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        m2 = int(apk_db.stat().st_mtime)
+        self.assertGreater(m2, 1800000000)
+        self.assertNotEqual(m1, m2)
+
     def test_wanprobe_sync_dns_and_v6_and_on_switch(self) -> None:
         stubs = self.tmp / "wp2_stubs"
         stubs.mkdir()

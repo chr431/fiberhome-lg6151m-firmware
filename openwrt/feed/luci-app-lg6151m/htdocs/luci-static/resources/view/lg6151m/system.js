@@ -7,7 +7,9 @@ var callSlotStatus = lgRpc.slotStatus;
 var callThermalFan = lgRpc.thermalFan;
 var callUpgradeStatus = lgRpc.upgradeStatus;
 var callUsbStatus = lgRpc.usbStatus;
-var callOffloadStatus = lgRpc.offloadStatus;
+var callOffloadStatus = (typeof lgRpc.offloadStatus === 'function')
+	? lgRpc.offloadStatus
+	: function() { return Promise.resolve({}); };
 var callSlotCommit = lgRpc.slotCommit;
 var callSlotRollback = lgRpc.slotRollback;
 var callUsbModeSet = lgRpc.usbModeSet;
@@ -230,6 +232,10 @@ return view.extend({
 							var btn = ev.currentTarget;
 							var nextHw = hwFlowSelect.value === '1';
 							var nextWed = wedModeSelect.value;
+							if (typeof callOffloadSet !== 'function') {
+								ui.addNotification(null, E('p', _('Cached UI assets detected. Please hard-refresh the page and try again.')), 'error');
+								return;
+							}
 							btn.disabled = true;
 							return callOffloadSet(nextHw, nextWed).then(function(res) {
 								if (res && res.ok) {
