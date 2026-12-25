@@ -1,0 +1,104 @@
+From: FiberHome LG6151M Project <dev@local>
+Subject: [PATCH] mt7996: support MT7992 attached to WED v2 (MT6990)
+
+MT6990 integrates WED v2.3 (REV_ID=0x20030000, no HW-RRO v3):
+- Only enable HW-RRO mode when wed->version >= 3, only expand
+  rx_token_size when WED RX offload is active, and use
+  mtk_wed_device_start() during reset recovery when HW-RRO is inactive.
+- Route MT7992 WED v2 forward-path queue to link->mt76.band_idx so 5 GHz
+  (band 1) flows enter WDMA_RING_RX(1) -> WPDMA_TX1 instead of band 0.
+- Send MCU_WA_PARAM_HW_PATH_HIF_VER = HIF_TXD_V1 (0x01) instead of
+  HIF_TXD_V2_1 (0x21) when attached to WED v2, and initialize HIF_TXD_V1
+  with DW0=0, DW1=BIT(31), DW6=0 (src=0, routing TX_FREE_DONE to Ring 2)
+  in mt7996_wed_init_buf(), matching stock mt7992.ko wed_hif_txd_info_list,
+  mtk_hwifi.ko fmac_hif_txd_v1_init(), and mtk_warp.ko wed_fdesc_init().
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+---
+--- a/mt7996/mmio.c
++++ b/mt7996/mmio.c
+@@ -636,10 +636,12 @@
+ 		return 0;
+ 
+ 	if (!hif2) {
+-		dev->mt76.hwrro_mode = is_mt7996(&dev->mt76) ? MT76_HWRRO_V3
++		if (wed->version >= 3)
++			dev->mt76.hwrro_mode = is_mt7996(&dev->mt76) ? MT76_HWRRO_V3
+ 							     : MT76_HWRRO_V3_1;
+-		dev->mt76.rx_token_size = MT7996_TOKEN_SIZE +
+-					  wed->wlan.rx_npkt;
++		if (mtk_wed_get_rx_capa(wed))
++			dev->mt76.rx_token_size = MT7996_TOKEN_SIZE +
++						  wed->wlan.rx_npkt;
+ 	}
+ 
+ 	*irq = wed->irq;
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -4665,7 +4665,8 @@
+ 	else
+ 		path->mtk_wdma.wdma_idx = link->mt76.band_idx;
+ 	path->mtk_wdma.bss = link->mt76.idx;
+-	path->mtk_wdma.queue = 0;
++	path->mtk_wdma.queue = (mtk_wed_device_active(wed) && wed->version < 3) ?
++			       link->mt76.band_idx : 0;
+ 	path->mtk_wdma.wcid = msta_link->wcid.idx;
+ 
+ 	if (ieee80211_hw_check(hw, SUPPORTS_AMSDU_IN_AMPDU) &&
+--- a/mt7996/init.c
++++ b/mt7996/init.c
+@@ -701,6 +701,7 @@
+ 
+ void mt7996_mac_init(struct mt7996_dev *dev)
+ {
++#define HIF_TXD_V1	0x01
+ #define HIF_TXD_V2_1	0x21
+ 	struct mt7996_phy *phy;
+ 	int i, rx_path_type;
+@@ -735,7 +736,9 @@
+ 
+ 	mt7996_mcu_wa_cmd(dev, MCU_WA_PARAM_CMD(SET),
+ 			  MCU_WA_PARAM_HW_PATH_HIF_VER,
+-			  HIF_TXD_V2_1, 0);
++			  (mtk_wed_device_active(&dev->mt76.mmio.wed) &&
++			   dev->mt76.mmio.wed.version < 3) ?
++			  HIF_TXD_V1 : HIF_TXD_V2_1, 0);
+ 
+ 	for (i = MT_BAND0; i <= MT_BAND2; i++)
+ 		mt7996_mac_init_band(dev, i);
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -1421,13 +1421,10 @@
+ 	__le32 *txwi = ptr;
+-	u32 val;
+ 
+ 	memset(ptr, 0, MT_TXD_SIZE + sizeof(*txp));
+ 
+-	val = FIELD_PREP(MT_TXD0_TX_BYTES, MT_TXD_SIZE) |
+-	      FIELD_PREP(MT_TXD0_PKT_FMT, MT_TX_TYPE_CT);
+-	txwi[0] = cpu_to_le32(val);
+-
+-	val = BIT(31) |
+-	      FIELD_PREP(MT_TXD1_HDR_FORMAT, MT_HDR_FORMAT_802_3);
+-	txwi[1] = cpu_to_le32(val);
++	/* MT7992 + WED v2.3 (0x20030000) expects HIF_TXD_V1: DW0=0,
++	 * DW1=BIT(31), DW6=0 (src=0 routes TX_FREE_DONE to Ring 2, matching
++	 * stock fmac_hif_txd_v1_init() and wed_fdesc_init()).
++	 */
++	txwi[1] = cpu_to_le32(BIT(31));
+ 
+@@ -3085,8 +3082,11 @@
+ 				   dev->mt76.mmio.irqmask;
+ 
+ 		mt76_wr(dev, MT_INT_MASK_CSR, wed_irq_mask);
+-		mtk_wed_device_start_hw_rro(&dev->mt76.mmio.wed, wed_irq_mask,
+-					    true);
++		if (mt7996_has_hwrro(dev))
++			mtk_wed_device_start_hw_rro(&dev->mt76.mmio.wed,
++						    wed_irq_mask, true);
++		else
++			mtk_wed_device_start(&dev->mt76.mmio.wed, wed_irq_mask);
+ 		mt7996_irq_enable(dev, wed_irq_mask);
+ 		mt7996_irq_disable(dev, 0);
+ 	}

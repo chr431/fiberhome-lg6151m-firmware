@@ -113,6 +113,60 @@
     - `eth0 ↔ eth1` regression (Mode C): `945.54 Mbps`, CPU `1.9%`
       (`sirq 0.1%`), `BND=2`; post-stress `0` `TX reclaim`/`WATCHDOG`/`BUG`/
       `SLUB`, `lg6151m-health` `10/10 ok`.
+- **WED1 + MT7992 Wi-Fi 7 HW offload (`9869` + `997`, opt-in, zero-blob)**:
+  - Maintained in `board/lg6151m/mt6990-fiberhome-lg6151m.dts`,
+    `openwrt/target/mt6990/patches-6.18/9869-net-ethernet-mediatek-mt6990-wed-support.patch`,
+    and `openwrt/target/mt76/patches/997-mt7996-mt6990-wed-v2-compat.patch`.
+    Zero proprietary blobs (`mt6990_wo_*.bin`) are shipped in the repo;
+    defaults remain opt-in (`mt7996e.wed_enable=0`,
+    `mtk_eth.mt6990_wed_rx=0`).
+  - **Hardware contracts**:
+    - MT6990 WED is v2.3 (`REV_ID=0x20030000`, decoupled from
+      `eth->soc->version=1`), with `WDMA0/1/2` at `0x4800/4c00/5000`;
+      `IORESOURCE_MEM 0` is fetched before `mtk_wed_add_hw()` so
+      `WED1+0xaa0` gets `0x15104c00`.
+    - PCIe bus snooping: `vlpcfg+0x118 BIT(11)` (slot 0) and
+      `pericfg_ao+0xb04/0xb08 BIT(3)` (slots 1/2), PCIe bases
+      `0x11280000/0x11288000/0x11290000`, no `MSK_IRQ_FILTER`.
+    - Stock `hw_nat.ko` PSE IQ/OQ reserve thresholds (`0x36`/`0x1b`), zeroed
+      `WDMA_RING_RX` descriptors (`DDONE=0`), `PREF_RX/TX_CFG` enabled before
+      `WDMA_GLO_CFG` without `RX_INFO2_PRERES` (`BIT(27)`), `WPDMA_GLO_CFG`
+      `0x04340055`, and `RTQM TXDMAD_FPORT` mapping (`WED0→3`, `WED1→4`,
+      `WED2→3`).
+    - `mt7996` uses `MCU_WA_PARAM_HW_PATH_HIF_VER = HIF_TXD_V1 (0x01)` with
+      `DW0=0, DW1=BIT(31), DW6=0` (`src=0` in DW6 bits `9:8` routes
+      `TX_FREE_DONE` ver=5 to WA Ring 2 `0xd4520` monitored by `WED1`;
+      setting `src=1` misroutes to Ring 3 `0xd4530` and exhausts `TX_BM` at
+      6,150 packets).
+    - `mt6990_wed_rx` selects `0` (TX-only default, recommended), `1`
+      (optional user-supplied external `mt6990_wo_<idx>.bin`), or `2`
+      (experimental zero-blob `RROQM_BYPASS`). `mtk_wed_mcu_load_firmware()`
+      uses `request_firmware_direct()` so `CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y`
+      is bypassed and missing WO firmware returns `-ENOENT` directly, cleanly
+      deinitializing WO and falling back to TX-only WED.
+  - **Verified on `6.0.0-alpha.6.dev.9` (5 GHz `phy1.1-ap0`, 10 s, `-P 4`,
+    `eth1` ↔ phone) vs baseline `dev.4`**:
+
+    | Mode | DL rx/tx (Mbps) | DL retrans | DL ping avg | DL CPU / sirq | UL rx/tx (Mbps) | UL retrans | UL ping avg | UL CPU / sirq |
+    |---|---:|---:|---:|---:|---:|---:|---:|---:|
+    | **A: Baseline** (`wed_enable=0`, dev.4) | 650.50 / 656.12 | 0 | 20.459 ms | 40.9% / 8.0% | 700.44 / 721.10 | 12 | 21.228 ms | 42.3% / 9.4% |
+    | **B: WED1 TX-only** (`rx=0`, zero-blob, recommended) | **669.56 / 675.52** | **0** | **7.619 ms** | **7.1% / 0.8%** | **588.80 / 608.93** | **1** | 10.403 ms | 25.0% / 1.4% |
+    | **D: `RROQM_BYPASS`** (`rx=2`, zero-blob, experimental) | 662.76 / 667.44 | 0 | 8.002 ms | 6.9% / 0.8% | 216.31 / 227.40 | 2,603 | **5.441 ms** | 15.0% / 1.5% |
+    | **C: External `WO1`** (`rx=1`, not in repo) | 566.57 / 572.30 | 0 | 6.750 ms | 7.2% / 0.8% | 99.46 / 110.82 | 3,019 | 4.546 ms | 10.2% / 1.1% |
+
+    - Mode B counters: `648,585` `TX_BM` buffers recycled (`WED+0x1c0`),
+      `PPE0` offloaded `471,336` DL pkts, zero errors; Mode D counters:
+      `209,541` RTQM/WDMA pkts with `0` drops (`2.2×` stock `WO1` UL).
+    - **Why `mt6990_wed_rx=0` is default**: `mt7996` only implements HW-RRO v3
+      (`wed->version >= 3`), not WED v2 WO BA-session sync, so both `rx=1` and
+      `rx=2` bypass mac80211 A-MPDU BA reordering on UL (2,603–3,019
+      retransmits).
+    - **Fallback verified on `6.0.0-alpha.6.dev.10` (Slot B trial, zero WO
+      blobs)**: `mt6990_wed_rx=1` + `insmod mt7996e.ko wed_enable=1` logged
+      `mt6990 wed1: optional WO firmware absent, using TX-only WED` and
+      `rev_id=0x20030000 rx_offload=0 rro_bypass=0` in `25 ms` with zero
+      `failed to attach` / `failed to disable wed-wo` on both attach and clean
+      `rmmod`.
 
 ## 2. `mtk_soc_eth` QDMA TX IRQ and reclaim
 

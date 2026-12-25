@@ -1,0 +1,631 @@
+From: FiberHome LG6151M Project <dev@local>
+Subject: [PATCH] net: ethernet: mediatek: add MT6990 WED v2 support (zero-blob TX-only default)
+
+MT6990 (T830) integrates three WED v2 instances (0x15010000/11000/12000,
+stride 0x1000) paired with WDMA0/1/2 (0x15104800/4c00/5000) and per-instance
+WOCPU blocks (ILM/DLM/cpuboot/AP2WOCCIF). Verified against stock mtk_warp.ko,
+hw_nat.ko disassembly and live Slot B silicon:
+- MT6990 WED is v2.3 (REV_ID=0x20030000, 0x000..0xfff, mt7986-class),
+  decoupled from eth->soc->version (1).
+- Fetch IORESOURCE_MEM 0 before mtk_wed_add_hw() when eth->soc->version == 1
+  so MTK_WED_WDMA_CFG_BASE (0xaa0) gets 0x15104800/4c00/5000 instead of 0.
+- Apply stock hw_nat.ko pse_set_reserve_q() PSE IQ/OQ reserved queue
+  thresholds for MT6990 WDMA0/1/PPE ports in mtk_hw_init().
+- PCIe bus snooping is enabled via vlpcfg+0x118 BIT(11) for slot 0 and
+  pericfg_ao+0xb04/0xb08 BIT(3) for slots 1/2, with PCIe bases
+  0x11280000/0x11288000/0x11290000 and no MSK_IRQ_FILTER bit.
+- Leave WDMA_RING_RX descriptors zeroed (DDONE=0) matching stock
+  wdma_ring_init().
+- In mtk_wed_dma_enable() on MT6990, enable WDMA prefetch (0x2dc/0x2d0)
+  before writing WDMA_GLO_CFG (0x204), omit RX_INFO2_PRERES (BIT 27), gate
+  TX_DMA_EN and WED_WDMA_GLO_CFG TX_DRV_EN/TX_DDONE_CHK on RX offload mode,
+  and match stock warp_dma_ctrl_hw() WPDMA_GLO_CFG (0x508) bits.
+- All three MT6990 WOCPU instances use WM_BOOT_ADDR (0x60) and
+  WM_CPU_RSTB_MASK (BIT(5)).
+- RTQM TXDMAD_FPORT maps WED0->3 (PPE0), WED1->4 (PPE1), WED2->3 (PPE0),
+  clearing MTK_WED_RTQM_Q_DBG_BYPASS.
+- Add read-only debugfs wed<n>/diag dump for WED/WDMA/FE regs and rings.
+- Zero-blob default: mt6990_wed_rx=0 (TX-only WED without WO firmware),
+  1 (optional external /lib/firmware/mediatek/mt6990_wo_<idx>.bin with clean
+  -ENOENT fallback to TX-only), 2 (zero-blob RROQM_BYPASS hardware RX test).
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+---
+--- a/include/linux/soc/mediatek/mtk_wed.h
++++ b/include/linux/soc/mediatek/mtk_wed.h
+@@ -89,6 +89,8 @@
+ 	struct device *dev;
+ 	struct mtk_wed_hw *hw;
+ 	bool init_done, running;
++	bool rx_offload_disabled;
++	bool rx_rro_bypass;
+ 	int wdma_idx;
+ 	int irq;
+ 	u8 version;
+@@ -264,6 +266,9 @@
+ static inline bool mtk_wed_get_rx_capa(struct mtk_wed_device *dev)
+ {
+ #ifdef CONFIG_NET_MEDIATEK_SOC_WED
++	if (dev->rx_offload_disabled)
++		return false;
++
+ 	if (dev->version == 3)
+ 		return dev->wlan.hw_rro;
+ 
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -257,6 +257,7 @@
+ 	.wdma_base = {
+ 		[0]		= 0x4800,
+ 		[1]		= 0x4c00,
++		[2]		= 0x5000,
+ 	},
+ 	.pse_iq_sta		= 0x0180,
+ 	.pse_oq_sta		= 0x01a0,
+@@ -5407,6 +5408,23 @@
+ 		/* Exact CONFIG_MEDIATEK_NETSYS_V2 MT6990 SDK value. */
+ 		mtk_w32(eth, 0x04000404, MTK_CDMW0_THRES);
+ 
++		/* Stock hw_nat.ko pse_set_reserve_q() for MT6990 WDMA0/1/PPE ports */
++		mtk_m32(eth, 0xff << 16, 0x36 << 16, 0x148);
++		mtk_m32(eth, 0xff | (0xff << 16), 0x36 | (0x36 << 16), 0x150);
++		mtk_m32(eth, 0xff, 0x36, 0x154);
++		mtk_m32(eth, 0xff << 16, 0x36 << 16, 0x160);
++		mtk_m32(eth, 0xff, 0x36, 0x164);
++		mtk_m32(eth, 0xff, 0x36, 0x16c);
++		mtk_m32(eth, 0xff | (0xff << 16), 0x36 | (0x36 << 16), 0x170);
++		mtk_m32(eth, 0xff | (0xff << 16), 0x36 | (0x36 << 16), 0x174);
++		mtk_m32(eth, 0xff, 0x36, 0x178);
++		mtk_m32(eth, 0xff << 16, 0x1b << 16, 0xc0);
++		mtk_m32(eth, 0xff, 0x1b, 0xc4);
++		mtk_m32(eth, 0xff << 16, 0x1b << 16, 0xc8);
++		mtk_m32(eth, 0xff | (0xff << 16), 0x1b | (0x1b << 16), 0xd0);
++		mtk_m32(eth, 0xff | (0xff << 16), 0x1b | (0x1b << 16), 0xd4);
++		mtk_m32(eth, 0xff, 0x1b, 0xd8);
++
+ 		/* Always park PPE1 on dummy_foe in MD_TOAP_BYP mode during
+ 		 * early hw_init on MT6990 so TB_BASE is never 0x0 before
+ 		 * mtk_open() starts eth->ppe[1].
+@@ -6632,6 +6650,9 @@
+ 	}
+ 
+ 	if (eth->soc->offload_version) {
++		if (!res)
++			res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++
+ 		for (i = 0;; i++) {
+ 			struct device_node *np;
+ 			phys_addr_t wdma_phy;
+--- a/drivers/net/ethernet/mediatek/mtk_wed_regs.h
++++ b/drivers/net/ethernet/mediatek/mtk_wed_regs.h
+@@ -816,4 +816,8 @@
+ #define MTK_WED_PCIE_BASE0			0x11300000
+ #define MTK_WED_PCIE_BASE1			0x11310000
+ #define MTK_WED_PCIE_BASE2			0x11290000
++
++#define MT6990_WED_PCIE_BASE0			0x11280000
++#define MT6990_WED_PCIE_BASE1			0x11288000
++#define MT6990_WED_PCIE_BASE2			0x11290000
+ #endif
+--- a/drivers/net/ethernet/mediatek/mtk_wed.h
++++ b/drivers/net/ethernet/mediatek/mtk_wed.h
+@@ -6,6 +6,7 @@
+ 
+ #include <linux/soc/mediatek/mtk_wed.h>
+ #include <linux/debugfs.h>
++#include <linux/of.h>
+ #include <linux/regmap.h>
+ #include <linux/netdevice.h>
+ 
+@@ -82,6 +83,11 @@
+ 	return hw->version > 2;
+ }
+ 
++static inline bool mtk_wed_is_mt6990(struct mtk_wed_hw *hw)
++{
++	return of_device_is_compatible(hw->node, "mediatek,mt6990-wed");
++}
++
+ static inline void
+ wed_w32(struct mtk_wed_device *dev, u32 reg, u32 val)
+ {
+@@ -166,6 +172,17 @@
+ 
+ static inline u32 mtk_wed_get_pcie_base(struct mtk_wed_device *dev)
+ {
++	if (mtk_wed_is_mt6990(dev->hw)) {
++		switch (dev->hw->index) {
++		case 1:
++			return MT6990_WED_PCIE_BASE1;
++		case 2:
++			return MT6990_WED_PCIE_BASE2;
++		default:
++			return MT6990_WED_PCIE_BASE0;
++		}
++	}
++
+ 	if (!mtk_wed_is_v3_or_greater(dev->hw))
+ 		return MTK_WED_PCIE_BASE;
+ 
+--- a/drivers/net/ethernet/mediatek/mtk_wed.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+@@ -48,6 +48,11 @@
+ #define MTK_WED_TX_BM_DMA_SIZE		65536
+ #define MTK_WED_TX_BM_PKT_CNT		32768
+ 
++static int mt6990_wed_rx;
++module_param(mt6990_wed_rx, int, 0644);
++MODULE_PARM_DESC(mt6990_wed_rx,
++		 "MT6990 WED RX mode: 0=TX-only (default), 1=optional WO fw, 2=zero-blob RROQM bypass");
++
+ static struct mtk_wed_hw *hw_list[3];
+ static DEFINE_MUTEX(hw_lock);
+ 
+@@ -1236,7 +1241,25 @@
+ 	case MTK_WED_BUS_PCIE: {
+ 		struct device_node *np = dev->hw->eth->dev->of_node;
+ 
+-		if (mtk_wed_is_v2(dev->hw)) {
++		if (mtk_wed_is_mt6990(dev->hw)) {
++			struct regmap *regs;
++			u32 snoop_ofs, snoop_bit;
++
++			if (!dev->hw->index) {
++				regs = syscon_regmap_lookup_by_phandle(np,
++								       "mediatek,vlpcfg");
++				snoop_ofs = 0x118;
++				snoop_bit = BIT(11);
++			} else {
++				regs = syscon_regmap_lookup_by_phandle(np,
++								       "mediatek,pericfg-ao");
++				snoop_ofs = dev->hw->index == 1 ? 0xb04 : 0xb08;
++				snoop_bit = BIT(3);
++			}
++			if (!IS_ERR(regs))
++				regmap_update_bits(regs, snoop_ofs, snoop_bit,
++						   snoop_bit);
++		} else if (mtk_wed_is_v2(dev->hw)) {
+ 			struct regmap *regs;
+ 
+ 			regs = syscon_regmap_lookup_by_phandle(np,
+@@ -1267,7 +1290,8 @@
+ 		/* pcie interrupt control: pola/source selection */
+ 		wed_set(dev, MTK_WED_PCIE_INT_CTRL,
+ 			MTK_WED_PCIE_INT_CTRL_MSK_EN_POLA |
+-			MTK_WED_PCIE_INT_CTRL_MSK_IRQ_FILTER  |
++			(mtk_wed_is_mt6990(dev->hw) ? 0 :
++			 MTK_WED_PCIE_INT_CTRL_MSK_IRQ_FILTER) |
+ 			FIELD_PREP(MTK_WED_PCIE_INT_CTRL_SRC_SEL,
+ 				   dev->hw->index));
+ 		break;
+@@ -1443,6 +1467,9 @@
+ 		},
+ 	};
+ 
++	if (!wo)
++		return 0;
++
+ 	return mtk_wed_mcu_send_msg(wo, MTK_WED_MODULE_ID_WO,
+ 				    MTK_WED_WO_CMD_WED_CFG,
+ 				    &req, sizeof(req), true);
+@@ -1472,7 +1499,7 @@
+ 
+ 	wed_w32(dev, MTK_WED_RROQM_RST_IDX, 0);
+ 	wed_w32(dev, MTK_WED_RROQM_MIOD_CTRL2, MTK_WED_MIOD_CNT - 1);
+-	if (dev->wlan.hw_rro)
++	if (dev->wlan.hw_rro || dev->rx_rro_bypass)
+ 		wed_set(dev, MTK_WED_RROQM_GLO_CFG, MTK_WED_RROQM_GLO_CFG_BYPASS);
+ 	wed_set(dev, MTK_WED_CTRL, MTK_WED_CTRL_RX_RRO_QM_EN);
+ }
+@@ -1490,11 +1517,14 @@
+ 
+ 	/* configure RX_ROUTE_QM */
+ 	if (mtk_wed_is_v2(dev->hw)) {
+-		wed_clr(dev, MTK_WED_RTQM_GLO_CFG, MTK_WED_RTQM_Q_RST);
++		u8 fport = (mtk_wed_is_mt6990(dev->hw) && dev->hw->index == 2) ?
++			   0x3 : (0x3 + dev->hw->index);
++
++		wed_clr(dev, MTK_WED_RTQM_GLO_CFG,
++			MTK_WED_RTQM_Q_RST | MTK_WED_RTQM_Q_DBG_BYPASS);
+ 		wed_clr(dev, MTK_WED_RTQM_GLO_CFG, MTK_WED_RTQM_TXDMAD_FPORT);
+ 		wed_set(dev, MTK_WED_RTQM_GLO_CFG,
+-			FIELD_PREP(MTK_WED_RTQM_TXDMAD_FPORT,
+-				   0x3 + dev->hw->index));
++			FIELD_PREP(MTK_WED_RTQM_TXDMAD_FPORT, fport));
+ 		wed_clr(dev, MTK_WED_RTQM_GLO_CFG, MTK_WED_RTQM_Q_RST);
+ 	} else {
+ 		wed_set(dev, MTK_WED_RTQM_ENQ_CFG0,
+@@ -1642,13 +1672,15 @@
+ {
+ 	struct mtk_wed_wo *wo = dev->hw->wed_wo;
+ 	u8 val = MTK_WED_WO_STATE_SER_RESET;
+-	int i, ret;
+-
+-	ret = mtk_wed_mcu_send_msg(wo, MTK_WED_MODULE_ID_WO,
+-				   MTK_WED_WO_CMD_CHANGE_STATE, &val,
+-				   sizeof(val), true);
+-	if (ret)
+-		return ret;
++	int i, ret = 0;
++
++	if (wo) {
++		ret = mtk_wed_mcu_send_msg(wo, MTK_WED_MODULE_ID_WO,
++					   MTK_WED_WO_CMD_CHANGE_STATE, &val,
++					   sizeof(val), true);
++		if (ret)
++			return ret;
++	}
+ 
+ 	if (dev->wlan.hw_rro) {
+ 		wed_clr(dev, MTK_WED_CTRL, MTK_WED_CTRL_WED_RX_IND_CMD_EN);
+@@ -1779,10 +1811,12 @@
+ 	}
+ 
+ 	/* wo change to enable state */
+-	val = MTK_WED_WO_STATE_ENABLE;
+-	ret = mtk_wed_mcu_send_msg(wo, MTK_WED_MODULE_ID_WO,
+-				   MTK_WED_WO_CMD_CHANGE_STATE, &val,
+-				   sizeof(val), true);
++	if (wo) {
++		val = MTK_WED_WO_STATE_ENABLE;
++		ret = mtk_wed_mcu_send_msg(wo, MTK_WED_MODULE_ID_WO,
++					   MTK_WED_WO_CMD_CHANGE_STATE, &val,
++					   sizeof(val), true);
++	}
+ 
+ 	/* wed_rx_ring_reset */
+ 	for (i = 0; i < ARRAY_SIZE(dev->rx_ring); i++) {
+@@ -1962,6 +1996,10 @@
+ 					 dev->hw->soc->wdma_desc_size, true))
+ 		return -ENOMEM;
+ 
++	/* Stock wdma_ring_init() leaves WDMA RX descriptors zeroed (DDONE=0). */
++	if (mtk_wed_is_mt6990(dev->hw))
++		memset(wdma->desc, 0, MTK_WED_WDMA_RING_SIZE * wdma->desc_size);
++
+ 	wdma_w32(dev, MTK_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_BASE,
+ 		 wdma->desc_phys);
+ 	wdma_w32(dev, MTK_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_COUNT,
+@@ -2165,10 +2203,29 @@
+ 		wed_set(dev, MTK_WED_WPDMA_GLO_CFG,
+ 			MTK_WED_WPDMA_GLO_CFG_TX_DRV_EN |
+ 			MTK_WED_WPDMA_GLO_CFG_RX_DRV_EN);
+-		wdma_set(dev, MTK_WDMA_GLO_CFG,
+-			 MTK_WDMA_GLO_CFG_TX_DMA_EN |
+-			 MTK_WDMA_GLO_CFG_RX_INFO1_PRERES |
+-			 MTK_WDMA_GLO_CFG_RX_INFO2_PRERES);
++		if (mtk_wed_is_mt6990(dev->hw)) {
++			bool rx_en = mtk_wed_get_rx_capa(dev);
++
++			/* Match stock warp_dma_ctrl_hw(): enable prefetch before WDMA_GLO_CFG,
++			 * do NOT set RX_INFO2_PRERES (BIT 27), and gate TX_DMA_EN on RX mode.
++			 */
++			wdma_set(dev, MTK_WDMA_PREF_RX_CFG,
++				 MTK_WDMA_PREF_RX_CFG_PREF_EN);
++			wdma_set(dev, MTK_WDMA_PREF_TX_CFG,
++				 MTK_WDMA_PREF_TX_CFG_PREF_EN);
++			wdma_m32(dev, MTK_WDMA_GLO_CFG,
++				 MTK_WDMA_GLO_CFG_RX_INFO2_PRERES |
++				 MTK_WDMA_GLO_CFG_RESV_BUFF |
++				 (rx_en ? 0 : MTK_WDMA_GLO_CFG_TX_DMA_EN),
++				 MTK_WDMA_GLO_CFG_RX_INFO1_PRERES |
++				 FIELD_PREP(MTK_WDMA_GLO_CFG_RESV_BUFF, 0x80) |
++				 (rx_en ? MTK_WDMA_GLO_CFG_TX_DMA_EN : 0));
++		} else {
++			wdma_set(dev, MTK_WDMA_GLO_CFG,
++				 MTK_WDMA_GLO_CFG_TX_DMA_EN |
++				 MTK_WDMA_GLO_CFG_RX_INFO1_PRERES |
++				 MTK_WDMA_GLO_CFG_RX_INFO2_PRERES);
++		}
+ 		wed_set(dev, MTK_WED_WPDMA_CTRL, MTK_WED_WPDMA_CTRL_SDL1_FIXED);
+ 	} else {
+ 		wed_set(dev, MTK_WED_WPDMA_GLO_CFG,
+@@ -2178,7 +2235,7 @@
+ 		wdma_set(dev, MTK_WDMA_GLO_CFG, MTK_WDMA_GLO_CFG_TX_DMA_EN);
+ 	}
+ 
+-	if (mtk_wed_is_v2(dev->hw))
++	if (mtk_wed_is_v2(dev->hw) && !mtk_wed_is_mt6990(dev->hw))
+ 		wdma_m32(dev, MTK_WDMA_GLO_CFG,
+ 			 MTK_WDMA_GLO_CFG_RESV_BUFF,
+ 			 FIELD_PREP(MTK_WDMA_GLO_CFG_RESV_BUFF, 0x80));
+@@ -2187,6 +2244,10 @@
+ 		MTK_WED_GLO_CFG_TX_DMA_EN |
+ 		MTK_WED_GLO_CFG_RX_DMA_EN);
+ 
++	if (mtk_wed_is_mt6990(dev->hw) && !mtk_wed_get_rx_capa(dev))
++		wed_clr(dev, MTK_WED_WDMA_GLO_CFG,
++			MTK_WED_WDMA_GLO_CFG_TX_DRV_EN |
++			MTK_WED_WDMA_GLO_CFG_TX_DDONE_CHK);
+ 	wed_set(dev, MTK_WED_WDMA_GLO_CFG,
+ 		MTK_WED_WDMA_GLO_CFG_RX_DRV_EN);
+ 
+@@ -2217,6 +2278,14 @@
+ 
+ 		wdma_set(dev, MTK_WDMA_PREF_RX_CFG, MTK_WDMA_PREF_RX_CFG_PREF_EN);
+ 		wdma_set(dev, MTK_WDMA_WRBK_RX_CFG, MTK_WDMA_WRBK_RX_CFG_WRBK_EN);
++	} else if (mtk_wed_is_mt6990(dev->hw)) {
++		wed_clr(dev, MTK_WED_WPDMA_GLO_CFG,
++			MTK_WED_WPDMA_GLO_CFG_RX_DRV_UNSUPPORT_FMT);
++		wed_set(dev, MTK_WED_WPDMA_GLO_CFG,
++			MTK_WED_WPDMA_GLO_CFG_FIRST_TOKEN_ONLY |
++			MTK_WED_WPDMA_GLO_CFG_RX_DDONE2_WR |
++			MTK_WED_WPDMA_GLO_CFG_RX_DRV_EVENT_PKT_FMT_CHK |
++			MTK_WED_WPDMA_GLO_CFG_RX_DRV_UNS_VER_FORCE_4);
+ 	}
+ 
+ 	wed_clr(dev, MTK_WED_WPDMA_GLO_CFG,
+@@ -2453,7 +2522,8 @@
+ 	 * non-DBDC MT7986 allocates only rx_ring[1] and tx_wdma[1] during setup
+ 	 * but tx_wdma[0] is also needed for WED to function.
+ 	 */
+-	if (mtk_wed_is_v2(dev->hw) && !dev->rx_ring[0].desc)
++	if (mtk_wed_is_v2(dev->hw) && mtk_wed_get_rx_capa(dev) &&
++	    !dev->rx_ring[0].desc)
+ 		if (mtk_wed_wdma_tx_ring_setup(dev, 0, MTK_WED_WDMA_RING_SIZE, !!dev->tx_wdma[0].desc)) {
+ 			dev_err(dev->hw->dev, "wdma tx ring 0 setup failed\n");
+ 			return;
+@@ -2550,6 +2620,13 @@
+ 	dev->wdma_idx = hw->index;
+ 	dev->version = hw->version;
+ 	dev->hw->pcie_base = mtk_wed_get_pcie_base(dev);
++	if (mtk_wed_is_mt6990(hw)) {
++		dev->wlan.hw_rro = false;
++		if (mt6990_wed_rx == 0)
++			dev->rx_offload_disabled = true;
++		else if (mt6990_wed_rx == 2)
++			dev->rx_rro_bypass = true;
++	}
+ 
+ 	ret = dma_set_mask_and_coherent(hw->dev, DMA_BIT_MASK(32));
+ 	if (ret)
+@@ -2580,11 +2657,29 @@
+ 	else
+ 		dev->rev_id = wed_r32(dev, MTK_WED_REV_ID);
+ 
+-	if (mtk_wed_get_rx_capa(dev))
++	if (mtk_wed_get_rx_capa(dev) && !dev->rx_rro_bypass) {
+ 		ret = mtk_wed_wo_init(hw);
++		if ((ret == -ENOENT || ret == -EAGAIN) &&
++		    mtk_wed_is_mt6990(hw)) {
++			dev_info(hw->dev,
++				 "mt6990 wed%d: optional WO firmware absent, using TX-only WED\n",
++				 hw->index);
++			mtk_wed_wo_deinit(hw);
++			hw->wed_wo = NULL;
++			dev->rx_offload_disabled = true;
++			mtk_wed_free_ring(dev, &dev->rro.ring);
++			memset(&dev->rro.ring, 0, sizeof(dev->rro.ring));
++			ret = 0;
++		}
++	}
++	if (!ret && mtk_wed_is_mt6990(hw))
++		dev_info(hw->dev,
++			 "mt6990 wed%d: rev_id=0x%08x rx_offload=%d rro_bypass=%d\n",
++			 hw->index, dev->rev_id, mtk_wed_get_rx_capa(dev),
++			 dev->rx_rro_bypass);
+ out:
+ 	if (ret) {
+-		dev_err(dev->hw->dev, "failed to attach wed device\n");
++		dev_err(dev->hw->dev, "failed to attach wed device (%d)\n", ret);
+ 		__mtk_wed_detach(dev);
+ 	}
+ unlock:
+@@ -2961,7 +3056,7 @@
+ 	hw->wdma = wdma;
+ 	hw->index = index;
+ 	hw->irq = irq;
+-	hw->version = eth->soc->version;
++	hw->version = mtk_wed_is_mt6990(hw) ? 2 : eth->soc->version;
+ 
+ 	switch (hw->version) {
+ 	case 2:
+--- a/drivers/net/ethernet/mediatek/mtk_wed_mcu.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed_mcu.c
+@@ -15,6 +15,10 @@
+ #include "mtk_wed_regs.h"
+ #include "mtk_wed_wo.h"
+ #include "mtk_wed.h"
++
++#define MT6990_FIRMWARE_WO0	"mediatek/mt6990_wo_0.bin"
++#define MT6990_FIRMWARE_WO1	"mediatek/mt6990_wo_1.bin"
++#define MT6990_FIRMWARE_WO2	"mediatek/mt6990_wo_2.bin"
+ 
+ static struct mtk_wed_wo_memory_region mem_region[] = {
+ 	[MTK_WED_WO_REGION_EMI] = {
+@@ -234,7 +238,7 @@
+ {
+ 	struct mtk_wed_wo *wo = dev->hw->wed_wo;
+ 
+-	if (!mtk_wed_get_rx_capa(dev))
++	if (!mtk_wed_get_rx_capa(dev) || dev->rx_rro_bypass)
+ 		return 0;
+ 
+ 	if (WARN_ON(!wo))
+@@ -354,6 +358,7 @@
+ 	const struct mtk_wed_fw_trailer *trailer;
+ 	const struct firmware *fw;
+ 	const char *fw_name;
++	bool is_mt6990 = mtk_wed_is_mt6990(wo->hw);
+ 	u32 val, boot_cr;
+ 	int ret, i;
+ 
+@@ -382,12 +387,24 @@
+ 	/* load firmware */
+ 	switch (wo->hw->version) {
+ 	case 2:
+-		if (of_device_is_compatible(wo->hw->node,
+-					    "mediatek,mt7981-wed"))
++		if (is_mt6990) {
++			static const char * const mt6990_wo_fw[] = {
++				MT6990_FIRMWARE_WO0,
++				MT6990_FIRMWARE_WO1,
++				MT6990_FIRMWARE_WO2,
++			};
++
++			if (wo->hw->index < 0 ||
++			    wo->hw->index >= ARRAY_SIZE(mt6990_wo_fw))
++				return -EINVAL;
++			fw_name = mt6990_wo_fw[wo->hw->index];
++		} else if (of_device_is_compatible(wo->hw->node,
++						   "mediatek,mt7981-wed")) {
+ 			fw_name = MT7981_FIRMWARE_WO;
+-		else
++		} else {
+ 			fw_name = wo->hw->index ? MT7986_FIRMWARE_WO1
+ 						: MT7986_FIRMWARE_WO0;
++		}
+ 		break;
+ 	case 3:
+ 		fw_name = wo->hw->index ? MT7988_FIRMWARE_WO1
+@@ -397,7 +414,10 @@
+ 		return -EINVAL;
+ 	}
+ 
+-	ret = request_firmware(&fw, fw_name, wo->hw->dev);
++	if (is_mt6990)
++		ret = request_firmware_direct(&fw, fw_name, wo->hw->dev);
++	else
++		ret = request_firmware(&fw, fw_name, wo->hw->dev);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -409,12 +429,16 @@
+ 	dev_info(wo->hw->dev, "MTK WED WO Chip ID %02x Region %d\n",
+ 		 trailer->chip_id, trailer->num_region);
+ 
++	for (i = 0; i < ARRAY_SIZE(mem_region); i++)
++		if (!mem_region[i].shared)
++			mem_region[i].consumed = false;
++
+ 	ret = mtk_wed_mcu_run_firmware(wo, fw);
+ 	if (ret)
+ 		goto out;
+ 
+ 	/* set the start address */
+-	if (!mtk_wed_is_v3_or_greater(wo->hw) && wo->hw->index)
++	if (!mtk_wed_is_v3_or_greater(wo->hw) && wo->hw->index && !is_mt6990)
+ 		boot_cr = MTK_WO_MCU_CFG_LS_WA_BOOT_ADDR_ADDR;
+ 	else
+ 		boot_cr = MTK_WO_MCU_CFG_LS_WM_BOOT_ADDR_ADDR;
+@@ -424,7 +448,7 @@
+ 
+ 	val = wo_r32(wo, MTK_WO_MCU_CFG_LS_WF_MCU_CFG_WM_WA_ADDR);
+ 
+-	if (!mtk_wed_is_v3_or_greater(wo->hw) && wo->hw->index)
++	if (!mtk_wed_is_v3_or_greater(wo->hw) && wo->hw->index && !is_mt6990)
+ 		val |= MTK_WO_MCU_CFG_LS_WF_WM_WA_WA_CPU_RSTB_MASK;
+ 	else
+ 		val |= MTK_WO_MCU_CFG_LS_WF_WM_WA_WM_CPU_RSTB_MASK;
+--- a/drivers/net/ethernet/mediatek/mtk_wed_debugfs.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed_debugfs.c
+@@ -1,8 +1,10 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /* Copyright (C) 2021 Felix Fietkau <nbd@nbd.name> */
+ 
++#include <linux/io.h>
+ #include <linux/seq_file.h>
+ #include <linux/soc/mediatek/mtk_wed.h>
++#include "mtk_eth_soc.h"
+ #include "mtk_wed.h"
+ #include "mtk_wed_regs.h"
+ 
+@@ -583,6 +585,89 @@
+ DEFINE_SHOW_ATTRIBUTE(wed_rro);
+ 
+ static int
++wed_diag_show(struct seq_file *s, void *data)
++{
++	static const u16 wed_regs[] = {
++		0x00c, 0x020, 0x060, 0x064, 0x068,
++		0x080, 0x084, 0x08c, 0x0a0,
++		0x0c0, 0x0c8, 0x0e0,
++		0x1c0, 0x1c4,
++		0x208, 0x508, 0xa04,
++	};
++	static const u16 wdma_regs[] = {
++		0x204, 0x208, 0x210, 0x220, 0x228, 0x23c, 0x260,
++		0x2d0, 0x2dc, 0x2e0, 0x2e4, 0x300, 0x344, 0x388,
++	};
++	static const u16 fe_regs[] = {
++		0x000, 0x0c0, 0x0d0,
++		0x100, 0x104, 0x108, 0x10c, 0x110, 0x114,
++		0x150, 0x170,
++		0x220, 0x224, 0x238, 0x240, 0x244, 0x248, 0x24c, 0x298,
++		0x164c, 0x1650,
++	};
++	struct mtk_wed_hw *hw = s->private;
++	struct mtk_wed_device *dev = hw->wed_dev;
++	int i;
++
++	seq_puts(s, "======== WED:\n");
++	for (i = 0; i < ARRAY_SIZE(wed_regs); i++) {
++		unsigned int val = 0;
++
++		if (hw->regs && !regmap_read(hw->regs, wed_regs[i], &val))
++			seq_printf(s, "WED+0x%03x  %08x\n", wed_regs[i], val);
++	}
++
++	if (hw->wdma) {
++		seq_puts(s, "\n======== WDMA:\n");
++		for (i = 0; i < ARRAY_SIZE(wdma_regs); i++)
++			seq_printf(s, "WDMA+0x%03x %08x\n", wdma_regs[i],
++				   readl(hw->wdma + wdma_regs[i]));
++	}
++
++	if (hw->eth) {
++		seq_puts(s, "\n======== FE:\n");
++		for (i = 0; i < ARRAY_SIZE(fe_regs); i++)
++			seq_printf(s, "FE+0x%04x  %08x\n", fe_regs[i],
++				   mtk_r32(hw->eth, fe_regs[i]));
++	}
++
++	if (dev && dev->rx_wdma[1].desc) {
++		const u8 *base = (const u8 *)dev->rx_wdma[1].desc;
++		int nwords = dev->rx_wdma[1].desc_size / sizeof(u32);
++		int d, w;
++
++		seq_printf(s, "\n======== WDMA_RING_RX(1) desc_size=%u phys=%pad:\n",
++			   dev->rx_wdma[1].desc_size, &dev->rx_wdma[1].desc_phys);
++		for (d = 0; d < 10 && d < dev->rx_wdma[1].size; d++) {
++			const __le32 *dw = (const __le32 *)(base + d * dev->rx_wdma[1].desc_size);
++
++			seq_printf(s, "rx1[%d]:", d);
++			for (w = 0; w < nwords; w++)
++				seq_printf(s, " %08x", le32_to_cpu(dw[w]));
++			seq_putc(s, '\n');
++		}
++	}
++
++	if (dev && dev->tx_buf_ring.desc) {
++		const __le32 *dw = (const __le32 *)dev->tx_buf_ring.desc;
++		int d;
++
++		seq_printf(s, "\n======== TX_BUF_RING phys=%pad:\n",
++			   &dev->tx_buf_ring.desc_phys);
++		for (d = 0; d < 2 && d < dev->tx_buf_ring.size; d++) {
++			const __le32 *e = dw + d * 4;
++
++			seq_printf(s, "txb[%d]: %08x %08x %08x %08x\n", d,
++				   le32_to_cpu(e[0]), le32_to_cpu(e[1]),
++				   le32_to_cpu(e[2]), le32_to_cpu(e[3]));
++		}
++	}
++
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(wed_diag);
++
++static int
+ mtk_wed_reg_set(void *data, u64 val)
+ {
+ 	struct mtk_wed_hw *hw = data;
+@@ -622,6 +707,7 @@
+ 	debugfs_create_u32("regidx", 0600, dir, &hw->debugfs_reg);
+ 	debugfs_create_file_unsafe("regval", 0600, dir, hw, &fops_regval);
+ 	debugfs_create_file_unsafe("txinfo", 0400, dir, hw, &wed_txinfo_fops);
++	debugfs_create_file_unsafe("diag", 0400, dir, hw, &wed_diag_fops);
+ 	if (!mtk_wed_is_v1(hw)) {
+ 		debugfs_create_file_unsafe("rxinfo", 0400, dir, hw,
+ 					   &wed_rxinfo_fops);

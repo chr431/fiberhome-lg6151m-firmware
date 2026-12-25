@@ -609,7 +609,7 @@
 			phandle = <0x90>;
 		};
 
-		wocpu0_emi@A1BE0000 {
+		wocpu0_emi: wocpu0_emi@A1BE0000 {
 			compatible = "mediatek,wocpu0_emi";
 			no-map;
 			reg = <0x00 0xa1be0000 0x00 0x40000>;
@@ -617,7 +617,7 @@
 			phandle = <0xc5>;
 		};
 
-		wocpu1_emi@A1C20000 {
+		wocpu1_emi: wocpu1_emi@A1C20000 {
 			compatible = "mediatek,wocpu1_emi";
 			no-map;
 			reg = <0x00 0xa1c20000 0x00 0x40000>;
@@ -625,7 +625,7 @@
 			phandle = <0xc6>;
 		};
 
-		wocpu2_emi@A1C60000 {
+		wocpu2_emi: wocpu2_emi@A1C60000 {
 			compatible = "mediatek,wocpu2_emi";
 			no-map;
 			reg = <0x00 0xa1c60000 0x00 0x40000>;
@@ -633,7 +633,7 @@
 			phandle = <0xc7>;
 		};
 
-		wocpu_data@A30A0000 {
+		wocpu_data: wocpu_data@A30A0000 {
 			compatible = "mediatek,wocpu_data";
 			no-map;
 			reg = <0x00 0xa30a0000 0x00 0xf00000>;
@@ -941,7 +941,7 @@
 	};
 
 	/* stock boot DTB lines 819-824: syscon@1200C000 */
-	syscon@1200C000 {
+	vlpcfg: syscon@1200C000 {
 		compatible = "mediatek,mt6990-vlpcfg\0syscon";
 		reg = <0x00 0x1200c000 0x00 0x1000>;
 		#clock-cells = <0x01>;
@@ -1037,7 +1037,7 @@
 	};
 
 	/* stock boot DTB lines 903-908: syscon@11036000 */
-	syscon@11036000 {
+	pericfg_ao: syscon@11036000 {
 		compatible = "mediatek,mt6990-pericfg_ao\0syscon";
 		reg = <0x00 0x11036000 0x00 0x1000>;
 		#clock-cells = <0x01>;
@@ -4726,6 +4726,111 @@
 		ranges;
 	};
 
+	wo_ccif0: syscon@151a5000 {
+		compatible = "mediatek,mt6990-ap2woccif", "syscon";
+		reg = <0x00 0x151a5000 0x00 0x1000>;
+		interrupt-parent = <0x01>;
+		interrupts = <0x00 0x1a6 0x04>;
+	};
+
+	wo_ccif1: syscon@152a5000 {
+		compatible = "mediatek,mt6990-ap2woccif", "syscon";
+		reg = <0x00 0x152a5000 0x00 0x1000>;
+		interrupt-parent = <0x01>;
+		interrupts = <0x00 0x1a7 0x04>;
+	};
+
+	wo_ccif2: syscon@153a5000 {
+		compatible = "mediatek,mt6990-ap2woccif", "syscon";
+		reg = <0x00 0x153a5000 0x00 0x1000>;
+		interrupt-parent = <0x01>;
+		interrupts = <0x00 0x1c2 0x04>;
+	};
+
+	wo_ilm0: syscon@151e0000 {
+		compatible = "mediatek,mt6990-wocpu-ilm", "syscon";
+		reg = <0x00 0x151e0000 0x00 0x8000>;
+	};
+
+	wo_ilm1: syscon@152e0000 {
+		compatible = "mediatek,mt6990-wocpu-ilm", "syscon";
+		reg = <0x00 0x152e0000 0x00 0x8000>;
+	};
+
+	wo_ilm2: syscon@153e0000 {
+		compatible = "mediatek,mt6990-wocpu-ilm", "syscon";
+		reg = <0x00 0x153e0000 0x00 0x8000>;
+	};
+
+	wo_dlm0: syscon@151e8000 {
+		compatible = "mediatek,mt6990-wocpu-dlm", "syscon";
+		reg = <0x00 0x151e8000 0x00 0x8000>;
+	};
+
+	wo_dlm1: syscon@152e8000 {
+		compatible = "mediatek,mt6990-wocpu-dlm", "syscon";
+		reg = <0x00 0x152e8000 0x00 0x8000>;
+	};
+
+	wo_dlm2: syscon@153e8000 {
+		compatible = "mediatek,mt6990-wocpu-dlm", "syscon";
+		reg = <0x00 0x153e8000 0x00 0x8000>;
+	};
+
+	wo_cpuboot0: syscon@15194000 {
+		compatible = "mediatek,mt6990-wocpu-boot", "syscon";
+		reg = <0x00 0x15194000 0x00 0x1000>;
+	};
+
+	wo_cpuboot1: syscon@15294000 {
+		compatible = "mediatek,mt6990-wocpu-boot", "syscon";
+		reg = <0x00 0x15294000 0x00 0x1000>;
+	};
+
+	wo_cpuboot2: syscon@15394000 {
+		compatible = "mediatek,mt6990-wocpu-boot", "syscon";
+		reg = <0x00 0x15394000 0x00 0x1000>;
+	};
+
+	wed0: wed@15010000 {
+		compatible = "mediatek,mt6990-wed", "syscon";
+		reg = <0x00 0x15010000 0x00 0x1000>;
+		interrupt-parent = <0x01>;
+		interrupts = <0x00 0x1a0 0x04>;
+		mediatek,wo-ccif = <&wo_ccif0>;
+		mediatek,wo-ilm = <&wo_ilm0>;
+		mediatek,wo-dlm = <&wo_dlm0>;
+		mediatek,wo-cpuboot = <&wo_cpuboot0>;
+		memory-region = <&wocpu0_emi>, <&wocpu_data>;
+		memory-region-names = "wo-emi", "wo-data";
+	};
+
+	wed1: wed@15011000 {
+		compatible = "mediatek,mt6990-wed", "syscon";
+		reg = <0x00 0x15011000 0x00 0x1000>;
+		interrupt-parent = <0x01>;
+		interrupts = <0x00 0x1a1 0x04>;
+		mediatek,wo-ccif = <&wo_ccif1>;
+		mediatek,wo-ilm = <&wo_ilm1>;
+		mediatek,wo-dlm = <&wo_dlm1>;
+		mediatek,wo-cpuboot = <&wo_cpuboot1>;
+		memory-region = <&wocpu1_emi>, <&wocpu_data>;
+		memory-region-names = "wo-emi", "wo-data";
+	};
+
+	wed2: wed@15012000 {
+		compatible = "mediatek,mt6990-wed", "syscon";
+		reg = <0x00 0x15012000 0x00 0x1000>;
+		interrupt-parent = <0x01>;
+		interrupts = <0x00 0x1c0 0x04>;
+		mediatek,wo-ccif = <&wo_ccif2>;
+		mediatek,wo-ilm = <&wo_ilm2>;
+		mediatek,wo-dlm = <&wo_dlm2>;
+		mediatek,wo-cpuboot = <&wo_cpuboot2>;
+		memory-region = <&wocpu2_emi>, <&wocpu_data>;
+		memory-region-names = "wo-emi", "wo-data";
+	};
+
 	ethernet@15100000 {
 		compatible = "mediatek,mt6990-eth", "syscon";
 
@@ -4744,6 +4849,9 @@
 		mediatek,ethsys = <0x6a>;
 		mediatek,sgmiisys = <&sgmiisys0>, <&sgmiisys1>;
 		mediatek,sgmii_pll = <&sgmiipll>;
+		mediatek,wed = <&wed0>, <&wed1>, <&wed2>;
+		mediatek,pericfg-ao = <&pericfg_ao>;
+		mediatek,vlpcfg = <&vlpcfg>;
 		#address-cells = <0x01>;
 		#size-cells = <0x00>;
 		status = "okay";
