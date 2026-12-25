@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.7] - 2026-12-25
+
+- **V6 alpha.7 checkpoint (`6.0.0-alpha.7`)**: Completes the zero-blob MT6990/T830 + MT7992 hardware offload stack with AP-driven Wi-Fi 7 UL RX RROQM (`#149`), cross-path & protocol matrix + TX VLAN offload bug fix (`#150`), QDMA hardware HQoS `tc` offload (`#151`), and two-switch UCI/LuCI productization + 10-minute mixed soak verification (`#152`).
+- **Task 1 — Zero-blob Wi-Fi 7 UL RX offload with AP-driven RROQM (`#149`)**:
+  - Added `openwrt/target/mt6990/patches-6.18/9870-net-ethernet-mediatek-mt6990-wed-ap-rro.patch` and updated `openwrt/target/mt76/patches/997-mt7996-mt6990-wed-v2-compat.patch` implementing `mt6990_wed_rx=3` (in-place `MIOD`/`MOD`/`FDBK` handshake, A-MPDU BA reordering, atomic FDBK/MOD coherency release, pipelined `FDBK_CTRL2` doorbells, and read-only `/sys/kernel/debug/wed<N>/ap_rro`).
+  - Live-verified on `6.0.0-alpha.7.dev.7` (`phy1.1-ap0` ↔ `eth1`, `CLEAN_NO_WO_BLOB`): 10 s `-P 4` DL `819.18 / 830.00 Mbps` (`CPU 6.2%`, `sirq 1.1%`), UL `840.91 / 859.13 Mbps` (`CPU 17.1%`, `8.6×` faster than `alpha.6` external `WO1`); 30 s `-P 8` stress `852.11 / 839.34 Mbps` (`2,954,685` pkts, `MID == MOD == rx_pkts`, `free_mpdu=8192/8192`, `99.87%` HW bypass, zero errors).
+- **Task 2 — Cross-path & protocol offload verification + TX VLAN fix (`#150`)**:
+  - Added `9871-net-ethernet-mediatek-mt6990-disable-tx-vlan-offload.patch` clearing broken `NETIF_F_HW_VLAN_CTAG_TX` (`mtk_tx_set_dma_desc_mt6990()` hardcodes `txd6=0`), fixing slow-path 802.1Q tag stripping while preserving PPE hardware VLAN insertion.
+  - Live-verified under `WED1` Mode 3: direct 5G `wwan0 ↔ Wi-Fi 7` DL `114.33 → 132.98 Mbps` (`CPU 18.4% → 3.6%`, `sirq` `9.7×` lower, `99.8%` `wwan0` bypass) / UL `11.45 → 18.92 Mbps`; 2.4 GHz `108.63 DL / 176.54 UL Mbps`; MLO `ap-mld0` `704.42 DL / 858.52 UL Mbps`; IPv6 ULA `823.08 DL / 947.57 UL Mbps`; 802.1Q VLAN 100 `838.17 DL / 910.63 UL Mbps` (`PPE1 vlan=100,0`). PPPoE offload path audited in kernel source (no local `pppoe-server`).
+- **Task 3 — MT6990 QDMA Hardware HQoS (`#151`)**:
+  - Added `9872-net-ethernet-mediatek-mt6990-qdma-hqos.patch` wiring `TC_SETUP_QDISC_TBF`, `TC_SETUP_QDISC_HTB`, and `FLOW_ACTION_PRIORITY` → `mtk_foe_entry_set_queue()` across 16 QDMA queues (`eth0`: `q0` + `q2..q7`; `eth1`: `q1` + `q8..q15`) with read-only `/sys/kernel/debug/ppe0/hqos`.
+  - Live-verified on `6.0.0-alpha.7.dev.9`: `tc tbf 200mbit` shaped `953.15 → 199.08 Mbps` (`99.5%` accuracy); concurrent 2-class `tc htb offload` shaped `1:10` (`q8`) to `99.29 Mbps` (`retrans=0`) and `1:20` (`q9`) to `288.33 Mbps` (`retrans=1`) simultaneously.
+- **Task 4 — Two-switch productization, defaults & 10-minute mixed soak (`#152`)**:
+  - **Defaults**: Hardware Flow Offload (Wired + 5G PPE) reuses `firewall.@defaults[0].flow_offloading_hw` (**default `'1'`**, instant reload); Wi-Fi 7 Wireless Offload (`WED1`) adds `lg6151m.offload.wed_mode` (`off` | `tx` | `full`, **default `'tx'`**, reboot required via preinit `83_lg6151m_offload` + `lg6151m-offload-apply` + `keep.d`). External `WO1` (`mt6990_wed_rx=1`) remains hidden at kernel-parameter level only.
+  - Added `offload_status` / `offload_set` (`18` allowlisted RPCD methods) and the LuCI **Hardware Offload** card (`system.js` + `zh_Hans` translations).
+  - Live-verified on `6.0.0-alpha.7.dev.10` (`CLEAN_NO_WO_BLOB`): cold-boot `tx` defaults (`684.58 / 689.66 Mbps` DL, `853.41 / 873.55 Mbps` UL), instant PPE toggle, `full` & `off` mode transitions, and **600 s continuous mixed soak** (`hw_flow=1` + `wed_mode=full`, 9 cycles, Wi-Fi 7 DL/UL + 5G `wwan0` DL + mid-soak HQoS `tbf 200mbit`: `16,550,812` pkts, exact MIB parity, `99.91%` RTQM HW bypass, `free_mpdu=8192/8192`, `coh_wait=0`, `fdbk_full=0`, `drop_err=0`, `CLEAN_DMESG`, `10/10 ok`, zero memory leak).
+
 ## [6.0.0-alpha.6] - 2026-12-25
 
 - **V6 alpha.6 checkpoint (`6.0.0-alpha.6`)**: Zero-blob MT6990 hardware offload suite covering `PPE0` 64-bit MIB flow accounting + IPv4/IPv6/UDP/CAKE & Crypto CE audit (`#145`), `PPE1`/MDMA bidirectional `wwan0` 5G cellular offload (`#146`), and `WED1` + `MT7992` Wi-Fi 7 hardware offload (`#147`). All hardware offload paths remain opt-in by default (`flow_offloading_hw='0'`, `mt7996e.wed_enable=0`, `mtk_eth.mt6990_wed_rx=0`) pending `alpha.7` (Wi-Fi RX BA-session sync, direct `wwan0 ↔ Wi-Fi`, 2.4 GHz/MLO/PPPoE/VLAN, hardware HQoS, UCI/LuCI toggles, and 24h mixed-load soak).
