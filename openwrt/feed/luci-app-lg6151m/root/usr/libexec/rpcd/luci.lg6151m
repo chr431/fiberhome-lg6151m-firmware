@@ -15,6 +15,7 @@ UPGRADE_BIN="${LG_UPGRADE_BIN:-/usr/sbin/lg6151m-upgrade}"
 FIRSTBOOT_BIN="${LG_FIRSTBOOT_BIN:-/usr/sbin/lg6151m-firstboot-auth}"
 USB_APPLY="${LG_USB_APPLY:-/usr/sbin/lg6151m-usb-apply}"
 OFFLOAD_APPLY="${LG_OFFLOAD_APPLY:-/usr/sbin/lg6151m-offload-apply}"
+MODEM_REDIAL="${LG_MODEM_REDIAL:-/usr/sbin/lg6151m-modem-redial}"
 IFUP_BIN="${LG_IFUP_BIN:-ifup}"
 JSHN_SH="${LG_JSHN:-/usr/share/libubox/jshn.sh}"
 
@@ -191,7 +192,7 @@ case "${1:-}" in
 					rssi=$(sed -n 's/^modem\.rssi=//p' "$RUN_DIR/lg6151m-modemd.state" 2>/dev/null | head -n1 | tr -d '\r')
 					case "$rssi" in ''|*[!0-9]*) ;; *) csq="$rssi,99" ;; esac
 				fi
-				if [ -z "$gw" ] || [ -z "$csq" ]; then
+				if [ "$up" -eq 1 ] && { [ -z "$gw" ] || [ -z "$csq" ]; }; then
 					if [ -r "$MODEM_LOG" ]; then
 						tail_log=$(tail -n 120 "$MODEM_LOG" 2>/dev/null || true)
 						[ -z "$gw" ] && gw=$(printf '%s\n' "$tail_log" | sed -n 's/.* gw=\([0-9.]*\).*/\1/p' | tail -n1)
@@ -273,8 +274,9 @@ case "${1:-}" in
 					printf '{"ok":false,"cells":[],"bands":[],"error":"lg6151m-modemd not installed"}\n'
 					exit 0
 				fi
-				cells_raw=$("$MODEMD" --state-dir "$RUN_DIR" --query cells 2>/dev/null || true)
-				if [ -z "$cells_raw" ]; then
+				cells_raw=$("$MODEMD" --state-dir "$RUN_DIR" --query cells 2>/dev/null)
+				cells_rc=$?
+				if [ "$cells_rc" -ne 0 ] || [ -z "$cells_raw" ]; then
 					printf '{"ok":false,"cells":[],"bands":[],"error":"modem cells query failed"}\n'
 					exit 0
 				fi
@@ -395,7 +397,8 @@ case "${1:-}" in
 						;;
 				esac
 				TMP_DOC=$(mktemp "${TMPDIR:-/tmp}/lg6151m-modem.XXXXXX") || exit 1
-				trap 'rm -f "${TMP_DOC:-}"' EXIT INT TERM
+				BAK_DOC=""
+				trap 'rm -f "${TMP_DOC:-}" "${BAK_DOC:-}"' EXIT INT TERM
 				chmod 0600 "$TMP_DOC"
 				printf '%s\n' "$payload" > "$TMP_DOC"
 				chk_out=$("$MODEMD" doc check "$TMP_DOC" 2>/dev/null)
@@ -409,6 +412,18 @@ case "${1:-}" in
 				fi
 				doc_dir=$(dirname "$MODEM_DOC")
 				mkdir -p "$doc_dir"
+				had_doc=0
+				if [ -f "$MODEM_DOC" ]; then
+					had_doc=1
+					BAK_DOC=$(mktemp "${TMPDIR:-/tmp}/lg6151m-modem-bak.XXXXXX") || {
+						printf '{"ok":false,"error":"cannot allocate backup modem config"}\n'
+						exit 0
+					}
+					if ! (umask 077; cp "$MODEM_DOC" "$BAK_DOC" && chmod 0600 "$BAK_DOC"); then
+						printf '{"ok":false,"error":"failed to back up modem config"}\n'
+						exit 0
+					fi
+				fi
 				tmp_target=$(mktemp "${MODEM_DOC}.tmp.XXXXXX") || {
 					printf '{"ok":false,"error":"cannot allocate temp modem config"}\n'
 					exit 0
@@ -420,6 +435,16 @@ case "${1:-}" in
 				fi
 				apply_out=$("$MODEMD" doc apply "$MODEM_DOC" 2>/dev/null)
 				apply_rc=$?
+				if [ "$apply_rc" -ne 0 ]; then
+					if [ "$had_doc" -eq 1 ] && [ -n "$BAK_DOC" ] && [ -f "$BAK_DOC" ]; then
+						tmp_restore=$(mktemp "${MODEM_DOC}.tmp.XXXXXX") || true
+						if [ -n "${tmp_restore:-}" ]; then
+							(umask 077; cp "$BAK_DOC" "$tmp_restore" && chmod 0600 "$tmp_restore" && mv "$tmp_restore" "$MODEM_DOC") || rm -f "$tmp_restore"
+						fi
+					else
+						rm -f "$MODEM_DOC"
+					fi
+				fi
 				case "$apply_out" in
 					\{*\}) printf '%s\n' "$apply_out" ;;
 					*)
@@ -472,7 +497,11 @@ case "${1:-}" in
 					printf '{"schema":"lg6151m.sms.send.v1","ok":false,"error":"invalid recipient number (3-20 digits, optional +)"}\n'
 					exit 0
 				fi
-				if [ -z "$text" ] || [ ${#text} -gt 160 ]; then
+				char_len=0
+				if [ -n "$text" ]; then
+					char_len=$(printf '%s' "$text" | hexdump -v -e '1/1 "%02x\n"' | awk '!/^[89abAB]/ {n++} END {print n+0}')
+				fi
+				if [ "$char_len" -eq 0 ] || [ "$char_len" -gt 160 ]; then
 					printf '{"schema":"lg6151m.sms.send.v1","ok":false,"error":"text must be 1..160 characters"}\n'
 					exit 0
 				fi
@@ -541,7 +570,9 @@ case "${1:-}" in
 			slot_commit)
 				rc=1
 				msg=""
-				if [ -x "$UPGRADE_BIN" ]; then
+				if [ ! -f "$UPD_DIR/pending" ] && [ -f "$UPD_DIR/trial" ] && [ -x "$SLOT_BIN" ]; then
+					msg=$("$SLOT_BIN" commit 2>&1) && rc=0 || rc=1
+				elif [ -x "$UPGRADE_BIN" ]; then
 					msg=$("$UPGRADE_BIN" commit 2>&1) && rc=0 || rc=1
 				elif [ -x "$SLOT_BIN" ]; then
 					msg=$("$SLOT_BIN" commit 2>&1) && rc=0 || rc=1
@@ -583,7 +614,11 @@ case "${1:-}" in
 				;;
 
 			modem_redial)
-				"$IFUP_BIN" wwan >/dev/null 2>&1 || true
+				if [ -x "$MODEM_REDIAL" ]; then
+					"$MODEM_REDIAL" >/dev/null 2>&1 || true
+				else
+					"$IFUP_BIN" wwan >/dev/null 2>&1 || true
+				fi
 				printf '{"ok":true}\n'
 				;;
 

@@ -157,6 +157,10 @@ return baseclass.extend({
 		if (mode === 'wan_failover') {
 			uci.set('network', 'wan', 'defaultroute', '1');
 			uci.set('network', 'wan', 'metric', '10');
+			if (uci.get('network', 'wan6')) {
+				uci.set('network', 'wan6', 'defaultroute', '1');
+				uci.set('network', 'wan6', 'metric', '10');
+			}
 			uci.set('network', 'wwan', 'defaultroute', '1');
 			uci.set('network', 'wwan', 'metric', '20');
 			uci.set('lg6151m', 'wanprobe', 'enabled', '1');
@@ -165,6 +169,10 @@ return baseclass.extend({
 		} else if (mode === 'wwan_primary') {
 			uci.set('network', 'wan', 'defaultroute', '1');
 			uci.set('network', 'wan', 'metric', '20');
+			if (uci.get('network', 'wan6')) {
+				uci.set('network', 'wan6', 'defaultroute', '1');
+				uci.set('network', 'wan6', 'metric', '20');
+			}
 			uci.set('network', 'wwan', 'defaultroute', '1');
 			uci.set('network', 'wwan', 'metric', '10');
 			uci.set('lg6151m', 'wanprobe', 'enabled', '1');
@@ -173,12 +181,20 @@ return baseclass.extend({
 		} else if (mode === 'wan_only') {
 			uci.set('network', 'wan', 'defaultroute', '1');
 			uci.set('network', 'wan', 'metric', '10');
+			if (uci.get('network', 'wan6')) {
+				uci.set('network', 'wan6', 'defaultroute', '1');
+				uci.set('network', 'wan6', 'metric', '10');
+			}
 			uci.set('network', 'wwan', 'defaultroute', '0');
 			uci.set('network', 'wwan', 'metric', '20');
 			uci.set('lg6151m', 'wanprobe', 'enabled', '0');
 		} else if (mode === 'wwan_only') {
 			uci.set('network', 'wan', 'defaultroute', '0');
 			uci.set('network', 'wan', 'metric', '20');
+			if (uci.get('network', 'wan6')) {
+				uci.set('network', 'wan6', 'defaultroute', '0');
+				uci.set('network', 'wan6', 'metric', '20');
+			}
 			uci.set('network', 'wwan', 'defaultroute', '1');
 			uci.set('network', 'wwan', 'metric', '10');
 			uci.set('lg6151m', 'wanprobe', 'enabled', '0');

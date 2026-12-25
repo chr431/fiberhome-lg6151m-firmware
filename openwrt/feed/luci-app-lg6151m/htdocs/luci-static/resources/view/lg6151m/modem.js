@@ -12,10 +12,11 @@ var callModemReattach = lgRpc.modemReattach;
 
 return view.extend({
 	load: function() {
-		return Promise.all([
-			L.resolveDefault(callModemCells(), {}),
-			L.resolveDefault(callModemConfigGet(), {})
-		]);
+		return L.resolveDefault(callModemCells(), {}).then(function(cellsRes) {
+			return L.resolveDefault(callModemConfigGet(), {}).then(function(cfgRes) {
+				return [ cellsRes, cfgRes ];
+			});
+		});
 	},
 
 	render: function(results) {
@@ -27,6 +28,7 @@ return view.extend({
 
 		var cells = Array.isArray(cellsRes.cells) ? cellsRes.cells : [];
 		var bands = Array.isArray(cellsRes.bands) ? cellsRes.bands : [];
+		var lastCellsError = cellsRes.error;
 		var rsrpHistory = [];
 		var sinrHistory = [];
 		var peakRsrp = null;
@@ -42,7 +44,11 @@ return view.extend({
 		var savedNr = (saved.band_lock && saved.band_lock.nr) ? saved.band_lock.nr : '';
 		var cellList = (saved.cell_lock && Array.isArray(saved.cell_lock.cells) && saved.cell_lock.cells.length)
 			? saved.cell_lock.cells.map(function(c) {
-				return { rat: c.rat || 'nr', arfcn: String(c.arfcn || ''), pci: String(c.pci || '') };
+				return {
+					rat: c.rat || 'nr',
+					arfcn: (c.arfcn !== undefined && c.arfcn !== null) ? String(c.arfcn) : '',
+					pci: (c.pci !== undefined && c.pci !== null) ? String(c.pci) : ''
+				};
 			})
 			: [ { rat: 'nr', arfcn: '', pci: '' } ];
 
@@ -260,7 +266,8 @@ return view.extend({
 				var b = Array.isArray(res.bands) ? res.bands : [];
 				cells = c;
 				bands = b;
-				renderTelemetry(c, b, res.error);
+				lastCellsError = res.error;
+				renderTelemetry(c, b, lastCellsError);
 			}).finally(function() {
 				alignInFlight = false;
 			});
@@ -310,7 +317,7 @@ return view.extend({
 							sinrHistory = [];
 							peakRsrp = null;
 							peakSinr = null;
-							renderTelemetry(cells, bands, cellsRes.error);
+							renderTelemetry(cells, bands, lastCellsError);
 						}
 					}, _('Reset Peak')),
 					' ',
@@ -323,6 +330,8 @@ return view.extend({
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Live Modem Radio State')),
+				(cfgRes.ok === false) ? E('div', { 'class': 'lg-notice lg-notice-warn', 'style': 'margin-bottom:8px' },
+					_('Failed to query modem config: ') + (cfgRes.error || _('unknown error'))) : null,
 				E('table', { 'class': 'table' }, [
 					E('tr', { 'class': 'tr' }, [
 						E('td', { 'class': 'td left', 'width': '33%' }, _('Active RAT / ERAT')),

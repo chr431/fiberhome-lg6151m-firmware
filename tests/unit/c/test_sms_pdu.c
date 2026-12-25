@@ -107,14 +107,16 @@ static void test_submit_single(void)
     CHECK(parts[0].total == 1 && parts[0].seq == 1, "one part");
 
     /* The alphabet decides, not the length: one character in it is GSM 7-bit
-     * (a one-character text once read as UCS2), a capital is not in it, and
-     * an extension character is two septets. */
+     * (a one-character text once read as UCS2), uppercase ASCII is in the
+     * 3GPP TS 23.038 default alphabet, and an extension character is two septets. */
     n = sms_pdu_build_submit("10086", "x", parts, SMS_MAX_PARTS, &enc, err, sizeof err);
     CHECK(n == 1 && enc == SMS_PDU_ENC_GSM7 && parts[0].len == 12 && parts[0].pdu[10] == 1 &&
               parts[0].pdu[11] == 0x78,
           "x is one GSM 7-bit part: UDL 1, the septet 0x78");
     n = sms_pdu_build_submit("10086", "V", parts, SMS_MAX_PARTS, &enc, err, sizeof err);
-    CHECK(n == 1 && enc == SMS_PDU_ENC_UCS2, "a capital letter is not in the alphabet: UCS2");
+    CHECK(n == 1 && enc == SMS_PDU_ENC_GSM7 && parts[0].len == 12 && parts[0].pdu[10] == 1 &&
+              parts[0].pdu[11] == 0x56,
+          "V is one GSM 7-bit part: UDL 1, the septet 0x56");
     n = sms_pdu_build_submit("10086", "a{b", parts, SMS_MAX_PARTS, &enc, err, sizeof err);
     CHECK(n == 1 && enc == SMS_PDU_ENC_GSM7 && parts[0].pdu[10] == 4,
           "a{b is GSM 7-bit, four septets: the brace two");

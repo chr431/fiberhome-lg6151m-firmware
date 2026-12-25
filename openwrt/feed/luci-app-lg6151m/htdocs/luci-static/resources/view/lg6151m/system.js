@@ -99,6 +99,7 @@ return view.extend({
 		var usb = results[3] || {};
 		var offload = results[4] || {};
 
+		var offloadOk = (offload.ok === true);
 		var hwFlowCfg = offload.hw_flow_configured !== false && !!offload.hw_flow_configured;
 		var wedModeCfg = offload.wed_mode_configured || 'tx';
 		var wedModeAct = offload.wed_mode_active || 'off';
@@ -120,7 +121,15 @@ return view.extend({
 				', coh_wait=' + (offload.ap_rro_coh_wait || 0) +
 				', fdbk_full=' + (offload.ap_rro_fdbk_full || 0) + ']';
 		}
-		var offloadRows = [
+		var offloadRows = [];
+		if (!offloadOk) {
+			offloadRows.push(E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td left', 'colspan': '2' }, [
+					E('div', { 'class': 'alert-message warning' }, _('Failed to query offload status: ') + (offload.error || _('unknown error')))
+				])
+			]));
+		}
+		offloadRows.push(
 			E('tr', { 'class': 'tr' }, [
 				E('td', { 'class': 'td left', 'width': '33%' }, _('Hardware Flow Offload (Wired + 5G PPE)')),
 				E('td', { 'class': 'td left' }, [
@@ -143,7 +152,7 @@ return view.extend({
 				E('td', { 'class': 'td left' }, _('WED1 Active Mode')),
 				E('td', { 'class': 'td left' }, wedStatusStr)
 			])
-		];
+		);
 		if (offload.reboot_required) {
 			offloadRows.push(E('tr', { 'class': 'tr' }, [
 				E('td', { 'class': 'td left' }, _('Pending Change')),
@@ -272,7 +281,20 @@ return view.extend({
 							btn.disabled = true;
 							return callSlotRollback().then(function(res) {
 								if (res && res.ok) {
-									ui.addNotification(null, E('p', _('Rollback triggered: ') + (res.message || 'OK')));
+									if (res.rebooting) {
+										ui.showModal(_('Rebooting…'), [
+											E('p', { 'class': 'spinning' }, _('Waiting for device...'))
+										]);
+										window.setTimeout(function() {
+											ui.showModal(_('Rebooting…'), [
+												E('p', { 'class': 'spinning alert-message warning' }, _('Device unreachable! Still waiting for device...'))
+											]);
+										}, 150000);
+										ui.awaitReconnect();
+									} else {
+										ui.addNotification(null, E('p', _('Rollback triggered: ') + (res.message || 'OK')));
+										window.location.reload();
+									}
 								} else {
 									ui.addNotification(null, E('p', _('Rollback failed: ') + ((res && res.message) || _('unknown error'))), 'error');
 								}
@@ -293,6 +315,7 @@ return view.extend({
 					E('button', {
 						'type': 'button',
 						'class': 'cbi-button cbi-button-apply',
+						'disabled': offloadOk ? null : true,
 						'click': function(ev) {
 							var btn = ev.currentTarget;
 							var nextHw = hwFlowSelect.value === '1';

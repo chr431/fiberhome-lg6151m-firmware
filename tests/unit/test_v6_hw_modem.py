@@ -505,6 +505,73 @@ class V6HwModemTests(unittest.TestCase):
                 ["ubus call network.interface.wwan down", "ubus call network.interface.wwan up"],
             )
 
+    def test_sms_pdu_gsm7_uppercase_and_ext_roundtrip(self) -> None:
+        cc = shutil.which("gcc") or shutil.which("cc")
+        if not cc:
+            self.skipTest("no host C compiler")
+        with tempfile.TemporaryDirectory(prefix="v6-sms-pdu-") as td:
+            out = Path(td)
+            harness = out / "test_sms_pdu.c"
+            harness.write_text(
+                '#include <assert.h>\n'
+                '#include <stdio.h>\n'
+                '#include <string.h>\n'
+                '#include "sms_pdu.h"\n'
+                'int main(void) {\n'
+                '    const char *msg = "AZ Hello [Test] | ~";\n'
+                '    struct sms_pdu_part parts[2];\n'
+                '    enum sms_pdu_enc enc = SMS_PDU_ENC_UCS2;\n'
+                '    char err[128] = "";\n'
+                '    int n = sms_pdu_build_submit("+8613800138000", msg, parts, 2, &enc, err, sizeof err);\n'
+                '    assert(n == 1 && enc == SMS_PDU_ENC_GSM7);\n'
+                '    uint8_t deliver[200];\n'
+                '    size_t p = 0;\n'
+                '    deliver[p++] = 0x00;\n'
+                '    deliver[p++] = 0x04;\n'
+                '    deliver[p++] = 0x04;\n'
+                '    deliver[p++] = 0x81;\n'
+                '    deliver[p++] = 0x21;\n'
+                '    deliver[p++] = 0x43;\n'
+                '    deliver[p++] = 0x00;\n'
+                '    deliver[p++] = 0x00;\n'
+                '    memset(deliver + p, 0, 7); p += 7;\n'
+                '    /* Copy UDL + UD directly from submit PDU (after SMSC=0, FO=0x01, MR=0, DA, PID, DCS). */\n'
+                '    size_t da_len = parts[0].pdu[3];\n'
+                '    size_t da_oct = (da_len + 1u) / 2u;\n'
+                '    size_t ud_off = 1u + 1u + 1u + 2u + da_oct + 2u;\n'
+                '    assert(ud_off < parts[0].len);\n'
+                '    size_t rem = parts[0].len - ud_off;\n'
+                '    memcpy(deliver + p, parts[0].pdu + ud_off, rem);\n'
+                '    p += rem;\n'
+                '    struct sms_raw_part raw;\n'
+                '    assert(sms_pdu_parse_deliver(deliver, p, 1, 0, &raw) == 0);\n'
+                '    if (strcmp(raw.body, msg) != 0) {\n'
+                '        fprintf(stderr, "mismatch: got=[%s] want=[%s]\\n", raw.body, msg);\n'
+                '        return 1;\n'
+                '    }\n'
+                '    return 0;\n'
+                '}\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            bin_path = out / "test_sms_pdu"
+            res = subprocess.run(
+                [
+                    cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-I", str(ROOT / "src" / "lg6151m-modemd"),
+                    "-I", str(ROOT / "src" / "common"),
+                    str(ROOT / "src" / "common" / "lg_json.c"),
+                    str(ROOT / "src" / "lg6151m-modemd" / "sms.c"),
+                    str(ROOT / "src" / "lg6151m-modemd" / "sms_pdu.c"),
+                    str(harness),
+                    "-o", str(bin_path),
+                ],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            run = subprocess.run([str(bin_path)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1037,3 +1037,129 @@ msgstr "设备暂不可达，仍在等待重新上线…"
 
 msgid "Reboot command failed: "
 msgstr "重启命令执行失败："
+
+msgid "5G"
+msgstr "5G"
+
+msgid "5G WWAN (wwan0)"
+msgstr "5G 蜂窝 (wwan0)"
+
+msgid "5G redial failed: "
+msgstr "5G 重拨失败："
+
+msgid "5G redial request failed: "
+msgstr "5G 重拨请求失败："
+
+msgid "Apply request failed: "
+msgstr "应用请求失败："
+
+msgid "BW %s / CQI %s / TA %s"
+msgstr "带宽 %s / CQI %s / TA %s"
+
+msgid "BW: -"
+msgstr "带宽：-"
+
+msgid "Channel %s does not support 160 MHz width in the current regulatory domain."
+msgstr "当前国家/地区法规下，信道 %s 不支持 160 MHz 频宽。"
+
+msgid "Channel %s does not support 80 MHz width in the current regulatory domain."
+msgstr "当前国家/地区法规下，信道 %s 不支持 80 MHz 频宽。"
+
+msgid "Channel %s only supports 20 MHz width in the current regulatory domain."
+msgstr "当前国家/地区法规下，信道 %s 仅支持 20 MHz 频宽。"
+
+msgid "Co-channel interference alert: neighbor PCI %s on ARFCN %s is %s dBm (only %d dB below serving). Try rotating or relocating the device."
+msgstr "同频干扰警告：ARFCN %s 上的邻区 PCI %s 为 %s dBm（仅比主服务小区低 %d dB），建议旋转或移动设备位置。"
+
+msgid "Commit request failed: "
+msgstr "固化请求失败："
+
+msgid "Control characters forbidden in SMS text."
+msgstr "短信内容禁止包含控制字符。"
+
+msgid "Delete request failed: "
+msgstr "删除请求失败："
+
+msgid "Excellent"
+msgstr "极佳"
+
+msgid "Failed to query modem config: "
+msgstr "查询基带配置失败："
+
+msgid "Failed to query offload status: "
+msgstr "查询硬件卸载状态失败："
+
+msgid "Failover active (%s demoted to %s)"
+msgstr "已切换备用（%s 已降权至 %s）"
+
+msgid "Fair"
+msgstr "一般"
+
+msgid "Good"
+msgstr "良好"
+
+msgid "Hardware Watchdog"
+msgstr "硬件看门狗"
+
+msgid "Healthy (%s reachable)"
+msgstr "正常（%s 可达）"
+
+msgid "Live 5G Signal Alignment (Placement Assistant)"
+msgstr "实时 5G 信号对准（摆放辅助）"
+
+msgid "Message exceeds maximum length ("
+msgstr "短信内容超出最大长度（"
+
+msgid "Message text cannot begin with -."
+msgstr "短信内容不能以 - 开头。"
+
+msgid "No serving cell"
+msgstr "无服务小区"
+
+msgid "Pause Live Alignment"
+msgstr "暂停实时对准"
+
+msgid "Peak: %d dB (%s dB)"
+msgstr "峰值：%d dB（%s dB）"
+
+msgid "Peak: %d dBm (%s dB)"
+msgstr "峰值：%d dBm（%s dB）"
+
+msgid "Peak: -"
+msgstr "峰值：-"
+
+msgid "Poor"
+msgstr "较差"
+
+msgid "Reattach request failed: "
+msgstr "重附着请求失败："
+
+msgid "Refresh Now"
+msgstr "立即刷新"
+
+msgid "Reset Peak"
+msgstr "重置峰值"
+
+msgid "Rollback request failed: "
+msgstr "回滚请求失败："
+
+msgid "SSID"
+msgstr "SSID"
+
+msgid "Send request failed: "
+msgstr "发送请求失败："
+
+msgid "Serving Carrier"
+msgstr "主服务载波"
+
+msgid "Standby / %s unreachable"
+msgstr "待命 / %s 不可达"
+
+msgid "Start Live Alignment (2s)"
+msgstr "开始实时对准（2 秒）"
+
+msgid "USB-C mode request failed: "
+msgstr "USB-C 模式切换请求失败："
+
+msgid "Wired WAN"
+msgstr "有线 WAN"

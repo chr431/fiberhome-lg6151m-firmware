@@ -191,8 +191,10 @@ return view.extend({
 			var r5gIfs = findActiveIfnames(wStatus, radios.r5g);
 			var r2gNonMlo = r2gIfs.filter(function(x) { return !x.mlo; })[0];
 			var r5gNonMlo = r5gIfs.filter(function(x) { return !x.mlo; })[0];
-			var txpDev2g = (r2gNonMlo && r2gNonMlo.ifname) || radios.r2g;
-			var txpDev5g = (r5gNonMlo && r5gNonMlo.ifname) || radios.r5g;
+			var infoDev2g = (r2gNonMlo && r2gNonMlo.ifname) || (r2gIfs[0] && r2gIfs[0].ifname) || null;
+			var infoDev5g = (r5gNonMlo && r5gNonMlo.ifname) || (r5gIfs[0] && r5gIfs[0].ifname) || null;
+			var txpDev2g = infoDev2g || radios.r2g;
+			var txpDev5g = infoDev5g || radios.r5g;
 
 			var uniqueIfs = findUniqueActiveIfnames(wStatus);
 
@@ -201,8 +203,8 @@ return view.extend({
 				L.resolveDefault(callCountryList(freqRadio), []),
 				txpDev2g ? L.resolveDefault(callTxPowerList(txpDev2g), []) : Promise.resolve([]),
 				txpDev5g ? L.resolveDefault(callTxPowerList(txpDev5g), []) : Promise.resolve([]),
-				r2gNonMlo ? L.resolveDefault(callIwInfo(r2gNonMlo.ifname), {}) : Promise.resolve({}),
-				r5gNonMlo ? L.resolveDefault(callIwInfo(r5gNonMlo.ifname), {}) : Promise.resolve({}),
+				infoDev2g ? L.resolveDefault(callIwInfo(infoDev2g), {}) : Promise.resolve({}),
+				infoDev5g ? L.resolveDefault(callIwInfo(infoDev5g), {}) : Promise.resolve({}),
 				Promise.all(uniqueIfs.map(function(item) {
 					return L.resolveDefault(callAssocList(item.ifname), []).then(function(list) {
 						return { meta: item, clients: Array.isArray(list) ? list : [] };
@@ -295,6 +297,7 @@ return view.extend({
 
 		var cards = ifaces.map(function(sec) {
 			var sid = sec['.name'];
+			var isNonAp = !!(sec.mode && sec.mode !== 'ap');
 			var bandMode = wifiModel.detectBandMode(sec, r2g, r5g);
 			var devDisabled = wifiModel.isTrueFlag(sec.disabled);
 			var chParts = [];
@@ -317,9 +320,10 @@ return view.extend({
 					E('div', { 'class': 'lg-card-head' }, [
 						E('h3', { 'class': 'lg-card-title' }, sec.ssid || sid),
 						E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;align-items:center' }, [
+							isNonAp ? egress.badge(String(sec.mode).toUpperCase(), 'info') : null,
 							bandModeBadge(bandMode),
 							devDisabled ? egress.badge(_('Disabled'), 'err') : egress.badge(_('Enabled'), 'ok')
-						])
+						].filter(Boolean))
 					]),
 					E('div', { 'class': 'lg-kv-list' }, [
 						egress.kvRow(_('Band & Channels'), chParts.length ? chParts.join('  |  ') : wifiModel.toArray(sec.device).join(', ')),
@@ -350,19 +354,26 @@ return view.extend({
 								ui.addNotification(null, E('p', devDisabled ? _('Wireless network enabled.') : _('Wireless network disabled.')));
 								return self.refreshState();
 							}).catch(function(err) {
+								uci.unload('wireless');
+								uci.load('wireless');
 								ui.addNotification(null, E('p', _('Failed to update wireless state: ') + (err && err.message ? err.message : String(err))), 'error');
 							}).finally(function() {
 								btn.disabled = false;
 							});
 						}
 					}, devDisabled ? _('Enable') : _('Disable')),
-					E('button', {
-						'type': 'button',
-						'class': 'cbi-button cbi-button-action',
-						'click': function() {
-							self.openSsidModal(sid, state);
-						}
-					}, _('Edit')),
+					isNonAp
+						? E('a', {
+							'class': 'cbi-button cbi-button-neutral',
+							'href': L.url('admin/network/wireless-advanced')
+						}, _('Advanced LuCI Wireless'))
+						: E('button', {
+							'type': 'button',
+							'class': 'cbi-button cbi-button-action',
+							'click': function() {
+								self.openSsidModal(sid, state);
+							}
+						}, _('Edit')),
 					E('button', {
 						'type': 'button',
 						'class': 'cbi-button cbi-button-remove',
@@ -376,6 +387,8 @@ return view.extend({
 								ui.addNotification(null, E('p', _('Wireless network deleted.')));
 								return self.refreshState();
 							}).catch(function(err) {
+								uci.unload('wireless');
+								uci.load('wireless');
 								ui.addNotification(null, E('p', _('Failed to delete wireless network: ') + (err && err.message ? err.message : String(err))), 'error');
 							});
 						}
@@ -502,6 +515,9 @@ return view.extend({
 		var ch2gSel = E('select', { 'class': 'cbi-input-select' }, freqItems2g.map(function(it) {
 			return E('option', { 'value': it.value, 'selected': it.value === draft.channel2g ? 'selected' : null }, formatChannelLabel(it));
 		}));
+		if (draft.channel2g && !freqMap2g[draft.channel2g]) {
+			ch2gSel.appendChild(E('option', { 'value': draft.channel2g, 'selected': 'selected' }, draft.channel2g + ' (' + _('Custom') + ')'));
+		}
 		var width2gSel = E('select', { 'class': 'cbi-input-select' });
 		var shared2gNote = E('div', { 'class': 'lg-notice lg-notice-info', 'style': 'display:none;margin-top:8px' });
 		var panel2g = E('div', { 'class': 'lg-radio-panel' }, [
@@ -517,6 +533,9 @@ return view.extend({
 		var ch5gSel = E('select', { 'class': 'cbi-input-select' }, freqItems5g.map(function(it) {
 			return E('option', { 'value': it.value, 'selected': it.value === draft.channel5g ? 'selected' : null }, formatChannelLabel(it));
 		}));
+		if (draft.channel5g && !freqMap5g[draft.channel5g]) {
+			ch5gSel.appendChild(E('option', { 'value': draft.channel5g, 'selected': 'selected' }, draft.channel5g + ' (' + _('Custom') + ')'));
+		}
 		var width5gSel = E('select', { 'class': 'cbi-input-select' });
 		var acsNoDfsChk = E('input', { 'type': 'checkbox', 'checked': draft.acsExcludeDfs ? 'checked' : null });
 		var acsNoDfsWrap = E('div', { 'style': 'margin-top:8px;display:none' }, [
@@ -771,7 +790,11 @@ return view.extend({
 				E('button', {
 					'type': 'button',
 					'class': 'cbi-button cbi-button-neutral',
-					'click': ui.hideModal
+					'click': function() {
+						ui.hideModal();
+						uci.unload('wireless');
+						return uci.load('wireless');
+					}
 				}, _('Cancel')),
 				E('button', {
 					'type': 'button',
@@ -802,7 +825,13 @@ return view.extend({
 						var errs = wifiModel.validateDraft(submitDraft, freqMap2g, freqMap5g);
 						if (errs.length) {
 							errBox.style.display = '';
-							errBox.textContent = errs.map(function(e) { return _(e); }).join(' ');
+							errBox.textContent = errs.map(function(e) {
+								if (e && typeof e === 'object' && e.msg) {
+									var t = _(e.msg);
+									return (typeof t.format === 'function') ? t.format.apply(t, e.args || []) : t;
+								}
+								return _(e);
+							}).join(' ');
 							return;
 						}
 						errBox.style.display = 'none';
@@ -816,6 +845,8 @@ return view.extend({
 							ui.addNotification(null, E('p', _('Wireless settings saved and applied.')));
 							return self.refreshState();
 						}).catch(function(err) {
+							uci.unload('wireless');
+							uci.load('wireless');
 							errBox.style.display = '';
 							errBox.textContent = _('Failed to save wireless settings: ') + (err && err.message ? err.message : String(err));
 							saveBtn.disabled = false;
@@ -838,23 +869,36 @@ return view.extend({
 
 		var countrySel = E('select', { 'class': 'cbi-input-select' });
 		countrySel.appendChild(E('option', { 'value': '', 'selected': !curCountry ? 'selected' : null }, _('Driver Default')));
+		var countrySeen = false;
 		(state.countries || []).forEach(function(c) {
+			if (c.iso3166 === curCountry)
+				countrySeen = true;
 			countrySel.appendChild(E('option', {
 				'value': c.iso3166,
 				'selected': c.iso3166 === curCountry ? 'selected' : null
 			}, c.iso3166 + ' - ' + c.country));
 		});
+		if (curCountry && !countrySeen) {
+			countrySel.appendChild(E('option', { 'value': curCountry, 'selected': 'selected' }, curCountry));
+		}
 
 		function makeTxpSelect(list, curVal) {
 			var sel = E('select', { 'class': 'cbi-input-select' });
-			sel.appendChild(E('option', { 'value': '', 'selected': !curVal ? 'selected' : null }, _('Auto (Maximum Allowed)')));
+			var curStr = (curVal !== undefined && curVal !== null) ? String(curVal) : '';
+			var txpSeen = false;
+			sel.appendChild(E('option', { 'value': '', 'selected': !curStr ? 'selected' : null }, _('Auto (Maximum Allowed)')));
 			(list || []).forEach(function(item) {
 				var v = String(item.dbm);
+				if (v === curStr)
+					txpSeen = true;
 				sel.appendChild(E('option', {
 					'value': v,
-					'selected': v === String(curVal || '') ? 'selected' : null
+					'selected': v === curStr ? 'selected' : null
 				}, item.dbm + ' dBm (' + item.mw + ' mW)'));
 			});
+			if (curStr && !txpSeen) {
+				sel.appendChild(E('option', { 'value': curStr, 'selected': 'selected' }, curStr + ' dBm'));
+			}
 			return sel;
 		}
 
@@ -896,7 +940,15 @@ return view.extend({
 				])
 			]),
 			E('div', { 'class': 'right', 'style': 'margin-top:16px;display:flex;justify-content:flex-end;gap:8px' }, [
-				E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-neutral', 'click': ui.hideModal }, _('Cancel')),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-neutral',
+					'click': function() {
+						ui.hideModal();
+						uci.unload('wireless');
+						return uci.load('wireless');
+					}
+				}, _('Cancel')),
 				E('button', {
 					'type': 'button',
 					'class': 'cbi-button cbi-button-save',
@@ -928,6 +980,8 @@ return view.extend({
 							ui.addNotification(null, E('p', _('Radio hardware settings applied.')));
 							return self.refreshState();
 						}).catch(function(err) {
+							uci.unload('wireless');
+							uci.load('wireless');
 							ui.addNotification(null, E('p', _('Failed to apply radio hardware settings: ') + (err && err.message ? err.message : String(err))), 'error');
 							btn.disabled = false;
 						});
@@ -968,8 +1022,16 @@ return view.extend({
 		poll.add(function() {
 			return L.resolveDefault(callWirelessStatus(), {}).then(function(wStatus) {
 				var uniqueIfs = findUniqueActiveIfnames(wStatus);
+				var r2gIfs = findActiveIfnames(wStatus, self._state.radios.r2g);
+				var r5gIfs = findActiveIfnames(wStatus, self._state.radios.r5g);
+				var r2gNonMlo = r2gIfs.filter(function(x) { return !x.mlo; })[0];
+				var r5gNonMlo = r5gIfs.filter(function(x) { return !x.mlo; })[0];
+				var infoDev2g = (r2gNonMlo && r2gNonMlo.ifname) || (r2gIfs[0] && r2gIfs[0].ifname) || null;
+				var infoDev5g = (r5gNonMlo && r5gNonMlo.ifname) || (r5gIfs[0] && r5gIfs[0].ifname) || null;
 				return Promise.all([
 					L.resolveDefault(callHostHints(), {}),
+					infoDev2g ? L.resolveDefault(callIwInfo(infoDev2g), {}) : Promise.resolve({}),
+					infoDev5g ? L.resolveDefault(callIwInfo(infoDev5g), {}) : Promise.resolve({}),
 					Promise.all(uniqueIfs.map(function(item) {
 						return L.resolveDefault(callAssocList(item.ifname), []).then(function(list) {
 							return { meta: item, clients: Array.isArray(list) ? list : [] };
@@ -978,7 +1040,9 @@ return view.extend({
 				]).then(function(res) {
 					self._state.wStatus = wStatus;
 					self._state.hostHints = res[0] || {};
-					self._state.assocGroups = res[1] || [];
+					self._state.info2g = res[1] || {};
+					self._state.info5g = res[2] || {};
+					self._state.assocGroups = res[3] || [];
 					if (self._radioWrap) {
 						while (self._radioWrap.firstChild) self._radioWrap.removeChild(self._radioWrap.firstChild);
 						self._radioWrap.appendChild(self.buildRadioCards(self._state));

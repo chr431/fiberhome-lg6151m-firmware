@@ -254,11 +254,11 @@ function validateChannelWidth(band, ch, htmode, freqItem) {
 		return '2.4 GHz only supports 20 MHz or 40 MHz channel width.';
 	if (freqItem) {
 		if (width >= 160 && freqItem.no160)
-			return 'Channel ' + chStr + ' does not support 160 MHz width in the current regulatory domain.';
+			return { msg: 'Channel %s does not support 160 MHz width in the current regulatory domain.', args: [ chStr ] };
 		if (width >= 80 && freqItem.no80)
-			return 'Channel ' + chStr + ' does not support 80 MHz width in the current regulatory domain.';
+			return { msg: 'Channel %s does not support 80 MHz width in the current regulatory domain.', args: [ chStr ] };
 		if (width >= 40 && freqItem.no40)
-			return 'Channel ' + chStr + ' only supports 20 MHz width in the current regulatory domain.';
+			return { msg: 'Channel %s only supports 20 MHz width in the current regulatory domain.', args: [ chStr ] };
 	}
 	if (band === '5g' && chNum === 165 && width > 20)
 		return 'Channel 165 only supports 20 MHz width.';
@@ -375,9 +375,13 @@ function applyDraft(uci, draft, radios) {
 	if (!sid) {
 		sid = nextIfaceSid(uci.sections('wireless', 'wifi-iface'));
 		uci.add('wireless', 'wifi-iface', sid);
+		uci.set('wireless', sid, 'mode', 'ap');
+	} else {
+		var curMode = uci.get('wireless', sid, 'mode');
+		if (!curMode || curMode === 'ap')
+			uci.set('wireless', sid, 'mode', 'ap');
 	}
 
-	uci.set('wireless', sid, 'mode', 'ap');
 	uci.set('wireless', sid, 'ssid', String(draft.ssid || ''));
 	uci.set('wireless', sid, 'network', String(draft.network || 'lan'));
 

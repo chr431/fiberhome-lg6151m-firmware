@@ -340,6 +340,73 @@ class V6ModemRpcdTests(unittest.TestCase):
         self.assertTrue(json.loads(self._call("call", "sms_send", '{"number":"+8613800138000","text":"hi"}', **jshn_env).stdout)["ok"])
         self.assertTrue(json.loads(self._call("call", "sms_delete", '{"indices":[1,2]}', **jshn_env).stdout)["ok"])
 
+    def test_alpha8_rpcd_hardening(self) -> None:
+        # 1. 55-char Chinese SMS (165 UTF-8 bytes) passes character-count validation.
+        zh_55 = "测试短信" * 13 + "一二三"
+        self.assertEqual(len(zh_55), 55)
+        r_zh = json.loads(
+            self._call("call", "sms_send", json.dumps({"number": "+8613800138000", "text": zh_55}, ensure_ascii=False)).stdout
+        )
+        self.assertTrue(r_zh["ok"], r_zh)
+
+        # 2. modem_redial prefers LG_MODEM_REDIAL when executable instead of raw ifup.
+        self._stub("modem-redial", '#!/bin/sh\nprintf "modem-redial\\n" >> "$LG_TEST_CALLS"\n')
+        if self.calls.exists():
+            self.calls.unlink()
+        r_redial = json.loads(
+            self._call("call", "modem_redial", LG_MODEM_REDIAL=msys_path(self.stubs / "modem-redial")).stdout
+        )
+        self.assertTrue(r_redial["ok"])
+        self.assertEqual(self.calls.read_text(encoding="utf-8").splitlines(), ["modem-redial"])
+
+        # 3. slot_commit uses LG_SLOT_BIN when only trial exists (no pending file).
+        self._stub("slot-commit-stub", '#!/bin/sh\nprintf "slot-bin %s\\n" "$*" >> "$LG_TEST_CALLS"\necho "slot committed"\n')
+        (self.upd_dir / "trial").write_text("slot=a\npeer=b\n", encoding="utf-8")
+        if self.calls.exists():
+            self.calls.unlink()
+        r_commit = json.loads(
+            self._call("call", "slot_commit", LG_SLOT_BIN=msys_path(self.stubs / "slot-commit-stub")).stdout
+        )
+        self.assertTrue(r_commit["ok"], r_commit)
+        self.assertEqual(self.calls.read_text(encoding="utf-8").splitlines(), ["slot-bin commit"])
+
+        # 4. modem_status omits stale log GW/CSQ when wwan0 is down.
+        (self.sys_net / "wwan0" / "flags").write_text("0x0\n", encoding="utf-8")
+        r_ms = json.loads(self._call("call", "modem_status").stdout)
+        self.assertEqual(r_ms["wwan0_up"], 0)
+        self.assertEqual(r_ms["wwan0_gw"], "")
+        self.assertEqual(r_ms["csq"], "")
+
+        # 5. modem_cells returns ok:false when modemd exits nonzero.
+        self._stub("modemd-fail", '#!/bin/sh\necho "serving band=N78 pci=1 arfcn=627264"\nexit 1\n')
+        r_cells = json.loads(
+            self._call("call", "modem_cells", LG_MODEMD=msys_path(self.stubs / "modemd-fail")).stdout
+        )
+        self.assertFalse(r_cells["ok"])
+        self.assertEqual(r_cells["cells"], [])
+
+        # 6. modem_config_set restores previous modem.json when doc apply fails.
+        orig = '{"network_mode":"auto"}\n'
+        self.modem_doc.write_text(orig, encoding="utf-8", newline="\n")
+        self._stub(
+            "modemd-apply-fail",
+            '#!/bin/sh\n'
+            'case "$*" in\n'
+            '  *"doc check"*) echo \'{"ok":true}\'; exit 0 ;;\n'
+            '  *"doc apply"*) echo \'{"ok":false,"error":"apply boom"}\'; exit 1 ;;\n'
+            'esac\n',
+        )
+        r_cfg = json.loads(
+            self._call(
+                "call",
+                "modem_config_set",
+                '{"network_mode":"5g_only"}',
+                LG_MODEMD=msys_path(self.stubs / "modemd-apply-fail"),
+            ).stdout
+        )
+        self.assertFalse(r_cfg["ok"])
+        self.assertEqual(self.modem_doc.read_text(encoding="utf-8"), orig)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
