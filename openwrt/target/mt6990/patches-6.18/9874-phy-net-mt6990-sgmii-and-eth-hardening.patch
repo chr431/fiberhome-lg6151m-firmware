@@ -1,0 +1,202 @@
+From: FiberHome LG6151M Project <dev@local>
+Subject: [PATCH] net: ethernet: mediatek: harden MT6990 SGMII, HQoS, MTU, PPE1 and reset paths
+
+Fix multiple MT6990 Ethernet/SGMII/PPE/HQoS issues found in pre-alpha.8 audit:
+- Skip SGMII Gen1 analog recalibration on 10M/100M link-up and restore 0x50ec on Gen1->Gen2.
+- Preserve MAC_MCR_MAX_RX_2048 in mtk_mac_finish() when MTU > 1500.
+- Replay HQoS TBF/HTB rates on link-up and mtk_tx_alloc(), and guard parent != TC_H_ROOT in TC_TBF_DESTROY.
+- Fix mtk_poll_controller() passing net_device instead of mtk_eth.
+- Coordinate mtk_wed_fe_reset()/complete() and avoid double mtk_stop() in MT6990 mtk_pending_work().
+- Repoint MT6990 PPE1 MTK_PPE_TB_BASE back to dummy_foe on mtk_ppe_stop().
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+--- a/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
++++ b/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
+@@ -37,7 +37,7 @@
+ 	u32 top_ctl;
+ 	u32 top_sta_mask;
+ 	bool configured;
+-	int speed;
++	bool gen2;
+ };
+ 
+ static int mt6990_sgmii_top_cycle(struct mt6990_sgmii_phy *priv)
+@@ -118,7 +118,7 @@
+ 	regmap_update_bits(priv->pll, MT6990_SGMII_PLL_CON0,
+ 			   MT6990_SGMII_PLL_EN, MT6990_SGMII_PLL_EN);
+ 
+-	if (priv->configured && priv->speed == speed)
++	if (priv->configured && priv->gen2 == gen2)
+ 		return 0;
+ 
+ 	dev_info(&phy->dev, "applying MT6990 SGMII %s SerDes settings (speed %d)\n",
+@@ -141,8 +141,7 @@
+ 	mt6990_sgmii_rmw(priv, 0x3028, GENMASK(17, 0), 0x08a01);
+ 	mt6990_sgmii_rmw(priv, 0x302c, GENMASK(17, 0), 0x0a884);
+ 	mt6990_sgmii_rmw(priv, 0x3024, GENMASK(20, 8), 0x0830 << 8);
+-	if (!gen2)
+-		mt6990_sgmii_rmw(priv, 0x50ec, GENMASK(12, 8), 6 << 8);
++	mt6990_sgmii_rmw(priv, 0x50ec, GENMASK(12, 8), (gen2 ? 0 : 6) << 8);
+ 	mt6990_sgmii_rmw(priv, 0x3014, GENMASK(15, 8), (gen2 ? 0x50 : 0x08) << 8);
+ 	mt6990_sgmii_rmw(priv, 0x3018, GENMASK(15, 8), (gen2 ? 0x28 : 0x04) << 8);
+ 	mt6990_sgmii_rmw(priv, 0x301c, GENMASK(15, 8), (gen2 ? 0x50 : 0x08) << 8);
+@@ -181,7 +180,7 @@
+ 		 readl(priv->base + 0x3028), readl(priv->base + 0x3080),
+ 		 readl(priv->base + 0x3040));
+ 	priv->configured = true;
+-	priv->speed = speed;
++	priv->gen2 = gen2;
+ 
+ 	return 0;
+ }
+@@ -230,7 +229,7 @@
+ 		return ret;
+ 
+ 	priv->configured = false;
+-	priv->speed = 0;
++	priv->gen2 = false;
+ 	return 0;
+ }
+ 
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -850,8 +850,12 @@
+ 	mcr_new |= MAC_MCR_IPG_CFG | MAC_MCR_FORCE_MODE |
+ 		   MAC_MCR_BACKOFF_EN | MAC_MCR_BACKPR_EN | MAC_MCR_RX_FIFO_CLR_DIS;
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
++		struct net_device *ndev = eth->netdev[mac->id];
++		u32 max_rx = (ndev && ndev->mtu > ETH_DATA_LEN) ?
++			     MAC_MCR_MAX_RX_2048 : MAC_MCR_MAX_RX_1536;
++
+ 		mcr_new &= ~(GENMASK(31, 28) | MAC_MCR_MAX_RX_MASK);
+-		mcr_new |= MAC_MCR_MAX_RX(MAC_MCR_MAX_RX_1536);
++		mcr_new |= MAC_MCR_MAX_RX(max_rx);
+ 		mcr_new &= ~BIT(16); /* MAC_MCR_DIFF_RXFIFO_WCLR */
+ 	}
+ 
+@@ -899,6 +903,9 @@
+ 	}
+ }
+ 
++static void mtk_qdma_set_queue_rate(struct mtk_eth *eth, unsigned int qid,
++				    u32 min_kbps, u32 max_kbps, u8 weight);
++
+ static void mtk_set_queue_speed(struct mtk_eth *eth, unsigned int idx,
+ 				int speed)
+ {
+@@ -910,9 +917,12 @@
+ 
+ 	if (idx < 2 && eth->netdev[idx]) {
+ 		struct mtk_mac *mac = netdev_priv(eth->netdev[idx]);
+-
+-		if (READ_ONCE(mac->hqos_tbf_kbps))
++		u32 tbf_kbps = READ_ONCE(mac->hqos_tbf_kbps);
++
++		if (tbf_kbps) {
++			mtk_qdma_set_queue_rate(eth, idx, 0, tbf_kbps, 1);
+ 			return;
++		}
+ 	}
+ 
+ 	val = MTK_QTX_SCH_MIN_RATE_EN |
+@@ -1065,6 +1075,31 @@
+ 	mtk_w32(eth, val, soc->reg_map->qdma.qtx_sch + ofs);
+ }
+ 
++static void mtk_eth_hqos_restore(struct mtk_eth *eth)
++{
++	int id, q;
++
++	if (!MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990))
++		return;
++	for (id = 0; id < 2; id++) {
++		struct mtk_mac *mac;
++		u32 tbf;
++
++		if (!eth->netdev[id])
++			continue;
++		mac = netdev_priv(eth->netdev[id]);
++		tbf = READ_ONCE(mac->hqos_tbf_kbps);
++		if (tbf)
++			mtk_qdma_set_queue_rate(eth, id, 0, tbf, 1);
++		for (q = 2; q < eth->soc->num_tx_queues && q < 16; q++) {
++			if (test_bit(q, mac->hqos_qmap))
++				mtk_qdma_set_queue_rate(eth, q,
++							mac->hqos_min_kbps[q],
++							mac->hqos_max_kbps[q], 1);
++		}
++	}
++}
++
+ static void mtk_hqos_pool_range(int mac_id, int *start, int *end)
+ {
+ 	if (mac_id == 0) {
+@@ -1120,10 +1155,11 @@
+ 	if (mac->id < 0 || mac->id >= 2)
+ 		return -EOPNOTSUPP;
+ 
++	if (opt->parent != TC_H_ROOT)
++		return -EOPNOTSUPP;
++
+ 	switch (opt->command) {
+ 	case TC_TBF_REPLACE:
+-		if (opt->parent != TC_H_ROOT)
+-			return -EOPNOTSUPP;
+ 		rate_kbps = div_u64(opt->replace_params.rate.rate_bytes_ps * 8, 1000);
+ 		if (rate_kbps == 0)
+ 			return -EINVAL;
+@@ -3530,6 +3566,7 @@
+ 		mtk_w32(eth, val, soc->reg_map->qdma.tx_sch_rate);
+ 		if (mtk_is_netsys_v2_or_greater(eth))
+ 			mtk_w32(eth, val, soc->reg_map->qdma.tx_sch_rate + 4);
++		mtk_eth_hqos_restore(eth);
+ 	} else {
+ 		mtk_w32(eth, ring->phys_pdma, MT7628_TX_BASE_PTR0);
+ 		mtk_w32(eth, ring_size, MT7628_TX_MAX_CNT0);
+@@ -4793,7 +4830,7 @@
+ 
+ 	mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
+ 	mtk_rx_irq_disable(eth, eth->soc->rx.irq_done_mask);
+-	mtk_handle_irq_rx(eth->irq[mtk_rx_irq_index(eth)], dev);
++	mtk_handle_irq_rx(eth->irq[mtk_rx_irq_index(eth)], eth);
+ 	mtk_tx_irq_enable(eth, mtk_tx_done_mask(eth));
+ 	mtk_rx_irq_enable(eth, eth->soc->rx.irq_done_mask);
+ }
+@@ -5969,6 +6006,8 @@
+ 	set_bit(MTK_RESETTING, &eth->state);
+ 
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
++		mtk_wed_fe_reset();
++
+ 		for (i = 0; i < MTK_MAX_DEVS; i++) {
+ 			if (!eth->netdev[i] || !netif_running(eth->netdev[i]))
+ 				continue;
+@@ -5986,11 +6025,12 @@
+ 			if (mtk_open(eth->netdev[i])) {
+ 				netif_alert(eth, ifup, eth->netdev[i],
+ 					    "Driver up/down cycle failed\n");
+-				dev_close(eth->netdev[i]);
++				netif_device_detach(eth->netdev[i]);
+ 			}
+ 		}
+ 
+ 		clear_bit(MTK_RESETTING, &eth->state);
++		mtk_wed_fe_reset_complete();
+ 		rtnl_unlock();
+ 		return;
+ 	}
+
+--- a/drivers/net/ethernet/mediatek/mtk_ppe.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+@@ -1531,6 +1531,9 @@
+ 	 */
+ 	if (MTK_HAS_CAPS(ppe->eth->soc->caps, MTK_SOC_MT6990) &&
+ 	    ppe == ppe->eth->ppe[1]) {
++		if (ppe->eth->ppe_dummy_foe_phys)
++			ppe_w32(ppe, MTK_PPE_TB_BASE,
++				ppe->eth->ppe_dummy_foe_phys);
+ 		ppe_w32(ppe, MTK_PPE_FLOW_CFG,
+ 			MTK_PPE_MD_TOAP_BYP_CRSN0 |
+ 			MTK_PPE_MD_TOAP_BYP_CRSN1 |
