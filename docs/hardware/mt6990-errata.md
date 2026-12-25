@@ -266,6 +266,34 @@
     `mtk_foe_entry_set_pppoe()` (`mtk_ppe.c:431`), and `ETH_P_PPP_SES`
     parsing (`mtk_ppe.c:614`) are all wired; `pppoe.ko` and `pppd` are present
     on Slot B.
+- **QDMA Hardware HQoS (`9872`, `TC_SETUP_QDISC_TBF` + `TC_SETUP_QDISC_HTB`)**:
+  - Maintained in `openwrt/target/mt6990/patches-6.18/9872-net-ethernet-mediatek-mt6990-qdma-hqos.patch`.
+  - Queue pools across the 16 MT6990 QDMA TX queues (`qtx_cfg=0x4400`,
+    `qtx_sch=0x4404`, `page=0x45f0`, `tx_sch_rate=0x4798`):
+    - `eth0`: default `q0`, HTB leaf pool `q2..q7` (6 classes).
+    - `eth1`: default `q1`, HTB leaf pool `q8..q15` (8 classes).
+  - Wires `TC_SETUP_QDISC_TBF` (root port ceiling on `q0`/`q1`, preserved
+    across `mtk_set_queue_speed()`), `TC_SETUP_QDISC_HTB` (single-level leaf
+    classes), and `FLOW_ACTION_PRIORITY` (`nft meta priority set` →
+    `flow->priority` → `mtk_foe_entry_set_queue()`) for hardware-offloaded
+    per-flow shaping. Read-only dump at `/sys/kernel/debug/ppe0/hqos`.
+  - **Verified on `6.0.0-alpha.7.dev.9` (Slot B, `eth1` ↔ `phy1.1-ap0`,
+    `PPE1` + `WED1 Mode 3`)**:
+    - **Test 3A (`tc tbf 200mbit`, `q1=0x70001944`)**: baseline
+      `934.85 / 953.15 Mbps` (`retrans=3`, `CPU=19.2%`, `QIDs=[1]`) →
+      shaped **`187.72 / 199.08 Mbps`** (`retrans=4`, `CPU=12.7%`, `sirq=5.6%`,
+      `QIDs=[1]`, `99.5%` hardware rate accuracy) → restored
+      `918.65 / 936.47 Mbps` (`q1=0x78140000`).
+    - **Test 3B (`tc htb offload`, concurrent 2-class per-flow HQoS)**:
+      - `1:10` (`rate 50mbit ceil 100mbit`, `q8=0x7b234e43`,
+        `ib2=0x00f08508`): **`93.97 / 99.29 Mbps`** (`retrans=0`, `QIDs=[8]`).
+      - `1:20` (`rate 150mbit ceil 300mbit`, `q9=0x78f449e4`,
+        `ib2=0x00f08509`): **`281.74 / 288.33 Mbps`** (`retrans=1`, `QIDs=[9]`).
+    - Note: replacing OpenWrt's default `qdisc mq` (non-builtin `fq_codel`
+      leaves) directly with `htb offload` triggers two harmless kernel
+      `WARN_ON(!(old_q->flags & TCQ_F_BUILTIN))` messages at
+      `net/sched/sch_htb.c:1944` (`pfifo_fast` prior to `htb offload` avoids
+      it).
 
 ## 2. `mtk_soc_eth` QDMA TX IRQ and reclaim
 
