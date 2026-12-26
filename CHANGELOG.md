@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.9] - 2026-12-26
+
+- **V6 alpha.9 checkpoint (`6.0.0-alpha.9`)**: Adds native `nftables` weighted multi-egress aggregation (`wan` / `wwan` / `wifiwan`), unified Role/Weight/Priority egress configuration, per-uplink DNS filtering, and Wi-Fi STA uplink relay with full Wi-Fi 7 MLO + same-radio STA coexistence (`#161`). Live-verified on `6.0.0-alpha.9.dev.7` (Slot B, committed, `10/10 ok`, `dmesg` 0 new errors).
+- **Native `nftables` multi-egress aggregation & unified Role/Weight model (`#161`)**:
+  - Replaced legacy mode dropdown with unified `lg6151m.egress` Role (`active`/`standby`/`disabled`), Weight (`1..10`), Failover Priority (`1..3`), and Policy (`flow`/`sticky`) options with automatic OTA migration in `10-lg6151m-defaults`.
+  - Added `lg6151m-egress` (`inet lg6151m_egress`, policy routing tables `101/102/103`) preserving PPE/WED hardware offload, with a zero-mangle fast path when `<= 1` active uplink is selected.
+  - Extended `wanprobe_core.{h,c}` and `lg6151m-wanprobed.c` with `balance_reconcile()`, `main`-table metric sync, standby jitter suppression, selective conntrack flush on member removal/recovery, and disabled-uplink probe isolation.
+  - Updated `lg6151m-wanprobe` / `90-lg6151m-wanprobe-dns` to exclude disabled/inactive members from the active resolver pool and keep IPv6 `wan6` route/metric aligned.
+- **Wi-Fi STA uplink relay & Wi-Fi 7 MLO coexistence (`#161`)**:
+  - Added `lg6151m-wifi-relay` and procd init script `lg6151m_wifi_relay` managing `wireless.wifi_relay_sta` and `network.wifiwan` with zero `wpa_cli` dependency.
+  - Enabled full Wi-Fi 7 MLO (`ap-mld0`) + same-radio STA coexistence (`mlo_shared=1`), with automatic fixed-channel save/restore committed atomically on yield/disable (avoiding double radio reloads and spurious ACS).
+  - Fixed STA association probing (`iw dev <ifname> link` first, validated `iwinfo` fallback preventing MT7992 local-MAC false positives), band/BSSID-filtered AP watchdog scanning across single-wiphy MLO interfaces, and automatic MLD client re-association (`ban_time=1000` after async reload) so Wi-Fi 7 clients keep both links active across channel transitions.
+- **LuCI UI & `zh_Hans` i18n (`#161`)**:
+  - Added 3-row Uplink Role & Weight controls in `uplink.js`, live policy summary in `overview.js`, Wi-Fi Relay card/modal with band-filtered scanning and MLO coexistence notices in `wifi.js`/`wifi_model.js`, and complete `zh_Hans` translations (`po/zh_Hans/lg6151m.po`).
+- **Live verification (`6.0.0-alpha.9.dev.7`, Slot B, committed)**:
+  - Passed full 5-scenario real Wi-Fi 7 MLO client E2E verification (`10/10 ok`, `dmesg` 0 new errors, zero manual `del_client` calls): baseline pure MLO Ch 1 + Ch 36 (80 MHz) `59.6 MB/s`, auto-enable MLO+STA Ch 1 + Ch 157 (40 MHz) `40.5 MB/s` (HTTP 204 `90.7 ms`), watchdog yield back to Ch 36 (80 MHz) `55.2 MB/s`, watchdog band-filtered auto-recovery to Ch 157 (40 MHz) `42.1 MB/s`, 3-way active egress (`wan,wwan,wifiwan`) healthy under MLO+STA, and clean disable restore to Ch 36 (80 MHz) `56.3 MB/s`.
+
 ## [6.0.0-alpha.8] - 2026-12-25
 
 - **V6 alpha.8 checkpoint (`6.0.0-alpha.8`)**: Pre-release stability, correctness, and hardening milestone fixing all real defects uncovered by post-`alpha.7` live testing and full static audits across kernel/offload, userspace/boot/upgrade, and LuCI/RPCD/SMS (`#154`–`#159`). Live-verified on `6.0.0-alpha.8.dev.2` (Slot A, committed, 9/9 checks passed, 3/3 unassisted reboots, `CLEAN_NO_WO_BLOB`, `188/188` licenses).
