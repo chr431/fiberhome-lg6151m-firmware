@@ -1534,41 +1534,104 @@ exit 0
 
     def test_uci_defaults_bumps_apk_db_mtime_deterministically_per_ui_change(self) -> None:
         defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        bust_script = BASE_FILES / "usr" / "sbin" / "lg6151m-luci-cache-bust"
         ui_root = self.tmp / "ui_root"
         (ui_root / "etc").mkdir(parents=True)
         (ui_root / "usr" / "share" / "luci" / "menu.d").mkdir(parents=True)
         (ui_root / "www" / "luci-static" / "resources" / "lg6151m").mkdir(parents=True)
         (ui_root / "www" / "luci-static" / "resources" / "view" / "lg6151m").mkdir(parents=True)
+        (ui_root / "usr" / "lib" / "lua" / "luci" / "i18n").mkdir(parents=True)
         apk_db = self.tmp / "installed"
         apk_db.write_text("pkg\n", encoding="utf-8")
+        stamp_file = self.tmp / "luci-asset-stamp"
+        tmp_cache = self.tmp / "luci_tmp"
+        tmp_cache.mkdir()
         rel = ui_root / "etc" / "lg6151m-release"
+        menu = ui_root / "usr" / "share" / "luci" / "menu.d" / "lg6151m.json"
         rpc = ui_root / "www" / "luci-static" / "resources" / "lg6151m" / "rpc.js"
-        rel.write_text('{"version":"6.0.0-alpha.7"}\n', encoding="utf-8")
+        css = ui_root / "www" / "luci-static" / "resources" / "lg6151m" / "lg6151m.css"
+        lmo = ui_root / "usr" / "lib" / "lua" / "luci" / "i18n" / "lg6151m.zh-cn.lmo"
+        rel.write_text('{"version":"6.0.0-alpha.9"}\n', encoding="utf-8")
+        menu.write_text("{}\n", encoding="utf-8")
         rpc.write_text("v1\n", encoding="utf-8")
+        css.write_text("body{}\n", encoding="utf-8")
+        lmo.write_bytes(b"lmo-v1")
 
-        stubs = self.tmp / "cachebust_stubs"
-        stubs.mkdir()
-        uci_stub = stubs / "uci"
-        uci_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
-        uci_stub.chmod(0o755)
+        # Restricted PATH deliberately omits cksum (absent in BusyBox).
+        import shutil
+        rpath = self.tmp / "busybox_path"
+        rpath.mkdir()
+        for tool in ("sh", "cat", "sha256sum", "awk", "touch", "date", "rm", "mkdir", "dirname", "sort", "grep", "sed", "mv", "mktemp", "chmod", "tr"):
+            found = shutil.which(tool)
+            if found:
+                link = rpath / tool
+                if not link.exists():
+                    link.symlink_to(found)
+        for stub_name in ("uci", "logger"):
+            st = rpath / stub_name
+            st.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+            st.chmod(0o755)
+        self.assertFalse((rpath / "cksum").exists())
+
         env = {
-            "PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}",
+            "PATH": msys_path(rpath),
             "LG_APK_DB": msys_path(apk_db),
             "LG_UI_ROOT": msys_path(ui_root),
+            "LG_LUCI_CACHE_BUST": msys_path(bust_script),
+            "LG_LUCI_STAMP_FILE": msys_path(stamp_file),
+            "LG_LUCI_TMP_DIR": msys_path(tmp_cache),
             "LG_POST_RESTORE": "1",
         }
 
+        stale_idx = tmp_cache / "luci-indexcache.deadbeef.json"
+        stale_idx.write_text("{}", encoding="utf-8")
         r1 = self._run_sh(defaults_script, env_extra=env)
         self.assertEqual(r1.returncode, 0, r1.stderr)
         m1 = int(apk_db.stat().st_mtime)
-        self.assertGreater(m1, 1800000000)
+        self.assertGreater(m1, 1800000001)
+        self.assertFalse(stale_idx.exists())
 
-        rpc.write_text("v2-with-offloadStatus\n", encoding="utf-8")
-        r2 = self._run_sh(defaults_script, env_extra=env)
-        self.assertEqual(r2.returncode, 0, r2.stderr)
-        m2 = int(apk_db.stat().st_mtime)
-        self.assertGreater(m2, 1800000000)
-        self.assertNotEqual(m1, m2)
+        seen = {m1}
+        for target_file, payload in (
+            (rpc, b"v2-with-callWifiwanStatus\n"),
+            (css, b"body{color:red}\n"),
+            (lmo, b"lmo-v2"),
+            (rel, b'{"version":"6.0.0-alpha.10"}\n'),
+        ):
+            target_file.write_bytes(payload)
+            stale_idx.write_text("{}", encoding="utf-8")
+            r = self._run_sh(bust_script, "--apply", env_extra=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            mt = int(apk_db.stat().st_mtime)
+            self.assertGreater(mt, 1800000001)
+            self.assertNotIn(mt, seen, f"mtime did not change after editing {target_file.name}")
+            self.assertFalse(stale_idx.exists())
+            seen.add(mt)
+
+        # Simulate apk resetting mtime back to SOURCE_DATE_EPOCH; helper restores exact content hash.
+        expected = int(self._run_sh(bust_script, "--print", env_extra=env).stdout.strip())
+        os.utime(apk_db, (1700000000, 1700000000))
+        r_fix = self._run_sh(bust_script, "--apply", env_extra=env)
+        self.assertEqual(r_fix.returncode, 0, r_fix.stderr)
+        self.assertEqual(int(apk_db.stat().st_mtime), expected)
+
+    def test_target_feed_scripts_never_call_missing_busybox_cksum(self) -> None:
+        feed_root = ROOT / "openwrt" / "feed"
+        offenders: list[str] = []
+        for path in sorted(feed_root.rglob("*")):
+            if not path.is_file() or path.suffix in {".c", ".h", ".js", ".css", ".po", ".json", ".md"}:
+                continue
+            head = path.read_bytes()[:64]
+            if not head.startswith(b"#!/bin/sh"):
+                continue
+            txt = path.read_text(encoding="utf-8", errors="replace")
+            for lineno, line in enumerate(txt.splitlines(), 1):
+                stripped = line.strip()
+                if stripped.startswith("#"):
+                    continue
+                if re.search(r"\bcksum\b", stripped):
+                    offenders.append(f"{path.relative_to(ROOT)}:{lineno}")
+        self.assertEqual(offenders, [], f"target shell scripts call cksum (missing in BusyBox): {offenders}")
 
     def test_wanprobe_sync_dns_and_v6_and_on_switch(self) -> None:
         stubs = self.tmp / "wp2_stubs"

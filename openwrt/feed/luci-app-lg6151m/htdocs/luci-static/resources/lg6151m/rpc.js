@@ -3,6 +3,37 @@
 'require rpc';
 
 return baseclass.extend({
+	ASSET_REV: '__LG_ASSET_REV__',
+
+	assertFresh: function(expectedRev, modules) {
+		if (!expectedRev || expectedRev === '__' + 'LG_ASSET_REV__')
+			return true;
+		var list = Array.isArray(modules) ? modules : [];
+		var ok = true;
+		for (var i = 0; i < list.length; i++) {
+			if (!list[i] || list[i].ASSET_REV !== expectedRev) {
+				ok = false;
+				break;
+			}
+		}
+		if (ok) {
+			try {
+				if (window.sessionStorage)
+					window.sessionStorage.removeItem('lg6151m_asset_reload');
+			} catch (e) {}
+			return true;
+		}
+		try {
+			if (window.sessionStorage && window.sessionStorage.getItem('lg6151m_asset_reload') !== expectedRev) {
+				window.sessionStorage.setItem('lg6151m_asset_reload', expectedRev);
+				var sep = window.location.search ? '&' : '?';
+				window.location.replace(window.location.pathname + window.location.search + sep + '_lgrev=' + encodeURIComponent(expectedRev) + window.location.hash);
+				return false;
+			}
+		} catch (e) {}
+		return false;
+	},
+
 	slotStatus: rpc.declare({
 		object: 'luci.lg6151m',
 		method: 'slot_status',

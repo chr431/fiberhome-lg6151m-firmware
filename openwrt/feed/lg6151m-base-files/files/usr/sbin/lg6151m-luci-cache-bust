@@ -1,0 +1,106 @@
+#!/bin/sh
+# Compute a deterministic content-addressed mtime for /lib/apk/db/installed so
+# LuCI's pkgs_update_time (?v=...) busts browser JS/CSS cache after every OTA,
+# rollback, package install, or hot-patch — using BusyBox-only tools (never cksum).
+set -u
+
+APK_DB="${LG_APK_DB:-/lib/apk/db/installed}"
+UI_ROOT="${LG_UI_ROOT:-}"
+STAMP_FILE="${LG_LUCI_STAMP_FILE:-/run/lg6151m/luci-asset-stamp}"
+TMP_DIR="${LG_LUCI_TMP_DIR:-/tmp}"
+LOGGER_BIN="${LG_LOGGER_BIN:-logger}"
+
+log_err() {
+	printf 'lg6151m-luci-cache-bust: %s\n' "$*" >&2
+	"$LOGGER_BIN" -t lg6151m-luci-cache-bust "$*" >/dev/null 2>&1 || true
+}
+
+compute_stamp() {
+	local file_list hex7 dec off
+	file_list=$(
+		{
+			[ -f "${UI_ROOT}/etc/lg6151m-release" ] && printf '%s\n' "${UI_ROOT}/etc/lg6151m-release"
+			for p in \
+				"${UI_ROOT}"/usr/share/luci/menu.d/*.json \
+				"${UI_ROOT}"/www/luci-static/resources/lg6151m/* \
+				"${UI_ROOT}"/www/luci-static/resources/view/lg6151m/*.js \
+				"${UI_ROOT}"/www/luci-static/resources/view/status/include/*lg6151m*.js \
+				"${UI_ROOT}"/usr/lib/lua/luci/i18n/lg6151m.*.lmo \
+				"${UI_ROOT}/usr/libexec/rpcd/luci.lg6151m"; do
+				[ -f "$p" ] && printf '%s\n' "$p"
+			done
+		} | LC_ALL=C sort -u
+	)
+
+	if [ -z "$file_list" ]; then
+		log_err "no UI asset files found under UI_ROOT='${UI_ROOT}'"
+		return 1
+	fi
+
+	# shellcheck disable=SC2046
+	hex7=$(
+		printf '%s\n' "$file_list" | while IFS= read -r f; do
+			printf '%s\n' "${f#"${UI_ROOT}"}"
+			cat "$f"
+		done | sha256sum 2>/dev/null | awk '{print substr($1,1,7)}'
+	)
+
+	case "$hex7" in
+		[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+		*)
+			log_err "failed to compute sha256 asset hash (got '${hex7:-}')"
+			return 1
+			;;
+	esac
+
+	dec=$(printf '%d' "0x${hex7}" 2>/dev/null) || {
+		log_err "failed to convert hex hash '0x${hex7}'"
+		return 1
+	}
+	off=$(( (dec % 30000000) + 1 ))
+	printf '%d' "$((1800000000 + off))"
+	return 0
+}
+
+cmd_apply() {
+	local force=${1:-0} ts cur_mtime prev_stamp stamp_dir
+	ts=$(compute_stamp) || return 1
+
+	if [ -f "$APK_DB" ]; then
+		cur_mtime=$(date -r "$APK_DB" +%s 2>/dev/null || echo 0)
+		if [ "$force" = "1" ] || [ "$cur_mtime" != "$ts" ]; then
+			touch -d "@${ts}" "$APK_DB" 2>/dev/null || {
+				log_err "failed to update mtime on ${APK_DB}"
+				return 1
+			}
+		fi
+	fi
+
+	prev_stamp=""
+	[ -r "$STAMP_FILE" ] && prev_stamp=$(cat "$STAMP_FILE" 2>/dev/null || true)
+	if [ "$force" = "1" ] || [ "$prev_stamp" != "$ts" ]; then
+		rm -f "${TMP_DIR}"/luci-indexcache*.json 2>/dev/null || true
+		rm -rf "${TMP_DIR}/luci-modulecache" 2>/dev/null || true
+		stamp_dir=$(dirname "$STAMP_FILE")
+		mkdir -p "$stamp_dir" 2>/dev/null || true
+		printf '%s\n' "$ts" > "${STAMP_FILE}.tmp.$$" 2>/dev/null && mv "${STAMP_FILE}.tmp.$$" "$STAMP_FILE" 2>/dev/null || rm -f "${STAMP_FILE}.tmp.$$"
+	fi
+	return 0
+}
+
+case "${1:-apply}" in
+	--print|print)
+		ts_out=$(compute_stamp) || exit 1
+		printf '%s\n' "$ts_out"
+		;;
+	--force|force)
+		cmd_apply 1
+		;;
+	--apply|apply)
+		cmd_apply 0
+		;;
+	*)
+		echo "usage: $0 [--print|--apply|--force]" >&2
+		exit 2
+		;;
+esac
