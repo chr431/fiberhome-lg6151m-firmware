@@ -2,6 +2,7 @@
 'require baseclass';
 
 return baseclass.extend({
+	ASSET_REV: '__LG_ASSET_REV__',
 	inferNetMode: function(live, saved) {
 		if (saved && saved.network_mode)
 			return saved.network_mode;

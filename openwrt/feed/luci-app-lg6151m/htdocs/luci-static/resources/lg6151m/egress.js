@@ -169,6 +169,7 @@ function getPolicyConfig() {
 }
 
 return baseclass.extend({
+	ASSET_REV: '__LG_ASSET_REV__',
 	MEMBERS: MEMBERS,
 	callWanStatus: callWanStatus,
 	callWwanStatus: callWwanStatus,

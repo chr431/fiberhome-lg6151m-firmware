@@ -19,6 +19,7 @@ endef
 
 define Build/Compile
 	$(STAGING_DIR_HOSTPKG)/bin/po2lmo ./po/zh_Hans/lg6151m.po $(PKG_BUILD_DIR)/lg6151m.zh-cn.lmo
+	(LC_ALL=C; find ./htdocs ./po -type f | sort | xargs sha256sum | sha256sum | cut -c1-12) > $(PKG_BUILD_DIR)/asset.rev
 endef
 
 define Package/luci-app-lg6151m/install
@@ -46,6 +47,17 @@ define Package/luci-app-lg6151m/install
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/status/include/15_lg6151m.js $(1)/www/luci-static/resources/view/status/include/15_lg6151m.js
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/i18n
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/lg6151m.zh-cn.lmo $(1)/usr/lib/lua/luci/i18n/lg6151m.zh-cn.lmo
+	rev="$$$$(cat $(PKG_BUILD_DIR)/asset.rev)"; \
+	test -n "$$$$rev"; \
+	for f in $(1)/www/luci-static/resources/lg6151m/*.js $(1)/www/luci-static/resources/view/lg6151m/*.js; do \
+		awk -v rev="$$$$rev" '{gsub(/__LG_ASSET_REV__/, rev); print}' "$$$$f" > "$$$$f.tmp" && mv "$$$$f.tmp" "$$$$f"; \
+	done
+endef
+
+define Package/luci-app-lg6151m/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || [ ! -x /usr/sbin/lg6151m-luci-cache-bust ] || /usr/sbin/lg6151m-luci-cache-bust --force >/dev/null 2>&1 || true
+exit 0
 endef
 
 $(eval $(call BuildPackage,luci-app-lg6151m))

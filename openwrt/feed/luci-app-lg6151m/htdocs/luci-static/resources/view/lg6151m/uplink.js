@@ -5,6 +5,7 @@
 'require uci';
 'require fs';
 'require lg6151m.egress as egress';
+'require lg6151m.rpc as lgRpc';
 
 function makeWeightSelect(val) {
 	var sel = E('select', { 'class': 'cbi-input-select' });
@@ -43,6 +44,22 @@ function makeRoleSelect(val) {
 
 return view.extend({
 	load: function() {
+		var _rev = '__LG_ASSET_REV__';
+		if (_rev !== '__' + 'LG_ASSET_REV__') {
+			if (!lgRpc || typeof lgRpc.assertFresh !== 'function') {
+				try {
+					if (window.sessionStorage && window.sessionStorage.getItem('lg6151m_asset_reload') !== _rev) {
+						window.sessionStorage.setItem('lg6151m_asset_reload', _rev);
+						var _sep = window.location.search ? '&' : '?';
+						window.location.replace(window.location.pathname + window.location.search + _sep + '_lgrev=' + encodeURIComponent(_rev) + window.location.hash);
+						return new Promise(function() {});
+					}
+				} catch (e) {}
+				return Promise.reject(new Error(_('Cached UI assets detected. Please hard-refresh the page and try again.')));
+			}
+			if (!lgRpc.assertFresh(_rev, [ lgRpc, egress ]))
+				return Promise.reject(new Error(_('Cached UI assets detected. Please hard-refresh the page and try again.')));
+		}
 		egress.ensureCss();
 		return Promise.all([
 			L.resolveDefault(egress.callWanStatus(), {}),

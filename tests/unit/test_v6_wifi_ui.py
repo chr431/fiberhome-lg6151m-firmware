@@ -204,6 +204,20 @@ class V6WifiUiTests(unittest.TestCase):
         self.assertEqual(sorted({"getPolicyConfig", "summarizePolicy"} - overview_calls), [])
         self.assertEqual(sorted({"buildModeSelect", "applyMode", "detectMode"} & overview_calls), [])
 
+        for rel in (
+            "htdocs/luci-static/resources/lg6151m/rpc.js",
+            "htdocs/luci-static/resources/lg6151m/egress.js",
+            "htdocs/luci-static/resources/lg6151m/wifi_model.js",
+            "htdocs/luci-static/resources/lg6151m/modem_ui.js",
+        ):
+            mod_keys = set(re.findall(r"^\t([A-Za-z_][A-Za-z0-9_]*):\s*(?:'__LG_ASSET_REV__'|function\s*\()", (LUCI_FEED / rel).read_text(encoding="utf-8"), re.M))
+            self.assertTrue({"ASSET_REV"}.issubset(mod_keys), rel)
+        rpc_keys = set(re.findall(r"^\t([A-Za-z_][A-Za-z0-9_]*):\s*function\s*\(", (LUCI_FEED / "htdocs/luci-static/resources/lg6151m/rpc.js").read_text(encoding="utf-8"), re.M))
+        self.assertTrue({"assertFresh"}.issubset(rpc_keys))
+        mk_targets = set(re.findall(r"^define Package/luci-app-lg6151m(?:/([a-z]+))?$", (LUCI_FEED / "Makefile").read_text(encoding="utf-8"), re.M))
+        self.assertIn("postinst", mk_targets)
+        self.assertTrue(re.search(r"asset\.rev", (LUCI_FEED / "Makefile").read_text(encoding="utf-8")))
+
     def test_po_file_clean_and_has_wifi_translations(self) -> None:
         raw = PO_FILE.read_bytes()
         self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), "po file has BOM")

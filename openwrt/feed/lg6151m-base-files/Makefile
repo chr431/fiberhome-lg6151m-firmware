@@ -69,6 +69,7 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_wanprobe $(1)/etc/init.d/lg6151m_wanprobe
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_wifi_relay $(1)/etc/init.d/lg6151m_wifi_relay
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_irq $(1)/etc/init.d/lg6151m_irq
+	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_luci_cache $(1)/etc/init.d/lg6151m_luci_cache
 	$(INSTALL_BIN) ./files/etc/init.d/lg6151m_pkg_online $(1)/etc/init.d/lg6151m_pkg_online
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
 	$(INSTALL_DATA) ./files/etc/hotplug.d/ntp/30-lg6151m-time $(1)/etc/hotplug.d/ntp/30-lg6151m-time
@@ -94,6 +95,7 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-egress $(1)/usr/sbin/lg6151m-egress
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wifi-relay $(1)/usr/sbin/lg6151m-wifi-relay
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-irq $(1)/usr/sbin/lg6151m-irq
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-luci-cache-bust $(1)/usr/sbin/lg6151m-luci-cache-bust
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-health $(1)/usr/sbin/lg6151m-health
 	$(INSTALL_DIR) $(1)/usr/libexec/platform
 	$(INSTALL_BIN) ./files/usr/libexec/platform/packet-steering.sh $(1)/usr/libexec/platform/packet-steering.sh

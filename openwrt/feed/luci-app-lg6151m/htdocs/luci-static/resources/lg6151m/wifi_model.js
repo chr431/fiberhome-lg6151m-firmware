@@ -636,6 +636,7 @@ function applyRelayDraft(uci, draft, allIfaces) {
 }
 
 return baseclass.extend({
+	ASSET_REV: '__LG_ASSET_REV__',
 	RELAY_ENCRYPTIONS: RELAY_ENCRYPTIONS,
 	toArray: toArray,
 	isTrueFlag: isTrueFlag,

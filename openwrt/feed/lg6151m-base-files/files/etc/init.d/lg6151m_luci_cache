@@ -1,0 +1,9 @@
+#!/bin/sh /etc/rc.common
+# Ensure LuCI asset cache-bust stamp is synced before uhttpd serves requests.
+
+START=48
+
+start() {
+	[ -x /usr/sbin/lg6151m-luci-cache-bust ] || return 0
+	/usr/sbin/lg6151m-luci-cache-bust >/dev/null 2>&1 || true
+}

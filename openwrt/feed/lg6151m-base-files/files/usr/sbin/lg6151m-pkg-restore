@@ -338,6 +338,9 @@ cmd_offline() {
 		final_state="pending_online"
 	fi
 
+	if [ -x "${LG_LUCI_CACHE_BUST:-/usr/sbin/lg6151m-luci-cache-bust}" ]; then
+		"${LG_LUCI_CACHE_BUST:-/usr/sbin/lg6151m-luci-cache-bust}" >/dev/null 2>&1 || true
+	fi
 	mv "$MANIFEST" "${MANIFEST}.applied" || log "WARN: failed to rename $MANIFEST to .applied"
 	write_status "$final_state" "$rv" "$restored" "$pending_cnt" "$skipped" "$failed" "$detail"
 	sync
@@ -388,8 +391,12 @@ _run_online_body() {
 		fi
 	done < "$ONLINE_PENDING"
 
-	if [ "$added" -gt 0 ] && [ -f "$APK_INSTALLED" ]; then
-		touch "$APK_INSTALLED" 2>/dev/null || true
+	if [ "$added" -gt 0 ]; then
+		if [ -x "${LG_LUCI_CACHE_BUST:-/usr/sbin/lg6151m-luci-cache-bust}" ]; then
+			"${LG_LUCI_CACHE_BUST:-/usr/sbin/lg6151m-luci-cache-bust}" >/dev/null 2>&1 || true
+		elif [ -f "$APK_INSTALLED" ]; then
+			touch "$APK_INSTALLED" 2>/dev/null || true
+		fi
 	fi
 
 	if [ -s "$work/remain.queue" ]; then

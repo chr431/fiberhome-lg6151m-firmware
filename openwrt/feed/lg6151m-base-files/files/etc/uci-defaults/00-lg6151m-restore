@@ -24,7 +24,7 @@ INIT_DIR="${LG_INIT_DIR:-/etc/init.d}"
 
 is_protected_service() {
 	case "$1" in
-		boot|done|dropbear|uhttpd|network|lg6151m_boot_done|lg6151m_trial|lg6151m_firstboot|lg6151m_https) return 0 ;;
+		boot|done|dropbear|uhttpd|network|lg6151m_boot_done|lg6151m_trial|lg6151m_firstboot|lg6151m_https|lg6151m_luci_cache) return 0 ;;
 		*) return 1 ;;
 	esac
 }
