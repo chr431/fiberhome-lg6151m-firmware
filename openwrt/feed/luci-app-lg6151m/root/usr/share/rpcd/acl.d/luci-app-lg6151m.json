@@ -7,11 +7,13 @@
 				"network"
 			],
 			"file": {
-				"/run/lg6151m/wanprobe.state": [ "read" ]
+				"/run/lg6151m/wanprobe.state": [ "read" ],
+				"/run/lg6151m/wifi-relay.state": [ "read" ]
 			},
 			"ubus": {
 				"network.interface.wan": [ "status" ],
 				"network.interface.wwan": [ "status" ],
+				"network.interface.wifiwan": [ "status" ],
 				"luci.lg6151m": [
 					"slot_status",
 					"thermal_fan",

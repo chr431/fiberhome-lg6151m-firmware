@@ -7,10 +7,11 @@ case "${ACTION:-}" in
 esac
 
 case "${INTERFACE:-}" in
-	wan|wan6|wwan) ;;
+	wan|wan6|wwan|wifiwan) ;;
 	*) exit 0 ;;
 esac
 
 [ -x /usr/sbin/lg6151m-wanprobe ] && /usr/sbin/lg6151m-wanprobe sync-dns >/dev/null 2>&1 || true
+[ -x /usr/sbin/lg6151m-egress ] && /usr/sbin/lg6151m-egress apply >/dev/null 2>&1 || true
 killall -HUP lg6151m-wanprobed >/dev/null 2>&1 || true
 exit 0

@@ -1,0 +1,25 @@
+#!/bin/sh /etc/rc.common
+# Supervise WiFi Relay (WISP STA uplink) and shared-radio anti-AP-deadlock watchdog.
+
+START=97
+USE_PROCD=1
+
+PROG=/usr/sbin/lg6151m-wifi-relay
+
+start_service() {
+	local enabled
+	enabled=$(uci -q get lg6151m.wifi_relay.enabled 2>/dev/null || echo 0)
+	if [ "$enabled" != "1" ]; then
+		"$PROG" apply >/dev/null 2>&1 || true
+		return 0
+	fi
+
+	procd_open_instance
+	procd_set_param command "$PROG" daemon
+	procd_set_param respawn 3600 5 5
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_config_trigger "config.change" "lg6151m" /etc/init.d/lg6151m_wifi_relay reload
+}

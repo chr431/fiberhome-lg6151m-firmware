@@ -108,6 +108,11 @@ return baseclass.extend({
 		method: 'status',
 		expect: {}
 	}),
+	wifiwanStatus: rpc.declare({
+		object: 'network.interface.wifiwan',
+		method: 'status',
+		expect: {}
+	}),
 	systemReboot: rpc.declare({
 		object: 'system',
 		method: 'reboot',

@@ -307,3 +307,44 @@
 	display: block;
 	margin-top: 6px;
 }
+
+.lg-balance-panel {
+	margin-top: 12px;
+	padding-top: 12px;
+	border-top: 1px dashed rgba(128, 128, 128, 0.24);
+}
+
+.lg-weight-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+	gap: 10px;
+	margin-top: 10px;
+}
+
+.lg-scan-list {
+	max-height: 220px;
+	overflow-y: auto;
+	margin-top: 8px;
+	border: 1px solid rgba(128, 128, 128, 0.22);
+	border-radius: 8px;
+}
+
+.lg-egress-table {
+	width: 100%;
+	margin-top: 6px;
+}
+
+.lg-egress-table .td,
+.lg-egress-table .th {
+	vertical-align: middle;
+}
+
+.lg-egress-muted {
+	font-size: 0.85rem;
+	opacity: 0.72;
+}
+
+.lg-egress-policy-row {
+	margin-top: 12px;
+	padding-top: 12px;
+}

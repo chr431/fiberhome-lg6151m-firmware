@@ -4,6 +4,7 @@
 'require rpc';
 'require uci';
 'require poll';
+'require fs';
 'require lg6151m.egress as egress';
 'require lg6151m.wifi_model as wifiModel';
 
@@ -11,6 +12,13 @@ var callWirelessStatus = rpc.declare({
 	object: 'network.wireless',
 	method: 'status',
 	expect: {}
+});
+
+var callIwinfoScan = rpc.declare({
+	object: 'iwinfo',
+	method: 'scan',
+	params: [ 'device' ],
+	expect: { results: [] }
 });
 
 var callFreqList = rpc.declare({
@@ -119,6 +127,7 @@ function findActiveIfnames(wStatus, radioName) {
 			out.push({
 				ifname: iface.ifname,
 				section: iface.section,
+				mode: (iface.config && iface.config.mode) || 'ap',
 				mlo: !!(iface.config && iface.config.mlo),
 				ssid: (iface.config && iface.config.ssid) || ''
 			});
@@ -179,9 +188,11 @@ return view.extend({
 	load: function() {
 		egress.ensureCss();
 		return Promise.all([
-			uci.load([ 'wireless', 'network' ]),
+			uci.load([ 'wireless', 'network', 'lg6151m' ]),
 			L.resolveDefault(callWirelessStatus(), {}),
-			L.resolveDefault(callHostHints(), {})
+			L.resolveDefault(callHostHints(), {}),
+			L.resolveDefault(fs.read('/run/lg6151m/wifi-relay.state'), ''),
+			L.resolveDefault(egress.callWifiwanStatus(), {})
 		]).then(function(base) {
 			var wStatus = base[1] || {};
 			var radios = wifiModel.findRadios(uci);
@@ -196,7 +207,7 @@ return view.extend({
 			var txpDev2g = infoDev2g || radios.r2g;
 			var txpDev5g = infoDev5g || radios.r5g;
 
-			var uniqueIfs = findUniqueActiveIfnames(wStatus);
+			var uniqueIfs = findUniqueActiveIfnames(wStatus).filter(function(item) { return item.mode === 'ap'; });
 
 			return Promise.all([
 				L.resolveDefault(callFreqList(freqRadio), []),
@@ -214,6 +225,8 @@ return view.extend({
 				return {
 					wStatus: wStatus,
 					hostHints: base[2] || {},
+					relayRaw: base[3] || '',
+					wifiwanStatus: base[4] || {},
 					radios: radios,
 					freqRaw: extra[0] || [],
 					countries: extra[1] || [],
@@ -285,7 +298,9 @@ return view.extend({
 	buildSsidCards: function(state, self) {
 		var r2g = state.radios.r2g;
 		var r5g = state.radios.r5g;
-		var ifaces = uci.sections('wireless', 'wifi-iface') || [];
+		var ifaces = (uci.sections('wireless', 'wifi-iface') || []).filter(function(sec) {
+			return sec['.name'] !== 'wifi_relay_sta';
+		});
 		var sec2g = r2g ? (uci.get('wireless', r2g) || {}) : {};
 		var sec5g = r5g ? (uci.get('wireless', r5g) || {}) : {};
 
@@ -993,6 +1008,282 @@ return view.extend({
 		ui.showModal(_('Radio Hardware Settings'), [ body ]);
 	},
 
+	buildRelayCard: function(state, self) {
+		var kv = egress.parseKvText(state.relayRaw);
+		var sec = uci.get('lg6151m', 'wifi_relay') || {};
+		var enabled = wifiModel.isTrueFlag(sec.enabled);
+		var st = kv.state || (enabled ? 'connecting' : 'disabled');
+		var wifiwan = state.wifiwanStatus || {};
+		var addrs = Array.isArray(wifiwan['ipv4-address']) ? wifiwan['ipv4-address'] : [];
+		var ipStr = (wifiwan.up && addrs.length) ? (addrs[0].address + '/' + addrs[0].mask) : '-';
+
+		var badgeKind = 'warn';
+		var badgeText = _('Disabled');
+		if (!enabled) {
+			badgeKind = 'info';
+			badgeText = _('Disabled');
+		} else if (st === 'connected') {
+			badgeKind = 'ok';
+			badgeText = _('Connected');
+		} else if (st === 'yielding') {
+			badgeKind = 'warn';
+			badgeText = _('Yielding to AP');
+		} else if (st === 'error') {
+			badgeKind = 'err';
+			badgeText = _('Error');
+		} else {
+			badgeKind = 'warn';
+			badgeText = _('Connecting');
+		}
+
+		var rows = [
+			egress.kvRow(_('Upstream SSID'), sec.ssid || '-'),
+			egress.kvRow(_('Radio'), sec.device === 'radio0' ? '2.4 GHz (radio0)' : '5 GHz (radio1)'),
+			egress.kvRow(_('wifiwan IPv4'), ipStr),
+			egress.kvRow(_('Signal'), kv.signal ? (kv.signal + ' dBm') : '-')
+		];
+		if (enabled && kv.mlo_shared === '1')
+			rows.push(egress.kvRow(_('Radio Sharing'), _('MLO Shared (auto-follow channel)')));
+		else if (enabled && kv.shared_ap === '1')
+			rows.push(egress.kvRow(_('Radio Sharing'), _('Shared with Local AP')));
+		if (kv.error)
+			rows.push(egress.kvRow(_('Status Detail'), kv.error));
+
+		return E('div', { 'class': 'lg-card' }, [
+			E('div', {}, [
+				E('div', { 'class': 'lg-card-head' }, [
+					E('h3', { 'class': 'lg-card-title' }, _('WiFi Uplink Relay (WISP Client)')),
+					egress.badge(badgeText, badgeKind)
+				]),
+				E('div', { 'class': 'lg-kv-list' }, rows)
+			]),
+			E('div', { 'class': 'lg-card-foot' }, [
+				enabled ? E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-neutral',
+					'click': function(ev) {
+						var btn = ev.currentTarget;
+						btn.disabled = true;
+						wifiModel.applyRelayDraft(uci, {
+							enabled: false,
+							device: sec.device || 'radio1',
+							ssid: sec.ssid || '',
+							bssid: sec.bssid || '',
+							encryption: sec.encryption || 'psk2',
+							key: sec.key || '',
+							watchdog: sec.watchdog !== '0'
+						}, uci.sections('wireless', 'wifi-iface') || []);
+						return uci.save().then(function() {
+							return uci.apply();
+						}).then(function() {
+							ui.addNotification(null, E('p', _('WiFi relay disabled.')));
+							return self.refreshState();
+						}).catch(function(err) {
+							ui.addNotification(null, E('p', _('Failed to update WiFi relay: ') + (err && err.message ? err.message : String(err))), 'error');
+						}).finally(function() {
+							btn.disabled = false;
+						});
+					}
+				}, _('Disable')) : null,
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-action',
+					'click': function() { self.openRelayModal(state); }
+				}, _('Scan & Configure Relay'))
+			].filter(Boolean))
+		]);
+	},
+
+	openRelayModal: function(state) {
+		var self = this;
+		var allIfs = uci.sections('wireless', 'wifi-iface') || [];
+		var sec = uci.get('lg6151m', 'wifi_relay') || {};
+		var errBox = E('div', { 'class': 'lg-notice lg-notice-warn', 'style': 'display:none;margin-bottom:10px' });
+		var conflictBox = E('div', { 'class': 'lg-notice lg-notice-info', 'style': 'display:none;margin-bottom:10px' });
+
+		var enChk = E('input', { 'type': 'checkbox', 'checked': wifiModel.isTrueFlag(sec.enabled) ? 'checked' : null });
+		var radioSel = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { 'value': 'radio1', 'selected': (sec.device || 'radio1') === 'radio1' ? 'selected' : null }, _('5 GHz (radio1)')),
+			E('option', { 'value': 'radio0', 'selected': sec.device === 'radio0' ? 'selected' : null }, _('2.4 GHz (radio0)'))
+		]);
+		var ssidInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'maxlength': '32', 'value': sec.ssid || '', 'placeholder': 'Hotspot-SSID' });
+		var bssidInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'value': sec.bssid || '', 'placeholder': _('Optional (auto)') });
+		var encSel = E('select', { 'class': 'cbi-input-select' }, wifiModel.RELAY_ENCRYPTIONS.map(function(opt) {
+			return E('option', { 'value': opt.value, 'selected': opt.value === (sec.encryption || 'psk2') ? 'selected' : null }, _(opt.label));
+		}));
+		var keyInput = E('input', { 'type': 'password', 'class': 'cbi-input-text', 'value': sec.key || '', 'autocomplete': 'new-password' });
+		var pwdToggle = E('button', {
+			'type': 'button',
+			'class': 'cbi-button cbi-button-neutral',
+			'click': function() {
+				var show = keyInput.type === 'password';
+				keyInput.type = show ? 'text' : 'password';
+				pwdToggle.textContent = show ? _('Hide') : _('Show');
+			}
+		}, _('Show'));
+		var keyRow = E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Password')),
+			E('div', { 'class': 'cbi-value-field' }, [ E('div', { 'class': 'lg-pwd-wrap' }, [ keyInput, pwdToggle ]) ])
+		]);
+		var wdChk = E('input', { 'type': 'checkbox', 'checked': sec.watchdog !== '0' ? 'checked' : null });
+		var scanBox = E('div', { 'class': 'lg-scan-list', 'style': 'display:none' });
+
+		function updateKeyRow() {
+			keyRow.style.display = wifiModel.needsPassphrase(encSel.value) ? '' : 'none';
+		}
+
+		function updateConflictHint() {
+			var rn = radioSel.value;
+			if (wifiModel.hasMloOnRadio(allIfs, rn)) {
+				conflictBox.style.display = '';
+				conflictBox.className = 'lg-notice lg-notice-info';
+				conflictBox.textContent = _('Wi-Fi 7 MLO is active on this radio. The shared MLO band follows the upstream channel automatically; if the upstream disappears, the other MLO band stays online while the AP watchdog restores this band.');
+			} else if (wifiModel.hasApOnRadio(allIfs, rn)) {
+				conflictBox.style.display = '';
+				conflictBox.className = 'lg-notice lg-notice-info';
+				conflictBox.textContent = _('An AP shares this radio. Channel will follow the upstream hotspot automatically, and the watchdog protects your local AP if the hotspot disappears.');
+			} else {
+				conflictBox.style.display = 'none';
+			}
+		}
+
+		radioSel.addEventListener('change', updateConflictHint);
+		encSel.addEventListener('change', updateKeyRow);
+		updateKeyRow();
+		updateConflictHint();
+
+		var scanBtn = E('button', {
+			'type': 'button',
+			'class': 'cbi-button cbi-button-neutral',
+			'click': function() {
+				scanBtn.disabled = true;
+				scanBtn.textContent = _('Scanning...');
+				return L.resolveDefault(callIwinfoScan(radioSel.value), []).then(function(list) {
+					while (scanBox.firstChild) scanBox.removeChild(scanBox.firstChild);
+					var rows = wifiModel.filterScanByRadio(list, radioSel.value).filter(function(it) { return it && it.ssid; });
+					rows.sort(function(a, b) { return (b.signal || -100) - (a.signal || -100); });
+					scanBox.style.display = '';
+					if (!rows.length) {
+						scanBox.appendChild(E('div', { 'style': 'padding:8px;opacity:0.75' }, _('No networks found.')));
+						return;
+					}
+					var tbl = E('table', { 'class': 'table' }, [
+						E('tr', { 'class': 'tr table-titles' }, [
+							E('th', { 'class': 'th' }, _('SSID')),
+							E('th', { 'class': 'th' }, _('Channel')),
+							E('th', { 'class': 'th' }, _('Signal')),
+							E('th', { 'class': 'th' }, '')
+						])
+					].concat(rows.map(function(item) {
+						return E('tr', { 'class': 'tr' }, [
+							E('td', { 'class': 'td' }, item.ssid),
+							E('td', { 'class': 'td' }, String(item.channel || '-')),
+							E('td', { 'class': 'td' }, (item.signal != null ? (item.signal + ' dBm') : '-')),
+							E('td', { 'class': 'td' }, [
+								E('button', {
+									'type': 'button',
+									'class': 'cbi-button cbi-button-action',
+									'click': function() {
+										enChk.checked = true;
+										ssidInput.value = item.ssid;
+										bssidInput.value = '';
+										encSel.value = wifiModel.detectScanEncryption(item.encryption);
+										updateKeyRow();
+										keyInput.focus();
+									}
+								}, _('Select'))
+							])
+						]);
+					})));
+					scanBox.appendChild(tbl);
+				}).finally(function() {
+					scanBtn.disabled = false;
+					scanBtn.textContent = _('Scan Nearby Wi-Fi');
+				});
+			}
+		}, _('Scan Nearby Wi-Fi'));
+
+		var body = E('div', { 'class': 'cbi-map lg-wifi-modal' }, [
+			errBox,
+			conflictBox,
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Enable WiFi Relay')),
+				E('div', { 'class': 'cbi-value-field' }, [ enChk ])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Radio')),
+				E('div', { 'class': 'cbi-value-field' }, [
+					E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, [ radioSel, scanBtn ]),
+					scanBox
+				])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Upstream SSID')),
+				E('div', { 'class': 'cbi-value-field' }, [ ssidInput ])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Security')),
+				E('div', { 'class': 'cbi-value-field' }, [ encSel ])
+			]),
+			keyRow,
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('BSSID')),
+				E('div', { 'class': 'cbi-value-field' }, [ bssidInput ])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('AP Watchdog')),
+				E('div', { 'class': 'cbi-value-field' }, [
+					E('label', { 'class': 'lg-check-label' }, [ wdChk, ' ', _('Protect local AP if upstream Wi-Fi disconnects') ])
+				])
+			]),
+			E('div', { 'class': 'right', 'style': 'margin-top:16px;display:flex;justify-content:flex-end;gap:8px' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-neutral',
+					'click': function() { ui.hideModal(); }
+				}, _('Cancel')),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-save',
+					'click': function(ev) {
+						var saveBtn = ev.currentTarget;
+						var draft = {
+							enabled: enChk.checked,
+							device: radioSel.value,
+							ssid: ssidInput.value,
+							bssid: bssidInput.value.trim(),
+							encryption: encSel.value,
+							key: keyInput.value,
+							watchdog: wdChk.checked
+						};
+						var errs = wifiModel.validateRelayDraft(draft, allIfs);
+						if (errs.length) {
+							errBox.style.display = '';
+							errBox.textContent = errs.map(function(e) { return _(e); }).join(' ');
+							return;
+						}
+						errBox.style.display = 'none';
+						saveBtn.disabled = true;
+						wifiModel.applyRelayDraft(uci, draft, allIfs);
+						return uci.save().then(function() {
+							return uci.apply();
+						}).then(function() {
+							ui.hideModal();
+							ui.addNotification(null, E('p', _('WiFi relay settings saved and applied.')));
+							return self.refreshState();
+						}).catch(function(err) {
+							errBox.style.display = '';
+							errBox.textContent = _('Failed to update WiFi relay: ') + (err && err.message ? err.message : String(err));
+							saveBtn.disabled = false;
+						});
+					}
+				}, _('Save & Apply'))
+			])
+		]);
+
+		ui.showModal(_('WiFi Uplink Relay (WISP Client)'), [ body ]);
+	},
+
 	refreshState: function() {
 		var self = this;
 		return this.load().then(function(next) {
@@ -1000,6 +1291,10 @@ return view.extend({
 			if (self._radioWrap) {
 				while (self._radioWrap.firstChild) self._radioWrap.removeChild(self._radioWrap.firstChild);
 				self._radioWrap.appendChild(self.buildRadioCards(next));
+			}
+			if (self._relayWrap) {
+				while (self._relayWrap.firstChild) self._relayWrap.removeChild(self._relayWrap.firstChild);
+				self._relayWrap.appendChild(self.buildRelayCard(next, self));
 			}
 			if (self._ssidWrap) {
 				while (self._ssidWrap.firstChild) self._ssidWrap.removeChild(self._ssidWrap.firstChild);
@@ -1016,12 +1311,13 @@ return view.extend({
 		var self = this;
 		self._state = state;
 		self._radioWrap = E('div', {}, [ this.buildRadioCards(state) ]);
+		self._relayWrap = E('div', {}, [ this.buildRelayCard(state, self) ]);
 		self._ssidWrap = E('div', {}, [ this.buildSsidCards(state, self) ]);
 		self._assocWrap = E('div', {}, [ this.buildAssocTable(state) ]);
 
 		poll.add(function() {
 			return L.resolveDefault(callWirelessStatus(), {}).then(function(wStatus) {
-				var uniqueIfs = findUniqueActiveIfnames(wStatus);
+				var uniqueIfs = findUniqueActiveIfnames(wStatus).filter(function(item) { return item.mode === 'ap'; });
 				var r2gIfs = findActiveIfnames(wStatus, self._state.radios.r2g);
 				var r5gIfs = findActiveIfnames(wStatus, self._state.radios.r5g);
 				var r2gNonMlo = r2gIfs.filter(function(x) { return !x.mlo; })[0];
@@ -1032,6 +1328,8 @@ return view.extend({
 					L.resolveDefault(callHostHints(), {}),
 					infoDev2g ? L.resolveDefault(callIwInfo(infoDev2g), {}) : Promise.resolve({}),
 					infoDev5g ? L.resolveDefault(callIwInfo(infoDev5g), {}) : Promise.resolve({}),
+					L.resolveDefault(fs.read('/run/lg6151m/wifi-relay.state'), ''),
+					L.resolveDefault(egress.callWifiwanStatus(), {}),
 					Promise.all(uniqueIfs.map(function(item) {
 						return L.resolveDefault(callAssocList(item.ifname), []).then(function(list) {
 							return { meta: item, clients: Array.isArray(list) ? list : [] };
@@ -1042,10 +1340,16 @@ return view.extend({
 					self._state.hostHints = res[0] || {};
 					self._state.info2g = res[1] || {};
 					self._state.info5g = res[2] || {};
-					self._state.assocGroups = res[3] || [];
+					self._state.relayRaw = res[3] || '';
+					self._state.wifiwanStatus = res[4] || {};
+					self._state.assocGroups = res[5] || [];
 					if (self._radioWrap) {
 						while (self._radioWrap.firstChild) self._radioWrap.removeChild(self._radioWrap.firstChild);
 						self._radioWrap.appendChild(self.buildRadioCards(self._state));
+					}
+					if (self._relayWrap) {
+						while (self._relayWrap.firstChild) self._relayWrap.removeChild(self._relayWrap.firstChild);
+						self._relayWrap.appendChild(self.buildRelayCard(self._state, self));
 					}
 					if (self._assocWrap) {
 						while (self._assocWrap.firstChild) self._assocWrap.removeChild(self._assocWrap.firstChild);
@@ -1078,6 +1382,9 @@ return view.extend({
 
 			E('div', { 'class': 'lg-section-title' }, _('Radio Status')),
 			this._radioWrap,
+
+			E('div', { 'class': 'lg-section-title' }, _('WiFi Uplink Relay (WISP Client)')),
+			this._relayWrap,
 
 			E('div', { 'class': 'lg-section-title' }, _('Wireless Networks (SSID)')),
 			this._ssidWrap,

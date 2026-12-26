@@ -35,6 +35,7 @@ return view.extend({
 			L.resolveDefault(egress.callWanStatus(), {}),
 			L.resolveDefault(egress.callWwanStatus(), {}),
 			L.resolveDefault(fs.read('/run/lg6151m/wanprobe.state'), ''),
+			L.resolveDefault(egress.callWifiwanStatus(), {}),
 			uci.load(['network', 'lg6151m'])
 		]);
 	},
@@ -170,32 +171,12 @@ return view.extend({
 	render: function(results) {
 		var self = this;
 		self._redialInFlight = false;
-		var currentMode = egress.detectMode();
-		var egressInit = egress.buildStatus(results[5], results[6], results[7]);
+		var policySummary = egress.summarizePolicy(egress.getPolicyConfig());
+		var egressInit = egress.buildStatus(results[5], results[6], results[7], results[8]);
 
 		var egressBadgeWrap = E('span', {}, [ egressInit.badge ]);
 		var egressStatusWrap = E('div', {}, [ egressInit.rows ]);
 		var cardsWrap = E('div', {}, [ this.buildCards(results) ]);
-		var modeSel = egress.buildModeSelect(currentMode);
-
-		var applyBtn = E('button', {
-			'type': 'button',
-			'class': 'cbi-button cbi-button-apply',
-			'click': function() {
-				applyBtn.disabled = true;
-				return egress.applyMode(modeSel.value)
-					.then(function() {
-						ui.addNotification(null, E('p', _('Uplink egress policy applied.')));
-						return refreshAll();
-					})
-					.catch(function(err) {
-						ui.addNotification(null, E('p', _('Failed to apply egress policy: ') + (err && err.message ? err.message : String(err))), 'error');
-					})
-					.finally(function() {
-						applyBtn.disabled = false;
-					});
-			}
-		}, _('Apply Egress Policy'));
 
 		function refreshAll() {
 			return Promise.all([
@@ -206,9 +187,10 @@ return view.extend({
 				L.resolveDefault(callUsbStatus(), {}),
 				L.resolveDefault(egress.callWanStatus(), {}),
 				L.resolveDefault(egress.callWwanStatus(), {}),
-				L.resolveDefault(fs.read('/run/lg6151m/wanprobe.state'), '')
+				L.resolveDefault(fs.read('/run/lg6151m/wanprobe.state'), ''),
+				L.resolveDefault(egress.callWifiwanStatus(), {})
 			]).then(function(next) {
-				var eg = egress.buildStatus(next[5], next[6], next[7]);
+				var eg = egress.buildStatus(next[5], next[6], next[7], next[8]);
 				while (egressBadgeWrap.firstChild)
 					egressBadgeWrap.removeChild(egressBadgeWrap.firstChild);
 				egressBadgeWrap.appendChild(eg.badge);
@@ -231,16 +213,17 @@ return view.extend({
 			E('div', { 'class': 'lg-section-title' }, _('Uplink & Egress Policy')),
 			E('div', { 'class': 'lg-card lg-egress-card' }, [
 				E('div', { 'class': 'lg-card-head' }, [
-					E('h3', { 'class': 'lg-card-title' }, _('Internet Traffic Routing (Wired vs 5G)')),
+					E('h3', { 'class': 'lg-card-title' }, _('Multi-Uplink Routing & Aggregation (Wired / 5G / WiFi)')),
 					egressBadgeWrap
 				]),
 				egressStatusWrap,
 				E('div', { 'class': 'lg-egress-controls' }, [
-					E('label', { 'class': 'lg-egress-label' }, _('Preferred Egress Mode')),
+					E('div', {}, [
+						E('div', { 'class': 'lg-egress-label' }, _('Current Policy')),
+						E('div', { 'class': 'lg-egress-muted' }, policySummary || '-')
+					]),
 					E('div', { 'class': 'lg-egress-actions' }, [
-						modeSel,
-						applyBtn,
-						E('a', { 'class': 'cbi-button cbi-button-neutral', 'href': L.url('admin/network/uplink') }, _('Uplink & Egress'))
+						E('a', { 'class': 'cbi-button cbi-button-apply', 'href': L.url('admin/network/uplink') }, _('Configure Uplink & Egress'))
 					])
 				])
 			]),

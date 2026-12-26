@@ -53,7 +53,7 @@ int wp_icmp_match_reply(const uint8_t *pkt, size_t len,
                         uint16_t expect_id, uint16_t expect_seq,
                         uint32_t *src_ip_out);
 
-/* Builds a 17-byte DNS root '.' NS IN query with RD=1 (zero hardcoded domains). */
+/* Builds a 31-byte DNS 'probe.invalid' A IN query (RFC 6761, RD=1). */
 size_t wp_dns_build_probe(uint8_t *out, size_t cap, uint16_t txid);
 
 /* Matches a DNS response header with matching txid and QR=1. */
@@ -65,5 +65,49 @@ int wp_is_valid_ipv4(const char *s);
 /* Extracts deduplicated non-loopback IPv4 nameservers for `# Interface <iface>`. */
 size_t wp_parse_resolv_iface(const char *text, const char *iface,
                              char out[][16], size_t max_out);
+
+#define WP_MAX_MEMBERS 4
+#define WP_MAX_SLOTS 40
+
+enum wp_role {
+    WP_ROLE_DISABLED = 0,
+    WP_ROLE_ACTIVE = 1,
+    WP_ROLE_STANDBY = 2
+};
+
+struct wp_member_spec {
+    char iface[32];
+    char dev[32];
+    char gw[16];
+    char ip[16];
+    int up;
+    unsigned weight;
+    unsigned table_id;
+    uint32_t mark;
+    enum wp_role role;
+    unsigned priority;
+    unsigned base_metric;
+};
+
+const char *wp_role_name(enum wp_role r);
+
+/* Selects the active egress set from member specs and live FSM states.
+ * Pass 1: all healthy, up, active members with weight > 0.
+ * Pass 2: if none, the single healthy, up, standby member with lowest priority
+ *         (ties broken by index order).
+ * Returns number of selected members (0 if none). */
+size_t wp_select_egress(const struct wp_member_spec *specs,
+                        const enum wp_state *states,
+                        size_t count, int *selected_out);
+
+/* Build smooth interleaved weighted slot schedule (e.g. weights [3,2,1] -> [0,1,2,0,1,0]).
+ * Weights are clamped to 0..10; members with !healthy[i] or weights[i]==0 are skipped.
+ * Returns total slot count (0 if no healthy member with weight > 0). */
+size_t wp_build_weighted_slots(const unsigned *weights, const int *healthy,
+                               size_t count, size_t *slots_out, size_t max_slots);
+
+/* Parses `<iface>:<dev>:<gw>:<ip>:<up>:<weight>:<table_id>:<mark_hex>[:<role>:<priority>[:<base_metric>]]`.
+ * Returns 0 on success, -1 on validation failure. */
+int wp_parse_member_spec(const char *spec, struct wp_member_spec *out);
 
 #endif
