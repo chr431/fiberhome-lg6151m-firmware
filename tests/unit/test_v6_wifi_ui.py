@@ -172,6 +172,9 @@ class V6WifiUiTests(unittest.TestCase):
 
         view_methods = set(re.findall(r"^\t([A-Za-z_][A-Za-z0-9_]*):\s*function\s*\(", WIFI_VIEW.read_text(encoding="utf-8"), re.M))
         self.assertTrue({"load", "render", "openSsidModal", "openHardwareModal", "buildRelayCard", "openRelayModal", "refreshState"}.issubset(view_methods))
+        rpc_pairs = set(re.findall(r"object:\s*'([^']+)',\s*method:\s*'([^']+)'", WIFI_VIEW.read_text(encoding="utf-8")))
+        self.assertIn(("luci-rpc", "getWirelessDevices"), rpc_pairs)
+        self.assertNotIn(("network.wireless", "status"), rpc_pairs)
 
     def test_egress_and_uplink_js_clean_and_balanced(self) -> None:
         for rel in (

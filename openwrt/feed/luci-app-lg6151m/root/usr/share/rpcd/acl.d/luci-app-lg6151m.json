@@ -11,6 +11,7 @@
 				"/run/lg6151m/wifi-relay.state": [ "read" ]
 			},
 			"ubus": {
+				"iwinfo": [ "info" ],
 				"network.interface.wan": [ "status" ],
 				"network.interface.wwan": [ "status" ],
 				"network.interface.wifiwan": [ "status" ],
