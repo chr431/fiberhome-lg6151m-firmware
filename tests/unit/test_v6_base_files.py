@@ -1755,12 +1755,68 @@ exit 0
         self.assertEqual(r_cust.returncode, 0, r_cust.stderr)
         self.assertNotIn("lg6151m.wanprobe", uci_log.read_text(encoding="utf-8"))
 
+    def test_uci_defaults_migrates_legacy_egress_mode(self) -> None:
+        defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        stubs = self.tmp / "eg_mig_stubs"
+        stubs.mkdir()
+        uci_log = self.tmp / "eg_mig.log"
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f"""#!/bin/sh
+if [ "$1" = "-q" ] && [ "$2" = "batch" ]; then cat >> "{msys_path(uci_log)}"; exit 0; fi
+if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
+  case "$3" in
+    lg6151m.egress) printf 'egress' ;;
+    lg6151m.egress.mode) printf '%s' "${{EG_MODE:-wan_failover}}" ;;
+    lg6151m.egress.weight_wan) printf '%s' "${{EG_WWAN:-2}}" ;;
+    lg6151m.egress.weight_wwan) printf '%s' "${{EG_WWWAN:-0}}" ;;
+    lg6151m.egress.weight_wifiwan) printf '%s' "${{EG_WWIFI:-1}}" ;;
+    lg6151m.egress.role_*) printf '' ;;
+    lg6151m.wanprobe) printf 'wanprobe' ;;
+    lg6151m.wanprobe.target) printf 'auto' ;;
+  esac
+  exit 0
+fi
+exit 0
+""",
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+
+        r1 = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1", "EG_MODE": "wan_failover"},
+        )
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        t1 = uci_log.read_text(encoding="utf-8")
+        self.assertIn("set lg6151m.egress.role_wan='active'", t1)
+        self.assertIn("set lg6151m.egress.role_wwan='standby'", t1)
+        self.assertIn("set lg6151m.egress.role_wifiwan='standby'", t1)
+        self.assertIn("delete lg6151m.egress.mode", t1)
+
+        uci_log.write_text("", encoding="utf-8")
+        r2 = self._run_sh(
+            defaults_script,
+            env_extra={"PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}", "LG_POST_RESTORE": "1", "EG_MODE": "balance"},
+        )
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        t2 = uci_log.read_text(encoding="utf-8")
+        self.assertIn("set lg6151m.egress.role_wan='active'", t2)
+        self.assertIn("set lg6151m.egress.role_wwan='disabled'", t2)
+        self.assertIn("set lg6151m.egress.weight_wwan='1'", t2)
+        self.assertIn("set lg6151m.egress.role_wifiwan='active'", t2)
+        self.assertIn("delete lg6151m.egress.mode", t2)
+
     def test_egress_balance_apply_and_clear(self) -> None:
         egress_bin = BASE_FILES / "usr" / "sbin" / "lg6151m-egress"
         stubs = self.tmp / "eg_stubs"
         stubs.mkdir()
         eg_cfg = self.tmp / "eg_cfg.env"
-        eg_cfg.write_text("MODE=balance\nPOLICY=flow\nWWAN=2\nWWWAN=1\nWWIFI=1\n", encoding="utf-8", newline="\n")
+        eg_cfg.write_text(
+            "MODE=\nPOLICY=flow\nRWAN=active\nRWWAN=active\nRWIFI=active\n"
+            "WWAN=2\nWWWAN=1\nWWIFI=1\nPWAN=1\nPWWAN=2\nPWIFI=3\n",
+            encoding="utf-8", newline="\n",
+        )
         ip_log = self.tmp / "eg_ip.log"
         nft_log = self.tmp / "eg_nft.log"
         resolv_up = self.tmp / "eg_resolv.up"
@@ -1779,9 +1835,15 @@ if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
   case "$3" in
     lg6151m.egress.mode) printf '%s' "$MODE" ;;
     lg6151m.egress.policy) printf '%s' "$POLICY" ;;
+    lg6151m.egress.role_wan) printf '%s' "$RWAN" ;;
+    lg6151m.egress.role_wwan) printf '%s' "$RWWAN" ;;
+    lg6151m.egress.role_wifiwan) printf '%s' "$RWIFI" ;;
     lg6151m.egress.weight_wan) printf '%s' "$WWAN" ;;
     lg6151m.egress.weight_wwan) printf '%s' "$WWWAN" ;;
     lg6151m.egress.weight_wifiwan) printf '%s' "$WWIFI" ;;
+    lg6151m.egress.priority_wan) printf '%s' "$PWAN" ;;
+    lg6151m.egress.priority_wwan) printf '%s' "$PWWAN" ;;
+    lg6151m.egress.priority_wifiwan) printf '%s' "$PWIFI" ;;
   esac
 fi
 exit 0
@@ -1835,8 +1897,9 @@ exit 0
         nft_stub = stubs / "nft"
         nft_stub.write_text(
             f'''#!/bin/sh
+echo "nft $*" >> "{msys_path(nft_log)}"
 if [ "$1" = "-f" ]; then
-  cat > "{msys_path(nft_log)}"
+  cat >> "{msys_path(nft_log)}"
 fi
 exit 0
 ''',
@@ -1859,6 +1922,7 @@ exit 0
             "LG_RESOLV_AUTO": msys_path(resolv_up),
         }
 
+        # 3-way active weighted aggregation (numgen).
         r = self._run_sh(egress_bin, "apply", "wan,wwan,wifiwan", env_extra=env)
         self.assertEqual(r.returncode, 0, r.stderr)
         ip_txt = ip_log.read_text(encoding="utf-8")
@@ -1878,17 +1942,43 @@ exit 0
         self.assertLess(nft_txt.index("ct mark & 0x00000f00 != 0"), nft_txt.index("iifname !="))
         self.assertIn("numgen inc mod 4 map { 0 : 0x00000100, 1 : 0x00000200, 2 : 0x00000300, 3 : 0x00000100 }", nft_txt)
 
-        # Sticky policy emits jhash.
-        eg_cfg.write_text("MODE=balance\nPOLICY=sticky\nWWAN=2\nWWWAN=1\nWWIFI=0\n", encoding="utf-8", newline="\n")
-        r_st = self._run_sh(egress_bin, "apply", "wan,wwan", env_extra=env)
+        # Sticky policy with 2-way active + 1 disabled emits jhash and excludes disabled.
+        nft_log.write_text("", encoding="utf-8")
+        eg_cfg.write_text(
+            "MODE=\nPOLICY=sticky\nRWAN=active\nRWWAN=active\nRWIFI=disabled\n"
+            "WWAN=2\nWWWAN=1\nWWIFI=1\nPWAN=1\nPWWAN=2\nPWIFI=3\n",
+            encoding="utf-8", newline="\n",
+        )
+        r_st = self._run_sh(egress_bin, "apply", "wan,wwan,wifiwan", env_extra=env)
         self.assertEqual(r_st.returncode, 0, r_st.stderr)
         nft_st = nft_log.read_text(encoding="utf-8")
         self.assertIn("jhash ip saddr . ip daddr mod 3 map", nft_st)
+        self.assertNotIn("0x00000300", nft_st)
 
-        # Single healthy uplink pins directly without map.
+        # Legacy mode=balance fallback when role_* are empty.
+        nft_log.write_text("", encoding="utf-8")
+        eg_cfg.write_text(
+            "MODE=balance\nPOLICY=flow\nRWAN=\nRWWAN=\nRWIFI=\n"
+            "WWAN=2\nWWWAN=1\nWWIFI=0\nPWAN=1\nPWWAN=2\nPWIFI=3\n",
+            encoding="utf-8", newline="\n",
+        )
+        r_leg = self._run_sh(egress_bin, "apply", env_extra=env)
+        self.assertEqual(r_leg.returncode, 0, r_leg.stderr)
+        nft_leg = nft_log.read_text(encoding="utf-8")
+        self.assertIn("numgen inc mod 3 map", nft_leg)
+        self.assertNotIn("0x00000300", nft_leg)
+
+        # Single selected uplink clears nft table & flushes tables 101/102/103 (zero mangle overhead).
+        ip_log.write_text("", encoding="utf-8")
+        nft_log.write_text("", encoding="utf-8")
         r_one = self._run_sh(egress_bin, "apply", "wwan", env_extra=env)
         self.assertEqual(r_one.returncode, 0, r_one.stderr)
-        self.assertIn("meta mark set 0x00000200", nft_log.read_text(encoding="utf-8"))
+        self.assertIn("delete table inet lg6151m_egress", nft_log.read_text(encoding="utf-8"))
+        self.assertNotIn("meta mark set", nft_log.read_text(encoding="utf-8"))
+        clr_one = ip_log.read_text(encoding="utf-8")
+        self.assertIn("route flush table 101", clr_one)
+        self.assertIn("route flush table 102", clr_one)
+        self.assertIn("route flush table 103", clr_one)
 
         # Clear flushes tables 101/102/103.
         ip_log.write_text("", encoding="utf-8")
@@ -1905,8 +1995,10 @@ exit 0
         wp_state = self.tmp / "wpbal.state"
         resolv_up = self.tmp / "wpbal_resolv.up"
         resolv_auto = self.tmp / "wpbal_resolv.auto"
+        wan6_routes = self.tmp / "wpbal_wan6.routes"
         eg_log = self.tmp / "wpbal_eg.log"
         nft_log = self.tmp / "wpbal_nft.log"
+        ip_log = self.tmp / "wpbal_ip.log"
 
         resolv_up.write_text(
             "# Interface wan\nnameserver 192.0.2.53\n"
@@ -1916,10 +2008,40 @@ exit 0
         )
         uci_stub = stubs / "uci"
         uci_stub.write_text(
-            '#!/bin/sh\n[ "$3" = "lg6151m.egress.mode" ] && printf "balance"\nexit 0\n',
+            '''#!/bin/sh
+case "$3" in
+  lg6151m.egress.role_wan) printf 'active' ;;
+  lg6151m.egress.role_wwan) printf 'standby' ;;
+  lg6151m.egress.role_wifiwan) printf 'disabled' ;;
+  lg6151m.egress.weight_*) printf '1' ;;
+  lg6151m.egress.priority_*) printf '1' ;;
+esac
+exit 0
+''',
             encoding="utf-8", newline="\n",
         )
         uci_stub.chmod(0o755)
+        ubus_stub = stubs / "ubus"
+        ubus_stub.write_text('#!/bin/sh\n[ "$2" = "network.interface.wan" ] && printf "1|eth1|192.0.2.1|192.0.2.2\\n"\n', encoding="utf-8", newline="\n")
+        ubus_stub.chmod(0o755)
+        jf_stub = stubs / "jsonfilter"
+        jf_stub.write_text(
+            '#!/bin/sh\nIFS="|" read -r up dev gw ip4\ncase "$2" in @.up) echo true;; @.l3_device|@.device) echo "$dev";; esac\n',
+            encoding="utf-8", newline="\n",
+        )
+        jf_stub.chmod(0o755)
+        ip_stub = stubs / "ip"
+        ip_stub.write_text(
+            f'''#!/bin/sh
+echo "$*" >> "{msys_path(ip_log)}"
+if [ "$1" = "-6" ] && [ "$2" = "route" ] && [ "$3" = "show" ]; then
+  echo "default from 2001:db8::/64 via fe80::1 proto static metric 10 pref medium"
+fi
+exit 0
+''',
+            encoding="utf-8", newline="\n",
+        )
+        ip_stub.chmod(0o755)
         eg_stub = stubs / "egress"
         eg_stub.write_text(f'#!/bin/sh\necho "$*" >> "{msys_path(eg_log)}"\nexit 0\n', encoding="utf-8", newline="\n")
         eg_stub.chmod(0o755)
@@ -1935,6 +2057,9 @@ exit 0
 
         env = {
             "LG_UCI_BIN": msys_path(uci_stub),
+            "LG_UBUS_BIN": msys_path(ubus_stub),
+            "LG_JSONFILTER_BIN": msys_path(jf_stub),
+            "LG_IP_BIN": msys_path(ip_stub),
             "LG_EGRESS_BIN": msys_path(eg_stub),
             "LG_NFT_BIN": msys_path(nft_stub),
             "LG_LOGGER_BIN": msys_path(logger_stub),
@@ -1942,15 +2067,29 @@ exit 0
             "LG_WANPROBE_STATE": msys_path(wp_state),
             "LG_RESOLV_UPSTREAM": msys_path(resolv_up),
             "LG_RESOLV_AUTO": msys_path(resolv_auto),
+            "LG_WAN6_ROUTES": msys_path(wan6_routes),
         }
-        r = self._run_sh(WANPROBE_BIN, "on-balance-change", "wan,wifiwan", "wwan", "wwan0", "10.0.0.2", "probe_timeout", env_extra=env)
+        # Failover to wwan: excludes wan & disabled wifiwan DNS, demotes wan6.
+        r = self._run_sh(WANPROBE_BIN, "on-balance-change", "wwan", "wan", "", "", "probe_timeout", env_extra=env)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("apply wan,wifiwan", eg_log.read_text(encoding="utf-8"))
+        self.assertIn("apply wwan", eg_log.read_text(encoding="utf-8"))
         self.assertIn("flush flowtable inet fw4 ft", nft_log.read_text(encoding="utf-8"))
         auto_txt = resolv_auto.read_text(encoding="utf-8")
-        self.assertIn("192.0.2.53", auto_txt)
-        self.assertIn("203.0.113.53", auto_txt)
-        self.assertNotIn("198.51.100.53", auto_txt)
+        self.assertIn("198.51.100.53", auto_txt)
+        self.assertNotIn("192.0.2.53", auto_txt)
+        self.assertNotIn("203.0.113.53", auto_txt)
+        self.assertIn("-6 route del default from 2001:db8::/64 via fe80::1 proto static metric 10 pref medium dev eth1",
+                      ip_log.read_text(encoding="utf-8"))
+
+        # Recovery to wan: restores wan DNS & wan6 route.
+        r2 = self._run_sh(WANPROBE_BIN, "on-balance-change", "wan", "wwan", "", "", "probe_ok", env_extra=env)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        auto_rec = resolv_auto.read_text(encoding="utf-8")
+        self.assertIn("192.0.2.53", auto_rec)
+        self.assertNotIn("198.51.100.53", auto_rec)
+        self.assertNotIn("203.0.113.53", auto_rec)
+        self.assertIn("-6 route replace default from 2001:db8::/64 via fe80::1 proto static metric 10 pref medium dev eth1",
+                      ip_log.read_text(encoding="utf-8"))
 
     def test_wifi_relay_apply_mlo_guard_and_firstboot_gate(self) -> None:
         relay_bin = BASE_FILES / "usr" / "sbin" / "lg6151m-wifi-relay"

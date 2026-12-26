@@ -328,3 +328,23 @@
 	border: 1px solid rgba(128, 128, 128, 0.22);
 	border-radius: 8px;
 }
+
+.lg-egress-table {
+	width: 100%;
+	margin-top: 6px;
+}
+
+.lg-egress-table .td,
+.lg-egress-table .th {
+	vertical-align: middle;
+}
+
+.lg-egress-muted {
+	font-size: 0.85rem;
+	opacity: 0.72;
+}
+
+.lg-egress-policy-row {
+	margin-top: 12px;
+	padding-top: 12px;
+}

@@ -7,10 +7,9 @@ USE_PROCD=1
 PROG=/usr/sbin/lg6151m-wanprobe
 
 start_service() {
-	local enabled egress_mode
+	local enabled
 	enabled=$(uci -q get lg6151m.wanprobe.enabled 2>/dev/null || echo 1)
-	egress_mode=$(uci -q get lg6151m.egress.mode 2>/dev/null || echo wan_failover)
-	if [ "$egress_mode" != "balance" ] && [ "$enabled" = "0" ]; then
+	if [ "$enabled" = "0" ]; then
 		[ -x /usr/sbin/lg6151m-egress ] && /usr/sbin/lg6151m-egress clear >/dev/null 2>&1 || true
 		return 0
 	fi

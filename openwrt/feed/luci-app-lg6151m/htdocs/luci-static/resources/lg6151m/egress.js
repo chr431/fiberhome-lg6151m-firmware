@@ -3,6 +3,8 @@
 'require uci';
 'require lg6151m.rpc as lgRpc';
 
+var MEMBERS = [ 'wan', 'wwan', 'wifiwan' ];
+
 var callWanStatus = lgRpc.wanStatus;
 var callWwanStatus = lgRpc.wwanStatus;
 var callWifiwanStatus = lgRpc.wifiwanStatus;
@@ -37,12 +39,16 @@ function getUciMetric(sec, fallback) {
 	return isNaN(v) ? fallback : v;
 }
 
-function clampWeight(v, fallback) {
+function clampInt(v, fallback, min, max) {
 	var n = parseInt(v, 10);
 	if (isNaN(n)) return fallback;
-	if (n < 0) return 0;
-	if (n > 10) return 10;
+	if (n < min) return min;
+	if (n > max) return max;
 	return n;
+}
+
+function normalizeRole(v) {
+	return (v === 'active' || v === 'standby' || v === 'disabled') ? v : '';
 }
 
 function uplinkLabel(iface) {
@@ -52,32 +58,124 @@ function uplinkLabel(iface) {
 	return String(iface || _('Offline'));
 }
 
-function formatIfaceSummary(ifaceStatus, probeKv, ifaceName) {
-	if (!ifaceStatus || !ifaceStatus.up)
-		return _('Disconnected');
+function shortUplinkLabel(iface) {
+	if (iface === 'wan') return 'WAN';
+	if (iface === 'wwan') return '5G';
+	if (iface === 'wifiwan') return 'WiFi';
+	return String(iface || '');
+}
+
+function formatIfaceSummary(ifaceStatus, probeKv, ifaceName, policyCfg) {
+	if (!ifaceStatus || !ifaceStatus.up) {
+		var downRole = '';
+		if (policyCfg && policyCfg.roles && policyCfg.roles[ifaceName] === 'disabled')
+			downRole = ' [' + _('Disabled') + ']';
+		return _('Disconnected') + downRole;
+	}
 	var addrs = Array.isArray(ifaceStatus['ipv4-address']) ? ifaceStatus['ipv4-address'] : [];
 	var ipStr = addrs.length ? (addrs[0].address + '/' + addrs[0].mask) : _('Up');
 	var rt = hasDefaultV4Route(ifaceStatus);
 	var mStr = rt && rt.metric !== undefined ? (', ' + _('metric ') + rt.metric) : (', ' + _('no default route'));
-	var extra = '';
-	if (probeKv && probeKv.mode === 'balance' && ifaceName) {
+	var parts = [];
+	if (ifaceName && policyCfg && policyCfg.roles) {
+		var r = policyCfg.roles[ifaceName];
+		if (r === 'active')
+			parts.push(_('Active (w=%d)').format(policyCfg.weights[ifaceName]));
+		else if (r === 'standby')
+			parts.push(_('Standby (#%d)').format(policyCfg.priorities[ifaceName]));
+		else if (r === 'disabled')
+			parts.push(_('Disabled'));
+	}
+	if (probeKv && (probeKv.mode === 'policy' || probeKv.mode === 'balance') && ifaceName) {
 		var pst = probeKv['member_' + ifaceName + '_state'];
 		var rtt = probeKv['member_' + ifaceName + '_rtt_ms'];
-		var w = probeKv['member_' + ifaceName + '_weight'];
-		var parts = [];
-		if (pst) parts.push(pst);
-		if (w !== undefined && w !== '') parts.push('w=' + w);
-		if (rtt && rtt !== '0') parts.push(rtt + 'ms');
-		if (parts.length) extra = ' [' + parts.join(', ') + ']';
+		if (pst && (!policyCfg || policyCfg.roles[ifaceName] !== 'disabled'))
+			parts.push(pst);
+		if (rtt && rtt !== '0')
+			parts.push(rtt + 'ms');
 	}
-	return ipStr + mStr + extra;
+	return ipStr + mStr + (parts.length ? (' [' + parts.join(', ') + ']') : '');
+}
+
+function getPolicyConfig() {
+	var policy = (uci.get('lg6151m', 'egress', 'policy') === 'sticky') ? 'sticky' : 'flow';
+	var rawRoles = {
+		wan: normalizeRole(uci.get('lg6151m', 'egress', 'role_wan')),
+		wwan: normalizeRole(uci.get('lg6151m', 'egress', 'role_wwan')),
+		wifiwan: normalizeRole(uci.get('lg6151m', 'egress', 'role_wifiwan'))
+	};
+	var roles = {};
+	var weights = {};
+	var priorities = {};
+
+	if (rawRoles.wan || rawRoles.wwan || rawRoles.wifiwan) {
+		roles.wan = rawRoles.wan || 'disabled';
+		roles.wwan = rawRoles.wwan || 'disabled';
+		roles.wifiwan = rawRoles.wifiwan || 'disabled';
+		weights.wan = clampInt(uci.get('lg6151m', 'egress', 'weight_wan'), 1, 1, 10);
+		weights.wwan = clampInt(uci.get('lg6151m', 'egress', 'weight_wwan'), 1, 1, 10);
+		weights.wifiwan = clampInt(uci.get('lg6151m', 'egress', 'weight_wifiwan'), 1, 1, 10);
+		priorities.wan = clampInt(uci.get('lg6151m', 'egress', 'priority_wan'), 1, 1, 3);
+		priorities.wwan = clampInt(uci.get('lg6151m', 'egress', 'priority_wwan'), 2, 1, 3);
+		priorities.wifiwan = clampInt(uci.get('lg6151m', 'egress', 'priority_wifiwan'), 3, 1, 3);
+		return { policy: policy, roles: roles, weights: weights, priorities: priorities };
+	}
+
+	// Legacy fallback when role_* options are all unset.
+	var cfgMode = uci.get('lg6151m', 'egress', 'mode');
+	var rawW = {
+		wan: clampInt(uci.get('lg6151m', 'egress', 'weight_wan'), 1, 0, 10),
+		wwan: clampInt(uci.get('lg6151m', 'egress', 'weight_wwan'), 1, 0, 10),
+		wifiwan: clampInt(uci.get('lg6151m', 'egress', 'weight_wifiwan'), 1, 0, 10)
+	};
+	priorities = { wan: 1, wwan: 2, wifiwan: 3 };
+
+	if (!cfgMode) {
+		var wanDef = getUciDefaultRoute('wan');
+		var wwanDef = getUciDefaultRoute('wwan');
+		var wanMetric = getUciMetric('wan', 10);
+		var wwanMetric = getUciMetric('wwan', 20);
+		if (wanDef && !wwanDef) cfgMode = 'wan_only';
+		else if (!wanDef && wwanDef) cfgMode = 'wwan_only';
+		else if (wanDef && wwanDef && wwanMetric < wanMetric) cfgMode = 'wwan_primary';
+		else cfgMode = 'wan_failover';
+	}
+
+	if (cfgMode === 'balance') {
+		roles.wan = rawW.wan > 0 ? 'active' : 'disabled';
+		roles.wwan = rawW.wwan > 0 ? 'active' : 'disabled';
+		roles.wifiwan = rawW.wifiwan > 0 ? 'active' : 'disabled';
+	} else if (cfgMode === 'wwan_primary') {
+		roles = { wan: 'standby', wwan: 'active', wifiwan: 'standby' };
+		priorities = { wan: 1, wwan: 1, wifiwan: 2 };
+	} else if (cfgMode === 'wifiwan_primary') {
+		roles = { wan: 'standby', wwan: 'standby', wifiwan: 'active' };
+		priorities = { wan: 1, wwan: 2, wifiwan: 1 };
+	} else if (cfgMode === 'wan_only') {
+		roles = { wan: 'active', wwan: 'disabled', wifiwan: 'disabled' };
+	} else if (cfgMode === 'wwan_only') {
+		roles = { wan: 'disabled', wwan: 'active', wifiwan: 'disabled' };
+	} else if (cfgMode === 'wifiwan_only') {
+		roles = { wan: 'disabled', wwan: 'disabled', wifiwan: 'active' };
+	} else {
+		roles = { wan: 'active', wwan: 'standby', wifiwan: 'standby' };
+		priorities = { wan: 1, wwan: 1, wifiwan: 2 };
+	}
+
+	weights.wan = rawW.wan >= 1 ? rawW.wan : 1;
+	weights.wwan = rawW.wwan >= 1 ? rawW.wwan : 1;
+	weights.wifiwan = rawW.wifiwan >= 1 ? rawW.wifiwan : 1;
+	return { policy: policy, roles: roles, weights: weights, priorities: priorities };
 }
 
 return baseclass.extend({
+	MEMBERS: MEMBERS,
 	callWanStatus: callWanStatus,
 	callWwanStatus: callWwanStatus,
 	callWifiwanStatus: callWifiwanStatus,
 	parseKvText: parseKvText,
+	uplinkLabel: uplinkLabel,
+	getPolicyConfig: getPolicyConfig,
 
 	ensureCss: function() {
 		var id = 'lg6151m-css';
@@ -102,41 +200,49 @@ return baseclass.extend({
 		]);
 	},
 
-	detectMode: function() {
-		var cfgMode = uci.get('lg6151m', 'egress', 'mode');
-		var valid = [
-			'balance', 'wan_failover', 'wwan_primary', 'wifiwan_primary',
-			'wan_only', 'wwan_only', 'wifiwan_only'
-		];
-		if (cfgMode && valid.indexOf(cfgMode) >= 0)
-			return cfgMode;
+	summarizePolicy: function(cfg) {
+		var c = cfg || getPolicyConfig();
+		var activeList = [];
+		var standbyList = [];
+		var disabledList = [];
 
-		var wanDef = getUciDefaultRoute('wan');
-		var wwanDef = getUciDefaultRoute('wwan');
-		var wanMetric = getUciMetric('wan', 10);
-		var wwanMetric = getUciMetric('wwan', 20);
+		MEMBERS.forEach(function(iface) {
+			var role = c.roles[iface];
+			if (role === 'active')
+				activeList.push({ iface: iface, w: c.weights[iface] });
+			else if (role === 'standby')
+				standbyList.push({ iface: iface, p: c.priorities[iface] });
+			else
+				disabledList.push(shortUplinkLabel(iface));
+		});
+		standbyList.sort(function(a, b) { return a.p - b.p; });
 
-		if (wanDef && !wwanDef)
-			return 'wan_only';
-		if (!wanDef && wwanDef)
-			return 'wwan_only';
-		if (wanDef && wwanDef && wwanMetric < wanMetric)
-			return 'wwan_primary';
-		return 'wan_failover';
-	},
-
-	getBalanceConfig: function() {
-		return {
-			policy: (uci.get('lg6151m', 'egress', 'policy') === 'sticky') ? 'sticky' : 'flow',
-			weight_wan: clampWeight(uci.get('lg6151m', 'egress', 'weight_wan'), 1),
-			weight_wwan: clampWeight(uci.get('lg6151m', 'egress', 'weight_wwan'), 1),
-			weight_wifiwan: clampWeight(uci.get('lg6151m', 'egress', 'weight_wifiwan'), 1)
-		};
+		var parts = [];
+		if (activeList.length >= 2) {
+			parts.push(_('Active: %s').format(activeList.map(function(x) {
+				return shortUplinkLabel(x.iface) + ' (w=' + x.w + ')';
+			}).join(' + ')));
+		} else if (activeList.length === 1) {
+			parts.push(_('Active: %s').format(shortUplinkLabel(activeList[0].iface)));
+		}
+		if (standbyList.length) {
+			parts.push(_('Standby: %s').format(standbyList.map(function(x) {
+				return shortUplinkLabel(x.iface) + ' (#' + x.p + ')';
+			}).join(' > ')));
+		}
+		if (disabledList.length)
+			parts.push(_('Disabled: %s').format(disabledList.join(', ')));
+		return parts.join('  ·  ');
 	},
 
 	resolveActiveUplink: function(wanStatus, wwanStatus, probeKv, wifiwanStatus) {
-		if (probeKv && probeKv.mode === 'balance' && probeKv.active_uplink === 'balanced')
-			return 'balanced';
+		if (probeKv && (probeKv.mode === 'policy' || probeKv.mode === 'balance')) {
+			if (probeKv.active_uplink === 'balanced') return 'balanced';
+			if (probeKv.active_uplink === 'wan' && wanStatus && wanStatus.up) return 'wan';
+			if (probeKv.active_uplink === 'wwan' && wwanStatus && wwanStatus.up) return 'wwan';
+			if (probeKv.active_uplink === 'wifiwan' && wifiwanStatus && wifiwanStatus.up) return 'wifiwan';
+		}
+
 		var wanUp = !!(wanStatus && wanStatus.up);
 		var wwanUp = !!(wwanStatus && wwanStatus.up);
 		var wifiUp = !!(wifiwanStatus && wifiwanStatus.up);
@@ -162,14 +268,20 @@ return baseclass.extend({
 
 	buildStatus: function(wanStatus, wwanStatus, probeRaw, wifiwanStatus) {
 		var probeKv = parseKvText(probeRaw);
+		var policyCfg = getPolicyConfig();
 		var active = this.resolveActiveUplink(wanStatus, wwanStatus, probeKv, wifiwanStatus);
-		var healthyList = (probeKv.healthy_uplinks && probeKv.healthy_uplinks !== 'none')
-			? probeKv.healthy_uplinks.split(',').filter(Boolean) : [];
+		var selectedRaw = probeKv.selected_uplinks || probeKv.healthy_uplinks || '';
+		var selectedList = (selectedRaw && selectedRaw !== 'none')
+			? selectedRaw.split(',').filter(Boolean) : [];
+		var isFailover = (probeKv.failover_active === '1');
 		var activeBadge, activeText;
 
 		if (active === 'balanced') {
-			activeBadge = this.badge(_('Aggregated (%d uplinks)').format(healthyList.length || 2), 'ok');
-			activeText = _('Weighted Load Balance') + (healthyList.length ? (' (' + healthyList.join(' + ') + ')') : '');
+			activeBadge = this.badge(_('Aggregated (%d uplinks)').format(selectedList.length || 2), 'ok');
+			activeText = _('Weighted Load Balance') + (selectedList.length ? (' (' + selectedList.join(' + ') + ')') : '');
+		} else if (isFailover && active !== 'none') {
+			activeBadge = this.badge(_('Failover Active (%s)').format(shortUplinkLabel(active)), 'warn');
+			activeText = uplinkLabel(active);
 		} else if (active === 'wan') {
 			activeBadge = this.badge(_('Wired WAN (eth1)'), 'ok');
 			activeText = _('Wired WAN (eth1)');
@@ -190,10 +302,13 @@ return baseclass.extend({
 		var backupLabel = uplinkLabel(probeKv.backup_iface || uci.get('lg6151m', 'wanprobe', 'backup_iface') || 'wwan');
 		var probeText;
 
-		if (probeKv.mode === 'balance') {
-			probeText = healthyList.length
-				? (_('Active balance pool: ') + healthyList.join(', '))
-				: _('Standby / No healthy uplinks');
+		if (probeKv.mode === 'policy' || probeKv.mode === 'balance') {
+			if (isFailover && active !== 'none')
+				probeText = _('Failover active (standby takeover: %s)').format(uplinkLabel(active));
+			else if (selectedList.length)
+				probeText = _('Active traffic pool: ') + selectedList.join(', ');
+			else
+				probeText = _('Standby / No healthy uplinks');
 		} else if (!probeEnabled) {
 			probeText = _('Disabled (metric-only)');
 		} else if (probeKv.primary_state === 'healthy') {
@@ -208,100 +323,65 @@ return baseclass.extend({
 			badge: activeBadge,
 			rows: E('div', { 'class': 'lg-kv-list' }, [
 				this.kvRow(_('Active Traffic Path'), activeText),
-				this.kvRow(_('Wired WAN (eth1)'), formatIfaceSummary(wanStatus, probeKv, 'wan')),
-				this.kvRow(_('5G WWAN (wwan0)'), formatIfaceSummary(wwanStatus, probeKv, 'wwan')),
-				this.kvRow(_('WiFi Relay (wifiwan)'), formatIfaceSummary(wifiwanStatus, probeKv, 'wifiwan')),
+				this.kvRow(_('Wired WAN (eth1)'), formatIfaceSummary(wanStatus, probeKv, 'wan', policyCfg)),
+				this.kvRow(_('5G WWAN (wwan0)'), formatIfaceSummary(wwanStatus, probeKv, 'wwan', policyCfg)),
+				this.kvRow(_('WiFi Relay (wifiwan)'), formatIfaceSummary(wifiwanStatus, probeKv, 'wifiwan', policyCfg)),
 				this.kvRow(_('Failover Probe'), probeText)
 			])
 		};
 	},
 
-	buildModeSelect: function(currentMode) {
-		return E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { 'value': 'balance', 'selected': currentMode === 'balance' ? 'selected' : null }, _('Multi-Uplink Weighted Aggregation (Load Balance)')),
-			E('option', { 'value': 'wan_failover', 'selected': currentMode === 'wan_failover' ? 'selected' : null }, _('Wired WAN First (Auto-failover to 5G)')),
-			E('option', { 'value': 'wwan_primary', 'selected': currentMode === 'wwan_primary' ? 'selected' : null }, _('5G Cellular First (Wired WAN Backup)')),
-			E('option', { 'value': 'wifiwan_primary', 'selected': currentMode === 'wifiwan_primary' ? 'selected' : null }, _('WiFi Relay First (Wired WAN Backup)')),
-			E('option', { 'value': 'wan_only', 'selected': currentMode === 'wan_only' ? 'selected' : null }, _('Wired WAN Only')),
-			E('option', { 'value': 'wwan_only', 'selected': currentMode === 'wwan_only' ? 'selected' : null }, _('5G Cellular Only')),
-			E('option', { 'value': 'wifiwan_only', 'selected': currentMode === 'wifiwan_only' ? 'selected' : null }, _('WiFi Relay Only'))
-		]);
-	},
+	applyPolicy: function(cfg) {
+		var c = cfg || {};
+		var roles = c.roles || {};
+		var weights = c.weights || {};
+		var priorities = c.priorities || {};
+		var activeCount = 0;
 
-	applyMode: function(mode, opts) {
-		var o = opts || {};
+		MEMBERS.forEach(function(iface) {
+			if (roles[iface] === 'active')
+				activeCount++;
+		});
+		if (activeCount < 1)
+			return Promise.reject(new Error(_('At least one uplink must be set to Active / Aggregate.')));
+
 		if (!uci.get('lg6151m', 'wanprobe'))
 			uci.add('lg6151m', 'wanprobe', 'wanprobe');
 		if (!uci.get('lg6151m', 'egress'))
 			uci.add('lg6151m', 'egress', 'egress');
 
-		uci.set('lg6151m', 'egress', 'mode', mode);
-		if (o.policy === 'flow' || o.policy === 'sticky')
-			uci.set('lg6151m', 'egress', 'policy', o.policy);
-		if (o.weight_wan !== undefined)
-			uci.set('lg6151m', 'egress', 'weight_wan', String(clampWeight(o.weight_wan, 1)));
-		if (o.weight_wwan !== undefined)
-			uci.set('lg6151m', 'egress', 'weight_wwan', String(clampWeight(o.weight_wwan, 1)));
-		if (o.weight_wifiwan !== undefined)
-			uci.set('lg6151m', 'egress', 'weight_wifiwan', String(clampWeight(o.weight_wifiwan, 1)));
+		uci.unset('lg6151m', 'egress', 'mode');
+		uci.set('lg6151m', 'egress', 'policy', c.policy === 'sticky' ? 'sticky' : 'flow');
 
-		function setDef(sec, def, metric) {
+		var activeMetrics = { wan: 10, wwan: 11, wifiwan: 12 };
+		function setNetDef(sec, def, metric) {
 			if (!uci.get('network', sec)) return;
 			uci.set('network', sec, 'defaultroute', def);
 			uci.set('network', sec, 'metric', String(metric));
 		}
 
-		if (mode === 'balance') {
-			setDef('wan', '1', 10);
-			setDef('wan6', '1', 10);
-			setDef('wwan', '1', 20);
-			setDef('wifiwan', '1', 30);
-			uci.set('lg6151m', 'wanprobe', 'enabled', '1');
-			uci.set('lg6151m', 'wanprobe', 'primary_iface', 'wan');
-			uci.set('lg6151m', 'wanprobe', 'backup_iface', 'wwan');
-		} else if (mode === 'wan_failover') {
-			setDef('wan', '1', 10);
-			setDef('wan6', '1', 10);
-			setDef('wwan', '1', 20);
-			setDef('wifiwan', '1', 30);
-			uci.set('lg6151m', 'wanprobe', 'enabled', '1');
-			uci.set('lg6151m', 'wanprobe', 'primary_iface', 'wan');
-			uci.set('lg6151m', 'wanprobe', 'backup_iface', 'wwan');
-		} else if (mode === 'wwan_primary') {
-			setDef('wan', '1', 20);
-			setDef('wan6', '1', 20);
-			setDef('wwan', '1', 10);
-			setDef('wifiwan', '1', 30);
-			uci.set('lg6151m', 'wanprobe', 'enabled', '1');
-			uci.set('lg6151m', 'wanprobe', 'primary_iface', 'wwan');
-			uci.set('lg6151m', 'wanprobe', 'backup_iface', 'wan');
-		} else if (mode === 'wifiwan_primary') {
-			setDef('wan', '1', 20);
-			setDef('wan6', '1', 20);
-			setDef('wwan', '1', 30);
-			setDef('wifiwan', '1', 10);
-			uci.set('lg6151m', 'wanprobe', 'enabled', '1');
-			uci.set('lg6151m', 'wanprobe', 'primary_iface', 'wifiwan');
-			uci.set('lg6151m', 'wanprobe', 'backup_iface', 'wan');
-		} else if (mode === 'wan_only') {
-			setDef('wan', '1', 10);
-			setDef('wan6', '1', 10);
-			setDef('wwan', '0', 20);
-			setDef('wifiwan', '0', 30);
-			uci.set('lg6151m', 'wanprobe', 'enabled', '0');
-		} else if (mode === 'wwan_only') {
-			setDef('wan', '0', 20);
-			setDef('wan6', '0', 20);
-			setDef('wwan', '1', 10);
-			setDef('wifiwan', '0', 30);
-			uci.set('lg6151m', 'wanprobe', 'enabled', '0');
-		} else if (mode === 'wifiwan_only') {
-			setDef('wan', '0', 20);
-			setDef('wan6', '0', 20);
-			setDef('wwan', '0', 30);
-			setDef('wifiwan', '1', 10);
-			uci.set('lg6151m', 'wanprobe', 'enabled', '0');
-		}
+		MEMBERS.forEach(function(iface, idx) {
+			var r = normalizeRole(roles[iface]) || 'disabled';
+			var w = clampInt(weights[iface], 1, 1, 10);
+			var p = clampInt(priorities[iface], idx + 1, 1, 3);
+			uci.set('lg6151m', 'egress', 'role_' + iface, r);
+			uci.set('lg6151m', 'egress', 'weight_' + iface, String(w));
+			uci.set('lg6151m', 'egress', 'priority_' + iface, String(p));
+
+			if (r === 'active') {
+				setNetDef(iface, '1', activeMetrics[iface]);
+				if (iface === 'wan') setNetDef('wan6', '1', activeMetrics.wan);
+			} else if (r === 'standby') {
+				var sm = 20 + p * 10;
+				setNetDef(iface, '1', sm);
+				if (iface === 'wan') setNetDef('wan6', '1', sm);
+			} else {
+				setNetDef(iface, '0', 90);
+				if (iface === 'wan') setNetDef('wan6', '0', 90);
+			}
+		});
+
+		uci.set('lg6151m', 'wanprobe', 'enabled', '1');
 
 		return uci.save().then(function() {
 			return uci.apply();

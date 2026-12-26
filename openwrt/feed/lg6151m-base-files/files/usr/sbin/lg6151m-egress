@@ -1,7 +1,8 @@
 #!/bin/sh
-# Native nftables (fw4) + ip-rule multi-egress weighted aggregation orchestrator.
+# Native nftables (fw4) + ip-rule multi-egress policy orchestrator.
 # Zero iptables, zero ipset, zero hardcoded public DNS literals.
-# Preserves MT6990 PPE0/PPE1/WED1 hardware flow offload via:
+# Single selected uplink uses main routing table (zero mangle overhead).
+# Multi-uplink active aggregation preserves MT6990 PPE0/PPE1/WED1 offload via:
 #   1) ip rule pref 100 from all lookup main suppress_prefixlength 0
 #   2) ct mark restore BEFORE iifname filter so reply packets carry flowi4_mark
 set -u
@@ -59,17 +60,98 @@ member_rule_pref() {
 	esac
 }
 
+normalize_role() {
+	case "${1:-}" in
+		active|standby|disabled) printf '%s' "$1" ;;
+		*) printf '' ;;
+	esac
+}
+
 load_cfg() {
-	CFG_MODE=$("$UCI_BIN" -q get lg6151m.egress.mode 2>/dev/null || printf 'wan_failover')
-	[ -n "$CFG_MODE" ] || CFG_MODE="wan_failover"
+	local raw_mode raw_rw raw_rc raw_rf rw_raw rc_raw rf_raw
 	CFG_POLICY=$("$UCI_BIN" -q get lg6151m.egress.policy 2>/dev/null || printf 'flow')
 	case "$CFG_POLICY" in
 		flow|sticky) ;;
 		*) CFG_POLICY="flow" ;;
 	esac
-	W_WAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.weight_wan 2>/dev/null || printf '1')" 1 0 10)
-	W_WWAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.weight_wwan 2>/dev/null || printf '1')" 1 0 10)
-	W_WIFIWAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.weight_wifiwan 2>/dev/null || printf '1')" 1 0 10)
+
+	raw_rw=$(normalize_role "$("$UCI_BIN" -q get lg6151m.egress.role_wan 2>/dev/null || printf '')")
+	raw_rc=$(normalize_role "$("$UCI_BIN" -q get lg6151m.egress.role_wwan 2>/dev/null || printf '')")
+	raw_rf=$(normalize_role "$("$UCI_BIN" -q get lg6151m.egress.role_wifiwan 2>/dev/null || printf '')")
+
+	rw_raw=$("$UCI_BIN" -q get lg6151m.egress.weight_wan 2>/dev/null || printf '1')
+	rc_raw=$("$UCI_BIN" -q get lg6151m.egress.weight_wwan 2>/dev/null || printf '1')
+	rf_raw=$("$UCI_BIN" -q get lg6151m.egress.weight_wifiwan 2>/dev/null || printf '1')
+
+	if [ -n "$raw_rw" ] || [ -n "$raw_rc" ] || [ -n "$raw_rf" ]; then
+		CFG_ROLE_WAN=${raw_rw:-disabled}
+		CFG_ROLE_WWAN=${raw_rc:-disabled}
+		CFG_ROLE_WIFIWAN=${raw_rf:-disabled}
+		W_WAN=$(clamp_uint "$rw_raw" 1 1 10)
+		W_WWAN=$(clamp_uint "$rc_raw" 1 1 10)
+		W_WIFIWAN=$(clamp_uint "$rf_raw" 1 1 10)
+		P_WAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.priority_wan 2>/dev/null || printf '1')" 1 1 3)
+		P_WWAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.priority_wwan 2>/dev/null || printf '2')" 2 1 3)
+		P_WIFIWAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.priority_wifiwan 2>/dev/null || printf '3')" 3 1 3)
+		return 0
+	fi
+
+	# Legacy fallback when role_* options are all unset.
+	raw_mode=$("$UCI_BIN" -q get lg6151m.egress.mode 2>/dev/null || printf 'wan_failover')
+	[ -n "$raw_mode" ] || raw_mode="wan_failover"
+	W_WAN=$(clamp_uint "$rw_raw" 1 0 10)
+	W_WWAN=$(clamp_uint "$rc_raw" 1 0 10)
+	W_WIFIWAN=$(clamp_uint "$rf_raw" 1 0 10)
+	P_WAN=1; P_WWAN=2; P_WIFIWAN=3
+	case "$raw_mode" in
+		balance)
+			[ "$W_WAN" -gt 0 ] && CFG_ROLE_WAN="active" || { CFG_ROLE_WAN="disabled"; W_WAN=1; }
+			[ "$W_WWAN" -gt 0 ] && CFG_ROLE_WWAN="active" || { CFG_ROLE_WWAN="disabled"; W_WWAN=1; }
+			[ "$W_WIFIWAN" -gt 0 ] && CFG_ROLE_WIFIWAN="active" || { CFG_ROLE_WIFIWAN="disabled"; W_WIFIWAN=1; }
+			;;
+		wwan_primary)
+			CFG_ROLE_WAN="standby"; CFG_ROLE_WWAN="active"; CFG_ROLE_WIFIWAN="standby"
+			P_WAN=1; P_WWAN=1; P_WIFIWAN=2
+			;;
+		wifiwan_primary)
+			CFG_ROLE_WAN="standby"; CFG_ROLE_WWAN="standby"; CFG_ROLE_WIFIWAN="active"
+			P_WAN=1; P_WWAN=2; P_WIFIWAN=1
+			;;
+		wan_only)
+			CFG_ROLE_WAN="active"; CFG_ROLE_WWAN="disabled"; CFG_ROLE_WIFIWAN="disabled"
+			;;
+		wwan_only)
+			CFG_ROLE_WAN="disabled"; CFG_ROLE_WWAN="active"; CFG_ROLE_WIFIWAN="disabled"
+			;;
+		wifiwan_only)
+			CFG_ROLE_WAN="disabled"; CFG_ROLE_WWAN="disabled"; CFG_ROLE_WIFIWAN="active"
+			;;
+		*)
+			CFG_ROLE_WAN="active"; CFG_ROLE_WWAN="standby"; CFG_ROLE_WIFIWAN="standby"
+			P_WAN=1; P_WWAN=1; P_WIFIWAN=2
+			;;
+	esac
+	[ "$W_WAN" -lt 1 ] && W_WAN=1
+	[ "$W_WWAN" -lt 1 ] && W_WWAN=1
+	[ "$W_WIFIWAN" -lt 1 ] && W_WIFIWAN=1
+}
+
+member_role() {
+	case "${1:-}" in
+		wan) printf '%s' "$CFG_ROLE_WAN" ;;
+		wwan) printf '%s' "$CFG_ROLE_WWAN" ;;
+		wifiwan) printf '%s' "$CFG_ROLE_WIFIWAN" ;;
+		*) printf 'disabled' ;;
+	esac
+}
+
+member_priority() {
+	case "${1:-}" in
+		wan) printf '%s' "$P_WAN" ;;
+		wwan) printf '%s' "$P_WWAN" ;;
+		wifiwan) printf '%s' "$P_WIFIWAN" ;;
+		*) printf '99' ;;
+	esac
 }
 
 member_weight() {
@@ -200,27 +282,107 @@ build_slot_map() {
 }
 
 cmd_apply() {
-	local healthy_arg=${1:-}
-	local iface info up dev gw ip4 tid mark rpref
-	local healthy_csv="" dns_pref=150 dns_ip
+	local selected_arg=${1:-}
+	local iface info up dev gw ip4 tid mark rpref role prio w
+	local selected_csv="" eff_cnt=0 best_stby="" best_prio=999
+	local dns_pref=150 dns_ip
 	local lan_cidr guest_cidr daddr_set
 	local slot_meta active_cnt total_slots sole_mark map_str mark_expr nft_script
+	local up_wan=0 dev_wan="" gw_wan="" ip_wan=""
+	local up_wwan=0 dev_wwan="" gw_wwan="" ip_wwan=""
+	local up_wifiwan=0 dev_wifiwan="" gw_wifiwan="" ip_wifiwan=""
 
 	load_cfg
-	if [ "$CFG_MODE" != "balance" ]; then
-		cmd_clear
-		return 0
-	fi
 
-	# Sync route tables 101/102/103 without altering table main.
 	for iface in $EGRESS_MEMBERS; do
-		tid=$(member_table "$iface")
 		info=$(iface_info "$iface")
 		up=${info%%|*}; info=${info#*|}
 		dev=${info%%|*}; info=${info#*|}
 		gw=${info%%|*}; ip4=${info#*|}
+		case "$iface" in
+			wan) up_wan=$up; dev_wan=$dev; gw_wan=$gw; ip_wan=$ip4 ;;
+			wwan) up_wwan=$up; dev_wwan=$dev; gw_wwan=$gw; ip_wwan=$ip4 ;;
+			wifiwan) up_wifiwan=$up; dev_wifiwan=$dev; gw_wifiwan=$gw; ip_wifiwan=$ip4 ;;
+		esac
+	done
 
-		if [ "$up" = "1" ] && [ -n "$dev" ]; then
+	if [ -n "$selected_arg" ]; then
+		if [ "$selected_arg" != "none" ]; then
+			for iface in $EGRESS_MEMBERS; do
+				role=$(member_role "$iface")
+				[ "$role" = "disabled" ] && continue
+				is_in_csv "$selected_arg" "$iface" || continue
+				case "$iface" in
+					wan) up=$up_wan; dev=$dev_wan ;;
+					wwan) up=$up_wwan; dev=$dev_wwan ;;
+					wifiwan) up=$up_wifiwan; dev=$dev_wifiwan ;;
+				esac
+				[ "$up" = "1" ] && [ -n "$dev" ] || continue
+				w=$(member_weight "$iface")
+				if [ "$role" = "active" ] && [ "$w" -le 0 ]; then
+					continue
+				fi
+				selected_csv="${selected_csv:+$selected_csv,}$iface"
+				eff_cnt=$((eff_cnt + 1))
+			done
+		fi
+	else
+		# Pass 1: all up active members with weight > 0.
+		for iface in $EGRESS_MEMBERS; do
+			role=$(member_role "$iface")
+			[ "$role" = "active" ] || continue
+			case "$iface" in
+				wan) up=$up_wan; dev=$dev_wan ;;
+				wwan) up=$up_wwan; dev=$dev_wwan ;;
+				wifiwan) up=$up_wifiwan; dev=$dev_wifiwan ;;
+			esac
+			w=$(member_weight "$iface")
+			if [ "$up" = "1" ] && [ -n "$dev" ] && [ "$w" -gt 0 ]; then
+				selected_csv="${selected_csv:+$selected_csv,}$iface"
+				eff_cnt=$((eff_cnt + 1))
+			fi
+		done
+		# Pass 2: lowest-priority up standby member if no active member is up.
+		if [ "$eff_cnt" -eq 0 ]; then
+			for iface in $EGRESS_MEMBERS; do
+				role=$(member_role "$iface")
+				[ "$role" = "standby" ] || continue
+				case "$iface" in
+					wan) up=$up_wan; dev=$dev_wan ;;
+					wwan) up=$up_wwan; dev=$dev_wwan ;;
+					wifiwan) up=$up_wifiwan; dev=$dev_wifiwan ;;
+				esac
+				[ "$up" = "1" ] && [ -n "$dev" ] || continue
+				prio=$(member_priority "$iface")
+				if [ "$prio" -lt "$best_prio" ]; then
+					best_prio=$prio
+					best_stby=$iface
+				fi
+			done
+			if [ -n "$best_stby" ]; then
+				selected_csv="$best_stby"
+				eff_cnt=1
+			fi
+		fi
+	fi
+
+	# Zero-overhead single-path routing: clear nft table & policy rules when <= 1 uplink is selected.
+	if [ "$eff_cnt" -le 1 ]; then
+		cmd_clear
+		"$LOGGER_BIN" -t lg6151m-egress "single-path mode selected=${selected_csv:-none}; cleared nft table" >/dev/null 2>&1 || true
+		return 0
+	fi
+
+	# Sync route tables 101/102/103 for selected members without altering table main.
+	for iface in $EGRESS_MEMBERS; do
+		tid=$(member_table "$iface")
+		case "$iface" in
+			wan) up=$up_wan; dev=$dev_wan; gw=$gw_wan; ip4=$ip_wan ;;
+			wwan) up=$up_wwan; dev=$dev_wwan; gw=$gw_wwan; ip4=$ip_wwan ;;
+			wifiwan) up=$up_wifiwan; dev=$dev_wifiwan; gw=$gw_wifiwan; ip4=$ip_wifiwan ;;
+		esac
+
+		if is_in_csv "$selected_csv" "$iface" && [ "$up" = "1" ] && [ -n "$dev" ]; then
 			if [ -n "$gw" ]; then
 				"$IP_BIN" route replace default via "$gw" dev "$dev" onlink table "$tid" >/dev/null 2>&1 || true
 			elif [ -n "$ip4" ]; then
@@ -228,17 +390,10 @@ cmd_apply() {
 			else
 				"$IP_BIN" route replace default dev "$dev" scope link table "$tid" >/dev/null 2>&1 || true
 			fi
-			if [ -z "$healthy_arg" ]; then
-				healthy_csv="${healthy_csv:+$healthy_csv,}$iface"
-			elif is_in_csv "$healthy_arg" "$iface"; then
-				healthy_csv="${healthy_csv:+$healthy_csv,}$iface"
-			fi
 		else
 			"$IP_BIN" route flush table "$tid" >/dev/null 2>&1 || true
 		fi
 	done
-
-	[ -n "$healthy_csv" ] || healthy_csv="none"
 
 	# Rebuild ip rule hierarchy deterministically.
 	delete_managed_rules
@@ -246,7 +401,7 @@ cmd_apply() {
 	"$IP_BIN" rule add pref 100 from all lookup main suppress_prefixlength 0 >/dev/null 2>&1 || true
 
 	for iface in $EGRESS_MEMBERS; do
-		is_in_csv "$healthy_csv" "$iface" || continue
+		is_in_csv "$selected_csv" "$iface" || continue
 		tid=$(member_table "$iface")
 		for dns_ip in $(dns_for_iface "$iface"); do
 			[ "$dns_pref" -le 169 ] || break
@@ -262,15 +417,15 @@ cmd_apply() {
 		"$IP_BIN" rule add pref "$rpref" fwmark "${mark}/0x00000f00" lookup "$tid" >/dev/null 2>&1 || true
 	done
 
-	slot_meta=$(build_slot_map "$healthy_csv")
+	slot_meta=$(build_slot_map "$selected_csv")
 	active_cnt=${slot_meta%%|*}; slot_meta=${slot_meta#*|}
 	total_slots=${slot_meta%%|*}; slot_meta=${slot_meta#*|}
 	sole_mark=${slot_meta%%|*}
 	map_str=${slot_meta#*|}
 
-	if [ "$active_cnt" -eq 0 ] || [ "$total_slots" -eq 0 ]; then
-		"$NFT_BIN" delete table inet lg6151m_egress >/dev/null 2>&1 || true
-		"$LOGGER_BIN" -t lg6151m-egress "balance mode: no healthy weighted uplinks, cleared nft table" >/dev/null 2>&1 || true
+	if [ "$active_cnt" -le 1 ] || [ "$total_slots" -eq 0 ]; then
+		cmd_clear
+		"$LOGGER_BIN" -t lg6151m-egress "slot map collapsed (active=${active_cnt}); cleared nft table" >/dev/null 2>&1 || true
 		return 0
 	fi
 
@@ -280,9 +435,7 @@ cmd_apply() {
 	[ "$guest_cidr" != "$lan_cidr" ] && daddr_set="${daddr_set}, ${guest_cidr}"
 	daddr_set="${daddr_set}, 224.0.0.0/4, 255.255.255.255"
 
-	if [ "$active_cnt" -eq 1 ]; then
-		mark_expr="meta mark set ${sole_mark}"
-	elif [ "$CFG_POLICY" = "sticky" ]; then
+	if [ "$CFG_POLICY" = "sticky" ]; then
 		mark_expr="meta mark set jhash ip saddr . ip daddr mod ${total_slots} map { ${map_str} }"
 	else
 		mark_expr="meta mark set numgen inc mod ${total_slots} map { ${map_str} }"
@@ -310,7 +463,7 @@ cmd_apply() {
 		"$LOGGER_BIN" -t lg6151m-egress "failed to load nft table inet lg6151m_egress" >/dev/null 2>&1 || true
 		return 1
 	}
-	"$LOGGER_BIN" -t lg6151m-egress "applied balance policy=${CFG_POLICY} healthy=${healthy_csv} slots=${total_slots}" >/dev/null 2>&1 || true
+	"$LOGGER_BIN" -t lg6151m-egress "applied policy=${CFG_POLICY} selected=${selected_csv} slots=${total_slots}" >/dev/null 2>&1 || true
 	return 0
 }
 
@@ -320,11 +473,16 @@ cmd_status() {
 	if "$NFT_BIN" list table inet lg6151m_egress >/dev/null 2>&1; then
 		tbl_present=1
 	fi
-	printf 'mode=%s\n' "$CFG_MODE"
 	printf 'policy=%s\n' "$CFG_POLICY"
+	printf 'role_wan=%s\n' "$CFG_ROLE_WAN"
+	printf 'role_wwan=%s\n' "$CFG_ROLE_WWAN"
+	printf 'role_wifiwan=%s\n' "$CFG_ROLE_WIFIWAN"
 	printf 'weight_wan=%s\n' "$W_WAN"
 	printf 'weight_wwan=%s\n' "$W_WWAN"
 	printf 'weight_wifiwan=%s\n' "$W_WIFIWAN"
+	printf 'priority_wan=%s\n' "$P_WAN"
+	printf 'priority_wwan=%s\n' "$P_WWAN"
+	printf 'priority_wifiwan=%s\n' "$P_WIFIWAN"
 	printf 'nft_table=%s\n' "$tbl_present"
 }
 
@@ -340,7 +498,7 @@ case "${1:-status}" in
 		cmd_status
 		;;
 	*)
-		echo "usage: $0 {apply [healthy_csv]|clear|status}" >&2
+		echo "usage: $0 {apply [selected_csv]|clear|status}" >&2
 		exit 2
 		;;
 esac

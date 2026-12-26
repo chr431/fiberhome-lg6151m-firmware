@@ -689,11 +689,76 @@ fi
 if [ -z "$(uci -q get lg6151m.egress)" ]; then
 	uci -q batch <<-EOF
 		set lg6151m.egress=egress
-		set lg6151m.egress.mode='wan_failover'
 		set lg6151m.egress.policy='flow'
+		set lg6151m.egress.role_wan='active'
+		set lg6151m.egress.role_wwan='standby'
+		set lg6151m.egress.role_wifiwan='standby'
 		set lg6151m.egress.weight_wan='1'
 		set lg6151m.egress.weight_wwan='1'
 		set lg6151m.egress.weight_wifiwan='1'
+		set lg6151m.egress.priority_wan='1'
+		set lg6151m.egress.priority_wwan='2'
+		set lg6151m.egress.priority_wifiwan='3'
+		commit lg6151m
+	EOF
+elif [ -z "$(uci -q get lg6151m.egress.role_wan || true)" ] && \
+     [ -z "$(uci -q get lg6151m.egress.role_wwan || true)" ] && \
+     [ -z "$(uci -q get lg6151m.egress.role_wifiwan || true)" ]; then
+	_eg_mode=$(uci -q get lg6151m.egress.mode || echo wan_failover)
+	_eg_wwan=$(uci -q get lg6151m.egress.weight_wwan || echo 1)
+	_eg_wan=$(uci -q get lg6151m.egress.weight_wan || echo 1)
+	_eg_wifi=$(uci -q get lg6151m.egress.weight_wifiwan || echo 1)
+	case "$_eg_wan" in ''|*[!0-9]*) _eg_wan=1 ;; esac
+	case "$_eg_wwan" in ''|*[!0-9]*) _eg_wwan=1 ;; esac
+	case "$_eg_wifi" in ''|*[!0-9]*) _eg_wifi=1 ;; esac
+	_eg_r_wan='active'; _eg_r_wwan='standby'; _eg_r_wifi='standby'
+	_eg_p_wan=1; _eg_p_wwan=1; _eg_p_wifi=2
+	case "$_eg_mode" in
+		balance)
+			[ "$_eg_wan" -gt 0 ] && _eg_r_wan='active' || { _eg_r_wan='disabled'; _eg_wan=1; }
+			[ "$_eg_wwan" -gt 0 ] && _eg_r_wwan='active' || { _eg_r_wwan='disabled'; _eg_wwan=1; }
+			[ "$_eg_wifi" -gt 0 ] && _eg_r_wifi='active' || { _eg_r_wifi='disabled'; _eg_wifi=1; }
+			_eg_p_wan=1; _eg_p_wwan=2; _eg_p_wifi=3
+			;;
+		wwan_primary)
+			_eg_r_wan='standby'; _eg_r_wwan='active'; _eg_r_wifi='standby'
+			_eg_p_wan=1; _eg_p_wwan=1; _eg_p_wifi=2
+			;;
+		wifiwan_primary)
+			_eg_r_wan='standby'; _eg_r_wwan='standby'; _eg_r_wifi='active'
+			_eg_p_wan=1; _eg_p_wwan=2; _eg_p_wifi=1
+			;;
+		wan_only)
+			_eg_r_wan='active'; _eg_r_wwan='disabled'; _eg_r_wifi='disabled'
+			_eg_p_wan=1; _eg_p_wwan=2; _eg_p_wifi=3
+			;;
+		wwan_only)
+			_eg_r_wan='disabled'; _eg_r_wwan='active'; _eg_r_wifi='disabled'
+			_eg_p_wan=1; _eg_p_wwan=2; _eg_p_wifi=3
+			;;
+		wifiwan_only)
+			_eg_r_wan='disabled'; _eg_r_wwan='disabled'; _eg_r_wifi='active'
+			_eg_p_wan=1; _eg_p_wwan=2; _eg_p_wifi=3
+			;;
+		*)
+			_eg_r_wan='active'; _eg_r_wwan='standby'; _eg_r_wifi='standby'
+			_eg_p_wan=1; _eg_p_wwan=1; _eg_p_wifi=2
+			;;
+	esac
+	[ "$_eg_wan" -lt 1 ] && _eg_wan=1; [ "$_eg_wan" -gt 10 ] && _eg_wan=10
+	[ "$_eg_wwan" -lt 1 ] && _eg_wwan=1; [ "$_eg_wwan" -gt 10 ] && _eg_wwan=10
+	[ "$_eg_wifi" -lt 1 ] && _eg_wifi=1; [ "$_eg_wifi" -gt 10 ] && _eg_wifi=10
+	uci -q batch <<-EOF
+		set lg6151m.egress.role_wan='${_eg_r_wan}'
+		set lg6151m.egress.role_wwan='${_eg_r_wwan}'
+		set lg6151m.egress.role_wifiwan='${_eg_r_wifi}'
+		set lg6151m.egress.weight_wan='${_eg_wan}'
+		set lg6151m.egress.weight_wwan='${_eg_wwan}'
+		set lg6151m.egress.weight_wifiwan='${_eg_wifi}'
+		set lg6151m.egress.priority_wan='${_eg_p_wan}'
+		set lg6151m.egress.priority_wwan='${_eg_p_wwan}'
+		set lg6151m.egress.priority_wifiwan='${_eg_p_wifi}'
+		delete lg6151m.egress.mode
 		commit lg6151m
 	EOF
 fi

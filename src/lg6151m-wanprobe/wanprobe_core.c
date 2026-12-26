@@ -428,14 +428,93 @@ static int wp_parse_strict_hex32(const char *s, uint32_t *out)
     return 0;
 }
 
+const char *wp_role_name(enum wp_role r)
+{
+    switch (r) {
+    case WP_ROLE_ACTIVE: return "active";
+    case WP_ROLE_STANDBY: return "standby";
+    case WP_ROLE_DISABLED:
+    default:
+        return "disabled";
+    }
+}
+
+size_t wp_select_egress(const struct wp_member_spec *specs,
+                        const enum wp_state *states,
+                        size_t count, int *selected_out)
+{
+    size_t n = count > WP_MAX_MEMBERS ? WP_MAX_MEMBERS : count;
+    size_t i, active_cnt = 0;
+    size_t best_standby = n;
+    unsigned best_prio = 0;
+
+    if (!specs || !states || !selected_out)
+        return 0;
+
+    for (i = 0; i < n; i++)
+        selected_out[i] = 0;
+
+    /* Pass 1: all healthy, up, active members with weight > 0. */
+    for (i = 0; i < n; i++) {
+        if (specs[i].role == WP_ROLE_ACTIVE &&
+            specs[i].up &&
+            states[i] == WP_HEALTHY &&
+            specs[i].weight > 0) {
+            selected_out[i] = 1;
+            active_cnt++;
+        }
+    }
+    if (active_cnt > 0)
+        return active_cnt;
+
+    /* Pass 2: lowest-priority healthy, up, standby member (ties broken by index). */
+    for (i = 0; i < n; i++) {
+        if (specs[i].role == WP_ROLE_STANDBY &&
+            specs[i].up &&
+            states[i] == WP_HEALTHY) {
+            if (best_standby == n || specs[i].priority < best_prio) {
+                best_standby = i;
+                best_prio = specs[i].priority;
+            }
+        }
+    }
+    if (best_standby < n) {
+        selected_out[best_standby] = 1;
+        return 1;
+    }
+
+    return 0;
+}
+
+static int wp_parse_role(const char *s, enum wp_role *out)
+{
+    if (!s || !out)
+        return -1;
+    if (strcmp(s, "active") == 0) {
+        *out = WP_ROLE_ACTIVE;
+        return 0;
+    }
+    if (strcmp(s, "standby") == 0) {
+        *out = WP_ROLE_STANDBY;
+        return 0;
+    }
+    if (strcmp(s, "disabled") == 0) {
+        *out = WP_ROLE_DISABLED;
+        return 0;
+    }
+    return -1;
+}
+
 int wp_parse_member_spec(const char *spec, struct wp_member_spec *out)
 {
     char buf[256];
-    char *fields[8];
+    char *fields[11];
     size_t len;
     int f = 0;
     char *p;
     unsigned up_val = 0, weight_val = 0, table_val = 0;
+    unsigned prio_val = 1, metric_val = 10;
+    enum wp_role role_val = WP_ROLE_ACTIVE;
     uint32_t mark_val = 0;
 
     if (!spec || !out)
@@ -448,13 +527,13 @@ int wp_parse_member_spec(const char *spec, struct wp_member_spec *out)
     fields[f++] = buf;
     for (p = buf; *p; p++) {
         if (*p == ':') {
-            if (f >= 8)
+            if (f >= 11)
                 return -1;
             *p = '\0';
             fields[f++] = p + 1;
         }
     }
-    if (f != 8)
+    if (f != 8 && f != 10 && f != 11)
         return -1;
 
     if (!wp_valid_iface_name(fields[0]))
@@ -474,6 +553,23 @@ int wp_parse_member_spec(const char *spec, struct wp_member_spec *out)
     if (wp_parse_strict_hex32(fields[7], &mark_val) != 0)
         return -1;
 
+    if (f == 8) {
+        role_val = weight_val > 0 ? WP_ROLE_ACTIVE : WP_ROLE_DISABLED;
+        prio_val = 1U;
+        metric_val = 10U;
+    } else {
+        if (wp_parse_role(fields[8], &role_val) != 0)
+            return -1;
+        if (wp_parse_strict_uint(fields[9], &prio_val) != 0 || prio_val < 1U || prio_val > 100U)
+            return -1;
+        if (f == 11) {
+            if (wp_parse_strict_uint(fields[10], &metric_val) != 0 || metric_val > 99U)
+                return -1;
+        } else {
+            metric_val = (role_val == WP_ROLE_STANDBY) ? (20U + prio_val * 10U) : 10U;
+        }
+    }
+
     memset(out, 0, sizeof *out);
     memcpy(out->iface, fields[0], strlen(fields[0]) + 1);
     memcpy(out->dev, fields[1], strlen(fields[1]) + 1);
@@ -485,5 +581,8 @@ int wp_parse_member_spec(const char *spec, struct wp_member_spec *out)
     out->weight = weight_val;
     out->table_id = table_val;
     out->mark = mark_val;
+    out->role = role_val;
+    out->priority = prio_val;
+    out->base_metric = metric_val;
     return 0;
 }

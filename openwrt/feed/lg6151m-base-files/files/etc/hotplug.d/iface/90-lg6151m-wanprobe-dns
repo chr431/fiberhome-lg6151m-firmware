@@ -12,8 +12,6 @@ case "${INTERFACE:-}" in
 esac
 
 [ -x /usr/sbin/lg6151m-wanprobe ] && /usr/sbin/lg6151m-wanprobe sync-dns >/dev/null 2>&1 || true
-if [ "$(uci -q get lg6151m.egress.mode 2>/dev/null || echo wan_failover)" = "balance" ]; then
-	[ -x /usr/sbin/lg6151m-egress ] && /usr/sbin/lg6151m-egress apply >/dev/null 2>&1 || true
-fi
+[ -x /usr/sbin/lg6151m-egress ] && /usr/sbin/lg6151m-egress apply >/dev/null 2>&1 || true
 killall -HUP lg6151m-wanprobed >/dev/null 2>&1 || true
 exit 0

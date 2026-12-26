@@ -8,13 +8,37 @@
 
 function makeWeightSelect(val) {
 	var sel = E('select', { 'class': 'cbi-input-select' });
-	for (var i = 0; i <= 10; i++) {
+	for (var i = 1; i <= 10; i++) {
 		sel.appendChild(E('option', {
 			'value': String(i),
 			'selected': i === val ? 'selected' : null
-		}, i === 0 ? _('0 (Exclude)') : String(i)));
+		}, String(i)));
 	}
 	return sel;
+}
+
+function makePrioritySelect(val) {
+	var labels = [
+		_('Priority 1 (First)'),
+		_('Priority 2'),
+		_('Priority 3')
+	];
+	var sel = E('select', { 'class': 'cbi-input-select' });
+	for (var i = 1; i <= 3; i++) {
+		sel.appendChild(E('option', {
+			'value': String(i),
+			'selected': i === val ? 'selected' : null
+		}, labels[i - 1]));
+	}
+	return sel;
+}
+
+function makeRoleSelect(val) {
+	return E('select', { 'class': 'cbi-input-select' }, [
+		E('option', { 'value': 'active', 'selected': val === 'active' ? 'selected' : null }, _('Active / Aggregate')),
+		E('option', { 'value': 'standby', 'selected': val === 'standby' ? 'selected' : null }, _('Standby (Failover)')),
+		E('option', { 'value': 'disabled', 'selected': val === 'disabled' ? 'selected' : null }, _('Disabled'))
+	]);
 }
 
 return view.extend({
@@ -30,59 +54,89 @@ return view.extend({
 	},
 
 	render: function(results) {
-		var currentMode = egress.detectMode();
-		var balCfg = egress.getBalanceConfig();
+		var cfg = egress.getPolicyConfig();
 		var init = egress.buildStatus(results[0], results[1], results[2], results[3]);
 
 		var badgeWrap = E('span', {}, [ init.badge ]);
 		var statusWrap = E('div', {}, [ init.rows ]);
-		var modeSel = egress.buildModeSelect(currentMode);
 
 		var policySel = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { 'value': 'flow', 'selected': balCfg.policy === 'flow' ? 'selected' : null }, _('Per-Connection Round-Robin (Best for Multi-Thread Downloads)')),
-			E('option', { 'value': 'sticky', 'selected': balCfg.policy === 'sticky' ? 'selected' : null }, _('Host-Pair Sticky (Banking / Gaming)'))
+			E('option', { 'value': 'flow', 'selected': cfg.policy === 'flow' ? 'selected' : null }, _('Per-Connection Round-Robin (Best for Multi-Thread Downloads)')),
+			E('option', { 'value': 'sticky', 'selected': cfg.policy === 'sticky' ? 'selected' : null }, _('Host-Pair Sticky (Banking / Gaming)'))
 		]);
-		var wWanSel = makeWeightSelect(balCfg.weight_wan);
-		var wWwanSel = makeWeightSelect(balCfg.weight_wwan);
-		var wWifiSel = makeWeightSelect(balCfg.weight_wifiwan);
+		var policyRow = E('div', { 'class': 'lg-egress-controls lg-egress-policy-row' }, [
+			E('label', { 'class': 'lg-egress-label' }, _('Distribution Policy')),
+			policySel
+		]);
 
-		var balancePanel = E('div', {
-			'class': 'lg-balance-panel',
-			'style': currentMode === 'balance' ? '' : 'display:none'
-		}, [
-			E('div', { 'class': 'lg-notice lg-notice-info', 'style': 'margin-bottom:10px' },
-				_('Distributes concurrent IPv4 connections across healthy uplinks using native nftables while preserving PPE/WED hardware offload. Set weight to 0 to exclude an uplink from aggregation.')),
-			E('div', { 'class': 'lg-egress-controls', 'style': 'border-top:none;margin-top:0;padding-top:0' }, [
-				E('label', { 'class': 'lg-egress-label' }, _('Distribution Policy')),
-				policySel
-			]),
-			E('div', { 'class': 'lg-weight-grid' }, [
-				E('div', { 'class': 'lg-radio-field' }, [ E('label', {}, _('Wired WAN (eth1) Weight')), wWanSel ]),
-				E('div', { 'class': 'lg-radio-field' }, [ E('label', {}, _('5G Cellular (wwan0) Weight')), wWwanSel ]),
-				E('div', { 'class': 'lg-radio-field' }, [ E('label', {}, _('WiFi Relay (wifiwan) Weight')), wWifiSel ])
+		var roleSels = {};
+		var weightSels = {};
+		var prioSels = {};
+		var disabledNotes = {};
+		var tableRows = [
+			E('tr', { 'class': 'tr table-titles' }, [
+				E('th', { 'class': 'th' }, _('Uplink')),
+				E('th', { 'class': 'th' }, _('Role')),
+				E('th', { 'class': 'th' }, _('Weight / Priority'))
 			])
-		]);
+		];
 
-		modeSel.addEventListener('change', function() {
-			balancePanel.style.display = (modeSel.value === 'balance') ? '' : 'none';
+		function syncControls() {
+			var activeCnt = 0;
+			egress.MEMBERS.forEach(function(iface) {
+				var r = roleSels[iface].value;
+				if (r === 'active') activeCnt++;
+				weightSels[iface].style.display = (r === 'active') ? '' : 'none';
+				prioSels[iface].style.display = (r === 'standby') ? '' : 'none';
+				disabledNotes[iface].style.display = (r === 'disabled') ? '' : 'none';
+			});
+			policyRow.style.display = (activeCnt >= 2) ? '' : 'none';
+		}
+
+		egress.MEMBERS.forEach(function(iface) {
+			var rSel = makeRoleSelect(cfg.roles[iface]);
+			var wSel = makeWeightSelect(cfg.weights[iface]);
+			var pSel = makePrioritySelect(cfg.priorities[iface]);
+			var dNote = E('span', { 'class': 'lg-egress-muted' }, _('Excluded (no default route)'));
+
+			rSel.addEventListener('change', syncControls);
+			roleSels[iface] = rSel;
+			weightSels[iface] = wSel;
+			prioSels[iface] = pSel;
+			disabledNotes[iface] = dNote;
+
+			tableRows.push(E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td' }, egress.uplinkLabel(iface)),
+				E('td', { 'class': 'td' }, [ rSel ]),
+				E('td', { 'class': 'td' }, [ wSel, pSel, dNote ])
+			]));
 		});
+
+		syncControls();
 
 		var applyBtn = E('button', {
 			'type': 'button',
 			'class': 'cbi-button cbi-button-apply',
 			'click': function() {
-				var opts = {
+				var draft = {
 					policy: policySel.value,
-					weight_wan: parseInt(wWanSel.value, 10),
-					weight_wwan: parseInt(wWwanSel.value, 10),
-					weight_wifiwan: parseInt(wWifiSel.value, 10)
+					roles: {},
+					weights: {},
+					priorities: {}
 				};
-				if (modeSel.value === 'balance' && (opts.weight_wan + opts.weight_wwan + opts.weight_wifiwan) === 0) {
-					ui.addNotification(null, E('p', _('At least one uplink must have a weight greater than 0.')), 'error');
+				var activeCnt = 0;
+				egress.MEMBERS.forEach(function(iface) {
+					draft.roles[iface] = roleSels[iface].value;
+					draft.weights[iface] = parseInt(weightSels[iface].value, 10);
+					draft.priorities[iface] = parseInt(prioSels[iface].value, 10);
+					if (draft.roles[iface] === 'active') activeCnt++;
+				});
+				if (activeCnt < 1) {
+					ui.addNotification(null, E('p', _('At least one uplink must be set to Active / Aggregate.')), 'error');
 					return;
 				}
 				applyBtn.disabled = true;
-				return egress.applyMode(modeSel.value, opts)
+				return egress.applyPolicy(draft)
 					.then(function() {
 						ui.addNotification(null, E('p', _('Uplink egress policy applied.')));
 						return refreshStatus();
@@ -124,14 +178,16 @@ return view.extend({
 					badgeWrap
 				]),
 				statusWrap,
-				E('div', { 'class': 'lg-egress-controls' }, [
-					E('label', { 'class': 'lg-egress-label' }, _('Preferred Egress Mode')),
-					E('div', { 'class': 'lg-egress-actions' }, [
-						modeSel,
-						applyBtn
-					])
-				]),
-				balancePanel
+				E('div', { 'class': 'lg-balance-panel' }, [
+					E('div', { 'class': 'lg-section-title', 'style': 'margin-top:0' }, _('Uplink Role & Weight')),
+					E('div', { 'class': 'lg-notice lg-notice-info', 'style': 'margin-bottom:10px' },
+						_('Configure each uplink as Active (participates in routing/aggregation with weight 1-10), Standby (zero traffic until all Active uplinks fail, ordered by priority), or Disabled (excluded from default routes and DNS).')),
+					E('table', { 'class': 'table lg-egress-table' }, tableRows),
+					policyRow,
+					E('div', { 'class': 'lg-notice lg-notice-info', 'style': 'margin-top:10px' },
+						_('When two or more uplinks are set to Active, concurrent IPv4 connections are distributed via native nftables while preserving PPE/WED hardware offload. A single active uplink uses the main routing table with zero mangle overhead.')),
+					E('div', { 'class': 'lg-card-foot' }, [ applyBtn ])
+				])
 			])
 		]);
 	},

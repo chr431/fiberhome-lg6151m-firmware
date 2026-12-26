@@ -69,6 +69,12 @@ size_t wp_parse_resolv_iface(const char *text, const char *iface,
 #define WP_MAX_MEMBERS 4
 #define WP_MAX_SLOTS 40
 
+enum wp_role {
+    WP_ROLE_DISABLED = 0,
+    WP_ROLE_ACTIVE = 1,
+    WP_ROLE_STANDBY = 2
+};
+
 struct wp_member_spec {
     char iface[32];
     char dev[32];
@@ -78,7 +84,21 @@ struct wp_member_spec {
     unsigned weight;
     unsigned table_id;
     uint32_t mark;
+    enum wp_role role;
+    unsigned priority;
+    unsigned base_metric;
 };
+
+const char *wp_role_name(enum wp_role r);
+
+/* Selects the active egress set from member specs and live FSM states.
+ * Pass 1: all healthy, up, active members with weight > 0.
+ * Pass 2: if none, the single healthy, up, standby member with lowest priority
+ *         (ties broken by index order).
+ * Returns number of selected members (0 if none). */
+size_t wp_select_egress(const struct wp_member_spec *specs,
+                        const enum wp_state *states,
+                        size_t count, int *selected_out);
 
 /* Build smooth interleaved weighted slot schedule (e.g. weights [3,2,1] -> [0,1,2,0,1,0]).
  * Weights are clamped to 0..10; members with !healthy[i] or weights[i]==0 are skipped.
@@ -86,7 +106,7 @@ struct wp_member_spec {
 size_t wp_build_weighted_slots(const unsigned *weights, const int *healthy,
                                size_t count, size_t *slots_out, size_t max_slots);
 
-/* Parses `<iface>:<dev>:<gw>:<ip>:<up>:<weight>:<table_id>:<mark_hex>`.
+/* Parses `<iface>:<dev>:<gw>:<ip>:<up>:<weight>:<table_id>:<mark_hex>[:<role>:<priority>[:<base_metric>]]`.
  * Returns 0 on success, -1 on validation failure. */
 int wp_parse_member_spec(const char *spec, struct wp_member_spec *out);
 

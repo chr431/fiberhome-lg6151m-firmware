@@ -40,7 +40,22 @@ to_bool01() {
 	esac
 }
 
+normalize_role() {
+	case "${1:-}" in
+		active|standby|disabled) printf '%s' "$1" ;;
+		*) printf '' ;;
+	esac
+}
+
+is_in_csv() {
+	case ",${1:-}," in
+		*",${2:-},"*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
 load_config() {
+	local raw_rw raw_rc raw_rf rw_raw rc_raw rf_raw
 	CFG_ENABLED=$(to_bool01 "$("$UCI_BIN" -q get lg6151m.wanprobe.enabled 2>/dev/null || printf '1')")
 	CFG_PRIMARY=$("$UCI_BIN" -q get lg6151m.wanprobe.primary_iface 2>/dev/null || printf 'wan')
 	[ -n "$CFG_PRIMARY" ] || CFG_PRIMARY="wan"
@@ -54,11 +69,95 @@ load_config() {
 	CFG_RECOVER_THRESH=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wanprobe.recover_threshold 2>/dev/null || printf '5')" 5 1 10)
 	CFG_DEMOTE_METRIC=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.wanprobe.demote_metric 2>/dev/null || printf '250')" 250 100 1000)
 	CFG_BASE_METRIC=$(clamp_uint "$("$UCI_BIN" -q get "network.${CFG_PRIMARY}.metric" 2>/dev/null || printf '10')" 10 0 99)
+
+	raw_rw=$(normalize_role "$("$UCI_BIN" -q get lg6151m.egress.role_wan 2>/dev/null || printf '')")
+	raw_rc=$(normalize_role "$("$UCI_BIN" -q get lg6151m.egress.role_wwan 2>/dev/null || printf '')")
+	raw_rf=$(normalize_role "$("$UCI_BIN" -q get lg6151m.egress.role_wifiwan 2>/dev/null || printf '')")
+	rw_raw=$("$UCI_BIN" -q get lg6151m.egress.weight_wan 2>/dev/null || printf '1')
+	rc_raw=$("$UCI_BIN" -q get lg6151m.egress.weight_wwan 2>/dev/null || printf '1')
+	rf_raw=$("$UCI_BIN" -q get lg6151m.egress.weight_wifiwan 2>/dev/null || printf '1')
+
+	if [ -n "$raw_rw" ] || [ -n "$raw_rc" ] || [ -n "$raw_rf" ]; then
+		CFG_ROLE_WAN=${raw_rw:-disabled}
+		CFG_ROLE_WWAN=${raw_rc:-disabled}
+		CFG_ROLE_WIFIWAN=${raw_rf:-disabled}
+		CFG_W_WAN=$(clamp_uint "$rw_raw" 1 1 10)
+		CFG_W_WWAN=$(clamp_uint "$rc_raw" 1 1 10)
+		CFG_W_WIFIWAN=$(clamp_uint "$rf_raw" 1 1 10)
+		CFG_P_WAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.priority_wan 2>/dev/null || printf '1')" 1 1 3)
+		CFG_P_WWAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.priority_wwan 2>/dev/null || printf '2')" 2 1 3)
+		CFG_P_WIFIWAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.priority_wifiwan 2>/dev/null || printf '3')" 3 1 3)
+		return 0
+	fi
+
+	# Legacy fallback when role_* options are all unset.
 	CFG_EGRESS_MODE=$("$UCI_BIN" -q get lg6151m.egress.mode 2>/dev/null || printf 'wan_failover')
 	[ -n "$CFG_EGRESS_MODE" ] || CFG_EGRESS_MODE="wan_failover"
-	CFG_W_WAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.weight_wan 2>/dev/null || printf '1')" 1 0 10)
-	CFG_W_WWAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.weight_wwan 2>/dev/null || printf '1')" 1 0 10)
-	CFG_W_WIFIWAN=$(clamp_uint "$("$UCI_BIN" -q get lg6151m.egress.weight_wifiwan 2>/dev/null || printf '1')" 1 0 10)
+	CFG_W_WAN=$(clamp_uint "$rw_raw" 1 0 10)
+	CFG_W_WWAN=$(clamp_uint "$rc_raw" 1 0 10)
+	CFG_W_WIFIWAN=$(clamp_uint "$rf_raw" 1 0 10)
+	CFG_P_WAN=1; CFG_P_WWAN=2; CFG_P_WIFIWAN=3
+	case "$CFG_EGRESS_MODE" in
+		balance)
+			[ "$CFG_W_WAN" -gt 0 ] && CFG_ROLE_WAN="active" || { CFG_ROLE_WAN="disabled"; CFG_W_WAN=1; }
+			[ "$CFG_W_WWAN" -gt 0 ] && CFG_ROLE_WWAN="active" || { CFG_ROLE_WWAN="disabled"; CFG_W_WWAN=1; }
+			[ "$CFG_W_WIFIWAN" -gt 0 ] && CFG_ROLE_WIFIWAN="active" || { CFG_ROLE_WIFIWAN="disabled"; CFG_W_WIFIWAN=1; }
+			;;
+		wwan_primary)
+			CFG_ROLE_WAN="standby"; CFG_ROLE_WWAN="active"; CFG_ROLE_WIFIWAN="standby"
+			CFG_P_WAN=1; CFG_P_WWAN=1; CFG_P_WIFIWAN=2
+			;;
+		wifiwan_primary)
+			CFG_ROLE_WAN="standby"; CFG_ROLE_WWAN="standby"; CFG_ROLE_WIFIWAN="active"
+			CFG_P_WAN=1; CFG_P_WWAN=2; CFG_P_WIFIWAN=1
+			;;
+		wan_only)
+			CFG_ROLE_WAN="active"; CFG_ROLE_WWAN="disabled"; CFG_ROLE_WIFIWAN="disabled"
+			;;
+		wwan_only)
+			CFG_ROLE_WAN="disabled"; CFG_ROLE_WWAN="active"; CFG_ROLE_WIFIWAN="disabled"
+			;;
+		wifiwan_only)
+			CFG_ROLE_WAN="disabled"; CFG_ROLE_WWAN="disabled"; CFG_ROLE_WIFIWAN="active"
+			;;
+		*)
+			CFG_ROLE_WAN="active"; CFG_ROLE_WWAN="standby"; CFG_ROLE_WIFIWAN="standby"
+			CFG_P_WAN=1; CFG_P_WWAN=1; CFG_P_WIFIWAN=2
+			;;
+	esac
+	[ "$CFG_W_WAN" -lt 1 ] && CFG_W_WAN=1
+	[ "$CFG_W_WWAN" -lt 1 ] && CFG_W_WWAN=1
+	[ "$CFG_W_WIFIWAN" -lt 1 ] && CFG_W_WIFIWAN=1
+}
+
+disabled_ifaces_csv() {
+	local out=""
+	[ "$CFG_ROLE_WAN" = "disabled" ] && out="${out:+$out,}wan"
+	[ "$CFG_ROLE_WWAN" = "disabled" ] && out="${out:+$out,}wwan"
+	[ "$CFG_ROLE_WIFIWAN" = "disabled" ] && out="${out:+$out,}wifiwan"
+	printf '%s' "$out"
+}
+
+active_roles_csv() {
+	local out=""
+	[ "$CFG_ROLE_WAN" = "active" ] && out="${out:+$out,}wan"
+	[ "$CFG_ROLE_WWAN" = "active" ] && out="${out:+$out,}wwan"
+	[ "$CFG_ROLE_WIFIWAN" = "active" ] && out="${out:+$out,}wifiwan"
+	printf '%s' "$out"
+}
+
+base_metric_for_iface() {
+	local iface=$1 role=$2 prio=$3 def=10
+	if [ "$role" = "standby" ]; then
+		def=$((20 + prio * 10))
+	else
+		case "$iface" in
+			wan) def=10 ;;
+			wwan) def=11 ;;
+			wifiwan) def=12 ;;
+		esac
+	fi
+	clamp_uint "$("$UCI_BIN" -q get "network.${iface}.metric" 2>/dev/null || printf '%d' "$def")" "$def" 0 99
 }
 
 iface_info() {
@@ -82,6 +181,7 @@ read_prev_state() {
 	PREV_PRIMARY_IFACE=""
 	PREV_MODE=""
 	PREV_HEALTHY=""
+	PREV_SELECTED=""
 	[ -r "$WANPROBE_STATE" ] || return 0
 	while IFS='=' read -r k v; do
 		case "$k" in
@@ -90,6 +190,7 @@ read_prev_state() {
 			active_uplink) [ -n "$v" ] && PREV_ACTIVE="$v" ;;
 			mode) [ -n "$v" ] && PREV_MODE="$v" ;;
 			healthy_uplinks) [ -n "$v" ] && PREV_HEALTHY="$v" ;;
+			selected_uplinks) [ -n "$v" ] && PREV_SELECTED="$v" ;;
 			fail_count) is_uint "$v" && PREV_FAIL="$v" ;;
 			pass_count) is_uint "$v" && PREV_PASS="$v" ;;
 		esac
@@ -185,11 +286,15 @@ cmd_flush_flows() {
 }
 
 cmd_sync_dns() {
-	local healthy_override=${1:-}
+	local selected_override=${1:-}
 	local first="" active="" pstate="" piface="" dir tmp filtered="" pids=""
+	local use_policy=0 slist="" dlist=""
 	load_config
 	read_prev_state
-	[ -n "$healthy_override" ] && { PREV_MODE="balance"; PREV_HEALTHY="$healthy_override"; }
+	if [ -n "$selected_override" ]; then
+		PREV_MODE="policy"
+		PREV_SELECTED="$selected_override"
+	fi
 	active="$PREV_ACTIVE"
 	pstate="$PREV_STATE"
 	piface="$PREV_PRIMARY_IFACE"
@@ -212,23 +317,27 @@ cmd_sync_dns() {
 	[ -r "$RESOLV_UPSTREAM" ] || return 0
 	[ -n "$active" ] && [ "$active" != "none" ] || active="$CFG_PRIMARY"
 
-	if [ "$CFG_EGRESS_MODE" = "balance" ] || [ "$PREV_MODE" = "balance" ]; then
-		local hlist="${PREV_HEALTHY:-}"
-		[ -n "$hlist" ] && [ "$hlist" != "none" ] || hlist="wan,wwan,wifiwan"
-		filtered=$(awk -v hcsv="$hlist" '
-			function is_h(name) { return index("," hcsv ",", "," name ",") > 0 }
+	if [ "$PREV_MODE" = "policy" ] || [ "$PREV_MODE" = "balance" ]; then
+		use_policy=1
+		slist="${PREV_SELECTED:-$PREV_HEALTHY}"
+		[ -n "$slist" ] && [ "$slist" != "none" ] || slist=$(active_roles_csv)
+		dlist=$(disabled_ifaces_csv)
+		filtered=$(awk -v scsv="$slist" -v dcsv="$dlist" '
+			function in_csv(csv, name) { return csv != "" && index("," csv ",", "," name ",") > 0 }
 			/^# Interface / {
 				cur = $3
 				next
 			}
 			$1 == "nameserver" && $2 != "" {
-				if (is_h(cur) || (is_h("wan") && cur == "wan6")) {
+				if (in_csv(scsv, cur) || (in_csv(scsv, "wan") && cur == "wan6")) {
 					if (!seen[$2]++) {
 						print "nameserver " $2
 						n++
 					}
 				}
-				all_lines[++m] = $2
+				if (!in_csv(dcsv, cur) && !(in_csv(dcsv, "wan") && cur == "wan6")) {
+					all_lines[++m] = $2
+				}
 			}
 			END {
 				if (n == 0) {
@@ -273,8 +382,8 @@ cmd_sync_dns() {
 	mkdir -p "$dir"
 	tmp="${RESOLV_AUTO}.tmp.$$"
 	{
-		if [ "$CFG_EGRESS_MODE" = "balance" ] || [ "$PREV_MODE" = "balance" ]; then
-			printf '# lg6151m-wanprobe active=balanced healthy=%s\n' "${PREV_HEALTHY:-auto}"
+		if [ "$use_policy" = "1" ]; then
+			printf '# lg6151m-wanprobe active=policy selected=%s\n' "${slist:-none}"
 		else
 			printf '# lg6151m-wanprobe active=%s\n' "$active"
 		fi
@@ -364,25 +473,38 @@ cmd_on_switch() {
 }
 
 cmd_on_balance_change() {
-	local healthy_csv=${1:-none} dead_iface=${2:-} dead_dev=${3:-} dead_ip=${4:-} reason=${5:-probe}
+	local selected_csv=${1:-none} removed_csv=${2:-} _unused1=${3:-} _unused2=${4:-} reason=${5:-probe}
+	local wan_info wan_dev
 	load_config
 	if [ -x "$EGRESS_BIN" ]; then
-		"$EGRESS_BIN" apply "$healthy_csv" >/dev/null 2>&1 || true
+		"$EGRESS_BIN" apply "$selected_csv" >/dev/null 2>&1 || true
 	fi
 	cmd_flush_flows
-	cmd_sync_dns "$healthy_csv"
+	cmd_sync_dns "$selected_csv"
+	wan_info=$(iface_info "wan")
+	wan_info=${wan_info#*|}
+	wan_dev=${wan_info%%|*}
+	if [ -n "$wan_dev" ]; then
+		if is_in_csv "$selected_csv" "wan"; then
+			cmd_sync_v6 recover "$wan_dev"
+		elif [ "$CFG_ROLE_WAN" != "disabled" ]; then
+			cmd_sync_v6 demote "$wan_dev"
+		fi
+	fi
 	"$LOGGER_BIN" -t lg6151m-wanprobe \
-		"balance change healthy=${healthy_csv} dead=${dead_iface}(${dead_dev}/${dead_ip}) reason=${reason}" \
+		"policy change selected=${selected_csv} removed=${removed_csv} reason=${reason}" \
 		>/dev/null 2>&1 || true
 }
 
 build_member_arg() {
-	local iface=$1 weight=$2 tid=$3 mark=$4 minfo m_up m_dev m_gw m_ip
+	local iface=$1 weight=$2 tid=$3 mark=$4 role=$5 prio=$6 bmetric minfo m_up m_dev m_gw m_ip
 	minfo=$(iface_info "$iface")
 	m_up=${minfo%%|*}; minfo=${minfo#*|}
 	m_dev=${minfo%%|*}; minfo=${minfo#*|}
 	m_gw=${minfo%%|*}; m_ip=${minfo#*|}
-	printf '%s:%s:%s:%s:%s:%s:%s:%s' "$iface" "$m_dev" "$m_gw" "$m_ip" "$m_up" "$weight" "$tid" "$mark"
+	bmetric=$(base_metric_for_iface "$iface" "$role" "$prio")
+	printf '%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s' \
+		"$iface" "$m_dev" "$m_gw" "$m_ip" "$m_up" "$weight" "$tid" "$mark" "$role" "$prio" "$bmetric"
 }
 
 cmd_once() {
@@ -481,10 +603,14 @@ cmd_once() {
 
 cmd_daemon() {
 	if [ -x "$WANPROBED_BIN" ]; then
-		local child_pid="" stop_req=0 rc=0 p_info b_info timeout_ms interval_ms
+		local child_pid="" stop_req=0 rc=0 timeout_ms interval_ms m_wan m_wwan m_wifiwan
 		trap 'stop_req=1; [ -n "$child_pid" ] && kill -TERM "$child_pid" 2>/dev/null || true' TERM INT
 		while [ "$stop_req" = "0" ]; do
 			load_config
+			if [ "$CFG_ENABLED" = "0" ]; then
+				[ -x "$EGRESS_BIN" ] && "$EGRESS_BIN" clear >/dev/null 2>&1 || true
+				exit 0
+			fi
 			interval_ms=$((CFG_INTERVAL * 1000))
 			if [ "$CFG_TIMEOUT" -eq 1 ]; then
 				timeout_ms=800
@@ -492,70 +618,16 @@ cmd_daemon() {
 				timeout_ms=$((CFG_TIMEOUT * 1000))
 			fi
 
-			if [ "$CFG_EGRESS_MODE" = "balance" ]; then
-				local m_wan m_wwan m_wifiwan
-				m_wan=$(build_member_arg "wan" "$CFG_W_WAN" "101" "0x100")
-				m_wwan=$(build_member_arg "wwan" "$CFG_W_WWAN" "102" "0x200")
-				m_wifiwan=$(build_member_arg "wifiwan" "$CFG_W_WIFIWAN" "103" "0x300")
-
-				"$WANPROBED_BIN" \
-					--mode balance \
-					--member "$m_wan" \
-					--member "$m_wwan" \
-					--member "$m_wifiwan" \
-					--target "$CFG_TARGET" \
-					--interval-ms "$interval_ms" \
-					--timeout-ms "$timeout_ms" \
-					--fail-threshold "$CFG_FAIL_THRESH" \
-					--recover-threshold "$CFG_RECOVER_THRESH" \
-					--state-file "$WANPROBE_STATE" \
-					--resolv-file "$RESOLV_UPSTREAM" \
-					--hook "$SELF_PATH" &
-				child_pid=$!
-				wait "$child_pid"
-				rc=$?
-				child_pid=""
-				[ "$stop_req" = "1" ] && exit 0
-				if [ "$rc" -eq 75 ]; then
-					sleep 1
-					continue
-				fi
-				exit "$rc"
-			fi
-
-			[ -x "$EGRESS_BIN" ] && "$EGRESS_BIN" clear >/dev/null 2>&1 || true
-			[ "$CFG_ENABLED" = "0" ] && exit 0
-
-			p_info=$(iface_info "$CFG_PRIMARY")
-			P_UP=${p_info%%|*}
-			p_info=${p_info#*|}
-			P_DEV=${p_info%%|*}
-			p_info=${p_info#*|}
-			P_GW=${p_info%%|*}
-			P_IP=${p_info#*|}
-
-			b_info=$(iface_info "$CFG_BACKUP")
-			B_UP=${b_info%%|*}
-			b_info=${b_info#*|}
-			B_DEV=${b_info%%|*}
-			b_info=${b_info#*|}
-			b_info=${b_info#*|}
-			B_IP=${b_info}
-
-			cmd_sync_dns >/dev/null 2>&1 || true
+			m_wan=$(build_member_arg "wan" "$CFG_W_WAN" "101" "0x100" "$CFG_ROLE_WAN" "$CFG_P_WAN")
+			m_wwan=$(build_member_arg "wwan" "$CFG_W_WWAN" "102" "0x200" "$CFG_ROLE_WWAN" "$CFG_P_WWAN")
+			m_wifiwan=$(build_member_arg "wifiwan" "$CFG_W_WIFIWAN" "103" "0x300" "$CFG_ROLE_WIFIWAN" "$CFG_P_WIFIWAN")
 
 			"$WANPROBED_BIN" \
-				--primary-iface "$CFG_PRIMARY" \
-				--primary-dev "$P_DEV" \
-				--primary-gw "$P_GW" \
-				--primary-ip "$P_IP" \
-				--primary-up "$P_UP" \
-				--primary-metric "$CFG_BASE_METRIC" \
+				--mode policy \
 				--demote-metric "$CFG_DEMOTE_METRIC" \
-				--backup-iface "$CFG_BACKUP" \
-				--backup-dev "$B_DEV" \
-				--backup-ip "$B_IP" \
-				--backup-up "$B_UP" \
+				--member "$m_wan" \
+				--member "$m_wwan" \
+				--member "$m_wifiwan" \
 				--target "$CFG_TARGET" \
 				--interval-ms "$interval_ms" \
 				--timeout-ms "$timeout_ms" \

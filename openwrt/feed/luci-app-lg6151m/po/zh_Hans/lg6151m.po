@@ -1307,3 +1307,72 @@ msgstr "不支持的 WiFi 中继加密方式。"
 
 msgid "Wi-Fi 7 MLO is active on this radio. Disable MLO or pick the other radio for WiFi relay."
 msgstr "该射频正在运行 Wi-Fi 7 MLO，请先关闭 MLO 或改选另一射频进行中继。"
+
+msgid "Standby"
+msgstr "备援"
+
+msgid "Active / Aggregate"
+msgstr "主用 / 聚合"
+
+msgid "Standby (Failover)"
+msgstr "备援（故障转移）"
+
+msgid "Priority 1 (First)"
+msgstr "优先级 1（首选）"
+
+msgid "Priority 2"
+msgstr "优先级 2"
+
+msgid "Priority 3"
+msgstr "优先级 3"
+
+msgid "Excluded (no default route)"
+msgstr "已排除（无默认路由）"
+
+msgid "Uplink"
+msgstr "上行出口"
+
+msgid "Weight / Priority"
+msgstr "权重 / 优先级"
+
+msgid "Current Policy"
+msgstr "当前策略"
+
+msgid "Configure Uplink & Egress"
+msgstr "配置上行与出口策略"
+
+msgid "At least one uplink must be set to Active / Aggregate."
+msgstr "至少需要一个出口设为「主用 / 聚合」。"
+
+msgid "Failover Active (%s)"
+msgstr "故障转移中（%s）"
+
+msgid "Active traffic pool: "
+msgstr "当前流量出口池："
+
+msgid "Failover active (standby takeover: %s)"
+msgstr "故障转移生效（备援接管：%s）"
+
+msgid "Uplink Role & Weight"
+msgstr "出口角色与权重"
+
+msgid "Configure each uplink as Active (participates in routing/aggregation with weight 1-10), Standby (zero traffic until all Active uplinks fail, ordered by priority), or Disabled (excluded from default routes and DNS)."
+msgstr "将每个出口设为「主用」（权重 1–10，多路同时主用时自动聚合）、「备援」（平时零流量，所有主用故障时按优先级接管）或「已停用」（移出默认路由与 DNS）。"
+
+msgid "When two or more uplinks are set to Active, concurrent IPv4 connections are distributed via native nftables while preserving PPE/WED hardware offload. A single active uplink uses the main routing table with zero mangle overhead."
+msgstr "当至少两路出口设为主用时，通过原生 nftables 分发并发 IPv4 连接并保留 PPE/WED 硬件卸载；仅单路主用时直接使用主路由表，零额外 mangle 开销。"
+
+msgid "Active: %s"
+msgstr "主用：%s"
+
+msgid "Standby: %s"
+msgstr "备援：%s"
+
+msgid "Disabled: %s"
+msgstr "停用：%s"
+
+msgid "Active (w=%d)"
+msgstr "主用 w=%d"
+
+msgid "Standby (#%d)"
+msgstr "备援 #%d"

@@ -191,9 +191,21 @@ static void test_member_spec(void)
     ok(strcmp(m.iface, "wan") == 0 && strcmp(m.dev, "eth1") == 0, "parsed iface/dev");
     ok(strcmp(m.gw, "192.0.2.1") == 0 && strcmp(m.ip, "192.0.2.2") == 0, "parsed gw/ip");
     ok(m.up == 1 && m.weight == 3 && m.table_id == 101 && m.mark == 0x100U, "parsed flags/mark");
+    ok(m.role == WP_ROLE_ACTIVE && m.priority == 1 && m.base_metric == 10, "legacy 8-field role defaults");
 
-    ok(wp_parse_member_spec("wwan:wwan0::10.0.0.2:1:2:102:200", &m) == 0, "raw-ip empty gw allowed");
-    ok(m.gw[0] == '\0' && m.mark == 0x200U, "raw-ip fields");
+    ok(wp_parse_member_spec("wwan:wwan0::10.0.0.2:1:0:102:200", &m) == 0, "legacy weight=0 maps disabled");
+    ok(m.role == WP_ROLE_DISABLED && m.mark == 0x200U, "legacy weight=0 disabled");
+
+    ok(wp_parse_member_spec("wwan:wwan0::10.0.0.2:1:2:102:200:standby:2", &m) == 0, "10-field standby spec");
+    ok(m.role == WP_ROLE_STANDBY && m.priority == 2 && m.base_metric == 40, "10-field standby defaults");
+
+    ok(wp_parse_member_spec("wifiwan:phy1-sta0:203.0.113.1:203.0.113.2:1:1:103:0x300:active:3:12", &m) == 0, "11-field active spec");
+    ok(m.role == WP_ROLE_ACTIVE && m.priority == 3 && m.base_metric == 12, "11-field active values");
+
+    ok(wp_parse_member_spec("wan:eth1:::1:1:101:0x100:bogus:1", &m) != 0, "invalid role rejected");
+    ok(wp_parse_member_spec("wan:eth1:::1:1:101:0x100:standby:0", &m) != 0, "priority=0 rejected");
+    ok(wp_parse_member_spec("wan:eth1:::1:1:101:0x100:active:1:100", &m) != 0, "base_metric=100 rejected");
+    ok(wp_parse_member_spec("wan:eth1:::1:1:101:0x100:active", &m) != 0, "9-field spec rejected");
 
     ok(wp_parse_member_spec("wifiwan:phy1-sta0:::0:1:103:0x300", &m) == 0, "down empty gw/ip allowed");
     ok(m.up == 0 && m.table_id == 103 && m.mark == 0x300U, "down fields");
@@ -207,6 +219,64 @@ static void test_member_spec(void)
     ok(wp_parse_member_spec("wan:eth1:::1:1:101", &m) != 0, "too few fields rejected");
 }
 
+static void test_select_egress(void)
+{
+    struct wp_member_spec specs[3];
+    enum wp_state states[3];
+    int sel[3];
+    size_t n;
+
+    ok(strcmp(wp_role_name(WP_ROLE_ACTIVE), "active") == 0, "role name active");
+    ok(strcmp(wp_role_name(WP_ROLE_STANDBY), "standby") == 0, "role name standby");
+    ok(strcmp(wp_role_name(WP_ROLE_DISABLED), "disabled") == 0, "role name disabled");
+
+    /* 3-way active: all healthy -> all 3 selected. */
+    memset(specs, 0, sizeof specs);
+    specs[0].role = WP_ROLE_ACTIVE; specs[0].up = 1; specs[0].weight = 1; specs[0].priority = 1;
+    specs[1].role = WP_ROLE_ACTIVE; specs[1].up = 1; specs[1].weight = 2; specs[1].priority = 2;
+    specs[2].role = WP_ROLE_ACTIVE; specs[2].up = 1; specs[2].weight = 1; specs[2].priority = 3;
+    states[0] = WP_HEALTHY; states[1] = WP_HEALTHY; states[2] = WP_HEALTHY;
+    n = wp_select_egress(specs, states, 3, sel);
+    ok(n == 3 && sel[0] && sel[1] && sel[2], "3-way active all healthy");
+
+    /* 2-way active + 1 standby: one active down -> stay on remaining active, do NOT pull standby. */
+    specs[2].role = WP_ROLE_STANDBY; specs[2].priority = 1;
+    states[0] = WP_DEMOTED; states[1] = WP_HEALTHY; states[2] = WP_HEALTHY;
+    n = wp_select_egress(specs, states, 3, sel);
+    ok(n == 1 && !sel[0] && sel[1] && !sel[2], "2+1 one active demoted stays on active");
+
+    /* 2-way active + 1 standby: both active down -> failover to standby. */
+    states[0] = WP_DEMOTED; states[1] = WP_DOWN; states[2] = WP_HEALTHY;
+    n = wp_select_egress(specs, states, 3, sel);
+    ok(n == 1 && !sel[0] && !sel[1] && sel[2], "2+1 both active down fails over to standby");
+
+    /* 1 active + 2 standby: standby priority ordering (prio 1 beats prio 2). */
+    specs[0].role = WP_ROLE_ACTIVE;  specs[0].priority = 1;
+    specs[1].role = WP_ROLE_STANDBY; specs[1].priority = 2;
+    specs[2].role = WP_ROLE_STANDBY; specs[2].priority = 1;
+    states[0] = WP_DEMOTED; states[1] = WP_HEALTHY; states[2] = WP_HEALTHY;
+    n = wp_select_egress(specs, states, 3, sel);
+    ok(n == 1 && !sel[0] && !sel[1] && sel[2], "lower priority standby wins");
+
+    /* When prio 1 standby is demoted, prio 2 standby takes over. */
+    states[2] = WP_DEMOTED;
+    n = wp_select_egress(specs, states, 3, sel);
+    ok(n == 1 && !sel[0] && sel[1] && !sel[2], "next priority standby takes over");
+
+    /* Disabled member is never selected even when healthy and all others down. */
+    specs[1].role = WP_ROLE_DISABLED;
+    states[0] = WP_DEMOTED; states[1] = WP_HEALTHY; states[2] = WP_DEMOTED;
+    n = wp_select_egress(specs, states, 3, sel);
+    ok(n == 0 && !sel[0] && !sel[1] && !sel[2], "disabled ignored even when healthy");
+
+    /* Single active healthy -> count=1. */
+    specs[0].role = WP_ROLE_ACTIVE; states[0] = WP_HEALTHY;
+    specs[1].role = WP_ROLE_DISABLED; states[1] = WP_HEALTHY;
+    specs[2].role = WP_ROLE_STANDBY; states[2] = WP_HEALTHY;
+    n = wp_select_egress(specs, states, 3, sel);
+    ok(n == 1 && sel[0] && !sel[1] && !sel[2], "single active healthy");
+}
+
 int main(void)
 {
     test_fsm();
@@ -215,6 +285,7 @@ int main(void)
     test_resolv();
     test_weighted_slots();
     test_member_spec();
+    test_select_egress();
     printf("test_wanprobe: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }
