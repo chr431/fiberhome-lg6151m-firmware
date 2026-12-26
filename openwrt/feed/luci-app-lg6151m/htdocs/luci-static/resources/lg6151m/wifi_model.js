@@ -504,6 +504,24 @@ function hasMloOnRadio(allIfaces, radioName) {
 	return false;
 }
 
+function filterScanByRadio(list, radioName) {
+	var arr = Array.isArray(list) ? list : [];
+	return arr.filter(function(item) {
+		if (!item) return false;
+		if (radioName === 'radio0') {
+			if (item.band != null) return Number(item.band) === 2;
+			if (item.channel != null) return Number(item.channel) > 0 && Number(item.channel) <= 14;
+			return true;
+		}
+		if (radioName === 'radio1') {
+			if (item.band != null) return Number(item.band) === 5;
+			if (item.channel != null) return Number(item.channel) > 14;
+			return true;
+		}
+		return true;
+	});
+}
+
 function detectScanEncryption(encInfo) {
 	if (!encInfo || !encInfo.enabled)
 		return 'none';
@@ -545,15 +563,21 @@ function validateRelayDraft(draft, allIfaces) {
 			errors.push('Wireless password must be between 8 and 63 characters.');
 	}
 
-	if (hasMloOnRadio(allIfaces, draft.device))
-		errors.push('Wi-Fi 7 MLO is active on this radio. Disable MLO or pick the other radio for WiFi relay.');
-
 	return errors;
 }
 
 function applyRelayDraft(uci, draft, allIfaces) {
 	if (!uci.get('lg6151m', 'wifi_relay'))
 		uci.add('lg6151m', 'wifi_relay', 'wifi_relay');
+
+	var savedDev = uci.get('lg6151m', 'wifi_relay', 'saved_device');
+	var savedCh = uci.get('lg6151m', 'wifi_relay', 'saved_channel');
+	if (!draft.enabled || (savedDev && savedDev !== String(draft.device || 'radio1'))) {
+		if (savedDev && savedCh && savedCh !== 'auto')
+			uci.set('wireless', savedDev, 'channel', String(savedCh));
+		uci.unset('lg6151m', 'wifi_relay', 'saved_channel');
+		uci.unset('lg6151m', 'wifi_relay', 'saved_device');
+	}
 
 	uci.set('lg6151m', 'wifi_relay', 'enabled', draft.enabled ? '1' : '0');
 	uci.set('lg6151m', 'wifi_relay', 'device', String(draft.device || 'radio1'));
@@ -581,8 +605,14 @@ function applyRelayDraft(uci, draft, allIfaces) {
 		if (!uci.get('wireless', 'wifi_relay_sta'))
 			uci.add('wireless', 'wifi-iface', 'wifi_relay_sta');
 		uci.set('wireless', draft.device, 'disabled', '0');
-		if (hasApOnRadio(allIfaces, draft.device))
+		if (hasApOnRadio(allIfaces, draft.device)) {
+			var curCh = uci.get('wireless', draft.device, 'channel');
+			if (curCh && curCh !== 'auto') {
+				uci.set('lg6151m', 'wifi_relay', 'saved_device', String(draft.device));
+				uci.set('lg6151m', 'wifi_relay', 'saved_channel', String(curCh));
+			}
 			uci.set('wireless', draft.device, 'channel', 'auto');
+		}
 		uci.set('wireless', 'wifi_relay_sta', 'device', String(draft.device));
 		uci.set('wireless', 'wifi_relay_sta', 'mode', 'sta');
 		uci.set('wireless', 'wifi_relay_sta', 'network', 'wifiwan');
@@ -632,6 +662,7 @@ return baseclass.extend({
 	applyDraft: applyDraft,
 	hasApOnRadio: hasApOnRadio,
 	hasMloOnRadio: hasMloOnRadio,
+	filterScanByRadio: filterScanByRadio,
 	detectScanEncryption: detectScanEncryption,
 	validateRelayDraft: validateRelayDraft,
 	applyRelayDraft: applyRelayDraft

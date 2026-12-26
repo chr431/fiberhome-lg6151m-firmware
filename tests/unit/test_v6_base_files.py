@@ -2114,6 +2114,10 @@ if [ "$1" = "-q" ] && [ "$2" = "get" ]; then
     lg6151m.wifi_relay.encryption) printf 'psk2' ;;
     lg6151m.wifi_relay.key) printf 'TestPass1234' ;;
     lg6151m.wifi_relay.watchdog) printf '1' ;;
+    lg6151m.wifi_relay.saved_device) printf '%s' "${{SAVED_DEV:-}}" ;;
+    lg6151m.wifi_relay.saved_channel) printf '%s' "${{SAVED_CH:-}}" ;;
+    wireless.radio1.channel) printf '%s' "${{CH:-auto}}" ;;
+    wireless.wifi_relay_sta) printf 'wifi-iface' ;;
     network.wifiwan) printf 'interface' ;;
   esac
   exit 0
@@ -2128,6 +2132,8 @@ if [ "$1" = "-q" ] && [ "$2" = "show" ] && [ "$3" = "wireless" ]; then
 fi
 if [ "$1" = "-q" ] && [ "$2" = "set" ]; then
   echo "set $3" >> "{msys_path(uci_log)}"
+elif [ "$1" = "-q" ] && [ "$2" = "delete" ]; then
+  echo "delete $3" >> "{msys_path(uci_log)}"
 fi
 exit 0
 ''',
@@ -2162,22 +2168,167 @@ exit 0
         self.assertIn("first-boot", wr_state.read_text(encoding="utf-8"))
         fb_flag.unlink()
 
-        # 2. MLO conflict refused.
-        wr_env.write_text("EN=1\nDEV=radio1\nSSID=TestAP\nMLO=1\nSHARED=1\n", encoding="utf-8", newline="\n")
+        # 2. MLO coexistence allowed: saves fixed channel, follows auto, reports mlo_shared=1.
+        wr_env.write_text("EN=1\nDEV=radio1\nSSID=TestAP\nMLO=1\nSHARED=1\nCH=36\n", encoding="utf-8", newline="\n")
         r_mlo = self._run_sh(relay_bin, "apply", env_extra=env)
-        self.assertNotEqual(r_mlo.returncode, 0)
-        self.assertIn("mlo_conflict=1", wr_state.read_text(encoding="utf-8"))
-
-        # 3. Shared AP auto-follows channel and enables STA.
-        wr_env.write_text("EN=1\nDEV=radio1\nSSID=TestAP\nMLO=0\nSHARED=1\n", encoding="utf-8", newline="\n")
-        r_ok = self._run_sh(relay_bin, "apply", env_extra=env)
-        self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+        self.assertEqual(r_mlo.returncode, 0, r_mlo.stderr)
+        mlo_state = wr_state.read_text(encoding="utf-8")
+        self.assertIn("mlo_shared=1", mlo_state)
+        self.assertIn("state=connecting", mlo_state)
         ut = uci_log.read_text(encoding="utf-8")
+        self.assertIn("set lg6151m.wifi_relay.saved_device=radio1", ut)
+        self.assertIn("set lg6151m.wifi_relay.saved_channel=36", ut)
         self.assertIn("set wireless.radio1.channel=auto", ut)
         self.assertIn("set wireless.wifi_relay_sta.mode=sta", ut)
         self.assertIn("set wireless.wifi_relay_sta.network=wifiwan", ut)
         self.assertIn("reload radio1", wifi_log.read_text(encoding="utf-8"))
-        self.assertIn("state=connecting", wr_state.read_text(encoding="utf-8"))
+
+        # 3. Disabling relay restores saved fixed channel and clears saved keys.
+        uci_log.write_text("", encoding="utf-8", newline="\n")
+        wr_env.write_text("EN=0\nDEV=radio1\nSSID=TestAP\nMLO=1\nSHARED=1\nSAVED_DEV=radio1\nSAVED_CH=36\n", encoding="utf-8", newline="\n")
+        r_dis = self._run_sh(relay_bin, "apply", env_extra=env)
+        self.assertEqual(r_dis.returncode, 0, r_dis.stderr)
+        ut_dis = uci_log.read_text(encoding="utf-8")
+        self.assertIn("set wireless.radio1.channel=36", ut_dis)
+        self.assertIn("delete lg6151m.wifi_relay.saved_channel", ut_dis)
+        self.assertIn("delete lg6151m.wifi_relay.saved_device", ut_dis)
+        self.assertIn("state=disabled", wr_state.read_text(encoding="utf-8"))
+
+        # 4. Shared non-MLO AP succeeds with mlo_shared=0, shared_ap=1.
+        wr_env.write_text("EN=1\nDEV=radio1\nSSID=TestAP\nMLO=0\nSHARED=1\nCH=auto\n", encoding="utf-8", newline="\n")
+        r_ok = self._run_sh(relay_bin, "apply", env_extra=env)
+        self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+        ok_state = wr_state.read_text(encoding="utf-8")
+        self.assertIn("shared_ap=1", ok_state)
+        self.assertIn("mlo_shared=0", ok_state)
+        self.assertIn("state=connecting", ok_state)
+
+    def test_wifi_relay_probe_and_scan_helpers(self) -> None:
+        relay_bin = BASE_FILES / "usr" / "sbin" / "lg6151m-wifi-relay"
+        stubs = self.tmp / "wr_help_stubs"
+        stubs.mkdir()
+        iw_out_file = self.tmp / "iw.out"
+        iwinfo_out_file = self.tmp / "iwinfo.out"
+        iw_stub = stubs / "iw"
+        iw_stub.write_text(f'#!/bin/sh\ncat "{msys_path(iw_out_file)}"\n', encoding="utf-8", newline="\n")
+        iw_stub.chmod(0o755)
+        iwinfo_stub = stubs / "iwinfo"
+        iwinfo_stub.write_text(f'#!/bin/sh\ncat "{msys_path(iwinfo_out_file)}"\n', encoding="utf-8", newline="\n")
+        iwinfo_stub.chmod(0o755)
+        runner = self.tmp / "wr_helper_run.sh"
+        runner.write_text(
+            f'#!/bin/sh\nLG_WIFI_RELAY_SOURCE_ONLY=1 . "{msys_path(relay_bin)}"\n"$@"\n',
+            encoding="utf-8", newline="\n",
+        )
+        runner.chmod(0o755)
+        env = {
+            "LG_IW_BIN": msys_path(iw_stub),
+            "LG_IWINFO_BIN": msys_path(iwinfo_stub),
+        }
+
+        mac_a = "06:16:26:36:46:56"
+        mac_b = ":".join(("06", "16", "26", "36", "46", "57"))
+        mac_c = ":".join(("06", "16", "26", "36", "46", "58"))
+
+        # 1. MT7992 unassociated false-positive guard: iw says Not connected., iwinfo prints local MAC + Channel 0.
+        iw_out_file.write_text("Not connected.\n", encoding="utf-8", newline="\n")
+        iwinfo_out_file.write_text(
+            f"phy0.1-sta0 ESSID: \"X\"\n         Access Point: {mac_a}\n         Channel: 0 (unknown GHz)\n         Signal: 0 dBm\n         Bit Rate: unknown\n",
+            encoding="utf-8", newline="\n",
+        )
+        r1 = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", env_extra=env)
+        self.assertNotEqual(r1.returncode, 0)
+
+        # 2. iw Connected to parses BSSID and signal.
+        iw_out_file.write_text(
+            f"Connected to {mac_b.lower()} (on phy0.1-sta0)\n\tSSID: TestAP\n\tsignal: -48 dBm\n",
+            encoding="utf-8", newline="\n",
+        )
+        r2 = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", env_extra=env)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertEqual(r2.stdout.strip(), f"{mac_b.lower()}|-48")
+
+        # 3. Fallback when iw output is empty: Channel 0 fails, Channel 157 succeeds.
+        iw_out_file.write_text("", encoding="utf-8", newline="\n")
+        r3a = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", env_extra=env)
+        self.assertNotEqual(r3a.returncode, 0)
+        iwinfo_out_file.write_text(
+            f"phy0.1-sta0 ESSID: \"TestAP\"\n         Access Point: {mac_b.upper()}\n         Channel: 157 (5.785 GHz)\n         Signal: -51 dBm\n         Bit Rate: 360.0 MBit/s\n",
+            encoding="utf-8", newline="\n",
+        )
+        r3b = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", env_extra=env)
+        self.assertEqual(r3b.returncode, 0, r3b.stderr)
+        self.assertEqual(r3b.stdout.strip(), f"{mac_b.upper()}|-51")
+
+        # 4. Band- and BSSID-filtered scan on MLO AP netdev.
+        iwinfo_out_file.write_text(
+            f"Cell 01 - Address: {mac_a}\n"
+            "\t  ESSID: \"TestAP\" \t  Mode: Master  Frequency: 2.412 GHz  Band: 2.4 GHz  Channel: 1\n"
+            f"Cell 02 - Address: {mac_c}\n"
+            "\t  ESSID: \"OtherAP\"\n"
+            "\t  Mode: Master  Frequency: 5.785 GHz  Band: 5 GHz  Channel: 157\n",
+            encoding="utf-8", newline="\n",
+        )
+        self.assertNotEqual(self._run_sh(runner, "scan_sees_ssid", "ap-mld0", "TestAP", "radio1", env_extra=env).returncode, 0)
+        self.assertEqual(self._run_sh(runner, "scan_sees_ssid", "ap-mld0", "TestAP", "radio0", env_extra=env).returncode, 0)
+        iwinfo_out_file.write_text(
+            f"Cell 01 - Address: {mac_b.upper()}\n"
+            "\t  ESSID: \"TestAP\" \t  Mode: Master  Frequency: 5.785 GHz  Band: 5 GHz  Channel: 157\n",
+            encoding="utf-8", newline="\n",
+        )
+        self.assertEqual(self._run_sh(runner, "scan_sees_ssid", "ap-mld0", "TestAP", "radio1", env_extra=env).returncode, 0)
+        self.assertNotEqual(self._run_sh(runner, "scan_sees_ssid", "ap-mld0", "TestAP", "radio1", mac_c, env_extra=env).returncode, 0)
+        self.assertEqual(self._run_sh(runner, "scan_sees_ssid", "ap-mld0", "TestAP", "radio1", mac_b.lower(), env_extra=env).returncode, 0)
+
+        # 5. reassoc_mlo_clients deauths MLD stations only when >=2 links are active.
+        ubus_log = self.tmp / "wr_ubus.log"
+        iw_mode_file = self.tmp / "wr_iw_mode"
+        iw_reassoc_stub = stubs / "iw_reassoc"
+        iw_reassoc_stub.write_text(
+            f'''#!/bin/sh
+mode=$(cat "{msys_path(iw_mode_file)}")
+if [ "$3" = "info" ]; then
+  if [ "$mode" = "2links" ]; then
+    printf " - link ID 0\\n   channel 1 (2412 MHz)\\n - link ID 1\\n   channel 157 (5785 MHz)\\n"
+  else
+    printf " - link ID 0\\n   channel 1 (2412 MHz)\\n"
+  fi
+elif [ "$3" = "station" ]; then
+  printf "Station {mac_a} (on ap-mld0)\\n\\tauthorized: yes\\n"
+fi
+''',
+            encoding="utf-8", newline="\n",
+        )
+        iw_reassoc_stub.chmod(0o755)
+        ubus_stub = stubs / "ubus_reassoc"
+        ubus_stub.write_text(f'#!/bin/sh\necho "$*" >> "{msys_path(ubus_log)}"\n', encoding="utf-8", newline="\n")
+        ubus_stub.chmod(0o755)
+        jf_stub = stubs / "jf_reassoc"
+        jf_stub.write_text('#!/bin/sh\necho ap-mld0\n', encoding="utf-8", newline="\n")
+        jf_stub.chmod(0o755)
+        logger_stub = stubs / "logger_reassoc"
+        logger_stub.write_text('#!/bin/sh\nexit 0\n', encoding="utf-8", newline="\n")
+        logger_stub.chmod(0o755)
+        re_env = {
+            "LG_IW_BIN": msys_path(iw_reassoc_stub),
+            "LG_UBUS_BIN": msys_path(ubus_stub),
+            "LG_JSONFILTER_BIN": msys_path(jf_stub),
+            "LG_LOGGER_BIN": msys_path(logger_stub),
+            "LG_MLO_REASSOC_WAIT_S": "0",
+            "CFG_DEVICE": "radio1",
+        }
+        iw_mode_file.write_text("1link", encoding="utf-8", newline="\n")
+        ubus_log.write_text("", encoding="utf-8", newline="\n")
+        self.assertEqual(self._run_sh(runner, "reassoc_mlo_clients", "sta-associated", env_extra=re_env).returncode, 0)
+        self.assertNotIn("del_client", ubus_log.read_text(encoding="utf-8"))
+
+        iw_mode_file.write_text("2links", encoding="utf-8", newline="\n")
+        ubus_log.write_text("", encoding="utf-8", newline="\n")
+        self.assertEqual(self._run_sh(runner, "reassoc_mlo_clients", "sta-associated", env_extra=re_env).returncode, 0)
+        self.assertIn(
+            f'call hostapd.ap-mld0 del_client {{"addr":"{mac_a}","reason":3,"deauth":true,"ban_time":1000}}',
+            ubus_log.read_text(encoding="utf-8"),
+        )
 
     def test_health_accepts_balanced_and_wifiwan(self) -> None:
         stubs = self.tmp / "hl2_stubs"

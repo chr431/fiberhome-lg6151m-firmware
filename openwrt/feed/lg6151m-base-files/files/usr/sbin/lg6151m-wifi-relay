@@ -8,11 +8,13 @@ UBUS_BIN="${LG_UBUS_BIN:-ubus}"
 WIFI_BIN="${LG_WIFI_BIN:-wifi}"
 IFUP_BIN="${LG_IFUP_BIN:-ifup}"
 IFDOWN_BIN="${LG_IFDOWN_BIN:-ifdown}"
+IW_BIN="${LG_IW_BIN:-iw}"
 IWINFO_BIN="${LG_IWINFO_BIN:-iwinfo}"
 JSONFILTER_BIN="${LG_JSONFILTER_BIN:-jsonfilter}"
 LOGGER_BIN="${LG_LOGGER_BIN:-logger}"
 STATE_FILE="${LG_WIFI_RELAY_STATE:-/run/lg6151m/wifi-relay.state}"
 FIRSTBOOT_FLAG="${LG_FIRSTBOOT_FLAG:-/run/lg6151m/firstboot.pending}"
+MLO_REASSOC_WAIT_S="${LG_MLO_REASSOC_WAIT_S:-10}"
 
 is_uint() {
 	case "${1:-}" in
@@ -70,7 +72,7 @@ write_state() {
 		printf 'signal=%s\n' "$sig"
 		printf 'ifname=%s\n' "$ifname"
 		printf 'shared_ap=%s\n' "$shared"
-		printf 'mlo_conflict=%s\n' "$mlo"
+		printf 'mlo_shared=%s\n' "$mlo"
 		printf 'error=%s\n' "$err"
 		printf 'epoch=%s\n' "$epoch"
 	} > "$tmp" && mv "$tmp" "$STATE_FILE"
@@ -156,21 +158,66 @@ validate_relay_cfg() {
 	return 0
 }
 
+# Restore previously saved fixed channel (mode=clear also removes saved UCI keys).
+restore_radio_channel() {
+	local mode=${1:-clear} do_commit=${2:-commit} saved_dev saved_ch
+	saved_dev=$("$UCI_BIN" -q get lg6151m.wifi_relay.saved_device 2>/dev/null || true)
+	saved_ch=$("$UCI_BIN" -q get lg6151m.wifi_relay.saved_channel 2>/dev/null || true)
+	if [ -n "$saved_dev" ] && [ -n "$saved_ch" ] && [ "$saved_ch" != "auto" ]; then
+		"$UCI_BIN" -q set "wireless.${saved_dev}.channel=${saved_ch}"
+		[ "$do_commit" = "commit" ] && "$UCI_BIN" -q commit wireless
+	fi
+	if [ "$mode" = "clear" ] && { [ -n "$saved_dev" ] || [ -n "$saved_ch" ]; }; then
+		"$UCI_BIN" -q delete lg6151m.wifi_relay.saved_channel >/dev/null 2>&1 || true
+		"$UCI_BIN" -q delete lg6151m.wifi_relay.saved_device >/dev/null 2>&1 || true
+		"$UCI_BIN" -q commit lg6151m
+	fi
+}
+
+# Save current fixed channel before switching shared radio to auto so disable/yield can restore it.
+save_radio_channel() {
+	local prev_dev cur_ch
+	prev_dev=$("$UCI_BIN" -q get lg6151m.wifi_relay.saved_device 2>/dev/null || true)
+	if [ -n "$prev_dev" ] && [ "$prev_dev" != "$CFG_DEVICE" ]; then
+		restore_radio_channel clear
+	fi
+	cur_ch=$("$UCI_BIN" -q get "wireless.${CFG_DEVICE}.channel" 2>/dev/null || true)
+	if [ -n "$cur_ch" ] && [ "$cur_ch" != "auto" ]; then
+		"$UCI_BIN" -q set "lg6151m.wifi_relay.saved_device=${CFG_DEVICE}"
+		"$UCI_BIN" -q set "lg6151m.wifi_relay.saved_channel=${cur_ch}"
+		"$UCI_BIN" -q commit lg6151m
+	fi
+}
+
 cmd_apply() {
 	local conflicts shared mlo err
 	load_cfg
 
 	if [ "$CFG_ENABLED" = "0" ]; then
+		local prev_sta_dis prev_saved_dev prev_saved_ch
+		prev_sta_dis=$("$UCI_BIN" -q get wireless.wifi_relay_sta.disabled 2>/dev/null || printf '1')
+		prev_saved_dev=$("$UCI_BIN" -q get lg6151m.wifi_relay.saved_device 2>/dev/null || true)
+		prev_saved_ch=$("$UCI_BIN" -q get lg6151m.wifi_relay.saved_channel 2>/dev/null || true)
 		if [ -n "$("$UCI_BIN" -q get wireless.wifi_relay_sta 2>/dev/null || true)" ]; then
 			"$UCI_BIN" -q set wireless.wifi_relay_sta.disabled='1'
-			"$UCI_BIN" -q commit wireless
 		fi
+		restore_radio_channel clear nocommit
+		"$UCI_BIN" -q commit wireless
 		if [ -n "$("$UCI_BIN" -q get network.wifiwan 2>/dev/null || true)" ]; then
 			"$UCI_BIN" -q set network.wifiwan.auto='0'
 			"$UCI_BIN" -q commit network
 		fi
 		"$IFDOWN_BIN" wifiwan >/dev/null 2>&1 || true
-		"$WIFI_BIN" reload >/dev/null 2>&1 || true
+		if [ -n "$prev_saved_dev" ] && [ "$prev_saved_dev" != "$CFG_DEVICE" ]; then
+			"$WIFI_BIN" reload >/dev/null 2>&1 || true
+		else
+			"$WIFI_BIN" reload "$CFG_DEVICE" >/dev/null 2>&1 || true
+		fi
+		if [ "$prev_sta_dis" != "1" ] || [ -n "$prev_saved_ch" ]; then
+			conflicts=$(inspect_radio_conflicts "$CFG_DEVICE")
+			mlo=${conflicts#*|}
+			[ "$mlo" = "1" ] && reassoc_mlo_clients "relay-disabled" 4
+		fi
 		write_state "disabled" "" "" "" "0" "0" ""
 		return 0
 	fi
@@ -189,11 +236,6 @@ cmd_apply() {
 	conflicts=$(inspect_radio_conflicts "$CFG_DEVICE")
 	shared=${conflicts%%|*}
 	mlo=${conflicts#*|}
-	if [ "$mlo" = "1" ]; then
-		write_state "error" "" "" "" "$shared" "1" "MLO is enabled on ${CFG_DEVICE}; disable MLO or choose the other radio"
-		"$LOGGER_BIN" -t lg6151m-wifi-relay "refused relay on ${CFG_DEVICE}: MLO conflict" >/dev/null 2>&1 || true
-		return 1
-	fi
 
 	# Ensure network.wifiwan exists and is auto-enabled.
 	if [ -z "$("$UCI_BIN" -q get network.wifiwan 2>/dev/null || true)" ]; then
@@ -210,9 +252,10 @@ cmd_apply() {
 		"$UCI_BIN" -q commit network
 	fi
 
-	# Configure STA interface and auto-follow upstream channel when sharing radio with an AP.
+	# Configure STA interface and auto-follow upstream channel when sharing radio with an AP or MLO link.
 	"$UCI_BIN" -q set "wireless.${CFG_DEVICE}.disabled=0"
 	if [ "$shared" = "1" ]; then
+		save_radio_channel
 		"$UCI_BIN" -q set "wireless.${CFG_DEVICE}.channel=auto"
 	fi
 	"$UCI_BIN" -q set wireless.wifi_relay_sta=wifi-iface
@@ -239,8 +282,8 @@ cmd_apply() {
 
 	"$WIFI_BIN" reload "$CFG_DEVICE" >/dev/null 2>&1 || true
 	"$IFUP_BIN" wifiwan >/dev/null 2>&1 || true
-	write_state "connecting" "" "" "" "$shared" "0" ""
-	"$LOGGER_BIN" -t lg6151m-wifi-relay "applied relay ssid=${CFG_SSID} device=${CFG_DEVICE} shared_ap=${shared}" >/dev/null 2>&1 || true
+	write_state "connecting" "" "" "" "$shared" "$mlo" ""
+	"$LOGGER_BIN" -t lg6151m-wifi-relay "applied relay ssid=${CFG_SSID} device=${CFG_DEVICE} shared_ap=${shared} mlo_shared=${mlo}" >/dev/null 2>&1 || true
 	return 0
 }
 
@@ -256,30 +299,159 @@ find_ap_ifname_on_radio() {
 	printf '%s' "$wjson" | "$JSONFILTER_BIN" -e "@.${CFG_DEVICE}.interfaces[@.config.mode='ap'].ifname" 2>/dev/null | head -n1 || true
 }
 
-probe_sta_assoc() {
-	local ifname=$1 out ap sig
-	[ -n "$ifname" ] || return 1
-	out=$("$IWINFO_BIN" "$ifname" info 2>/dev/null || true)
-	ap=$(printf '%s\n' "$out" | sed -n 's/.*Access Point:[[:space:]]*\([0-9A-Fa-f:]*\).*/\1/p' | head -n1)
-	sig=$(printf '%s\n' "$out" | sed -n 's/.*Signal:[[:space:]]*\(-*[0-9]*\).*/\1/p' | head -n1)
-	case "$ap" in
-		''|'unknown') return 1 ;;
-		*)
-			[ -n "$(printf '%s' "$ap" | tr -d '0:')" ] || return 1
-			printf '%s|%s' "$ap" "$sig"
-			return 0
-			;;
-	esac
+find_any_ap_ifname() {
+	local wjson
+	wjson=$("$UBUS_BIN" call network.wireless status 2>/dev/null || printf '{}')
+	printf '%s' "$wjson" | "$JSONFILTER_BIN" -e "@.*.interfaces[@.config.mode='ap'].ifname" 2>/dev/null | head -n1 || true
 }
 
+find_mlo_ap_ifnames_on_radio() {
+	local wjson
+	wjson=$("$UBUS_BIN" call network.wireless status 2>/dev/null || printf '{}')
+	printf '%s' "$wjson" | "$JSONFILTER_BIN" -e "@.${CFG_DEVICE}.interfaces[@.config.mode='ap' && @.config.mlo=true].ifname" 2>/dev/null || true
+}
+
+# Gently deauth existing MLD clients once both MLO links are active on air so Wi-Fi 7
+# clients re-negotiate both links after a single-radio channel reload.
+reassoc_mlo_clients() {
+	local reason_tag=${1:-channel-change} pre_sleep=${2:-0} ap_ifs ap_if waited ch_cnt macs mac cnt
+	ap_ifs=$(find_mlo_ap_ifnames_on_radio)
+	[ -n "$ap_ifs" ] || return 0
+	if [ "$MLO_REASSOC_WAIT_S" -gt 0 ] && [ "$pre_sleep" -gt 0 ]; then
+		sleep "$pre_sleep"
+	fi
+	for ap_if in $ap_ifs; do
+		waited=0
+		ch_cnt=0
+		while :; do
+			ch_cnt=$("$IW_BIN" dev "$ap_if" info 2>/dev/null | grep -c 'channel ' || true)
+			is_uint "$ch_cnt" || ch_cnt=0
+			[ "$ch_cnt" -ge 2 ] && break
+			[ "$waited" -ge "$MLO_REASSOC_WAIT_S" ] && break
+			sleep 1
+			waited=$((waited + 1))
+		done
+		[ "$ch_cnt" -ge 2 ] || continue
+		[ "$MLO_REASSOC_WAIT_S" -gt 0 ] && sleep 1
+		macs=$("$IW_BIN" dev "$ap_if" station dump 2>/dev/null | awk '/^Station[[:space:]]/{print $2}')
+		cnt=0
+		for mac in $macs; do
+			[ -n "$mac" ] || continue
+			"$UBUS_BIN" call "hostapd.${ap_if}" del_client "{\"addr\":\"${mac}\",\"reason\":3,\"deauth\":true,\"ban_time\":1000}" >/dev/null 2>&1 || true
+			cnt=$((cnt + 1))
+		done
+		if [ "$cnt" -gt 0 ]; then
+			"$LOGGER_BIN" -t lg6151m-wifi-relay "re-associated ${cnt} client(s) on MLO AP ${ap_if} (${reason_tag})" >/dev/null 2>&1 || true
+		fi
+	done
+}
+
+# Check true STA association via `iw dev <ifname> link` first (on MT7992, `iwinfo info` reports
+# the STA's own local MAC with Channel 0 / unknown rate even when unassociated).
+probe_sta_assoc() {
+	local ifname=$1 iw_out out ap sig ch br
+	[ -n "$ifname" ] || return 1
+	iw_out=$("$IW_BIN" dev "$ifname" link 2>/dev/null || true)
+	if [ -n "$iw_out" ]; then
+		ap=$(printf '%s\n' "$iw_out" | sed -n 's/^Connected to[[:space:]]*\([0-9A-Fa-f:]*\).*/\1/p' | head -n1)
+		case "$ap" in
+			'') return 1 ;;
+		esac
+		[ -n "$(printf '%s' "$ap" | tr -d '0:')" ] || return 1
+		sig=$(printf '%s\n' "$iw_out" | sed -n 's/.*signal:[[:space:]]*\(-*[0-9]*\).*/\1/p' | head -n1)
+		printf '%s|%s' "$ap" "$sig"
+		return 0
+	fi
+	out=$("$IWINFO_BIN" "$ifname" info 2>/dev/null || true)
+	ap=$(printf '%s\n' "$out" | sed -n 's/.*Access Point:[[:space:]]*\([0-9A-Fa-f:]*\).*/\1/p' | head -n1)
+	ch=$(printf '%s\n' "$out" | sed -n 's/.*Channel:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)
+	sig=$(printf '%s\n' "$out" | sed -n 's/.*Signal:[[:space:]]*\(-*[0-9]*\).*/\1/p' | head -n1)
+	br=$(printf '%s\n' "$out" | sed -n 's/.*Bit Rate:[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -n1)
+	case "$ap" in
+		''|'unknown') return 1 ;;
+	esac
+	[ -n "$(printf '%s' "$ap" | tr -d '0:')" ] || return 1
+	is_uint "$ch" && [ "$ch" -gt 0 ] || return 1
+	if [ -z "$br" ] || [ "$br" = "unknown" ]; then
+		is_uint "${sig#-}" && [ "${sig:-0}" -lt 0 ] || return 1
+	fi
+	printf '%s|%s' "$ap" "$sig"
+	return 0
+}
+
+# Scan via an active AP netdev (e.g. ap-mld0 spans both bands on single-wiphy MT7992)
+# and filter strictly by target SSID, radio band, and optional BSSID.
 scan_sees_ssid() {
-	local dev=$1 target=$2
-	[ -n "$dev" ] && [ -n "$target" ] || return 1
-	"$IWINFO_BIN" "$dev" scan 2>/dev/null | grep -Fq "ESSID: \"${target}\""
+	local dev=$1 target=$2 radio=${3:-radio1} target_bssid=${4:-} target_band scan_out
+	[ -n "$target" ] || return 1
+	[ -n "$dev" ] || dev=$(find_any_ap_ifname)
+	[ -n "$dev" ] || return 1
+	if [ "$radio" = "radio0" ]; then
+		target_band="2.4 GHz"
+	else
+		target_band="5 GHz"
+	fi
+	scan_out=$("$IWINFO_BIN" "$dev" scan 2>/dev/null || true)
+	[ -n "$scan_out" ] || return 1
+	printf '%s\n' "$scan_out" | awk -v tgt="$target" -v tband="$target_band" -v trad="$radio" -v tbssid="$target_bssid" '
+		function check_cell() {
+			if (!in_cell) return 0
+			if (essid != tgt) return 0
+			if (tbssid != "" && tolower(addr) != tolower(tbssid)) return 0
+			if (band != "") {
+				if (band == tband) { found = 1; exit 0 }
+				return 0
+			}
+			if (chan != "") {
+				cnum = chan + 0
+				if (trad == "radio0" && cnum > 0 && cnum <= 14) { found = 1; exit 0 }
+				if (trad != "radio0" && cnum > 14) { found = 1; exit 0 }
+				return 0
+			}
+			found = 1
+			exit 0
+		}
+		/^Cell [0-9]+ - Address:/ {
+			check_cell()
+			in_cell = 1
+			addr = $NF
+			essid = ""
+			band = ""
+			chan = ""
+			next
+		}
+		in_cell && /ESSID:/ {
+			line = $0
+			sub(/^.*ESSID:[[:space:]]*/, "", line)
+			if (substr(line, 1, 1) == "\"") {
+				line = substr(line, 2)
+				q = index(line, "\"")
+				if (q > 0) line = substr(line, 1, q - 1)
+				essid = line
+			}
+		}
+		in_cell && /Band:/ {
+			line = $0
+			sub(/^.*Band:[[:space:]]*/, "", line)
+			sub(/[[:space:]]+Channel:.*$/, "", line)
+			gsub(/[[:space:]]+$/, "", line)
+			band = line
+		}
+		in_cell && /Channel:/ {
+			line = $0
+			sub(/^.*Channel:[[:space:]]*/, "", line)
+			sub(/[^0-9].*$/, "", line)
+			if (line != "") chan = line
+		}
+		END {
+			if (!found) check_cell()
+			exit (found ? 0 : 1)
+		}
+	'
 }
 
 cmd_daemon() {
-	local stop_req=0 unassoc_s=0 yielding=0 retry_s=0
+	local stop_req=0 unassoc_s=0 yielding=0 retry_s=0 was_connected=0 last_bssid=""
 	local conflicts shared mlo ifname assoc bssid sig scan_dev
 	trap 'stop_req=1' TERM INT
 
@@ -299,27 +471,26 @@ cmd_daemon() {
 		conflicts=$(inspect_radio_conflicts "$CFG_DEVICE")
 		shared=${conflicts%%|*}
 		mlo=${conflicts#*|}
-		if [ "$mlo" = "1" ]; then
-			write_state "error" "" "" "" "$shared" "1" "MLO conflict on ${CFG_DEVICE}"
-			sleep 10
-			continue
-		fi
 
 		if [ "$yielding" = "1" ]; then
 			retry_s=$((retry_s + 5))
 			if [ "$retry_s" -ge "$CFG_WD_RETRY" ]; then
 				retry_s=0
 				scan_dev=$(find_ap_ifname_on_radio)
+				[ -n "$scan_dev" ] || scan_dev=$(find_any_ap_ifname)
 				[ -n "$scan_dev" ] || scan_dev="$CFG_DEVICE"
-				if scan_sees_ssid "$scan_dev" "$CFG_SSID"; then
+				if scan_sees_ssid "$scan_dev" "$CFG_SSID" "$CFG_DEVICE" "$CFG_BSSID"; then
 					"$LOGGER_BIN" -t lg6151m-wifi-relay "upstream ssid=${CFG_SSID} reappeared, re-enabling STA" >/dev/null 2>&1 || true
+					if [ "$shared" = "1" ]; then
+						"$UCI_BIN" -q set "wireless.${CFG_DEVICE}.channel=auto"
+					fi
 					"$UCI_BIN" -q set wireless.wifi_relay_sta.disabled='0'
 					"$UCI_BIN" -q commit wireless
 					"$WIFI_BIN" reload "$CFG_DEVICE" >/dev/null 2>&1 || true
 					"$IFUP_BIN" wifiwan >/dev/null 2>&1 || true
 					yielding=0
 					unassoc_s=0
-					write_state "connecting" "" "" "" "$shared" "0" ""
+					write_state "connecting" "" "" "" "$shared" "$mlo" ""
 				fi
 			fi
 			sleep 5
@@ -331,19 +502,32 @@ cmd_daemon() {
 			bssid=${assoc%%|*}
 			sig=${assoc#*|}
 			unassoc_s=0
-			write_state "connected" "$bssid" "$sig" "$ifname" "$shared" "0" ""
+			if [ "$mlo" = "1" ] && { [ "$was_connected" = "0" ] || [ "$bssid" != "$last_bssid" ]; }; then
+				reassoc_mlo_clients "sta-associated" 2
+			fi
+			was_connected=1
+			last_bssid="$bssid"
+			write_state "connected" "$bssid" "$sig" "$ifname" "$shared" "$mlo" ""
 		else
 			unassoc_s=$((unassoc_s + 5))
+			if [ "$unassoc_s" -ge 10 ]; then
+				was_connected=0
+				last_bssid=""
+			fi
 			if [ "$CFG_WD" = "1" ] && [ "$shared" = "1" ] && [ "$unassoc_s" -ge "$CFG_WD_TIMEOUT" ]; then
 				"$LOGGER_BIN" -t lg6151m-wifi-relay "STA unassociated for ${unassoc_s}s on shared ${CFG_DEVICE}, yielding radio to local AP" >/dev/null 2>&1 || true
 				"$UCI_BIN" -q set wireless.wifi_relay_sta.disabled='1'
+				restore_radio_channel keep nocommit
 				"$UCI_BIN" -q commit wireless
 				"$WIFI_BIN" reload "$CFG_DEVICE" >/dev/null 2>&1 || true
 				yielding=1
 				retry_s=0
-				write_state "yielding" "" "" "$ifname" "$shared" "0" "upstream unreachable; yielded to local AP"
+				was_connected=0
+				last_bssid=""
+				[ "$mlo" = "1" ] && reassoc_mlo_clients "watchdog-yield" 4
+				write_state "yielding" "" "" "$ifname" "$shared" "$mlo" "upstream unreachable; yielded to local AP"
 			else
-				write_state "connecting" "" "" "$ifname" "$shared" "0" ""
+				write_state "connecting" "" "" "$ifname" "$shared" "$mlo" ""
 			fi
 		fi
 		sleep 5
@@ -358,18 +542,20 @@ cmd_status() {
 	fi
 }
 
-case "${1:-status}" in
-	apply)
-		cmd_apply
-		;;
-	daemon)
-		cmd_daemon
-		;;
-	status)
-		cmd_status
-		;;
-	*)
-		echo "usage: $0 {apply|daemon|status}" >&2
-		exit 2
-		;;
-esac
+if [ "${LG_WIFI_RELAY_SOURCE_ONLY:-0}" != "1" ]; then
+	case "${1:-status}" in
+		apply)
+			cmd_apply
+			;;
+		daemon)
+			cmd_daemon
+			;;
+		status)
+			cmd_status
+			;;
+		*)
+			echo "usage: $0 {apply|daemon|status}" >&2
+			exit 2
+			;;
+	esac
+fi

@@ -163,6 +163,7 @@ class V6WifiUiTests(unittest.TestCase):
             "applyDraft",
             "hasApOnRadio",
             "hasMloOnRadio",
+            "filterScanByRadio",
             "detectScanEncryption",
             "validateRelayDraft",
             "applyRelayDraft",
@@ -227,6 +228,8 @@ class V6WifiUiTests(unittest.TestCase):
             "Uplink Role & Weight",
             "Configure Uplink & Egress",
             "Failover Active (%s)",
+            "Radio Sharing",
+            "MLO Shared (auto-follow channel)",
         }
         missing = sorted(required - set(non_empty))
         self.assertEqual(missing, [], f"missing zh_Hans translations: {missing}")

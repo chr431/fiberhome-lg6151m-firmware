@@ -1290,8 +1290,8 @@ msgstr "更新 WiFi 中继失败："
 msgid "WPA2-PSK (Most Compatible)"
 msgstr "WPA2-PSK（兼容性最佳）"
 
-msgid "MLO is enabled on this radio. Disable MLO or choose the other radio for WiFi relay."
-msgstr "当前射频已开启 MLO，请先关闭 MLO 或改用另一射频进行中继。"
+msgid "Wi-Fi 7 MLO is active on this radio. The shared MLO band follows the upstream channel automatically; if the upstream disappears, the other MLO band stays online while the AP watchdog restores this band."
+msgstr "该射频已开启 Wi-Fi 7 MLO。共用频段将自动跟随上级信道；若上级热点消失，另一 MLO 频段保持在线，同时守护会自动恢复当前频段。"
 
 msgid "An AP shares this radio. Channel will follow the upstream hotspot automatically, and the watchdog protects your local AP if the hotspot disappears."
 msgstr "该射频与本地 AP 共用。信道将自动跟随上级热点，且守护会在热点消失后自动保住本地 AP。"
@@ -1305,8 +1305,14 @@ msgstr "BSSID 必须为有效的 6 字节冒号分隔 MAC 地址。"
 msgid "Unsupported encryption mode for WiFi relay."
 msgstr "不支持的 WiFi 中继加密方式。"
 
-msgid "Wi-Fi 7 MLO is active on this radio. Disable MLO or pick the other radio for WiFi relay."
-msgstr "该射频正在运行 Wi-Fi 7 MLO，请先关闭 MLO 或改选另一射频进行中继。"
+msgid "Radio Sharing"
+msgstr "射频共用"
+
+msgid "MLO Shared (auto-follow channel)"
+msgstr "与 MLO 共用（自动跟随信道）"
+
+msgid "Shared with Local AP"
+msgstr "与本地 AP 共用"
 
 msgid "Standby"
 msgstr "备援"

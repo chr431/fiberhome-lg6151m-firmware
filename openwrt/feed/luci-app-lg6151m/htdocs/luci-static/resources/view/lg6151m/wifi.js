@@ -127,6 +127,7 @@ function findActiveIfnames(wStatus, radioName) {
 			out.push({
 				ifname: iface.ifname,
 				section: iface.section,
+				mode: (iface.config && iface.config.mode) || 'ap',
 				mlo: !!(iface.config && iface.config.mlo),
 				ssid: (iface.config && iface.config.ssid) || ''
 			});
@@ -206,7 +207,7 @@ return view.extend({
 			var txpDev2g = infoDev2g || radios.r2g;
 			var txpDev5g = infoDev5g || radios.r5g;
 
-			var uniqueIfs = findUniqueActiveIfnames(wStatus);
+			var uniqueIfs = findUniqueActiveIfnames(wStatus).filter(function(item) { return item.mode === 'ap'; });
 
 			return Promise.all([
 				L.resolveDefault(callFreqList(freqRadio), []),
@@ -1041,6 +1042,10 @@ return view.extend({
 			egress.kvRow(_('wifiwan IPv4'), ipStr),
 			egress.kvRow(_('Signal'), kv.signal ? (kv.signal + ' dBm') : '-')
 		];
+		if (enabled && kv.mlo_shared === '1')
+			rows.push(egress.kvRow(_('Radio Sharing'), _('MLO Shared (auto-follow channel)')));
+		else if (enabled && kv.shared_ap === '1')
+			rows.push(egress.kvRow(_('Radio Sharing'), _('Shared with Local AP')));
 		if (kv.error)
 			rows.push(egress.kvRow(_('Status Detail'), kv.error));
 
@@ -1131,8 +1136,8 @@ return view.extend({
 			var rn = radioSel.value;
 			if (wifiModel.hasMloOnRadio(allIfs, rn)) {
 				conflictBox.style.display = '';
-				conflictBox.className = 'lg-notice lg-notice-warn';
-				conflictBox.textContent = _('MLO is enabled on this radio. Disable MLO or choose the other radio for WiFi relay.');
+				conflictBox.className = 'lg-notice lg-notice-info';
+				conflictBox.textContent = _('Wi-Fi 7 MLO is active on this radio. The shared MLO band follows the upstream channel automatically; if the upstream disappears, the other MLO band stays online while the AP watchdog restores this band.');
 			} else if (wifiModel.hasApOnRadio(allIfs, rn)) {
 				conflictBox.style.display = '';
 				conflictBox.className = 'lg-notice lg-notice-info';
@@ -1155,7 +1160,7 @@ return view.extend({
 				scanBtn.textContent = _('Scanning...');
 				return L.resolveDefault(callIwinfoScan(radioSel.value), []).then(function(list) {
 					while (scanBox.firstChild) scanBox.removeChild(scanBox.firstChild);
-					var rows = (Array.isArray(list) ? list : []).filter(function(it) { return it && it.ssid; });
+					var rows = wifiModel.filterScanByRadio(list, radioSel.value).filter(function(it) { return it && it.ssid; });
 					rows.sort(function(a, b) { return (b.signal || -100) - (a.signal || -100); });
 					scanBox.style.display = '';
 					if (!rows.length) {
@@ -1312,7 +1317,7 @@ return view.extend({
 
 		poll.add(function() {
 			return L.resolveDefault(callWirelessStatus(), {}).then(function(wStatus) {
-				var uniqueIfs = findUniqueActiveIfnames(wStatus);
+				var uniqueIfs = findUniqueActiveIfnames(wStatus).filter(function(item) { return item.mode === 'ap'; });
 				var r2gIfs = findActiveIfnames(wStatus, self._state.radios.r2g);
 				var r5gIfs = findActiveIfnames(wStatus, self._state.radios.r5g);
 				var r2gNonMlo = r2gIfs.filter(function(x) { return !x.mlo; })[0];
