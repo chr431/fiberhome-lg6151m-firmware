@@ -10,8 +10,8 @@
 'require lg6151m.wifi_model as wifiModel';
 
 var callWirelessStatus = rpc.declare({
-	object: 'network.wireless',
-	method: 'status',
+	object: 'luci-rpc',
+	method: 'getWirelessDevices',
 	expect: {}
 });
 
@@ -130,7 +130,8 @@ function findActiveIfnames(wStatus, radioName) {
 				section: iface.section,
 				mode: (iface.config && iface.config.mode) || 'ap',
 				mlo: !!(iface.config && iface.config.mlo),
-				ssid: (iface.config && iface.config.ssid) || ''
+				ssid: (iface.config && iface.config.ssid) || '',
+				iwinfo: (iface.iwinfo && typeof iface.iwinfo === 'object') ? iface.iwinfo : null
 			});
 		}
 	}
@@ -219,8 +220,12 @@ return view.extend({
 			var r5gIfs = findActiveIfnames(wStatus, radios.r5g);
 			var r2gNonMlo = r2gIfs.filter(function(x) { return !x.mlo; })[0];
 			var r5gNonMlo = r5gIfs.filter(function(x) { return !x.mlo; })[0];
-			var infoDev2g = (r2gNonMlo && r2gNonMlo.ifname) || (r2gIfs[0] && r2gIfs[0].ifname) || null;
-			var infoDev5g = (r5gNonMlo && r5gNonMlo.ifname) || (r5gIfs[0] && r5gIfs[0].ifname) || null;
+			var infoEntry2g = r2gNonMlo || r2gIfs[0] || null;
+			var infoEntry5g = r5gNonMlo || r5gIfs[0] || null;
+			var infoDev2g = infoEntry2g && infoEntry2g.ifname || null;
+			var infoDev5g = infoEntry5g && infoEntry5g.ifname || null;
+			var infoFb2g = infoEntry2g && infoEntry2g.iwinfo || {};
+			var infoFb5g = infoEntry5g && infoEntry5g.iwinfo || {};
 			var txpDev2g = infoDev2g || radios.r2g;
 			var txpDev5g = infoDev5g || radios.r5g;
 
@@ -239,6 +244,8 @@ return view.extend({
 					});
 				}))
 			]).then(function(extra) {
+				var live2g = (extra[4] && Object.keys(extra[4]).length) ? extra[4] : infoFb2g;
+				var live5g = (extra[5] && Object.keys(extra[5]).length) ? extra[5] : infoFb5g;
 				return {
 					wStatus: wStatus,
 					hostHints: base[2] || {},
@@ -249,8 +256,8 @@ return view.extend({
 					countries: extra[1] || [],
 					txp2g: extra[2] || [],
 					txp5g: extra[3] || [],
-					info2g: extra[4] || {},
-					info5g: extra[5] || {},
+					info2g: live2g || {},
+					info5g: live5g || {},
 					assocGroups: extra[6] || []
 				};
 			});
@@ -1339,8 +1346,12 @@ return view.extend({
 				var r5gIfs = findActiveIfnames(wStatus, self._state.radios.r5g);
 				var r2gNonMlo = r2gIfs.filter(function(x) { return !x.mlo; })[0];
 				var r5gNonMlo = r5gIfs.filter(function(x) { return !x.mlo; })[0];
-				var infoDev2g = (r2gNonMlo && r2gNonMlo.ifname) || (r2gIfs[0] && r2gIfs[0].ifname) || null;
-				var infoDev5g = (r5gNonMlo && r5gNonMlo.ifname) || (r5gIfs[0] && r5gIfs[0].ifname) || null;
+				var infoEntry2g = r2gNonMlo || r2gIfs[0] || null;
+				var infoEntry5g = r5gNonMlo || r5gIfs[0] || null;
+				var infoDev2g = infoEntry2g && infoEntry2g.ifname || null;
+				var infoDev5g = infoEntry5g && infoEntry5g.ifname || null;
+				var infoFb2g = infoEntry2g && infoEntry2g.iwinfo || {};
+				var infoFb5g = infoEntry5g && infoEntry5g.iwinfo || {};
 				return Promise.all([
 					L.resolveDefault(callHostHints(), {}),
 					infoDev2g ? L.resolveDefault(callIwInfo(infoDev2g), {}) : Promise.resolve({}),
@@ -1355,8 +1366,8 @@ return view.extend({
 				]).then(function(res) {
 					self._state.wStatus = wStatus;
 					self._state.hostHints = res[0] || {};
-					self._state.info2g = res[1] || {};
-					self._state.info5g = res[2] || {};
+					self._state.info2g = (res[1] && Object.keys(res[1]).length) ? res[1] : infoFb2g;
+					self._state.info5g = (res[2] && Object.keys(res[2]).length) ? res[2] : infoFb5g;
 					self._state.relayRaw = res[3] || '';
 					self._state.wifiwanStatus = res[4] || {};
 					self._state.assocGroups = res[5] || [];
