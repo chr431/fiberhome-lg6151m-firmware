@@ -40,7 +40,8 @@ DAEMONS := \
 	$(OUT)/lg6151m-mdboot \
 	$(OUT)/lg6151m-rpcd \
 	$(OUT)/lg6151m-mdfs \
-	$(OUT)/lg6151m-wanprobed
+	$(OUT)/lg6151m-wanprobed \
+	$(OUT)/lg6151m-speedtestd
 
 .PHONY: all clean
 all: $(DAEMONS)
@@ -78,6 +79,9 @@ $(OUT)/lg6151m-mdfs: common/lg_ccci.c lg6151m-mdfs/fs_msg.c lg6151m-mdfs/fs_serv
 
 $(OUT)/lg6151m-wanprobed: lg6151m-wanprobe/wanprobe_core.c lg6151m-wanprobe/lg6151m-wanprobed.c | $(OUT)
 	$(CC) $(BASE_CFLAGS) -Ilg6151m-wanprobe $(BASE_LDFLAGS) -o $@ $^
+
+$(OUT)/lg6151m-speedtestd: lg6151m-speedtestd/speedtest_core.c lg6151m-speedtestd/lg6151m-speedtestd.c | $(OUT)
+	$(CC) $(BASE_CFLAGS) -pthread -Ilg6151m-speedtestd $(BASE_LDFLAGS) -o $@ $^ -lssl -lcrypto
 
 clean:
 	rm -rf $(OUT)
