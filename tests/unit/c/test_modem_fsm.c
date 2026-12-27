@@ -124,6 +124,37 @@ static void test_allows_data(void)
     ok(modem_state_allows_data(MODEM_FAULT) == 0, "fault blocks data");
 }
 
+static void test_flight_recovery(void)
+{
+    struct lg_redial_budget b;
+
+    memset(&b, 0, sizeof b);
+    ok(strcmp(lg_redial_trigger_name(LG_RT_FLIGHT_RECOVERY), "flight-recovery") == 0,
+       "flight recovery trigger name");
+    ok(lg_flight_recovery_want(&b, 1000, 1, 0, 2, 60000, 12000, 30000) == LG_REDIAL_NONE,
+       "cfun=1 needs no recovery");
+    ok(lg_flight_recovery_want(&b, 2000, 0, 1, 2, 60000, 12000, 30000) == LG_REDIAL_NONE,
+       "explicit flight mode suppresses recovery");
+    ok(lg_flight_recovery_want(&b, 10000, 0, 0, 2, 60000, 12000, 30000) == LG_REDIAL_WAIT,
+       "first unexpected cfun=0 starts settle wait");
+    ok(lg_flight_recovery_want(&b, 15000, 1, 0, 2, 60000, 12000, 30000) == LG_REDIAL_NONE &&
+       b.flight_since_ms == 0, "returning to cfun=1 clears settle timer");
+    ok(lg_flight_recovery_want(&b, 20000, 0, 0, 2, 60000, 12000, 30000) == LG_REDIAL_WAIT,
+       "re-entering cfun=0 restarts settle wait");
+    ok(lg_flight_recovery_want(&b, 32000, 0, 0, 2, 60000, 12000, 30000) == LG_REDIAL_DIAL,
+       "sustained cfun=0 triggers recovery");
+    ok(lg_flight_recovery_want(&b, 40000, 0, 0, 2, 60000, 12000, 30000) == LG_REDIAL_WAIT,
+       "busy window blocks repeated recovery");
+    ok(lg_flight_recovery_want(&b, 62000, 0, 0, 2, 60000, 12000, 30000) == LG_REDIAL_WAIT,
+       "after busy window waits settle again");
+    ok(lg_flight_recovery_want(&b, 74000, 0, 0, 1, 60000, 12000, 30000) == LG_REDIAL_DIAL,
+       "window rollover re-arms attempt budget");
+    ok(lg_flight_recovery_want(&b, 105000, 0, 0, 1, 60000, 12000, 30000) == LG_REDIAL_WAIT,
+       "settle after second attempt");
+    ok(lg_flight_recovery_want(&b, 118000, 0, 0, 1, 60000, 12000, 30000) == LG_REDIAL_NONE,
+       "max attempts caps recovery inside window");
+}
+
 int main(void)
 {
     test_names();
@@ -132,6 +163,7 @@ int main(void)
     test_registered();
     test_data();
     test_allows_data();
+    test_flight_recovery();
     printf("modem_fsm host tests: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

@@ -430,6 +430,88 @@ class V6ModemRpcdTests(unittest.TestCase):
         self.assertFalse(r_cfg["ok"])
         self.assertEqual(self.modem_doc.read_text(encoding="utf-8"), orig)
 
+    def test_modem_status_exposes_sim_reg_cfun(self) -> None:
+        state_file = self.run_dir / "lg6151m-modemd.state"
+        state_file.write_text(
+            "modem.rssi=18\nmodem.sim=busy\nmodem.reg=none\nmodem.cfun=0\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        r = json.loads(self._call("call", "modem_status").stdout)
+        self.assertEqual(r["sim"], "busy")
+        self.assertEqual(r["reg"], "none")
+        self.assertEqual(r["cfun"], "0")
+        self.assertEqual(r["csq"], "18,99")
+
+    def test_md_crash_dump_captures_and_rotates(self) -> None:
+        script = ROOT / "openwrt" / "feed" / "lg6151m-modem" / "files" / "lg6151m-md-crash-dump"
+        log_dir = self.tmp / "crash_logs"
+        log_dir.mkdir()
+        (self.run_dir / "lg6151m-modemd.state").write_text("modem.sim=busy\n", encoding="utf-8")
+        # Seed 6 older snapshots; keep=3 should leave newest 3 total.
+        for i in range(6):
+            old = log_dir / f"md-crash-20260101-00000{i}-{i}.log"
+            old.write_text(f"old {i}\n", encoding="utf-8")
+            os.utime(old, (1000 + i, 1000 + i))
+        self._stub("dmesg", "#!/bin/sh\necho 'fake dmesg line'\n")
+        self._stub("logread", "#!/bin/sh\necho 'fake logread line'\n")
+        env = os.environ.copy()
+        env.update({
+            "PATH": f"{msys_path(self.stubs)}:{env.get('PATH', '/usr/bin:/bin')}",
+            "LG_LOG_DIR": msys_path(log_dir),
+            "LG_RUN_DIR": msys_path(self.run_dir),
+            "LG_CCCI_BOOT": msys_path(self.ccci),
+            "LG_CRASH_KEEP": "3",
+        })
+        res = subprocess.run([SH, msys_path(script), "exception"], env=env, capture_output=True, text=True, check=True)
+        snaps = sorted(log_dir.glob("md-crash-*.log"))
+        self.assertEqual(len(snaps), 3)
+        created = Path(res.stdout.strip())
+        # Convert MSYS path back to Path check via snaps[-1] if needed.
+        content = sorted(snaps, key=lambda p: p.stat().st_mtime)[-1].read_text(encoding="utf-8")
+        self.assertIn("reason=exception", content)
+        self.assertIn("modem.sim=busy", content)
+        self.assertIn("fake dmesg line", content)
+        self.assertIn("fake logread line", content)
+        self.assertTrue(created.name.startswith("md-crash-"))
+
+    def test_md_recovered_reapplies_doc_and_respects_flight_flag(self) -> None:
+        script = ROOT / "openwrt" / "feed" / "lg6151m-modem" / "files" / "lg6151m-md-recovered"
+        doc_marker = self.run_dir / "modem-doc.applied"
+        keep_marker = self.run_dir / "modem.keep"
+        flight_flag = self.run_dir / "flight-mode"
+        env = os.environ.copy()
+        env.update({
+            "PATH": f"{msys_path(self.stubs)}:{env.get('PATH', '/usr/bin:/bin')}",
+            "LG_RUN_DIR": msys_path(self.run_dir),
+            "LG_LOG_DIR": msys_path(self.tmp / "rec_logs"),
+            "LG_MODEM_LOG": msys_path(self.modem_log),
+            "LG_MODEM_DOC": msys_path(self.modem_doc),
+            "LG_MODEMD": msys_path(self.stubs / "modemd"),
+            "LG_FLIGHT_FLAG": msys_path(flight_flag),
+            "LG_PERSIST_FLIGHT_FLAG": "/nonexistent-flight-flag",
+            "LG_MD_RECOVER_SETTLE_S": "0",
+            "LG_TEST_CALLS": msys_path(self.calls),
+        })
+        # Case 1: explicit flight mode skips doc apply / reattach.
+        doc_marker.write_text("", encoding="utf-8")
+        keep_marker.write_text("", encoding="utf-8")
+        flight_flag.write_text("", encoding="utf-8")
+        subprocess.run([SH, msys_path(script), "reset_request"], env=env, capture_output=True, text=True, check=True)
+        self.assertFalse(doc_marker.exists())
+        self.assertTrue(keep_marker.exists())
+        self.assertFalse(self.calls.exists())
+
+        # Case 2: normal recovery re-applies modem.json and calls reattach.
+        flight_flag.unlink()
+        doc_marker.write_text("", encoding="utf-8")
+        subprocess.run([SH, msys_path(script), "reset_request"], env=env, capture_output=True, text=True, check=True)
+        self.assertTrue(doc_marker.exists())
+        self.assertTrue(keep_marker.exists())
+        calls_lines = self.calls.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(any("doc apply" in ln for ln in calls_lines), calls_lines)
+        self.assertTrue(any(ln.endswith("reattach") for ln in calls_lines), calls_lines)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

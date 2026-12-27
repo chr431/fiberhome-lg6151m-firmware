@@ -1,0 +1,62 @@
+#!/bin/sh
+# Capture a bounded crash snapshot when lg6151m-mdboot sees MON_EXCEPTION or
+# MON_RESET_REQUEST, rotating oldest snapshots under /data/v6/logs/.
+set -u
+
+REASON=${1:-unknown}
+LOG_DIR=${LG_LOG_DIR:-/data/v6/logs}
+RUN_DIR=${LG_RUN_DIR:-/run/lg6151m}
+CCCI_BOOT=${LG_CCCI_BOOT:-/sys/kernel/ccci/boot}
+KEEP=${LG_CRASH_KEEP:-5}
+
+case "$KEEP" in
+	''|*[!0-9]*|0) KEEP=5 ;;
+esac
+
+mkdir -p "$LOG_DIR" 2>/dev/null || exit 1
+
+utc=$(date -u +%Y%m%d-%H%M%S 2>/dev/null || echo unknown)
+up_int=$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 0)
+safe_reason=$(printf '%s' "$REASON" | tr -c 'A-Za-z0-9._-' '_')
+out="$LOG_DIR/md-crash-${utc}-${up_int}.log"
+tmp="${out}.tmp"
+
+{
+	printf '=== LG6151M MODEM CRASH SNAPSHOT ===\n'
+	printf 'reason=%s\n' "$safe_reason"
+	printf 'utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
+	printf 'uptime=%s\n' "$(cat /proc/uptime 2>/dev/null || echo unknown)"
+	printf 'ccci_boot=%s\n' "$(cat "$CCCI_BOOT" 2>/dev/null || echo unreadable)"
+	printf '\n=== modemd.state ===\n'
+	if [ -r "$RUN_DIR/lg6151m-modemd.state" ]; then
+		cat "$RUN_DIR/lg6151m-modemd.state" 2>/dev/null || true
+	else
+		printf '(absent)\n'
+	fi
+	printf '\n=== dmesg (tail 250) ===\n'
+	if command -v dmesg >/dev/null 2>&1; then
+		dmesg 2>/dev/null | tail -n 250 || true
+	else
+		printf '(unavailable)\n'
+	fi
+	printf '\n=== logread (tail 250) ===\n'
+	if command -v logread >/dev/null 2>&1; then
+		logread 2>/dev/null | tail -n 250 || true
+	else
+		printf '(unavailable)\n'
+	fi
+} > "$tmp" 2>/dev/null && mv "$tmp" "$out"
+
+# Retain only the newest $KEEP crash snapshots.
+count=0
+# shellcheck disable=SC2012
+for f in $(ls -1t "$LOG_DIR"/md-crash-*.log 2>/dev/null || true); do
+	[ -f "$f" ] || continue
+	count=$((count + 1))
+	if [ "$count" -gt "$KEEP" ]; then
+		rm -f "$f" 2>/dev/null || true
+	fi
+done
+
+printf '%s\n' "$out"
+exit 0

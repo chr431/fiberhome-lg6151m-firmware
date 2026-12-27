@@ -72,6 +72,7 @@ struct config {
     int keep;            /* --keep: the resident fact producer (ADR-0018) */
     int no_redial;       /* --no-redial: bench switch off the supervised redial */
     const char *redial_cmd;
+    const char *flight_flag;
     unsigned redial_max;
     unsigned redial_window_s;
 };
@@ -100,7 +101,8 @@ struct modem_snapshot {
     unsigned long long bearer_tx;
     int bearer_rx_ok;
     int bearer_tx_ok;
-    int sim;             /* enum modem_sim: AT+CPIN? says ready/absent/locked */
+    int sim;             /* enum modem_sim: AT+CPIN? says ready/absent/locked/busy */
+    int cfun;            /* AT+CFUN? mode (0=flight, 1=full, -1=unknown) */
     enum modem_state state;
 };
 
@@ -502,13 +504,16 @@ static void read_registration(struct mipc_chan *chan, struct modem_snapshot *s)
     static const char *const reports[MODEM_REG_RATS] = { "AT+C5GREG?", "AT+CEREG?", "AT+CREG?" };
     char text[256];
     int stats[MODEM_REG_RATS];
-    int fun = 1;
+    int fun = -1;
     int registered;
     int reg;
     int i;
 
     if (modemd_at_query(chan, "AT+CFUN?", text, sizeof text) == 0) {
         fun = cfun_state(text);
+    }
+    if (fun >= 0) {
+        s->cfun = fun;
     }
     if (fun == 0) {
         s->reg_status = MODEM_REG_NONE;
@@ -786,8 +791,11 @@ static int query_cells(struct mipc_chan *chan)
     printf("cells.count=%d\n", k);
     for (int i = 0; i < k; i++) {
         const struct modem_cell *c = &cells[i];
-        printf("%s band=N%u pci=%u arfcn=%u rsrp=%d sinr=%d rsrq=%d tac=%u ta=%u plmn=%s\n",
-               c->serving ? "serving" : "cell", c->band, c->pci, c->arfcn, c->rsrp,
+        char band_str[16];
+
+        modem_format_cell_band(c, band_str, sizeof band_str);
+        printf("%s band=%s pci=%u arfcn=%u rsrp=%d sinr=%d rsrq=%d tac=%u ta=%u plmn=%s\n",
+               c->serving ? "serving" : "cell", band_str, c->pci, c->arfcn, c->rsrp,
                c->sinr, c->rsrq, c->tac == 0x0fffffffu ? 0u : c->tac, c->ta, c->plmn);
     }
     return 0;
@@ -1323,12 +1331,12 @@ static void print_once(const struct modem_snapshot *s, int json)
                "\"boot\":\"%s\",\"port\":%u,\"port_open\":%d,\"port_errno\":%d,"
                "\"port_name\":\"%s\",\"ports\":%zu,\"port_holders\":%zu,"
                "\"ccmni\":\"%s\",\"ccmni_count\":%d,\"data_if_up\":%d,"
-               "\"reg\":\"%s\",\"rssi\":%d,\"sim\":\"%s\"}\n",
+               "\"reg\":\"%s\",\"rssi\":%d,\"sim\":\"%s\",\"cfun\":%d}\n",
                modem_state_name(s->state), s->md1, modem_md1_name(s->md1), s->md3,
                s->boot, s->chan_index, s->chan_open, s->chan_errno, s->chan_name,
                s->port_count, s->holder_count,
                s->ccmni, s->ccmni_count, s->data_if_up,
-               modem_reg_name(s->reg_status), s->rssi, modem_sim_name(s->sim));
+               modem_reg_name(s->reg_status), s->rssi, modem_sim_name(s->sim), s->cfun);
         return;
     }
     printf("modem.state=%s\n", modem_state_name(s->state));
@@ -1351,6 +1359,7 @@ static void print_once(const struct modem_snapshot *s, int json)
     printf("modem.reg=%s\n", modem_reg_name(s->reg_status));
     printf("modem.rssi=%d\n", s->rssi);
     printf("modem.sim=%s\n", modem_sim_name(s->sim));
+    printf("modem.cfun=%s\n", s->cfun == 0 ? "0" : (s->cfun == 1 ? "1" : "unknown"));
 }
 
 /* Is the bearer the path this box routes through? /proc/net/route is small
@@ -1398,8 +1407,8 @@ static void publish(const struct config *cfg, const struct modem_snapshot *s)
     char path_active[4];
     char rssi[16];
     char act[16];
-    const char *keys[14];
-    const char *vals[14];
+    const char *keys[15];
+    const char *vals[15];
     size_t n = 0;
 
     (void)snprintf(md1, sizeof md1, "%d", s->md1);
@@ -1447,6 +1456,8 @@ static void publish(const struct config *cfg, const struct modem_snapshot *s)
     vals[n++] = act;
     keys[n] = "modem.sim";
     vals[n++] = modem_sim_name(s->sim);
+    keys[n] = "modem.cfun";
+    vals[n++] = s->cfun == 0 ? "0" : (s->cfun == 1 ? "1" : "unknown");
 
     (void)lg_sink_state_push_many(&cfg->sink, keys, vals, n, 400);
     (void)lg_sink_state_push(&cfg->sink, "modem.ccmni_count", ccmni_count, 400);
@@ -1533,6 +1544,8 @@ static int parse_args(int argc, char **argv, struct config *cfg)
             cfg->no_redial = 1;
         } else if (strcmp(argv[i], "--redial-cmd") == 0 && i + 1 < argc) {
             cfg->redial_cmd = argv[++i];
+        } else if (strcmp(argv[i], "--flight-flag") == 0 && i + 1 < argc) {
+            cfg->flight_flag = argv[++i];
         } else if (strcmp(argv[i], "--redial-max") == 0 && i + 1 < argc) {
             int rmax = 0;
             if (lg_parse_int(argv[++i], 10, &rmax) != 0 || rmax < 0) {
@@ -1617,6 +1630,48 @@ static int parse_args(int argc, char **argv, struct config *cfg)
     return 0;
 }
 
+static int flight_mode_allowed(const struct config *cfg)
+{
+    if (cfg != NULL && cfg->flight_flag != NULL && cfg->flight_flag[0] != '\0') {
+        return access(cfg->flight_flag, F_OK) == 0;
+    }
+    return access("/run/lg6151m/flight-mode", F_OK) == 0 ||
+           access("/etc/lg6151m/flight-mode", F_OK) == 0;
+}
+
+static void recover_flight_mode(struct config *cfg, struct modem_snapshot *snap,
+                                struct mipc_chan *chan, unsigned attempts)
+{
+    char text[256];
+    int confirmed = 0;
+    int i;
+    char msg[192];
+
+    (void)lg_sink_log(&cfg->sink, "warn",
+                      "flight-recovery: unexpected CFUN=0 sustained, issuing AT+CFUN=1", 400);
+    printf("lg6151m-modemd: flight-recovery: unexpected CFUN=0 sustained, issuing AT+CFUN=1\n");
+    (void)fflush(stdout);
+    if (modemd_at_query(chan, "AT+CFUN=1", text, sizeof text) != 0) {
+        printf("lg6151m-modemd: flight-recovery: AT+CFUN=1 query failed\n");
+    }
+    for (i = 0; i < 3; i++) {
+        (void)usleep(500000);
+        text[0] = '\0';
+        if (modemd_at_query(chan, "AT+CFUN?", text, sizeof text) == 0 &&
+            cfun_state(text) == 1) {
+            confirmed = 1;
+            snap->cfun = 1;
+            break;
+        }
+    }
+    (void)snprintf(msg, sizeof msg, "flight-recovery: CFUN=1 %s",
+                   confirmed ? "confirmed" : "unconfirmed");
+    (void)lg_sink_log(&cfg->sink, confirmed ? "info" : "warn", msg, 400);
+    printf("lg6151m-modemd: %s\n", msg);
+    (void)fflush(stdout);
+    spawn_redial(cfg, snap, chan, LG_RT_FLIGHT_RECOVERY, attempts);
+}
+
 int main(int argc, char **argv)
 {
     struct config cfg;
@@ -1687,6 +1742,7 @@ int main(int argc, char **argv)
     snap.act = -1;
     snap.rssi = -1;
     snap.sim = MODEM_SIM_UNKNOWN;
+    snap.cfun = -1;
     memset(&chan, 0, sizeof chan);
     chan.fd = -1;
 
@@ -1759,6 +1815,7 @@ int main(int argc, char **argv)
                     snap.reg_status = MODEM_REG_UNKNOWN;
                     snap.act = -1;
                     snap.rssi = -1;
+                    snap.cfun = -1;
                 }
             }
             /* A completed bring-up touches the marker. That is the one
@@ -1783,6 +1840,7 @@ int main(int argc, char **argv)
                         redial.no_bearer_since_ms = 0;
                         redial.sim_was_absent = 0;
                         redial.sim_ready_since_ms = 0;
+                        redial.flight_since_ms = 0;
                     }
                 }
             }
@@ -1812,27 +1870,35 @@ int main(int argc, char **argv)
                 int reg_now = (snap.reg_status == MODEM_REG_HOME ||
                                snap.reg_status == MODEM_REG_ROAMING);
                 int sim_ready = snap.sim == MODEM_SIM_READY ? 1
-                              : (snap.sim == MODEM_SIM_UNKNOWN ? -1 : 0);
+                              : ((snap.sim == MODEM_SIM_UNKNOWN || snap.sim == MODEM_SIM_BUSY) ? -1 : 0);
                 int bearer_up = snap.ccmni[0] != '\0' && ccmni_has_addr(snap.ccmni);
                 enum lg_redial_trigger why = LG_RT_NONE;
                 enum lg_redial_decision d;
 
-                if (snap.chan_open && sim_ready == 1 && reg_now && bearer_up) {
-                    char cur_v4[INET_ADDRSTRLEN];
+                if (!cfg.no_redial && snap.chan_open &&
+                    lg_flight_recovery_want(&redial, lg_mono_ms(), snap.cfun,
+                                            flight_mode_allowed(&cfg), cfg.redial_max,
+                                            (unsigned long long)cfg.redial_window_s * 1000ULL,
+                                            12000ULL, 60000ULL) == LG_REDIAL_DIAL) {
+                    recover_flight_mode(&cfg, &snap, &chan, redial.attempts);
+                } else {
+                    if (snap.chan_open && sim_ready == 1 && reg_now && bearer_up) {
+                        char cur_v4[INET_ADDRSTRLEN];
 
-                    if (ccmni_ipv4_addr(snap.ccmni, cur_v4, sizeof cur_v4) &&
-                        modem_bearer_matches_ipv4(&chan, cur_v4) == 0) {
-                        bearer_up = 0;
-                        snap.data_if_up = 0;
+                        if (ccmni_ipv4_addr(snap.ccmni, cur_v4, sizeof cur_v4) &&
+                            modem_bearer_matches_ipv4(&chan, cur_v4) == 0) {
+                            bearer_up = 0;
+                            snap.data_if_up = 0;
+                        }
                     }
-                }
-                if (!cfg.no_redial) {
-                    d = lg_redial_want(&redial, lg_mono_ms(), reg_now, sim_ready, bearer_up,
-                                       cfg.redial_max,
-                                       (unsigned long long)cfg.redial_window_s * 1000ULL, 2000ULL,
-                                       10000ULL, 30000ULL, &why);
-                    if (d == LG_REDIAL_DIAL) {
-                        spawn_redial(&cfg, &snap, &chan, why, redial.attempts);
+                    if (!cfg.no_redial) {
+                        d = lg_redial_want(&redial, lg_mono_ms(), reg_now, sim_ready, bearer_up,
+                                           cfg.redial_max,
+                                           (unsigned long long)cfg.redial_window_s * 1000ULL, 2000ULL,
+                                           10000ULL, 30000ULL, &why);
+                        if (d == LG_REDIAL_DIAL) {
+                            spawn_redial(&cfg, &snap, &chan, why, redial.attempts);
+                        }
                     }
                 }
             }

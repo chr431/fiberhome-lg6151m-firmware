@@ -1,0 +1,54 @@
+#!/bin/sh
+# Handoff hook invoked by lg6151m-mdboot after restart_sequence() brings MD1
+# back to ready (md1:4): clears stale doc/keep markers, re-applies modem.json
+# when present, and re-enables radio + redials unless flight mode is requested.
+set -u
+
+REASON=${1:-restart}
+RUN_DIR=${LG_RUN_DIR:-/run/lg6151m}
+LOG_DIR=${LG_LOG_DIR:-/data/v6/logs}
+LOG=${LG_MODEM_LOG:-$LOG_DIR/modem-up.log}
+MODEM_DOC=${LG_MODEM_DOC:-/etc/lg6151m/modem.json}
+MODEMD=${LG_MODEMD:-/usr/sbin/lg6151m-modemd}
+FLIGHT_FLAG=${LG_FLIGHT_FLAG:-$RUN_DIR/flight-mode}
+PERSIST_FLIGHT_FLAG=${LG_PERSIST_FLIGHT_FLAG:-/etc/lg6151m/flight-mode}
+SETTLE_S=${LG_MD_RECOVER_SETTLE_S:-2}
+
+mkdir -p "$RUN_DIR" "$LOG_DIR" "${LOG%/*}" 2>/dev/null || true
+
+say() {
+	printf '%s [md-recovered] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo -)" "$*" >> "$LOG"
+}
+
+say "triggered reason=$REASON"
+
+# Force doc re-application on MD1 restart and tell modemd --keep to stand down.
+rm -f "$RUN_DIR/modem-doc.applied" "$RUN_DIR/modem.keep" 2>/dev/null || true
+
+if [ -f "$FLIGHT_FLAG" ] || [ -f "$PERSIST_FLIGHT_FLAG" ]; then
+	say "flight-mode flag set; skipping CFUN=1 and redial"
+	touch "$RUN_DIR/modem.keep" 2>/dev/null || true
+	exit 0
+fi
+
+if [ "${SETTLE_S:-0}" -gt 0 ] 2>/dev/null; then
+	sleep "$SETTLE_S"
+fi
+
+if [ -s "$MODEM_DOC" ] && [ -x "$MODEMD" ]; then
+	doc_out=$("$MODEMD" doc apply "$MODEM_DOC" --no-reattach 2>&1 || true)
+	say "doc apply: $(printf '%s' "$doc_out" | tr '\r\n' ' ')"
+	touch "$RUN_DIR/modem-doc.applied" 2>/dev/null || true
+fi
+
+if [ -x "$MODEMD" ]; then
+	out=$("$MODEMD" reattach 2>&1)
+	rc=$?
+	say "reattach rc=$rc out=$(printf '%s' "$out" | tr '\r\n' ' ')"
+else
+	say "FAIL missing $MODEMD"
+	rc=127
+fi
+
+touch "$RUN_DIR/modem.keep" 2>/dev/null || true
+exit "$rc"

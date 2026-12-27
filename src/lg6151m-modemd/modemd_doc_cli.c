@@ -463,36 +463,77 @@ int modemd_reattach_cmd(void)
     struct mipc_chan chan;
     char text[256];
     int i;
+    int attempt;
+    int already_off = 0;
+    int cfun_ok = 0;
+    int reg_ok = 0;
 
     memset(&chan, 0, sizeof chan);
     chan.fd = -1;
     if (modemd_doc_open_chan(&chan) != 0) {
         return 3;
     }
-    (void)modemd_at_query(&chan, "AT+CFUN=0", text, sizeof text);
-    for (i = 0; i < 12; i++) {
-        usleep(500000);
-        text[0] = '\0';
-        if (modemd_at_query(&chan, "AT+CFUN?", text, sizeof text) == 0 && cfun_is_mode(text, 0))
-            break;
+    text[0] = '\0';
+    if (modemd_at_query(&chan, "AT+CFUN?", text, sizeof text) == 0 && cfun_is_mode(text, 0)) {
+        already_off = 1;
     }
-    (void)modemd_at_query(&chan, "AT+CFUN=1", text, sizeof text);
+    if (!already_off) {
+        if (modemd_at_query(&chan, "AT+CFUN=0", text, sizeof text) != 0) {
+            fprintf(stderr, "lg6151m-modemd: reattach warn: AT+CFUN=0 failed\n");
+        }
+        for (i = 0; i < 12; i++) {
+            usleep(500000);
+            text[0] = '\0';
+            if (modemd_at_query(&chan, "AT+CFUN?", text, sizeof text) == 0 && cfun_is_mode(text, 0))
+                break;
+        }
+    }
+    for (attempt = 1; attempt <= 3; attempt++) {
+        text[0] = '\0';
+        if (modemd_at_query(&chan, "AT+CFUN=1", text, sizeof text) != 0) {
+            fprintf(stderr, "lg6151m-modemd: reattach warn: AT+CFUN=1 query failed (attempt %d/3)\n",
+                    attempt);
+        }
+        for (i = 0; i < 10; i++) {
+            usleep(500000);
+            text[0] = '\0';
+            if (modemd_at_query(&chan, "AT+CFUN?", text, sizeof text) == 0 && cfun_is_mode(text, 1)) {
+                cfun_ok = 1;
+                break;
+            }
+        }
+        if (cfun_ok) {
+            fprintf(stderr, "lg6151m-modemd: reattach CFUN=1 confirmed (attempt %d)\n", attempt);
+            break;
+        }
+        fprintf(stderr, "lg6151m-modemd: reattach warn: CFUN? not 1 yet (attempt %d/3)\n", attempt);
+    }
+    if (!cfun_ok) {
+        fprintf(stderr, "lg6151m-modemd: reattach failed: CFUN did not reach 1\n");
+        mipc_chan_close(&chan);
+        return 4;
+    }
     for (i = 0; i < 30; i++) {
         int st;
         usleep(500000);
         text[0] = '\0';
         if (modemd_at_query(&chan, "AT+C5GREG?", text, sizeof text) == 0) {
             st = modem_parse_reg(text);
-            if (st == 1 || st == 5)
+            if (st == 1 || st == 5) {
+                reg_ok = 1;
                 break;
+            }
         }
         text[0] = '\0';
         if (modemd_at_query(&chan, "AT+CEREG?", text, sizeof text) == 0) {
             st = modem_parse_reg(text);
-            if (st == 1 || st == 5)
+            if (st == 1 || st == 5) {
+                reg_ok = 1;
                 break;
+            }
         }
     }
+    fprintf(stderr, "lg6151m-modemd: reattach registration %s\n", reg_ok ? "confirmed" : "pending");
     mipc_chan_close(&chan);
     /* Prefer the redial helper (ubus down/up) so stale PDP addresses are cleared
      * cleanly before re-bringing the bearer; fall back to modem-up if absent. */

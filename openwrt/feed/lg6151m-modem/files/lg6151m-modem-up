@@ -166,6 +166,24 @@ if [ -z "${LG_SKIP_CCCI_BOOT:-}" ]; then
 		sleep 1
 		at "AT+CFUN=1" >/dev/null 2>&1 || true
 		sleep 2
+	elif [ ! -f "${LG_FLIGHT_FLAG:-$RUN_DIR/flight-mode}" ] && [ ! -f "${LG_PERSIST_FLIGHT_FLAG:-/etc/lg6151m/flight-mode}" ]; then
+		_cfun_rsp=$(at 'AT+CFUN?' | tr -d '\r')
+		case "$_cfun_rsp" in
+			*"+CFUN: 0"*)
+				say "unexpected CFUN=0 with md1=4; issuing AT+CFUN=1"
+				for _try in 1 2 3; do
+					at "AT+CFUN=1" >/dev/null 2>&1 || true
+					sleep 1
+					_cfun_chk=$(at 'AT+CFUN?' | tr -d '\r')
+					case "$_cfun_chk" in
+						*"+CFUN: 1"*)
+							say "CFUN=1 confirmed (attempt $_try)"
+							break
+							;;
+					esac
+				done
+				;;
+		esac
 	fi
 	say "csq=$(at 'AT+CSQ' | head -n 1)"
 fi

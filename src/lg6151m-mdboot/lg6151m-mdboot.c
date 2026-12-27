@@ -59,6 +59,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,10 +97,13 @@
 #define DEFAULT_MARKER       "/tmp/nvram_init"
 #define DEFAULT_COMM_GATE    "ccci_mdinit"
 #define DEFAULT_FSD_PATH     NULL
+#define DEFAULT_CRASH_HOOK   "/usr/sbin/lg6151m-md-crash-dump"
+#define DEFAULT_RESTART_HOOK "/usr/sbin/lg6151m-md-recovered"
 #define DEFAULT_MD_TYPE_PATH "/data/ccci_cfg/md_type"
 #define DEFAULT_WAKE_LOCK    "/sys/power/wake_lock"
 #define DEFAULT_STATE_TIMEOUT 60
 #define DEFAULT_MARKER_TIMEOUT 30
+#define CRASH_DUMP_COOLDOWN_MS 30000ULL
 #define POLL_MS 250
 
 struct options {
@@ -116,9 +120,76 @@ struct options {
     const char *marker;
     const char *comm_gate; /* NULL disables the window */
     const char *fsd_path;  /* NULL disables the cci_fsd guard/spawn */
+    const char *crash_hook;
+    const char *restart_hook;
     const char *md_type_path;
     struct mdboot_boot_data boot_data;
 };
+
+static unsigned long long mono_ms(void)
+{
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return 0;
+    return (unsigned long long)ts.tv_sec * 1000ULL +
+           (unsigned long long)(ts.tv_nsec / 1000000L);
+}
+
+static void mdboot_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+static void mdboot_log(const char *fmt, ...)
+{
+    struct timespec mono;
+    time_t now = time(NULL);
+    struct tm tm;
+    va_list ap;
+
+    if (clock_gettime(CLOCK_MONOTONIC, &mono) != 0) {
+        mono.tv_sec = 0;
+        mono.tv_nsec = 0;
+    }
+    if (gmtime_r(&now, &tm) != NULL) {
+        printf("[%10.3f %04d-%02d-%02dT%02d:%02d:%02dZ] ",
+               (double)mono.tv_sec + (double)mono.tv_nsec / 1e9,
+               tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+               tm.tm_hour, tm.tm_min, tm.tm_sec);
+    } else {
+        printf("[%10.3f] ", (double)mono.tv_sec + (double)mono.tv_nsec / 1e9);
+    }
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    fflush(stdout);
+}
+
+static void spawn_hook(const char *path, const char *arg1)
+{
+    pid_t pid;
+
+    if (path == NULL || path[0] == '\0' || access(path, X_OK) != 0)
+        return;
+    pid = fork();
+    if (pid < 0) {
+        mdboot_log("mdboot.warn=hook fork %s: %s\n", path, strerror(errno));
+        return;
+    }
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            (void)dup2(devnull, 0);
+            (void)dup2(devnull, 1);
+            (void)dup2(devnull, 2);
+            if (devnull > 2)
+                close(devnull);
+        }
+        (void)setsid();
+        /* Do not leak parent SIGCHLD=SIG_IGN into hook scripts (breaks wait/$()). */
+        (void)signal(SIGCHLD, SIG_DFL);
+        execl(path, path, arg1 ? arg1 : "", (char *)NULL);
+        _exit(127);
+    }
+}
 
 static void usage(FILE *out)
 {
@@ -144,11 +215,16 @@ static void usage(FILE *out)
             "  --no-monitor-loop     hold the node without consuming events\n"
             "  --fsd-path PATH       cci_fsd guard/spawn target (default %s,\n"
             "                        'none' disables)\n"
+            "  --crash-hook PATH     snapshot script on exception/reset (default %s,\n"
+            "                        'none' disables)\n"
+            "  --restart-hook PATH   handoff script after restart ready (default %s,\n"
+            "                        'none' disables)\n"
             "  --no-hold             exit at md1:4 instead of owning the node\n"
             "  --version             print the version and exit\n",
             DEFAULT_MONITOR, DEFAULT_STATE_FILE, DEFAULT_MARKER,
             DEFAULT_STATE_TIMEOUT, DEFAULT_MARKER_TIMEOUT, DEFAULT_COMM_GATE,
-            fsd_default ? fsd_default : "none");
+            fsd_default ? fsd_default : "none",
+            DEFAULT_CRASH_HOOK, DEFAULT_RESTART_HOOK);
 }
 
 static int parse_u32(const char *s, uint32_t *out)
@@ -181,6 +257,8 @@ static int parse_args(int argc, char **argv, struct options *o)
     o->ccb = 1;
     o->monitor_loop = 1;
     o->fsd_path = DEFAULT_FSD_PATH;
+    o->crash_hook = DEFAULT_CRASH_HOOK;
+    o->restart_hook = DEFAULT_RESTART_HOOK;
     o->md_type_path = DEFAULT_MD_TYPE_PATH;
     mdboot_boot_data_defaults(&o->boot_data);
 
@@ -217,6 +295,18 @@ static int parse_args(int argc, char **argv, struct options *o)
                 return -1;
             }
             o->fsd_path = strcmp(argv[++i], "none") == 0 ? NULL : argv[i];
+        } else if (!strcmp(a, "--crash-hook")) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "lg6151m-mdboot: %s needs a value\n", a);
+                return -1;
+            }
+            o->crash_hook = strcmp(argv[++i], "none") == 0 ? NULL : argv[i];
+        } else if (!strcmp(a, "--restart-hook")) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "lg6151m-mdboot: %s needs a value\n", a);
+                return -1;
+            }
+            o->restart_hook = strcmp(argv[++i], "none") == 0 ? NULL : argv[i];
         } else if (!strcmp(a, "--monitor") || !strcmp(a, "--state-file") ||
                    !strcmp(a, "--marker") || !strcmp(a, "--comm-gate") ||
                    !strcmp(a, "--state-timeout") || !strcmp(a, "--marker-timeout") ||
@@ -370,10 +460,9 @@ static int wait_state(int fd, const struct options *o, unsigned timeout_s,
         int via_ioctl = 0;
         int state = md_state(fd, o->state_file, &via_ioctl);
         if (state != last) {
-            printf("mdboot.state=%s (%s, %s)\n", mdboot_state_name(state),
-                   state >= 0 ? "modem" : "unavailable",
-                   via_ioctl ? "ioctl" : "sysfs");
-            fflush(stdout);
+            mdboot_log("mdboot.state=%s (%s, %s)\n", mdboot_state_name(state),
+                       state >= 0 ? "modem" : "unavailable",
+                       via_ioctl ? "ioctl" : "sysfs");
             last = state;
         }
         if (observed)
@@ -399,26 +488,25 @@ static int restart_sequence(int fd, const struct options *o,
     int state = -1;
 
     if (ioctl(fd, CCCI_IOC_SET_BOOT_DATA, (void *)boot_words) != 0)
-        printf("mdboot.restart=SET_BOOT_DATA: %s\n", strerror(errno));
+        mdboot_log("mdboot.restart=SET_BOOT_DATA: %s\n", strerror(errno));
     if (o->runtime_data &&
         ioctl(fd, CCCI_IOC_SEND_RUNTIME_DATA, NULL) != 0)
-        printf("mdboot.restart=SEND_RUNTIME_DATA: %s\n", strerror(errno));
+        mdboot_log("mdboot.restart=SEND_RUNTIME_DATA: %s\n", strerror(errno));
     {
         unsigned int md_type = 0;
         if (ioctl(fd, CCCI_IOC_GET_MD_TYPE, &md_type) == 0)
-            printf("mdboot.restart.md_type=0x%x\n", md_type);
+            mdboot_log("mdboot.restart.md_type=0x%x\n", md_type);
     }
     if (ioctl_as(o->comm_gate, fd, CCCI_IOC_DO_START_MD, NULL) != 0) {
-        printf("mdboot.restart=DO_START_MD: %s\n", strerror(errno));
+        mdboot_log("mdboot.restart=DO_START_MD: %s\n", strerror(errno));
         return -1;
     }
     if (wait_state(fd, o, o->state_timeout, MDBOOT_STATE_READY, &state) != 0) {
-        printf("mdboot.restart=md1 not ready in %us (last %s)\n",
-               o->state_timeout, mdboot_state_name(state));
+        mdboot_log("mdboot.restart=md1 not ready in %us (last %s)\n",
+                   o->state_timeout, mdboot_state_name(state));
         return -1;
     }
-    printf("mdboot.restart=ready md1=%d\n", state);
-    fflush(stdout);
+    mdboot_log("mdboot.restart=ready md1=%d\n", state);
     return 0;
 }
 
@@ -437,17 +525,16 @@ int main(int argc, char **argv)
         return 1;
 
     mdboot_pack_boot_data(&o.boot_data, boot_words);
-    printf("mdboot.version=%s\n", LG_MDBOOT_VERSION);
-    printf("mdboot.action=%s\n", o.stop ? "stop" : "start");
-    printf("mdboot.monitor=%s\n", o.monitor);
-    printf("mdboot.boot_data=mdl=%u sbp=%u dbg_dump=0x%x boot_mode=%u\n",
-           boot_words[MDBOOT_W_MDLOG_MODE], boot_words[MDBOOT_W_SBP_CODE],
-           boot_words[MDBOOT_W_DUMP_FLAG], boot_words[MDBOOT_W_BOOT_MODE]);
-    printf("mdboot.comm_gate=%s\n", o.comm_gate ? o.comm_gate : "none");
-    fflush(stdout);
+    mdboot_log("mdboot.version=%s\n", LG_MDBOOT_VERSION);
+    mdboot_log("mdboot.action=%s\n", o.stop ? "stop" : "start");
+    mdboot_log("mdboot.monitor=%s\n", o.monitor);
+    mdboot_log("mdboot.boot_data=mdl=%u sbp=%u dbg_dump=0x%x boot_mode=%u\n",
+               boot_words[MDBOOT_W_MDLOG_MODE], boot_words[MDBOOT_W_SBP_CODE],
+               boot_words[MDBOOT_W_DUMP_FLAG], boot_words[MDBOOT_W_BOOT_MODE]);
+    mdboot_log("mdboot.comm_gate=%s\n", o.comm_gate ? o.comm_gate : "none");
 
     if (o.dry_run) {
-        printf("mdboot.dry_run=1\n");
+        mdboot_log("mdboot.dry_run=1\n");
         return 0;
     }
 
@@ -467,28 +554,28 @@ int main(int argc, char **argv)
          * an already-live modem would stop it on exit. */
         state = md_state(-1, o.state_file, NULL);
         if (state == MDBOOT_STATE_READY) {
-            printf("mdboot.state_before=%s\n", mdboot_state_name(state));
-            printf("mdboot.start=skipped (already md1:%d)\n", state);
+            mdboot_log("mdboot.state_before=%s\n", mdboot_state_name(state));
+            mdboot_log("mdboot.start=skipped (already md1:%d)\n", state);
             return 0;
         }
     }
 
     fd = open(o.monitor, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
-        printf("mdboot.error=open %s: %s\n", o.monitor, strerror(errno));
+        mdboot_log("mdboot.error=open %s: %s\n", o.monitor, strerror(errno));
         return 2;
     }
 
     state = md_state(fd, o.state_file, NULL);
-    printf("mdboot.state_before=%s\n", mdboot_state_name(state));
+    mdboot_log("mdboot.state_before=%s\n", mdboot_state_name(state));
 
     if (o.stop) {
         if (ioctl(fd, CCCI_IOC_DO_STOP_MD, &stop_arg) != 0) {
-            printf("mdboot.error=DO_STOP_MD: %s\n", strerror(errno));
+            mdboot_log("mdboot.error=DO_STOP_MD: %s\n", strerror(errno));
             close(fd);
             return 3;
         }
-        printf("mdboot.stop=ok\n");
+        mdboot_log("mdboot.stop=ok\n");
         close(fd);
         return 0;
     }
@@ -496,7 +583,7 @@ int main(int argc, char **argv)
     if (state == MDBOOT_STATE_READY) {
         /* Race window between pre-check and monitor open: leave without closing
          * only is impossible once open, so log clearly before closing. */
-        printf("mdboot.start=skipped (already md1:%d)\n", state);
+        mdboot_log("mdboot.start=skipped (already md1:%d)\n", state);
         close(fd);
         return 0;
     }
@@ -527,16 +614,14 @@ int main(int argc, char **argv)
             mode = read_marker(o.marker);
         }
         if (g_stop) {
-            printf("mdboot.exit=signal during marker wait\n");
-            fflush(stdout);
+            mdboot_log("mdboot.exit=signal during marker wait\n");
             close(fd);
             return 0;
         }
-        printf("mdboot.marker=%s mode=%d\n", o.marker, mode);
+        mdboot_log("mdboot.marker=%s mode=%d\n", o.marker, mode);
         if (mode != 1) {
-            printf("mdboot.error=NVRAM marker %s\n",
-                   mode == 0 ? "refused by lg6151m-modem-nvram" : "missing");
-            fflush(stdout);
+            mdboot_log("mdboot.error=NVRAM marker %s\n",
+                       mode == 0 ? "refused by lg6151m-modem-nvram" : "missing");
             if (!o.hold) {
                 close(fd);
                 return 5;
@@ -549,34 +634,32 @@ int main(int argc, char **argv)
         memset(img_exist, 0, sizeof img_exist);
         img_exist[0] = 1u; /* image 1 exists; the kernel copies MAX_IMG_NUM words */
         if (ioctl(fd, CCCI_IOC_SET_MD_IMG_EXIST, img_exist) != 0) {
-            printf("mdboot.error=SET_MD_IMG_EXIST: %s\n", strerror(errno));
+            mdboot_log("mdboot.error=SET_MD_IMG_EXIST: %s\n", strerror(errno));
             close(fd);
             return 3;
         }
-        printf("mdboot.img_exist=ok\n");
-        fflush(stdout);
+        mdboot_log("mdboot.img_exist=ok\n");
 
         if (ioctl(fd, CCCI_IOC_GET_MD_TYPE, &md_type_v) == 0) {
-            printf("mdboot.md_type=0x%x\n", md_type_v);
+            mdboot_log("mdboot.md_type=0x%x\n", md_type_v);
             if (md_type_v != 0 &&
                 ioctl(fd, CCCI_IOC_RELOAD_MD_TYPE, &md_type_v) == 0)
-                printf("mdboot.reload_md_type=0x%x\n", md_type_v);
+                mdboot_log("mdboot.reload_md_type=0x%x\n", md_type_v);
         } else {
-            printf("mdboot.warn=GET_MD_TYPE: %s\n", strerror(errno));
+            mdboot_log("mdboot.warn=GET_MD_TYPE: %s\n", strerror(errno));
         }
-        fflush(stdout);
     }
 
     if (ioctl(fd, CCCI_IOC_SET_BOOT_DATA, boot_words) != 0) {
-        printf("mdboot.error=SET_BOOT_DATA: %s\n", strerror(errno));
+        mdboot_log("mdboot.error=SET_BOOT_DATA: %s\n", strerror(errno));
         close(fd);
         return 3;
     }
-    printf("mdboot.boot_data_set=1\n");
+    mdboot_log("mdboot.boot_data_set=1\n");
 
     if (o.runtime_data &&
         ioctl(fd, CCCI_IOC_SEND_RUNTIME_DATA, NULL) != 0)
-        printf("mdboot.warn=SEND_RUNTIME_DATA: %s\n", strerror(errno));
+        mdboot_log("mdboot.warn=SEND_RUNTIME_DATA: %s\n", strerror(errno));
 
     /* The vendor registers the CCB users here, right before the start
      * (libccci cci_ccb_init_users): it opens /dev/ccci_ccb_ctrl, reads the
@@ -588,29 +671,26 @@ int main(int argc, char **argv)
         ccb_register_users();
         fflush(stdout);
     } else {
-        printf("mdboot.ccb=skipped\n");
+        mdboot_log("mdboot.ccb=skipped\n");
     }
 
     if (ioctl_as(o.comm_gate, fd, CCCI_IOC_DO_START_MD, NULL) != 0) {
-        printf("mdboot.error=DO_START_MD: %s\n", strerror(errno));
-        printf("mdboot.hint=the kernel drops this ioctl unless comm is '%s'\n",
-               DEFAULT_COMM_GATE);
+        mdboot_log("mdboot.error=DO_START_MD: %s\n", strerror(errno));
+        mdboot_log("mdboot.hint=the kernel drops this ioctl unless comm is '%s'\n",
+                   DEFAULT_COMM_GATE);
         close(fd);
         return 3;
     }
-    printf("mdboot.start=ok\n");
-    fflush(stdout);
+    mdboot_log("mdboot.start=ok\n");
 
     if (wait_state(fd, &o, o.state_timeout, MDBOOT_STATE_READY, &state) != 0) {
         /* Do NOT close: releasing the monitor node stops the modem. Staying is
          * the owner contract, so a slow boot keeps its owner and the failure is
          * reported without taking the modem down. */
-        printf("mdboot.error=md1 never reached %d in %us (last %s), still holding\n",
-               MDBOOT_STATE_READY, o.state_timeout, mdboot_state_name(state));
-        fflush(stdout);
+        mdboot_log("mdboot.error=md1 never reached %d in %us (last %s), still holding\n",
+                   MDBOOT_STATE_READY, o.state_timeout, mdboot_state_name(state));
     }
-    printf("mdboot.ready=1 md1=%d\n", state);
-    fflush(stdout);
+    mdboot_log("mdboot.ready=1 md1=%d\n", state);
 
     if (!o.hold) {
         close(fd);
@@ -623,19 +703,19 @@ int main(int argc, char **argv)
      * why the vendor daemon never exits. Holding the node is the job - and
      * while holding, the vendor's own event loop runs (dispatch decoded from
      * annot-ccci_mdinit.txt 00402bdc..00402f40; see monitor.h). */
-    printf("mdboot.hold=1%s\n", o.monitor_loop ? " (monitor loop)" : "");
-    fflush(stdout);
+    mdboot_log("mdboot.hold=1%s\n", o.monitor_loop ? " (monitor loop)" : "");
     {
         int last = state;
         int rc = 0;
         int wl_fd = -1;
         int exception_seen = 0;
+        unsigned long long last_crash_dump_ms = 0;
 
         if (o.monitor_loop) {
             wl_fd = open(DEFAULT_WAKE_LOCK, O_WRONLY | O_CLOEXEC);
             if (wl_fd < 0)
-                printf("mdboot.warn=wake_lock %s: %s\n", DEFAULT_WAKE_LOCK,
-                       strerror(errno));
+                mdboot_log("mdboot.warn=wake_lock %s: %s\n", DEFAULT_WAKE_LOCK,
+                           strerror(errno));
         }
         while (!g_stop) {
             struct pollfd pf;
@@ -657,9 +737,8 @@ int main(int argc, char **argv)
             if (pr == 0) {
                 int now = md_state(fd, o.state_file, NULL);
                 if (now != last) {
-                    printf("mdboot.state=%s (was %s)\n", mdboot_state_name(now),
-                           mdboot_state_name(last));
-                    fflush(stdout);
+                    mdboot_log("mdboot.state=%s (was %s)\n", mdboot_state_name(now),
+                               mdboot_state_name(last));
                     last = now;
                 }
                 continue;
@@ -668,13 +747,11 @@ int main(int argc, char **argv)
             if (n < 0) {
                 if (errno == EINTR)
                     continue;
-                printf("mdboot.mon=read fail: %s\n", strerror(errno));
-                fflush(stdout);
+                mdboot_log("mdboot.mon=read fail: %s\n", strerror(errno));
                 continue;
             }
             if (n != (ssize_t)sizeof m) {
-                printf("mdboot.mon=read unexpected size %d\n", (int)n);
-                fflush(stdout);
+                mdboot_log("mdboot.mon=read unexpected size %d\n", (int)n);
                 continue;
             }
             /* Vendor: re-acquire the wake lock on every event. */
@@ -684,44 +761,66 @@ int main(int argc, char **argv)
             }
             switch (monitor_decode(&m)) {
             case MON_FORCE_STOP:
-                printf("mdboot.mon=force_stop\n");
+                mdboot_log("mdboot.mon=force_stop\n");
                 if (ioctl(fd, CCCI_IOC_DO_STOP_MD, &stop_arg) != 0)
-                    printf("mdboot.mon=DO_STOP_MD: %s\n", strerror(errno));
+                    mdboot_log("mdboot.mon=DO_STOP_MD: %s\n", strerror(errno));
                 break;
             case MON_FLIGHT_STOP: {
                 uint32_t one = 1;
-                printf("mdboot.mon=flight_stop\n");
+                mdboot_log("mdboot.mon=flight_stop\n");
                 if (ioctl(fd, CCCI_IOC_DO_STOP_MD, &one) != 0)
-                    printf("mdboot.mon=DO_STOP_MD: %s\n", strerror(errno));
+                    mdboot_log("mdboot.mon=DO_STOP_MD: %s\n", strerror(errno));
                 break;
             }
             case MON_FORCE_START:
-                printf("mdboot.mon=force_start\n");
-                (void)restart_sequence(fd, &o, boot_words);
+                mdboot_log("mdboot.mon=force_start\n");
+                if (restart_sequence(fd, &o, boot_words) == 0) {
+                    mdboot_log("mdboot.restart=handoff reason=force_start\n");
+                    spawn_hook(o.restart_hook, "force_start");
+                }
                 break;
             case MON_FLIGHT_START:
-                printf("mdboot.mon=flight_start\n");
-                (void)restart_sequence(fd, &o, boot_words);
+                mdboot_log("mdboot.mon=flight_start\n");
+                if (restart_sequence(fd, &o, boot_words) == 0) {
+                    mdboot_log("mdboot.restart=handoff reason=flight_start\n");
+                    spawn_hook(o.restart_hook, "flight_start");
+                }
                 break;
-            case MON_RESET_REQUEST:
-                printf("mdboot.mon=reset_request\n");
-                if (ioctl(fd, CCCI_IOC_DO_STOP_MD, &stop_arg) != 0)
-                    printf("mdboot.mon=DO_STOP_MD: %s\n", strerror(errno));
-                else
-                    (void)restart_sequence(fd, &o, boot_words);
+            case MON_RESET_REQUEST: {
+                unsigned long long now_ms = mono_ms();
+                mdboot_log("mdboot.mon=reset_request\n");
+                if (last_crash_dump_ms == 0 ||
+                    now_ms - last_crash_dump_ms >= CRASH_DUMP_COOLDOWN_MS) {
+                    last_crash_dump_ms = now_ms;
+                    spawn_hook(o.crash_hook, "reset_request");
+                }
+                if (ioctl(fd, CCCI_IOC_DO_STOP_MD, &stop_arg) != 0) {
+                    mdboot_log("mdboot.mon=DO_STOP_MD: %s\n", strerror(errno));
+                } else if (restart_sequence(fd, &o, boot_words) == 0) {
+                    mdboot_log("mdboot.restart=handoff reason=reset_request\n");
+                    spawn_hook(o.restart_hook, "reset_request");
+                }
                 break;
-            case MON_EXCEPTION:
+            }
+            case MON_EXCEPTION: {
+                unsigned long long now_ms = mono_ms();
                 exception_seen = 1;
-                printf("mdboot.mon=exception (flag set, recovery follows via stop/start)\n");
+                mdboot_log("mdboot.mon=exception (flag set, recovery follows via stop/start)\n");
+                if (last_crash_dump_ms == 0 ||
+                    now_ms - last_crash_dump_ms >= CRASH_DUMP_COOLDOWN_MS) {
+                    last_crash_dump_ms = now_ms;
+                    spawn_hook(o.crash_hook, "exception");
+                }
                 break;
+            }
             case MON_BATTERY: {
                 /* The kernel handler ignores the arg and sources the voltage
                  * itself (ccci_fsm_ioctl.c:97-101). */
                 uint32_t zero = 0;
                 if (ioctl(fd, CCCI_IOC_SEND_BATTERY_INFO, &zero) != 0)
-                    printf("mdboot.mon=battery fail: %s\n", strerror(errno));
+                    mdboot_log("mdboot.mon=battery fail: %s\n", strerror(errno));
                 else
-                    printf("mdboot.mon=battery sent\n");
+                    mdboot_log("mdboot.mon=battery sent\n");
                 break;
             }
             case MON_STORE_MD_TYPE: {
@@ -730,50 +829,48 @@ int main(int argc, char **argv)
                  * persists it to /data/ccci_cfg/md_type. */
                 unsigned int saving = 0;
                 if (ioctl(fd, CCCI_IOC_GET_MD_TYPE_SAVING, &saving) != 0)
-                    printf("mdboot.mon=GET_MD_TYPE_SAVING: %s\n", strerror(errno));
+                    mdboot_log("mdboot.mon=GET_MD_TYPE_SAVING: %s\n", strerror(errno));
                 if (monitor_persist_md_type(o.md_type_path,
                                             saving != 0 ? (uint32_t)saving : md_type_v) < 0)
-                    printf("mdboot.mon=persist md_type %s: %s\n", o.md_type_path,
-                           strerror(errno));
+                    mdboot_log("mdboot.mon=persist md_type %s: %s\n", o.md_type_path,
+                               strerror(errno));
                 break;
             }
             case MON_RANDOM_PATTERN: {
                 uint32_t id1 = 0, id2 = 0, pattern = 0;
                 if (monitor_pattern_ids("/dev/devmap", &id1, &id2) != 0) {
-                    printf("mdboot.mon=devmap ids fail: %s\n", strerror(errno));
+                    mdboot_log("mdboot.mon=devmap ids fail: %s\n", strerror(errno));
                     break;
                 }
                 pattern = monitor_simlock_pattern(id1, id2);
-                printf("mdboot.mon=pattern 0x%x (id1 0x%x id2 0x%x)\n",
-                       pattern, id1, id2);
+                mdboot_log("mdboot.mon=pattern 0x%x (id1 0x%x id2 0x%x)\n",
+                           pattern, id1, id2);
                 if (ioctl(fd, CCCI_IOC_SIM_LOCK_RANDOM_PATTERN, &pattern) != 0)
-                    printf("mdboot.mon=SIM_LOCK fail: %s\n", strerror(errno));
+                    mdboot_log("mdboot.mon=SIM_LOCK fail: %s\n", strerror(errno));
                 break;
             }
             case MON_INVALID_MSG:
-                printf("mdboot.mon=invalid message id 0x%08x\n", m.data[1]);
+                mdboot_log("mdboot.mon=invalid message id 0x%08x\n", m.data[1]);
                 break;
             case MON_IGNORED:
             default:
-                printf("mdboot.mon=invalid pattern data0=0x%08x channel=0x%08x\n",
-                       m.data[0], m.channel);
+                mdboot_log("mdboot.mon=invalid pattern data0=0x%08x channel=0x%08x\n",
+                           m.data[0], m.channel);
                 break;
             }
             /* Vendor tail (402e18): ensure cci_fsd runs after every event. */
             if (o.fsd_path) {
                 int f = monitor_ensure_fsd("/proc", o.fsd_path);
                 if (f == 0)
-                    printf("mdboot.mon=cci_fsd spawned\n");
+                    mdboot_log("mdboot.mon=cci_fsd spawned\n");
                 else if (f < 0)
-                    printf("mdboot.warn=cci_fsd absent, spawn failed\n");
+                    mdboot_log("mdboot.warn=cci_fsd absent, spawn failed\n");
             }
-            fflush(stdout);
         }
         if (wl_fd >= 0)
             close(wl_fd);
         close(fd); /* force_md_stop() runs in the kernel release path */
-        printf("mdboot.exit=released exception_seen=%d\n", exception_seen);
-        fflush(stdout);
+        mdboot_log("mdboot.exit=released exception_seen=%d\n", exception_seen);
         return rc;
     }
 }

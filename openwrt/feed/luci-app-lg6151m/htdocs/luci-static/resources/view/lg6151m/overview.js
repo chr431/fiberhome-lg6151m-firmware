@@ -72,6 +72,18 @@ return view.extend({
 
 		var csqPct = parseCsqPct(modem.csq);
 		var wwanUp = !!modem.wwan0_up;
+		var isFlightMode = (String(modem.cfun) === '0');
+		var simMap = {
+			ready: _('Ready'),
+			busy: _('SIM Busy (Initializing / Flight Mode)'),
+			absent: _('Not Inserted'),
+			locked: _('PIN / PUK Locked'),
+			unknown: _('Unknown')
+		};
+		var simLabel = modem.sim ? (simMap[modem.sim] || modem.sim) : '-';
+		var md1Label = modem.md1_state
+			? ('md1:' + modem.md1_state + (isFlightMode ? (' (' + _('Flight Mode (RF Off)') + ')') : ''))
+			: '-';
 		var slotName = String(slot.active_slot || 'unknown').toUpperCase();
 		var isTrial = (upg.trial && upg.trial !== 'none');
 		var trialStr = isTrial
@@ -92,10 +104,13 @@ return view.extend({
 				E('div', {}, [
 					E('div', { 'class': 'lg-card-head' }, [
 						E('h3', { 'class': 'lg-card-title' }, _('5G Cellular')),
-						wwanUp ? egress.badge(_('Connected'), 'ok') : egress.badge(_('Disconnected'), 'err')
+						isFlightMode
+							? egress.badge(_('Flight Mode (RF Off)'), 'warn')
+							: (wwanUp ? egress.badge(_('Connected'), 'ok') : egress.badge(_('Disconnected'), 'err'))
 					]),
 					E('div', { 'class': 'lg-kv-list' }, [
-						egress.kvRow(_('MD1 Modem State'), modem.md1_state ? ('md1:' + modem.md1_state) : '-'),
+						egress.kvRow(_('MD1 Modem State'), md1Label),
+						egress.kvRow(_('SIM Status'), simLabel),
 						egress.kvRow(_('5G IPv4'), modem.wwan0_ip4 || '-'),
 						egress.kvRow(_('Gateway'), modem.wwan0_gw || '-'),
 						egress.kvRow(_('5G Signal (CSQ)'), (modem.csq || '-') + (csqPct ? (' (' + csqPct + '%)') : ''))

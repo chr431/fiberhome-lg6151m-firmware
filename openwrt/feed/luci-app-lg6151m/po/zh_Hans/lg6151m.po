@@ -1526,3 +1526,18 @@ msgstr "全双工"
 
 msgid "half"
 msgstr "半双工"
+
+msgid "SIM Status"
+msgstr "SIM 状态"
+
+msgid "SIM Busy (Initializing / Flight Mode)"
+msgstr "SIM 忙（初始化 / 飞行模式）"
+
+msgid "Not Inserted"
+msgstr "未插卡"
+
+msgid "PIN / PUK Locked"
+msgstr "PIN / PUK 锁定"
+
+msgid "Flight Mode (RF Off)"
+msgstr "飞行模式（射频关闭）"
