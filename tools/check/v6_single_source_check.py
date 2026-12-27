@@ -53,7 +53,6 @@ DERIVED = {
     "feeds-from-lock",
     "defconfig-from-seed",
     "kernel-config-sync",
-    "prune-empty",
 }
 DEFCONFIG = Path("openwrt") / "configs" / "lg6151m-v6.defconfig"
 DEFCONFIG_KERNEL_RE = re.compile(r"^(?:#\s*)?(CONFIG_KERNEL_[A-Za-z0-9_]+)\b")

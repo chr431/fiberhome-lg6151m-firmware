@@ -3,8 +3,8 @@
  * Copyright (c) 2019 MediaTek Inc.
  */
 
-#ifndef __LINUX_MTK_RPMSG_H
-#define __LINUX_MTK_RPMSG_H
+#ifndef __LINUX_MTK_RPMSG_MBOX_H
+#define __LINUX_MTK_RPMSG_MBOX_H
 
 #include <linux/device.h>
 #include <linux/rpmsg.h>

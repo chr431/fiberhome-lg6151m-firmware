@@ -406,17 +406,6 @@ apply_row() {
     local src target pattern name url sha row tmp
     [ -n "$path" ] && [ -n "$kind" ] && [ -n "$source" ] && [ -n "$reason" ] || fail "malformed overlay row: $path"
     case "$kind" in
-        remove)
-            pattern=${source#pattern:}
-            [ -n "$pattern" ] || fail "remove row $path has no pattern: source"
-            while IFS= read -r -d '' target; do
-                rm -rf -- "$target"
-            done < <(find "$dest" -path "$dest/$path" -print0)
-            ;;
-        prune-empty)
-            [ -d "$dest/$path" ] || fail "prune-empty row $path names no directory"
-            find "$dest/$path" -type d -empty -delete
-            ;;
         replace|copy)
             src=$(file_source "$source")
             [ -f "$src" ] || fail "source does not exist: $src"
@@ -429,6 +418,10 @@ apply_row() {
                 *) fail "copy-dir row $path needs a dir: source, got '$source'" ;;
             esac
             [ -d "$src" ] || fail "source directory does not exist: $src"
+            while IFS= read -r -d '' f; do
+                rel=${f#"$src/"}
+                [ ! -e "$dest/$path/$rel" ] || fail "copy-dir collision: $path/$rel already exists in target tree"
+            done < <(find "$src" -type f -print0)
             mkdir -p "$dest/$path"
             cp -a "$src/." "$dest/$path/"
             ;;
@@ -441,15 +434,6 @@ apply_row() {
             if [ "$KCFG_APPLIED" = 0 ]; then
                 apply_kconfig "$dest"
                 KCFG_APPLIED=1
-            fi
-            ;;
-        append-block-if-absent)
-            src=$(file_source "$source")
-            [ -f "$src" ] || fail "source does not exist: $src"
-            target=$dest/$path
-            [ -f "$target" ] || fail "append target does not exist: $target"
-            if ! grep -q 'define Device/fiberhome_lg6151m' "$target"; then
-                cat "$src" >> "$target"
             fi
             ;;
         fetch-unpack)
@@ -506,16 +490,6 @@ verify_row() {
     local src target line name row url sha got expected
     [ -n "$path" ] && [ -n "$kind" ] && [ -n "$source" ] && [ -n "$reason" ] || fail "malformed overlay row: $path"
     case "$kind" in
-        remove)
-            if find "$dest" -path "$dest/$path" -print -quit | grep -q .; then
-                fail "remove row $path: a matching path is still present"
-            fi
-            ;;
-        prune-empty)
-            if find "$dest/$path" -type d -empty -print -quit 2>/dev/null | grep -q .; then
-                fail "prune-empty row $path: an empty directory remains"
-            fi
-            ;;
         replace|copy)
             src=$(file_source "$source")
             cmp -s "$src" "$dest/$path" || fail "$path does not equal its source $source"
@@ -540,15 +514,6 @@ verify_row() {
                 verify_kconfig "$dest"
                 KCFG_VERIFIED=1
             fi
-            ;;
-        append-block-if-absent)
-            src=$(file_source "$source")
-            target=$dest/$path
-            grep -q 'define Device/fiberhome_lg6151m' "$target" || fail "$path has no fiberhome_lg6151m definition"
-            while IFS= read -r line || [ -n "$line" ]; do
-                case "$line" in ""|"define Device/fiberhome_lg6151m"|"endef"|"TARGET_DEVICES +="*) continue ;; esac
-                grep -qxF -- "$line" "$target" || fail "$path is missing the line: $line"
-            done < "$src"
             ;;
         fetch-unpack)
             name=${source#lock:}
@@ -654,6 +619,67 @@ from_zero() {
     say "base archive verified by $check_used, the pinned commit's pax comment and git tree $TREE_ID"
 }
 
+verify_kernel_files_shadow() {
+    local dest=$1
+    local files_src="$ROOT/openwrt/target/mt6990/files-6.18"
+    local tarball="" cand
+    [ -d "$files_src" ] || return 0
+    for cand in "$dest"/dl/linux-6.18*.tar.xz; do
+        if [ -f "$cand" ]; then
+            tarball=$cand
+            break
+        fi
+    done
+    [ -n "$tarball" ] || return 0
+    local hits
+    hits=$(python3 - "$tarball" "$files_src" <<'PY'
+import sys, tarfile
+from pathlib import Path
+
+tarball = Path(sys.argv[1])
+files_src = Path(sys.argv[2])
+upstream = set()
+with tarfile.open(tarball, "r:xz") as tar:
+    for name in tar.getnames():
+        parts = name.split("/", 1)
+        if len(parts) == 2 and parts[1]:
+            upstream.add(parts[1])
+for p in sorted(files_src.rglob("*")):
+    if p.is_file():
+        rel = p.relative_to(files_src).as_posix()
+        if rel in upstream:
+            print(rel)
+PY
+    ) || fail "cannot inspect kernel tarball $tarball for files-6.18 shadows"
+    if [ -n "$hits" ]; then
+        fail "files-6.18 shadows upstream kernel file: $(printf '%s' "$hits" | tr '\n' ' ')"
+    fi
+}
+
+is_openwrt_apk_build_key() {
+    local dest=$1 name=$2
+    local key_path="$dest/$name"
+    local ossl=""
+    [ -f "$key_path" ] || return 1
+    if [ ! -d "$dest/build_dir" ] && [ ! -d "$dest/staging_dir" ]; then
+        return 1
+    fi
+    [ -f "$dest/.config" ] || return 1
+    grep -qx 'CONFIG_USE_APK=y' "$dest/.config" || return 1
+    if [ -x "$dest/staging_dir/host/bin/openssl" ]; then
+        ossl="$dest/staging_dir/host/bin/openssl"
+    elif command -v openssl >/dev/null 2>&1; then
+        ossl=openssl
+    else
+        return 1
+    fi
+    case "$name" in
+        private-key.pem) "$ossl" ec -in "$key_path" -noout >/dev/null 2>&1 ;;
+        public-key.pem) "$ossl" ec -pubin -in "$key_path" -noout >/dev/null 2>&1 ;;
+        *) return 1 ;;
+    esac
+}
+
 verify_tree() {
     local feed_case=base
     [ -n "$DEST" ] || fail "--verify needs --dest <dir> or OWRT_DIR"
@@ -674,9 +700,13 @@ verify_tree() {
 
     verify_series "$DEST"
     verify_dts "$DEST"
+    verify_kernel_files_shadow "$DEST"
 
-    for name in lg6851f_sign_tool private-key.pem public-key.pem; do
-        [ -e "$DEST/$name" ] && fail "the exclusion $name is present"
+    [ -e "$DEST/lg6851f_sign_tool" ] && fail "the exclusion lg6851f_sign_tool is present"
+    for name in private-key.pem public-key.pem; do
+        if [ -e "$DEST/$name" ] && ! is_openwrt_apk_build_key "$DEST" "$name"; then
+            fail "the exclusion $name is present"
+        fi
     done
     while IFS= read -r -d '' line; do
         fail "an excluded success-package directory is present: $line"

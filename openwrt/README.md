@@ -97,13 +97,16 @@ tree holds the base and the upstream feeds only, and the script says so and
   lands: every row names a real source and a reason, and every tracked file
   under `openwrt/target/` is the registry or a source a row names.
 - **`--verify`** recomputes `version` from the pin, `feeds.conf` from the
-  feed lock, every copied or appended file from its source, the feed
+  feed lock, every copied file or directory from its source, the feed
   checkouts at their pinned commits, the installed packages, the target
-  selection the seed asks for, and the absence of the exclusion list. It does
-  not compare `.config` as a whole: `make defconfig` is the tree's own build
-  configuration, not an input. A manual edit to a base-tree file the overlay
-  does not touch is caught by preparing again and comparing manifests, not by
-  `--verify`.
+  selection the seed asks for, the absence of upstream kernel-tarball shadows
+  under `files-6.18/` (when `dl/linux-6.18*.tar.xz` is present), and the
+  absence of the exclusion list (while allowing OpenWrt's own EC
+  `private-key.pem` / `public-key.pem` APK build keys generated inside a built
+  `CONFIG_USE_APK=y` tree). It does not compare `.config` as a whole:
+  `make defconfig` is the tree's own build configuration, not an input. A manual
+  edit to a base-tree file the overlay does not touch is caught by preparing
+  again and comparing manifests, not by `--verify`.
 
 The exclusion list is `lg6851f_sign_tool/`, `private-key.pem`,
 `public-key.pem`, and any directory whose name contains `成功包`. The
@@ -113,16 +116,22 @@ sources.lock's `vendor-sign-tool` row).
 
 ## The registry
 
-One row per change, with four columns: `path` in the tree, `kind`, `source`
-and `reason`. A source is a tracked path (`file:`), a lock row (`lock:`), a
-derived value (`derived:`), or a removal pattern (`pattern:`). The eleven
-mutations of the old script become the rows in the order the script applies
-them: remove the foreign `lg6851f` files, replace `platform.sh`, copy the
-board DT, copy the board patches, rewrite the mt76 patch, append the kernel
-config lines, append the device definition, unpack the pinned theme, write
-`version`, write `feeds.conf`, and install the feeds. The seed and the
-`make defconfig` that follows are two more rows, not mutations of the base
-tree's content.
+One row per declarative change applied by `v6_prepare_tree.sh`, with four
+columns: `path` in the tree, `kind`, `source`, and `reason`. A source is a
+tracked file (`file:`), a tracked directory (`dir:`), a lock row (`lock:`), or
+a derived value (`derived:`). The current 18 rows in
+[`target/overlay.tsv`](target/overlay.tsv) register the `mt6990` subtarget on
+official `openwrt/openwrt`, copy the subtarget/drivers/patches/image/upgrade
+files (refusing collisions in `copy-dir`), synthesize and sync the three
+fail-closed kernel config fragments, unpack the pinned Aurora theme, write
+`version` and `feeds.conf`, install feeds, patch LuCI `network.js`, and seed
+and expand `.config`.
+
+Three steps run directly inside `v6_prepare_tree.sh` outside the table:
+`remove_exclusions()` strips archive exclusions before any row runs,
+`apply_series()` installs `patches-6.18/` and `mt76/patches/` with numeric
+prefix-collision refusal, and `apply_dts()` composes the board DT from
+`board/lg6151m/*.dts` plus `kernel/dts/v6-overlay.patch`.
 
 Where a copy was byte-identical to a single source, the row names that source
 and the name the tree gives it: the board DT comes from `board/`, and the
@@ -132,13 +141,6 @@ prefix-collision refusal in `v6_prepare_tree.sh`.
 
 ## Deliberately not here yet
 
-- **The local feed.** The five LG6151M packages are a later phase; they
-  are not tracked under `openwrt/`. `--feed <dir>` mounts a feed from a
-  checkout that already has it, and without it `make defconfig` loses those
-  five packages and the LuCI application menu they install.
-- **The build driver.** `v6_build_fast.sh`, the image assembly, the boot
-  image and signing are not part of this change. A prepared tree is an input
-  to them, not an image.
 - **A public mirror of the base tarball.** The row's digest is the custodied
   copy's; a mirror needs the legal review ADR-0066 decision 2 describes.
 

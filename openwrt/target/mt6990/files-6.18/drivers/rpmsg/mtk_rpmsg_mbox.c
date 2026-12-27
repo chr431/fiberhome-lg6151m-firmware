@@ -13,7 +13,7 @@
 
 #include "rpmsg_internal.h"
 #include <linux/soc/mediatek/mtk-mbox.h>
-#include <linux/rpmsg/mtk_rpmsg.h>
+#include <linux/rpmsg/mtk_rpmsg_mbox.h>
 
 #define to_mtk_rpmsg_device(r) container_of(r, struct mtk_rpmsg_device, rpdev)
 #define to_mtk_rpmsg_endpoint(r) container_of(r, struct mtk_rpmsg_endpoint, ept)

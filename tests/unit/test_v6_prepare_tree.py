@@ -2,8 +2,10 @@
 """Unit tests for openwrt/scripts/v6_prepare_tree.sh's read-only modes."""
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -214,6 +216,113 @@ class V6PrepareTreeTests(unittest.TestCase):
         bad = self.run_script("--kconfig-only", "--no-defconfig", "--dest", str(dest))
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("duplicate symbol CONFIG_FOO", bad.stderr)  # lgt: text-ok runtime stderr of fail-closed kconfig synthesis
+
+    def _prepare_verifiable_dest(self, dest: Path) -> None:
+        (self.root / "openwrt" / "target" / "source.sh").write_text("# src\n", encoding="utf-8")
+        (dest / "target" / "linux" / "mediatek" / "dts").mkdir(parents=True, exist_ok=True)
+        (dest / "target" / "linux" / "mediatek" / "dts" / "board.dts").write_text("# src\n", encoding="utf-8")
+        (dest / "version").write_text(f"r1-{BASE[:10]}\n", encoding="utf-8")
+        p1 = dest / "target" / "linux" / "mediatek" / "patches-6.18"
+        p2 = dest / "package" / "kernel" / "mt76" / "patches"
+        p1.mkdir(parents=True, exist_ok=True)
+        p2.mkdir(parents=True, exist_ok=True)
+        (p1 / "9815-spmi.patch").write_text("--- a/x\n+++ b/x\n", encoding="utf-8")
+        (p2 / "998-mt7996.patch").write_text("--- a/y\n+++ b/y\n", encoding="utf-8")
+        dts_out = dest / "target" / "linux" / "mediatek" / "dts" / "mt6990-fiberhome-lg6151m.dts"
+        dts_out.write_text("/dts-v1/;\n/* v6 */\n/ { };\n", encoding="utf-8")
+
+    def test_verify_allows_apk_build_keys_only_in_built_apk_tree(self) -> None:
+        dest = self.root / "tree"
+        self._prepare_verifiable_dest(dest)
+        priv = dest / "private-key.pem"
+        pub = dest / "public-key.pem"
+        subprocess.run(
+            ["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(priv)],
+            check=True, capture_output=True,
+        )
+        subprocess.run(
+            ["openssl", "ec", "-in", str(priv), "-pubout", "-out", str(pub)],
+            check=True, capture_output=True,
+        )
+
+        # Unbuilt tree: still refused.
+        unbuilt = self.run_script("--verify", "--dest", str(dest))
+        self.assertNotEqual(unbuilt.returncode, 0)
+        self.assertIn("exclusion private-key.pem", unbuilt.stderr)
+
+        # Built APK tree with non-EC key: still refused.
+        (dest / "build_dir").mkdir()
+        (dest / ".config").write_text("CONFIG_USE_APK=y\n", encoding="utf-8")
+        saved_priv = priv.read_bytes()
+        priv.write_text("not an ec key\n", encoding="utf-8")
+        bad_key = self.run_script("--verify", "--dest", str(dest))
+        self.assertNotEqual(bad_key.returncode, 0)
+        self.assertIn("exclusion private-key.pem", bad_key.stderr)
+
+        # Built APK tree with OpenWrt EC build keys: accepted.
+        priv.write_bytes(saved_priv)
+        ok = self.run_script("--verify", "--dest", str(dest))
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+    def test_verify_refuses_files_6_18_upstream_kernel_shadow(self) -> None:
+        dest = self.root / "tree"
+        self._prepare_verifiable_dest(dest)
+        (dest / "dl").mkdir()
+        tarball = dest / "dl" / "linux-6.18.68.tar.xz"
+        payload = self.root / "fake_foo.h"
+        payload.write_bytes(b"/* upstream */\n")
+        with tarfile.open(tarball, "w:xz") as tar:
+            tar.add(payload, arcname="linux-6.18.68/include/foo.h")
+
+        shadow = self.root / "openwrt" / "target" / "mt6990" / "files-6.18" / "include" / "foo.h"
+        shadow.parent.mkdir(parents=True)
+        shadow.write_bytes(b"/* overlay */\n")
+
+        bad = self.run_script("--verify", "--dest", str(dest))
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("shadows upstream kernel file", bad.stderr)
+        self.assertIn("include/foo.h", bad.stderr)
+
+        shadow.unlink()
+        ok = self.run_script("--verify", "--dest", str(dest))
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+    def test_from_zero_copy_dir_refuses_existing_target_collision(self) -> None:
+        src_tree = self.root / "base_src"
+        existing = src_tree / "target" / "linux" / "mediatek" / "files-6.18" / "include" / "dup.h"
+        existing.parent.mkdir(parents=True)
+        existing.write_text("/* upstream */\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=src_tree, check=True)
+        subprocess.run(["git", "-c", "core.autocrlf=false", "add", "-A"], cwd=src_tree, check=True)
+        tree_id = subprocess.run(
+            ["git", "write-tree"], cwd=src_tree, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        archive = self.root / "base.tar.gz"
+        with tarfile.open(archive, "w:gz", format=tarfile.PAX_FORMAT, pax_headers={"comment": BASE}) as tar:
+            tar.add(existing, arcname="openwrt-base/target/linux/mediatek/files-6.18/include/dup.h")
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+
+        (self.root / "sources.lock").write_text(
+            "name\turl\tref\tsha256\tlicense\tnotes\n"
+            f"openwrt-upstream\thttps://example.invalid/base.tar.gz\t{BASE}\t{digest}\tGPL-2.0\t"
+            f"test pin; tree={tree_id}\n",
+            encoding="utf-8",
+        )
+        overlay_file = self.root / "openwrt" / "target" / "mt6990" / "files-6.18" / "include" / "dup.h"
+        overlay_file.parent.mkdir(parents=True, exist_ok=True)
+        overlay_file.write_text("/* overlay */\n", encoding="utf-8")
+        (self.root / "openwrt" / "target" / "overlay.tsv").write_text(
+            "path\tkind\tsource\treason\n"
+            "target/linux/mediatek/files-6.18\tcopy-dir\tdir:openwrt/target/mt6990/files-6.18\t"
+            "test copy-dir collision\n",
+            encoding="utf-8",
+        )
+
+        dest = self.root / "dest"
+        bad = self.run_script("--from-zero", "--archive", str(archive), "--dest", str(dest))
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("copy-dir collision", bad.stderr)
+        self.assertFalse(dest.exists())
 
 
 if __name__ == "__main__":

@@ -43,11 +43,11 @@ return {
 			? 'HTTP 明文提示：当前为默认局域网 HTTP 明文连接（unencrypted），密码将以明文传输；如需加密请在后台启用 HTTPS。'
 			: 'HTTP cleartext notice: the password crosses the LAN unencrypted; plain HTTP is the default plane, and HTTPS is the opt-in mode.';
 
-		// Aurora's sysauth.ut only adds .warning when auth_plugin is set (on failed verify()),
-		// so style the initial GET notice as amber warning and keep failed POST red.
+		// Style the initial GET cleartext notice as an amber warning across themes
+		// (Bootstrap .alert-message and ARIA [role="alert"]) while keeping failed POST errors red.
 		let warn_css = is_post
 			? null
-			: '<style>.login-error{background:rgba(245,158,11,.12)!important;color:#b45309!important;border:1px solid rgba(245,158,11,.35)!important}html[data-darkmode="true"] .login-error{background:rgba(245,158,11,.14)!important;color:#fbbf24!important;border-color:rgba(245,158,11,.35)!important}</style>';
+			: '<style>form .alert-message,form [role="alert"]{background:rgba(245,158,11,.12)!important;color:#b45309!important;border:1px solid rgba(245,158,11,.35)!important}@media (prefers-color-scheme:dark){form .alert-message,form [role="alert"]{background:rgba(245,158,11,.14)!important;color:#fbbf24!important;border-color:rgba(245,158,11,.35)!important}}html[data-darkmode="true"] form .alert-message,html[data-darkmode="true"] form [role="alert"]{background:rgba(245,158,11,.14)!important;color:#fbbf24!important;border-color:rgba(245,158,11,.35)!important}</style>';
 
 		return {
 			required: true,

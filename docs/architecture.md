@@ -117,3 +117,8 @@ decisions belong in squash commit messages (`What / Why / Verified`).
 10. **Standard tooling over ceremonial ledgers.** Quality is enforced by
     compilers (`-Werror`), hardening flags, ASan/UBSan, `shellcheck`, `ruff`,
     `cppcheck`, and behavior tests rather than hand-synced metadata tables.
+11. **Dual LuCI theme bundle (`bootstrap` + `aurora`).** `CONFIG_PACKAGE_luci=y`
+    hard-depends on `luci-light` and `luci-theme-bootstrap`. Keeping the
+    metapackage alongside `luci-theme-aurora` avoids maintaining a manual
+    `luci-mod-*` package list across OpenWrt bumps; custom login plugins must
+    stay theme-agnostic.
