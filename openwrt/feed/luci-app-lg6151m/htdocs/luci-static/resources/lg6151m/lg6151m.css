@@ -147,6 +147,10 @@
 	transition: width 0.25s ease;
 }
 
+.lg-bar-fill-ul {
+	background: #5e72e4;
+}
+
 .lg-wifi-head {
 	display: flex;
 	flex-wrap: wrap;
@@ -347,4 +351,172 @@
 .lg-egress-policy-row {
 	margin-top: 12px;
 	padding-top: 12px;
+}
+
+.lg-st-card {
+	margin-bottom: 1.25rem;
+}
+
+.lg-st-title-wrap {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.lg-st-badges {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.lg-st-controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-bottom: 12px;
+}
+
+.lg-st-ctrl-group {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.lg-st-notice {
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+	margin-bottom: 12px;
+}
+
+.lg-st-link-bar {
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 8px 12px;
+	margin-bottom: 10px;
+	border-radius: 8px;
+	border: 1px solid rgba(128, 128, 128, 0.18);
+	background: rgba(128, 128, 128, 0.04);
+	font-size: 0.85rem;
+}
+
+.lg-st-link-detail {
+	font-weight: 500;
+	word-break: break-word;
+}
+
+.lg-st-metrics {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 10px;
+	margin-bottom: 10px;
+}
+
+.lg-st-metric {
+	padding: 12px;
+	border-radius: 10px;
+	border: 1px solid rgba(128, 128, 128, 0.2);
+	background: rgba(128, 128, 128, 0.04);
+}
+
+.lg-st-metric-label {
+	font-size: 0.8rem;
+	opacity: 0.75;
+	margin-bottom: 4px;
+}
+
+.lg-st-metric-val {
+	font-size: 1.45rem;
+	font-weight: 700;
+	line-height: 1.2;
+}
+
+.lg-st-dl {
+	color: #2dce89;
+}
+
+.lg-st-ul {
+	color: #5e72e4;
+}
+
+.lg-st-metric-sub {
+	font-size: 0.78rem;
+	opacity: 0.75;
+	margin-top: 4px;
+}
+
+.lg-st-progress {
+	margin: 8px 0 10px;
+}
+
+.lg-st-chart-wrap {
+	border: 1px solid rgba(128, 128, 128, 0.18);
+	border-radius: 10px;
+	padding: 10px 12px 8px;
+	background: rgba(128, 128, 128, 0.03);
+}
+
+.lg-st-chart-box {
+	position: relative;
+}
+
+.lg-st-chart {
+	display: block;
+	width: 100%;
+	height: 140px;
+}
+
+.lg-st-y-label {
+	position: absolute;
+	left: 4px;
+	font-size: 0.72rem;
+	line-height: 1;
+	opacity: 0.6;
+	pointer-events: none;
+}
+
+.lg-st-y-max {
+	top: 2px;
+}
+
+.lg-st-y-mid {
+	top: calc(50% - 14px);
+}
+
+.lg-st-legend {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 18px;
+	margin-top: 6px;
+	font-size: 0.8rem;
+}
+
+.lg-st-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.lg-st-dot {
+	display: inline-block;
+	width: 10px;
+	height: 10px;
+	border-radius: 999px;
+}
+
+.lg-st-dot-dl {
+	background: #2dce89;
+}
+
+.lg-st-dot-ul {
+	background: #5e72e4;
 }

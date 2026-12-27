@@ -24,7 +24,8 @@
 					"modem_config_get",
 					"sms_list",
 					"usb_status",
-					"offload_status"
+					"offload_status",
+					"speedtest_client_info"
 				]
 			}
 		},
@@ -44,7 +45,9 @@
 					"sms_send",
 					"sms_delete",
 					"usb_mode_set",
-					"offload_set"
+					"offload_set",
+					"speedtest_start",
+					"speedtest_stop"
 				]
 			}
 		}

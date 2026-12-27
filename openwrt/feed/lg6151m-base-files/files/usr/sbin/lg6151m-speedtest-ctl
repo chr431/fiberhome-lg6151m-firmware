@@ -1,0 +1,502 @@
+#!/bin/sh
+# lg6151m-speedtest-ctl - On-demand lifecycle manager for lg6151m-speedtestd.
+#
+# Subcommands:
+#   start [--prefer-https]   Start one ephemeral LAN-bound speedtestd instance.
+#   stop                     Stop the active instance and remove state/token.
+#
+# Security & compatibility:
+# - Never downgrades forced HTTPS (/etc/lg6151m/https.conf force_https/sticky_https=1).
+# - Stores no history; token (chmod 0600) and state live only in volatile run dir.
+# - Single-active concurrency with atomic mkdir lock.
+set -u
+
+RUN_DIR="${LG_RUN_DIR:-/run/lg6151m}"
+SPEEDTESTD="${LG_SPEEDTESTD:-/usr/sbin/lg6151m-speedtestd}"
+ST_RUN_DIR="${LG_SPEEDTEST_RUN_DIR:-${RUN_DIR}/speedtest}"
+HTTPS_CONF="${LG_HTTPS_CONF:-/etc/lg6151m/https.conf}"
+OPENSSL="${LG_OPENSSL:-openssl}"
+UCI_BIN="${LG_UCI_BIN:-uci}"
+ST_IFACE="${LG_SPEEDTEST_IFACE-br-lan}"
+ST_BIND="${LG_SPEEDTEST_BIND:-::}"
+ST_IDLE_S="${LG_SPEEDTEST_IDLE_S:-30}"
+ST_LIFE_S="${LG_SPEEDTEST_LIFE_S:-120}"
+ST_MAX_DUR_S="${LG_SPEEDTEST_MAX_DUR_S:-30}"
+ST_PROC_ROOT="${LG_PROC_ROOT:-/proc}"
+IP_BIN="${LG_IP_BIN:-ip}"
+IW_BIN="${LG_IW_BIN:-iw}"
+BRCTL_BIN="${LG_BRCTL_BIN:-brctl}"
+NFT_BIN="${LG_NFT_BIN:-nft}"
+ST_NFT_TABLE="lg6151m_st_notrack"
+SYS_NET="${LG_SYS_NET:-/sys/class/net}"
+ST_BRIDGE="${LG_SPEEDTEST_BRIDGE:-br-lan}"
+
+STATE_FILE="${ST_RUN_DIR}/state"
+TOKEN_FILE="${ST_RUN_DIR}/token"
+LOCK_DIR="${ST_RUN_DIR}/lock"
+
+_lg_common="${LG_COMMON_SH:-/lib/lg6151m/common.sh}"
+[ -r "$_lg_common" ] || { printf '{"ok":false,"error":"missing common.sh"}\n'; exit 1; }
+# shellcheck source=/dev/null
+. "$_lg_common"
+
+json_err() {
+	printf '{"ok":false,"error":"%s"}\n' "$(lg_json_escape "$1")"
+}
+
+json_busy() {
+	printf '{"ok":false,"busy":true,"error":"%s"}\n' "$(lg_json_escape "$1")"
+}
+
+wait_tick() {
+	if command -v usleep >/dev/null 2>&1; then
+		usleep 50000 2>/dev/null && return 0
+	fi
+	sleep 1
+}
+
+read_kv() {
+	local file=$1 key=$2
+	[ -r "$file" ] || return 1
+	awk -F= -v k="$key" '$1 == k { print substr($0, length($1) + 2); found = 1; exit }
+		END { exit found ? 0 : 1 }' "$file" 2>/dev/null | tr -d '\r'
+}
+
+validate_uint_range() {
+	local val=$1 lo=$2 hi=$3
+	case "$val" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$val" -ge "$lo" ] && [ "$val" -le "$hi" ]
+}
+
+pid_is_speedtest() {
+	local pid=$1 comm
+	case "$pid" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$pid" -gt 1 ] || return 1
+	kill -0 "$pid" 2>/dev/null || return 1
+	if [ -z "${LG_SPEEDTEST_SKIP_COMM_CHECK:-}" ] && [ -r "${ST_PROC_ROOT}/${pid}/comm" ]; then
+		comm=$(cat "${ST_PROC_ROOT}/${pid}/comm" 2>/dev/null || true)
+		case "$comm" in
+			lg6151m-speedte*) return 0 ;;
+			*) return 1 ;;
+		esac
+	fi
+	return 0
+}
+
+LOCK_HELD=0
+release_lock() {
+	if [ "$LOCK_HELD" -eq 1 ]; then
+		rm -rf "$LOCK_DIR" 2>/dev/null || true
+		LOCK_HELD=0
+	fi
+}
+
+acquire_lock() {
+	local tries=0 now mt
+	mkdir -p "$ST_RUN_DIR" 2>/dev/null || return 1
+	chmod 0700 "$ST_RUN_DIR" 2>/dev/null || true
+	while [ "$tries" -lt 20 ]; do
+		if mkdir "$LOCK_DIR" 2>/dev/null; then
+			LOCK_HELD=1
+			trap release_lock EXIT INT TERM
+			return 0
+		fi
+		# Recover stale lock (>15s) left by a crashed caller.
+		if [ -d "$LOCK_DIR" ]; then
+			now=$(date +%s 2>/dev/null || echo 0)
+			mt=$(date -r "$LOCK_DIR" +%s 2>/dev/null || echo "$now")
+			case "$now$mt" in
+				*[!0-9]*) ;;
+				*)
+					if [ "$now" -gt 0 ] && [ $((now - mt)) -gt 15 ]; then
+						rm -rf "$LOCK_DIR" 2>/dev/null || true
+						continue
+					fi
+					;;
+			esac
+		fi
+		tries=$((tries + 1))
+		wait_tick
+	done
+	return 1
+}
+
+remove_notrack() {
+	command -v "$NFT_BIN" >/dev/null 2>&1 || return 0
+	"$NFT_BIN" delete table inet "$ST_NFT_TABLE" 2>/dev/null || true
+}
+
+install_notrack() {
+	local port=$1
+	[ -n "$ST_IFACE" ] || return 0
+	validate_uint_range "$port" 1 65535 || return 0
+	case "$ST_IFACE" in
+		*[!A-Za-z0-9_.-]*) return 0 ;;
+	esac
+	command -v "$NFT_BIN" >/dev/null 2>&1 || return 0
+	remove_notrack
+	"$NFT_BIN" -f - >/dev/null 2>&1 <<EOF || true
+table inet ${ST_NFT_TABLE} {
+	chain raw_prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname "${ST_IFACE}" tcp dport ${port} notrack
+	}
+	chain raw_output {
+		type filter hook output priority raw; policy accept;
+		oifname "${ST_IFACE}" tcp sport ${port} notrack
+	}
+}
+EOF
+}
+
+cleanup_stale() {
+	remove_notrack
+	rm -f "$STATE_FILE" "$TOKEN_FILE" 2>/dev/null || true
+}
+
+gen_token() {
+	local tok
+	tok=$("$OPENSSL" rand -hex 16 2>/dev/null) || return 1
+	[ "${#tok}" -eq 32 ] || return 1
+	case "$tok" in
+		*[!0-9a-f]*) return 1 ;;
+	esac
+	printf '%s' "$tok"
+}
+
+stop_pid() {
+	local pid=$1 i=0
+	kill -TERM "$pid" 2>/dev/null || true
+	while [ "$i" -lt 20 ]; do
+		kill -0 "$pid" 2>/dev/null || return 0
+		wait_tick
+		i=$((i + 1))
+	done
+	kill -KILL "$pid" 2>/dev/null || true
+	return 0
+}
+
+cmd_start() {
+	local prefer_https=0
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--prefer-https) prefer_https=1 ;;
+			*) json_err "unknown option: $1"; return 0 ;;
+		esac
+		shift
+	done
+
+	if [ ! -x "$SPEEDTESTD" ]; then
+		json_err "lg6151m-speedtestd not installed"
+		return 0
+	fi
+	if ! validate_uint_range "$ST_IDLE_S" 1 300; then
+		ST_IDLE_S=30
+	fi
+	if ! validate_uint_range "$ST_LIFE_S" 5 600; then
+		ST_LIFE_S=120
+	fi
+	if ! validate_uint_range "$ST_MAX_DUR_S" 1 60; then
+		ST_MAX_DUR_S=30
+	fi
+
+	if ! acquire_lock; then
+		json_busy "speedtest control lock busy"
+		return 0
+	fi
+
+	local cur_pid=""
+	cur_pid=$(read_kv "$STATE_FILE" pid 2>/dev/null || true)
+	if [ -n "$cur_pid" ] && pid_is_speedtest "$cur_pid"; then
+		json_busy "a speedtest session is already running"
+		return 0
+	fi
+	cleanup_stale
+
+	local tok=""
+	tok=$(gen_token) || {
+		json_err "failed to generate session token"
+		return 0
+	}
+	if ! (umask 077; printf '%s\n' "$tok" > "$TOKEN_FILE" && chmod 0600 "$TOKEN_FILE"); then
+		cleanup_stale
+		json_err "failed to write session token"
+		return 0
+	fi
+
+	local force="0" sticky="0" cert="" key="" host="" use_tls=0
+	if [ -r "$HTTPS_CONF" ]; then
+		force=$(read_kv "$HTTPS_CONF" force_https 2>/dev/null || echo 0)
+		sticky=$(read_kv "$HTTPS_CONF" sticky_https 2>/dev/null || echo 0)
+		cert=$(read_kv "$HTTPS_CONF" cert 2>/dev/null || echo "")
+		key=$(read_kv "$HTTPS_CONF" key 2>/dev/null || echo "")
+		host=$(read_kv "$HTTPS_CONF" host 2>/dev/null || echo "")
+	fi
+
+	if [ "$force" = "1" ] || [ "$sticky" = "1" ]; then
+		if [ -z "$cert" ] || [ -z "$key" ] || [ ! -r "$cert" ] || [ ! -r "$key" ]; then
+			cleanup_stale
+			json_err "HTTPS mode active but certificate/key unreadable"
+			return 0
+		fi
+		use_tls=1
+	elif [ "$prefer_https" -eq 1 ] && command -v "$UCI_BIN" >/dev/null 2>&1; then
+		local uc uk
+		uc=$("$UCI_BIN" -q get uhttpd.main.cert 2>/dev/null || true)
+		uk=$("$UCI_BIN" -q get uhttpd.main.key 2>/dev/null || true)
+		if [ -n "$uc" ] && [ -n "$uk" ] && [ -r "$uc" ] && [ -r "$uk" ]; then
+			cert="$uc"
+			key="$uk"
+			use_tls=1
+		fi
+	fi
+
+	set -- "$SPEEDTESTD" \
+		--bind "$ST_BIND" \
+		--port 0 \
+		--token-file "$TOKEN_FILE" \
+		--state-file "$STATE_FILE" \
+		--idle-timeout "$ST_IDLE_S" \
+		--max-lifetime "$ST_LIFE_S" \
+		--max-duration "$ST_MAX_DUR_S"
+
+	if [ -n "$ST_IFACE" ]; then
+		set -- "$@" --iface "$ST_IFACE"
+	fi
+	if [ "$use_tls" -eq 1 ]; then
+		set -- "$@" --cert "$cert" --key "$key"
+		if [ -n "$host" ]; then
+			set -- "$@" --allowed-origin-host "$host"
+		fi
+	fi
+
+	# Detach without nohup (absent on BusyBox builds).
+	"$@" </dev/null >/dev/null 2>&1 &
+	local spid=$!
+
+	local tries=0 max_tries=60 ready="" port="" proto=""
+	if ! command -v usleep >/dev/null 2>&1; then
+		max_tries=4
+	fi
+	while [ "$tries" -lt "$max_tries" ]; do
+		if ! kill -0 "$spid" 2>/dev/null; then
+			break
+		fi
+		if [ -r "$STATE_FILE" ]; then
+			ready=$(read_kv "$STATE_FILE" ready 2>/dev/null || true)
+			if [ "$ready" = "1" ]; then
+				port=$(read_kv "$STATE_FILE" port 2>/dev/null || true)
+				proto=$(read_kv "$STATE_FILE" proto 2>/dev/null || true)
+				break
+			fi
+		fi
+		wait_tick
+		tries=$((tries + 1))
+	done
+
+	if [ "$ready" != "1" ] || ! validate_uint_range "$port" 1 65535; then
+		stop_pid "$spid"
+		cleanup_stale
+		json_err "lg6151m-speedtestd failed to start"
+		return 0
+	fi
+
+	case "$proto" in
+		http|https) ;;
+		*) [ "$use_tls" -eq 1 ] && proto="https" || proto="http" ;;
+	esac
+
+	install_notrack "$port"
+
+	printf '{"ok":true,"proto":"%s","port":%s,"token":"%s","ttl_s":%s,"idle_timeout_s":%s}\n' \
+		"$proto" "$port" "$tok" "$ST_LIFE_S" "$ST_IDLE_S"
+	return 0
+}
+
+cmd_stop() {
+	if ! acquire_lock; then
+		json_busy "speedtest control lock busy"
+		return 0
+	fi
+
+	local cur_pid="" stopped="false"
+	cur_pid=$(read_kv "$STATE_FILE" pid 2>/dev/null || true)
+	if [ -n "$cur_pid" ] && pid_is_speedtest "$cur_pid"; then
+		stop_pid "$cur_pid"
+		stopped="true"
+	fi
+	cleanup_stale
+	printf '{"ok":true,"stopped":%s}\n' "$stopped"
+	return 0
+}
+
+normalize_client_ip() {
+	local raw=$1
+	case "$raw" in
+		\[*\]) raw=${raw#\[}; raw=${raw%\]} ;;
+	esac
+	case "$raw" in
+		::ffff:*.*.*.*) raw=${raw#::ffff:} ;;
+		::FFFF:*.*.*.*) raw=${raw#::FFFF:} ;;
+	esac
+	local len=${#raw}
+	if [ "$len" -lt 3 ] || [ "$len" -gt 45 ]; then
+		return 1
+	fi
+	case "$raw" in
+		-*|*[!0-9a-fA-F.:]*) return 1 ;;
+	esac
+	printf '%s' "$raw" | tr 'A-F' 'a-f'
+}
+
+parse_wifi_info() {
+	local info_raw=$1
+	WIFI_SSID=$(printf '%s\n' "$info_raw" | sed -n 's/^[[:space:]]*ssid[[:space:]]\{1,\}//p' | head -n1 | tr -d '\r')
+	local has_2g=0 has_5g=0 has_6g=0
+	if printf '%s\n' "$info_raw" | grep -qE '\(24[0-9]{2} MHz\)'; then
+		has_2g=1
+	fi
+	if printf '%s\n' "$info_raw" | grep -qE '\(5[0-8][0-9]{2} MHz\)'; then
+		has_5g=1
+	fi
+	if printf '%s\n' "$info_raw" | grep -qE '\((59|6[0-9]|7[0-9])[0-9]{2} MHz\)'; then
+		has_6g=1
+	fi
+	if [ "$has_2g" -eq 1 ] && [ "$has_5g" -eq 1 ]; then
+		WIFI_BAND="MLO (2.4G+5G)"
+	elif [ "$has_6g" -eq 1 ]; then
+		WIFI_BAND="6 GHz"
+	elif [ "$has_5g" -eq 1 ]; then
+		WIFI_BAND="5 GHz"
+	elif [ "$has_2g" -eq 1 ]; then
+		WIFI_BAND="2.4 GHz"
+	else
+		WIFI_BAND=""
+	fi
+}
+
+cmd_client_info() {
+	local raw_ip="${1:-}" ip="" mac=""
+	if ! ip=$(normalize_client_ip "$raw_ip"); then
+		json_err "invalid client ip"
+		return 0
+	fi
+
+	if command -v "$IP_BIN" >/dev/null 2>&1; then
+		mac=$("$IP_BIN" neigh show dev "$ST_BRIDGE" 2>/dev/null | awk -v target="$ip" '
+			{
+				if (tolower($1) == target) {
+					for (i = 2; i < NF; i++) {
+						if ($i == "lladdr" && $(i+1) ~ /^[0-9a-fA-F:]{17}$/) {
+							print tolower($(i+1))
+							exit
+						}
+					}
+				}
+			}
+		' | head -n1)
+	fi
+
+	if [ -n "$mac" ] && [ -d "${SYS_NET}/${ST_BRIDGE}/brif" ]; then
+		# 1. Check Wi-Fi interfaces attached to bridge first.
+		local entry dev sta_raw sig txr rxr info_raw
+		for entry in "${SYS_NET}/${ST_BRIDGE}/brif"/*; do
+			[ -e "$entry" ] || continue
+			dev=${entry##*/}
+			case "$dev" in
+				ap-mld*|phy*-ap*|wlan*) ;;
+				*)
+					[ -d "${SYS_NET}/${dev}/wireless" ] || [ -e "${SYS_NET}/${dev}/phy80211" ] || continue
+					;;
+			esac
+			command -v "$IW_BIN" >/dev/null 2>&1 || continue
+			sta_raw=$("$IW_BIN" dev "$dev" station get "$mac" 2>/dev/null || true)
+			if printf '%s\n' "$sta_raw" | grep -qi "^Station ${mac}"; then
+				sig=$(printf '%s\n' "$sta_raw" | awk '/^[[:space:]]*signal:/ { print $2; exit }')
+				case "$sig" in
+					''|*[!0-9-]*) sig="null" ;;
+				esac
+				txr=$(printf '%s\n' "$sta_raw" | awk '/^[[:space:]]*tx bitrate:/ { print $3; exit }')
+				rxr=$(printf '%s\n' "$sta_raw" | awk '/^[[:space:]]*rx bitrate:/ { print $3; exit }')
+				case "$txr" in ''|*[!0-9.]*) txr="" ;; esac
+				case "$rxr" in ''|*[!0-9.]*) rxr="" ;; esac
+				WIFI_SSID=""
+				WIFI_BAND=""
+				info_raw=$("$IW_BIN" dev "$dev" info 2>/dev/null || true)
+				parse_wifi_info "$info_raw"
+				printf '{"ok":true,"ip":"%s","mac":"%s","type":"wifi","iface":"%s","ssid":"%s","band":"%s","signal_dbm":%s,"tx_bitrate_mbps":"%s","rx_bitrate_mbps":"%s","speed_mbps":0,"duplex":""}\n' \
+					"$(lg_json_escape "$ip")" "$(lg_json_escape "$mac")" "$(lg_json_escape "$dev")" \
+					"$(lg_json_escape "$WIFI_SSID")" "$(lg_json_escape "$WIFI_BAND")" \
+					"$sig" "$(lg_json_escape "$txr")" "$(lg_json_escape "$rxr")"
+				return 0
+			fi
+		done
+
+		# 2. Check bridge FDB for wired/USB LAN port.
+		if command -v "$BRCTL_BIN" >/dev/null 2>&1; then
+			local port_dec="" phex pnum
+			port_dec=$("$BRCTL_BIN" showmacs "$ST_BRIDGE" 2>/dev/null | awk -v m="$mac" '
+				NR > 1 && tolower($2) == m && tolower($3) == "no" { print $1; exit }
+			' | head -n1)
+			case "$port_dec" in
+				''|*[!0-9]*) port_dec="" ;;
+			esac
+			if [ -n "$port_dec" ]; then
+				for entry in "${SYS_NET}/${ST_BRIDGE}/brif"/*; do
+					[ -r "${entry}/port_no" ] || continue
+					phex=$(cat "${entry}/port_no" 2>/dev/null | tr -d ' \r\n')
+					case "$phex" in
+						0x[0-9a-fA-F]*|0X[0-9a-fA-F]*|[0-9]*) pnum=$(printf '%d' "$phex" 2>/dev/null || echo "") ;;
+						*) pnum="" ;;
+					esac
+					if [ -n "$pnum" ] && [ "$pnum" = "$port_dec" ]; then
+						dev=${entry##*/}
+						local ltype="unknown" speed=0 duplex=""
+						case "$dev" in
+							eth*) ltype="wired" ;;
+							usb*) ltype="usb" ;;
+						esac
+						if [ "$ltype" != "unknown" ]; then
+							if [ -r "${SYS_NET}/${dev}/speed" ]; then
+								local sp
+								sp=$(cat "${SYS_NET}/${dev}/speed" 2>/dev/null | tr -d ' \r\n')
+								case "$sp" in
+									''|*[!0-9]*) speed=0 ;;
+									*) [ "$sp" -gt 0 ] && speed="$sp" ;;
+								esac
+							fi
+							if [ -r "${SYS_NET}/${dev}/duplex" ]; then
+								local dp
+								dp=$(cat "${SYS_NET}/${dev}/duplex" 2>/dev/null | tr -d ' \r\n' | tr 'A-Z' 'a-z')
+								case "$dp" in
+									full|half) duplex="$dp" ;;
+								esac
+							fi
+							printf '{"ok":true,"ip":"%s","mac":"%s","type":"%s","iface":"%s","ssid":"","band":"","signal_dbm":null,"tx_bitrate_mbps":"","rx_bitrate_mbps":"","speed_mbps":%d,"duplex":"%s"}\n' \
+								"$(lg_json_escape "$ip")" "$(lg_json_escape "$mac")" "$ltype" \
+								"$(lg_json_escape "$dev")" "$speed" "$duplex"
+							return 0
+						fi
+					fi
+				done
+			fi
+		fi
+	fi
+
+	printf '{"ok":true,"ip":"%s","mac":"%s","type":"unknown","iface":"","ssid":"","band":"","signal_dbm":null,"tx_bitrate_mbps":"","rx_bitrate_mbps":"","speed_mbps":0,"duplex":""}\n' \
+		"$(lg_json_escape "$ip")" "$(lg_json_escape "$mac")"
+	return 0
+}
+
+CMD="${1:-}"
+[ $# -gt 0 ] && shift
+case "$CMD" in
+	start) cmd_start "$@" ;;
+	stop) cmd_stop ;;
+	client-info) cmd_client_info "${1:-}" ;;
+	*) json_err "usage: lg6151m-speedtest-ctl <start [--prefer-https]|stop|client-info <ip>>"; exit 2 ;;
+esac

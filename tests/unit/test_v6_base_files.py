@@ -1257,6 +1257,9 @@ exit 0
             ("905", "napi/mtk_eth-0"),
             ("906", "napi/mtk_eth-0"),
             ("1401", "napi/phy0-0"),
+            ("1402", "napi/phy0-0"),
+            ("1403", "napi/phy0-0"),
+            ("1484", "mt76-tx phy0"),
             ("4286", "dpmaif_rx_push"),
         ):
             pd = proc / pid
@@ -1286,7 +1289,7 @@ exit 0
 
         r_app = self._run_sh(steering_hook, "1", env_extra=env)
         self.assertEqual(r_app.returncode, 0, r_app.stderr)
-        self.assertIn("applied irqs=7 threads=4 netdevs=7", r_app.stdout)
+        self.assertIn("applied irqs=7 threads=7 netdevs=7", r_app.stdout)
 
         # Verify CPU affinities: mt7996e & pwm-fan untouched (f), eth split 4/8, usb -> 4, modem/mmc -> 8.
         self.assertEqual((irq_dir / "212" / "smp_affinity").read_text(encoding="utf-8").strip(), "f")
@@ -1297,22 +1300,25 @@ exit 0
         for c3_i in ("183", "184", "185", "203"):
             self.assertEqual((irq_dir / c3_i / "smp_affinity").read_text(encoding="utf-8").strip(), "8")
 
-        # Verify NAPI (split eth 2/3, phy0 -> 1) & dpmaif_rx_push (3) kthread pinning.
+        # Verify NAPI (split eth 2/3, phy0/mt76-tx/dpmaif_rx_push handed to CFS on 1-3).
         tlog = taskset_log.read_text(encoding="utf-8").splitlines()
         self.assertIn("-p -c 2 905", tlog)
         self.assertIn("-p -c 3 906", tlog)
-        self.assertIn("-p -c 1 1401", tlog)
-        self.assertIn("-p -c 3 4286", tlog)
+        self.assertIn("-p -c 1-3 1401", tlog)
+        self.assertIn("-p -c 1-3 1402", tlog)
+        self.assertIn("-p -c 1-3 1403", tlog)
+        self.assertIn("-p -c 1-3 1484", tlog)
+        self.assertIn("-p -c 1-3 4286", tlog)
 
         # Verify RPS masks & flow counts (RFS disabled everywhere).
         expected_rps = {
-            "eth0": ("a", "0"),
+            "eth0": ("7", "0"),
             "eth1": ("a", "0"),
             "br-lan": ("0", "0"),
-            "wwan0": ("4", "0"),
-            "ap-mld0": ("c", "0"),
-            "usb0": ("8", "0"),
-            "usb1": ("8", "0"),
+            "wwan0": ("e", "0"),
+            "ap-mld0": ("e", "0"),
+            "usb0": ("e", "0"),
+            "usb1": ("e", "0"),
         }
         for dev, (mask, flows) in expected_rps.items():
             qd = sys_net / dev / "queues" / "rx-0"
@@ -1323,7 +1329,7 @@ exit 0
         self.assertEqual(r_st.returncode, 0, r_st.stderr)
         self.assertIn("irq=184 smp_affinity=8", r_st.stdout)
         self.assertIn("irq=194 smp_affinity=4", r_st.stdout)
-        self.assertIn("wwan0/rx-0 rps_cpus=4 rps_flow_cnt=0", r_st.stdout)
+        self.assertIn("wwan0/rx-0 rps_cpus=e rps_flow_cnt=0", r_st.stdout)
 
         r_clr = self._run_sh(steering_hook, "0", env_extra=env)
         self.assertEqual(r_clr.returncode, 0, r_clr.stderr)
@@ -1331,6 +1337,83 @@ exit 0
             qd = sys_net / dev / "queues" / "rx-0"
             self.assertEqual((qd / "rps_cpus").read_text(encoding="utf-8").strip(), "0", dev)
             self.assertEqual((qd / "rps_flow_cnt").read_text(encoding="utf-8").strip(), "0", dev)
+
+    def test_irq_orchestrator_hwrss_mode(self) -> None:
+        irq_bin = BASE_FILES / "usr" / "sbin" / "lg6151m-irq"
+        proc = self.tmp / "irq_rss_proc"
+        irq_dir = proc / "irq"
+        sys_net = self.tmp / "irq_rss_net"
+        stubs = self.tmp / "irq_rss_stubs"
+        taskset_log = self.tmp / "taskset_rss.log"
+        for d in (irq_dir, sys_net, stubs):
+            d.mkdir(parents=True)
+
+        (proc / "interrupts").write_text(
+            "189: 10 0 0 0 GICv3 440 Level 15100000.ethernet\n"
+            "190: 10 0 0 0 GICv3 432 Level 15100000.ethernet-rx0\n"
+            "191: 10 0 0 0 GICv3 433 Level 15100000.ethernet-rx1\n"
+            "192: 10 0 0 0 GICv3 434 Level 15100000.ethernet-rx2\n"
+            "193: 10 0 0 0 GICv3 435 Level 15100000.ethernet-rx3\n",
+            encoding="utf-8", newline="\n",
+        )
+        for irq_num in ("189", "190", "191", "192", "193"):
+            d = irq_dir / irq_num
+            d.mkdir()
+            (d / "smp_affinity").write_text("f\n", encoding="utf-8", newline="\n")
+            (d / "effective_affinity_list").write_text("0\n", encoding="utf-8", newline="\n")
+
+        for pid, comm in (
+            ("998", "napi/mtk_eth-0"),
+            ("999", "napi/mtk_eth-1"),
+            ("1000", "napi/mtk_eth-2"),
+            ("1001", "napi/mtk_eth-3"),
+            ("1002", "napi/mtk_eth-4"),
+        ):
+            pd = proc / pid
+            pd.mkdir()
+            (pd / "comm").write_text(f"{comm}\n", encoding="utf-8", newline="\n")
+            (pd / "status").write_text("Cpus_allowed_list:\t0-3\n", encoding="utf-8", newline="\n")
+
+        for dev in ("eth0", "eth1"):
+            for q in ("rx-0", "rx-1", "rx-2", "rx-3"):
+                qd = sys_net / dev / "queues" / q
+                qd.mkdir(parents=True)
+                (qd / "rps_cpus").write_text("f\n", encoding="utf-8", newline="\n")
+                (qd / "rps_flow_cnt").write_text("128\n", encoding="utf-8", newline="\n")
+
+        taskset_stub = stubs / "taskset"
+        taskset_stub.write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{msys_path(taskset_log)}"\n',
+            encoding="utf-8", newline="\n",
+        )
+        taskset_stub.chmod(0o755)
+
+        env = {
+            "LG_IRQ_PROC": msys_path(proc),
+            "LG_IRQ_SYS_NET": msys_path(sys_net),
+            "LG_IRQ_TASKSET": msys_path(taskset_stub),
+        }
+
+        r_app = self._run_sh(irq_bin, "apply", env_extra=env)
+        self.assertEqual(r_app.returncode, 0, r_app.stderr)
+        self.assertIn("applied irqs=5 threads=5 netdevs=2", r_app.stdout)
+
+        expected_irq_aff = {"189": "4", "190": "1", "191": "2", "192": "4", "193": "8"}
+        for irq_num, mask in expected_irq_aff.items():
+            self.assertEqual((irq_dir / irq_num / "smp_affinity").read_text(encoding="utf-8").strip(), mask, irq_num)
+
+        tlog = taskset_log.read_text(encoding="utf-8").splitlines()
+        self.assertIn("-p -c 2 998", tlog)
+        self.assertIn("-p -c 0 999", tlog)
+        self.assertIn("-p -c 1 1000", tlog)
+        self.assertIn("-p -c 2 1001", tlog)
+        self.assertIn("-p -c 3 1002", tlog)
+
+        for dev in ("eth0", "eth1"):
+            for q in ("rx-0", "rx-1", "rx-2", "rx-3"):
+                qd = sys_net / dev / "queues" / q
+                self.assertEqual((qd / "rps_cpus").read_text(encoding="utf-8").strip(), "0", f"{dev}/{q}")
+                self.assertEqual((qd / "rps_flow_cnt").read_text(encoding="utf-8").strip(), "0", f"{dev}/{q}")
 
     def test_uci_defaults_seeds_sw_flow_offload_and_respects_opt_out(self) -> None:
         defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"

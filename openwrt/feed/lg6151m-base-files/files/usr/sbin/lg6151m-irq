@@ -1,19 +1,19 @@
 #!/bin/sh
-# lg6151m-irq - MT6990 4-core IRQ, NAPI thread, and RPS orchestrator.
+# lg6151m-irq - MT6990 minimal hard-IRQ distribution + CFS steering helper.
 #
-# Pipeline derived empirically from live MT6990 baselines:
+# Policy ("minimal hard-IRQ pinning, let Linux CFS schedule the rest"):
 # - CPU 0 (mask 1): reserved for mt7996e MSI hard IRQ (cannot move off CPU 0).
-# - CPU 1 (mask 2): napi/phy0-* kernel threads (Wi-Fi 7 NAPI processing).
-# - CPU 2 (mask 4): 15100000.ethernet IRQ 0 + napi/mtk_eth-* #0.
-# - CPU 3 (mask 8): 15100000.ethernet IRQ 1 + napi/mtk_eth-* #1, 5G modem
-#                   (MED_RX_IRQ, DPMAIF_AP, CCIF_AP_DATA, dpmaif_rx_push), and
-#                   11230000.mmc IRQs. (pwm-fan uses mt-eint and ignores affinity.)
+# - 15100000.ethernet HWRSS: TX -> CPU 2 (mask 4), rx0..rx3 -> CPUs 0..3 (1,2,4,8),
+#   with napi/mtk_eth-* aligned 1:1 (2,0,1,2,3) and eth0/eth1 RPS disabled (0).
+#   Legacy 2-IRQ fallback splits Ethernet IRQs/NAPIs across CPU 2 and CPU 3.
+# - Peripheral hard IRQs kept off CPU 0: 11201000.usb -> CPU 2 (4);
+#   5G modem (MED_RX_IRQ, DPMAIF_AP, CCIF_AP_DATA) & 11230000.mmc -> CPU 3 (8).
+# - Wi-Fi/modem kthreads (napi/phy0-*, mt76-tx*, dpmaif_rx_push): allowed on
+#   CPUs 1-3 so CFS balances load dynamically while keeping CPU 0 MSI clear.
 # - RPS (rps_flow_cnt=0 everywhere to avoid single-stream RFS cache bounce):
-#   - eth0, eth1: rps_cpus=a (CPU 1 + CPU 3; measured 924 Mbps wired DL)
+#   - eth0/eth1: rps_cpus=0 when multi-queue HWRSS (rx-1+) exists; else 7/a
 #   - br-lan, br-guest: rps_cpus=0 (avoid double-hashing)
-#   - wwan0, ccmni*: rps_cpus=4 (CPU 2)
-#   - ap-mld*, phy*-ap*, wlan*: rps_cpus=c (CPU 2 + CPU 3)
-#   - usb0, usb1: rps_cpus=8 (CPU 3)
+#   - wwan0, ccmni*, ap-mld*, phy*-ap*, wlan*, usb0, usb1: rps_cpus=e (CPUs 1-3)
 set -u
 
 PROC_ROOT="${LG_IRQ_PROC:-/proc}"
@@ -73,67 +73,123 @@ find_kthreads() {
 }
 
 cmd_apply() {
-	local irqs_ok=0 threads_ok=0 rps_ok=0 irq pid d base idx mask cpu
+	local irqs_ok=0 threads_ok=0 rps_ok=0 irq pid d base idx mask cpu eth_pids eth_cnt
 
-	# Split 15100000.ethernet IRQs across CPU 2 (mask 4) and CPU 3 (mask 8).
-	idx=0
-	for irq in $(find_irqs '15100000\.ethernet'); do
-		if [ $((idx % 2)) -eq 0 ]; then
-			mask=4
-		else
-			mask=8
-		fi
-		set_irq_affinity "$irq" "$mask" && irqs_ok=$((irqs_ok + 1))
-		idx=$((idx + 1))
+	# 15100000.ethernet IRQs:
+	# - HWRSS mode (-rx0..rx3 present): TX -> CPU 2 (mask 4), rx0..rx3 -> CPUs 0..3 (masks 1,2,4,8).
+	# - Legacy 2-IRQ mode: alternate CPU 2 (mask 4) and CPU 3 (mask 8).
+	if [ -r "$INTERRUPTS" ] && grep -q '15100000\.ethernet-rx0' "$INTERRUPTS"; then
+		for irq in $(find_irqs '15100000\.ethernet-rx0'); do
+			set_irq_affinity "$irq" 1 && irqs_ok=$((irqs_ok + 1))
+		done
+		for irq in $(find_irqs '15100000\.ethernet-rx1'); do
+			set_irq_affinity "$irq" 2 && irqs_ok=$((irqs_ok + 1))
+		done
+		for irq in $(find_irqs '15100000\.ethernet-rx2'); do
+			set_irq_affinity "$irq" 4 && irqs_ok=$((irqs_ok + 1))
+		done
+		for irq in $(find_irqs '15100000\.ethernet-rx3'); do
+			set_irq_affinity "$irq" 8 && irqs_ok=$((irqs_ok + 1))
+		done
+		for irq in $(awk '$0 ~ /15100000\.ethernet([^A-Za-z0-9-]|$)/ { sub(":", "", $1); if ($1 ~ /^[0-9]+$/) print $1 }' "$INTERRUPTS"); do
+			set_irq_affinity "$irq" 4 && irqs_ok=$((irqs_ok + 1))
+		done
+	else
+		idx=0
+		for irq in $(find_irqs '15100000\.ethernet'); do
+			if [ $((idx % 2)) -eq 0 ]; then
+				mask=4
+			else
+				mask=8
+			fi
+			set_irq_affinity "$irq" "$mask" && irqs_ok=$((irqs_ok + 1))
+			idx=$((idx + 1))
+		done
+	fi
+
+	# mtk_eth NAPI threads (sorted numerically by PID to preserve netif_napi_add order):
+	# - HWRSS mode (>= 5 threads: TX, RX0..RX3): TX -> CPU 2, RX0..RX3 -> CPUs 0,1,2,3.
+	# - Legacy 2-thread mode: split across CPU 2 and CPU 3.
+	eth_pids=$(find_kthreads 'napi/mtk_eth-*' | sort -n)
+	eth_cnt=0
+	for pid in $eth_pids; do
+		eth_cnt=$((eth_cnt + 1))
 	done
-
-	# Split mtk_eth NAPI threads across CPU 2 and CPU 3.
 	idx=0
-	for pid in $(find_kthreads 'napi/mtk_eth-*'); do
-		cpu=$((2 + (idx % 2)))
+	for pid in $eth_pids; do
+		if [ "$eth_cnt" -ge 5 ]; then
+			case "$idx" in
+				0) cpu=2 ;;
+				1) cpu=0 ;;
+				2) cpu=1 ;;
+				3) cpu=2 ;;
+				4) cpu=3 ;;
+				*) cpu=$((idx % 4)) ;;
+			esac
+		else
+			cpu=$((2 + (idx % 2)))
+		fi
 		set_kthread_cpu "$pid" "$cpu" && threads_ok=$((threads_ok + 1))
 		idx=$((idx + 1))
 	done
 
-	# CPU 1 (mask 2): Wi-Fi 7 (phy0) NAPI threads. Leave mt7996e MSI IRQ on CPU 0.
+	# Let CFS schedule Wi-Fi 7 (phy0) NAPI and TX threads freely across CPUs 1-3
+	# (keeping CPU 0 clear for mt7996e MSI hard IRQ/tasklet).
 	for pid in $(find_kthreads 'napi/phy0-*'); do
-		set_kthread_cpu "$pid" 1 && threads_ok=$((threads_ok + 1))
+		set_kthread_cpu "$pid" "1-3" && threads_ok=$((threads_ok + 1))
 	done
 
-	# CPU 2 (mask 4): 11201000.usb hard IRQ (keeps USB off CPU 0 while usb0 RPS runs on CPU 3).
+	for pid in $(find_kthreads 'mt76-tx*'); do
+		set_kthread_cpu "$pid" "1-3" && threads_ok=$((threads_ok + 1))
+	done
+
+	# CPU 2 (mask 4): 11201000.usb hard IRQ (keeps USB off CPU 0).
 	for irq in $(find_irqs '11201000\.usb'); do
 		set_irq_affinity "$irq" 4 && irqs_ok=$((irqs_ok + 1))
 	done
 
-	# CPU 3 (mask 8): 5G modem + eMMC IRQs + dpmaif_rx_push thread.
+	# CPU 3 (mask 8): 5G modem + eMMC hard IRQs; dpmaif_rx_push floats on CPUs 1-3.
 	# (pwm-fan is on mt-eint and ignores smp_affinity.)
 	for irq in $(find_irqs 'MED_RX_IRQ|DPMAIF_AP|CCIF_AP_DATA|11230000\.mmc'); do
 		set_irq_affinity "$irq" 8 && irqs_ok=$((irqs_ok + 1))
 	done
 	for pid in $(find_kthreads 'dpmaif_rx_push'); do
-		set_kthread_cpu "$pid" 3 && threads_ok=$((threads_ok + 1))
+		set_kthread_cpu "$pid" "1-3" && threads_ok=$((threads_ok + 1))
 	done
 
 	# RPS steering masks per datapath class (rps_flow_cnt=0 prevents RFS bounce).
+	# When multi-queue HWRSS (rx-1+) is present on eth0/eth1, disable RPS (0) to
+	# avoid redundant cross-CPU IPI overhead.
 	if [ -d "$SYS_NET" ]; then
 		for d in "$SYS_NET"/*; do
 			[ -d "$d" ] || continue
 			base=${d##*/}
 			case "$base" in
-				eth0|eth1)
-					set_netdev_rps "$base" a 0 && rps_ok=$((rps_ok + 1))
+				eth0)
+					if [ -d "${d}/queues/rx-1" ]; then
+						set_netdev_rps "$base" 0 0 && rps_ok=$((rps_ok + 1))
+					else
+						set_netdev_rps "$base" 7 0 && rps_ok=$((rps_ok + 1))
+					fi
+					;;
+				eth1)
+					if [ -d "${d}/queues/rx-1" ]; then
+						set_netdev_rps "$base" 0 0 && rps_ok=$((rps_ok + 1))
+					else
+						set_netdev_rps "$base" a 0 && rps_ok=$((rps_ok + 1))
+					fi
 					;;
 				br-lan|br-guest)
 					set_netdev_rps "$base" 0 0 && rps_ok=$((rps_ok + 1))
 					;;
 				wwan0|ccmni*)
-					set_netdev_rps "$base" 4 0 && rps_ok=$((rps_ok + 1))
+					set_netdev_rps "$base" e 0 && rps_ok=$((rps_ok + 1))
 					;;
 				ap-mld*|phy*-ap*|wlan*)
-					set_netdev_rps "$base" c 0 && rps_ok=$((rps_ok + 1))
+					set_netdev_rps "$base" e 0 && rps_ok=$((rps_ok + 1))
 					;;
 				usb0|usb1)
-					set_netdev_rps "$base" 8 0 && rps_ok=$((rps_ok + 1))
+					set_netdev_rps "$base" e 0 && rps_ok=$((rps_ok + 1))
 					;;
 			esac
 		done
@@ -166,6 +222,12 @@ cmd_status() {
 	done
 	printf '=== Threads ===\n'
 	for pid in $(find_kthreads 'napi/*'); do
+		p="${PROC_ROOT}/${pid}"
+		comm=$(cat "${p}/comm" 2>/dev/null || printf '?')
+		cpus=$(awk '/Cpus_allowed_list/{print $2}' "${p}/status" 2>/dev/null || printf '?')
+		printf 'pid=%s comm=%s cpus=%s\n' "$pid" "$comm" "$cpus"
+	done
+	for pid in $(find_kthreads 'mt76-tx*'); do
 		p="${PROC_ROOT}/${pid}"
 		comm=$(cat "${p}/comm" 2>/dev/null || printf '?')
 		cpus=$(awk '/Cpus_allowed_list/{print $2}' "${p}/status" 2>/dev/null || printf '?')

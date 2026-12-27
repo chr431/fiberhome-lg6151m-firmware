@@ -36,6 +36,7 @@ define Package/luci-app-lg6151m/install
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/lg6151m/egress.js $(1)/www/luci-static/resources/lg6151m/egress.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/lg6151m/modem_ui.js $(1)/www/luci-static/resources/lg6151m/modem_ui.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/lg6151m/wifi_model.js $(1)/www/luci-static/resources/lg6151m/wifi_model.js
+	$(INSTALL_DATA) ./htdocs/luci-static/resources/lg6151m/speedtest.js $(1)/www/luci-static/resources/lg6151m/speedtest.js
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/lg6151m
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/overview.js $(1)/www/luci-static/resources/view/lg6151m/overview.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/uplink.js $(1)/www/luci-static/resources/view/lg6151m/uplink.js
@@ -43,6 +44,7 @@ define Package/luci-app-lg6151m/install
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/modem.js $(1)/www/luci-static/resources/view/lg6151m/modem.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/sms.js $(1)/www/luci-static/resources/view/lg6151m/sms.js
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/system.js $(1)/www/luci-static/resources/view/lg6151m/system.js
+	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/lg6151m/diagnostics.js $(1)/www/luci-static/resources/view/lg6151m/diagnostics.js
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/status/include
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/status/include/15_lg6151m.js $(1)/www/luci-static/resources/view/status/include/15_lg6151m.js
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/i18n
