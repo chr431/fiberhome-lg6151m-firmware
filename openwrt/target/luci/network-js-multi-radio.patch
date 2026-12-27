@@ -59,20 +59,17 @@
  			for (let wf_if of uciWifiIfaces) {
 -				if (typeof(wf_if.device) != 'string')
 -					continue;
--
--				networkCount[wf_if.device] = (networkCount[wf_if.device] || 0) + 1;
--
--				const netid = '%s.network%d'.format(wf_if.device, networkCount[wf_if.device]);
--
--				devices[netid] = this.instantiateDevice(netid);
 +				for (let dev of L.toArray(wf_if.device)) {
 +					if (typeof(dev) != 'string' || !dev)
 +						continue;
-+
+ 
+-				networkCount[wf_if.device] = (networkCount[wf_if.device] || 0) + 1;
 +					networkCount[dev] = (networkCount[dev] || 0) + 1;
-+
+ 
+-				const netid = '%s.network%d'.format(wf_if.device, networkCount[wf_if.device]);
 +					const netid = '%s.network%d'.format(dev, networkCount[dev]);
-+
+ 
+-				devices[netid] = this.instantiateDevice(netid);
 +					devices[netid] = this.instantiateDevice(netid);
 +				}
  			}
@@ -88,7 +85,33 @@
  			netid      = netname;
  			radioname  = res ? res[0] : null;
  			radiostate = res ? res[1] : null;
-@@ -3766,12 +3771,28 @@
+@@ -2927,7 +2932,8 @@
+ 		const uciWifiIfaces = uci.sections('wireless', 'wifi-iface');
+ 
+ 		for (let wf_if of uciWifiIfaces) {
+-			if (typeof(wf_if.device) != 'string')
++			const devs = L.toArray(wf_if.device).filter(d => typeof(d) == 'string' && d);
++			if (!devs.length)
+ 				continue;
+ 
+ 			const networks = L.toArray(wf_if.network);
+@@ -2936,10 +2942,12 @@
+ 				if (n != this.sid)
+ 					continue;
+ 
+-				const netid = getWifiNetidBySid(wf_if['.name']);
++				for (let dev of devs) {
++					const netid = getWifiNetidBySid(wf_if['.name'], dev);
+ 
+-				if (netid != null)
+-					rv.push(Network.prototype.instantiateDevice(netid[0], this));
++					if (netid != null)
++						rv.push(Network.prototype.instantiateDevice(netid[0], this));
++				}
+ 			}
+ 		}
+ 
+@@ -3766,12 +3774,28 @@
  	 * radio device.
  	 */
  	getWifiNetworks() {
@@ -121,7 +144,7 @@
  
  			return rv;
  		}, this));
-@@ -4043,7 +4064,7 @@
+@@ -4043,7 +4067,7 @@
  	 * or `null` if it cannot be determined.
  	 */
  	getWifiDeviceName() {

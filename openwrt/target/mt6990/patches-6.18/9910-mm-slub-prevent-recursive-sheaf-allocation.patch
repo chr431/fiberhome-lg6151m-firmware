@@ -7,6 +7,10 @@ Backport the upstream recursion guard needed by the initial 6.18 sheaf
 implementation.  A sheaf is itself allocated from kmalloc and must not
 recursively try to create another sheaf from the same allocation path.
 
+Also includes Chris Mason's follow-up fix "mm/slab: keep __GFP_NOFAIL in
+alloc_empty_sheaf()" (Fixes: 4c0a17e28340) so OOM victims do not fail
+__GFP_NOFAIL sheaf allocations.
+
 Upstream-Status: Backport [upstream recursion guard for 6.18 sheaf implementation]
 
 diff --git a/include/linux/gfp_types.h b/include/linux/gfp_types.h
@@ -81,7 +85,7 @@ index 6cf4be5..1ebf9cd 100644
 +	if (gfp & __GFP_NO_OBJ_EXT)
 +		return NULL;
 +
-+	gfp &= ~OBJCGS_CLEAR_MASK;
++	gfp &= ~OBJCGS_CLEAR_MASK | __GFP_NOFAIL;
 +
 +	/*
 +	 * Prevent recursion to the same cache, or a deep stack of kmallocs of

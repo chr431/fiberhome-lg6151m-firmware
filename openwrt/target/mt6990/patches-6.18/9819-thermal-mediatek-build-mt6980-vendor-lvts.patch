@@ -3,6 +3,20 @@ Subject: [PATCH] thermal mediatek build mt6980 vendor lvts
 
 Upstream-Status: Inappropriate [mt6990 vendor integration]
 
+diff --git a/drivers/thermal/mediatek/Kconfig b/drivers/thermal/mediatek/Kconfig
+--- a/drivers/thermal/mediatek/Kconfig
++++ b/drivers/thermal/mediatek/Kconfig
+@@ -34,4 +34,10 @@ config MTK_LVTS_THERMAL_DEBUGFS
+        help
+          Enable this option to debug the internals of the device driver.
+ 
++config MTK_MT6990_LVTS_THERMAL
++	tristate "MediaTek MT6990 vendor LVTS thermal driver"
++	depends on HAS_IOMEM
++	help
++	  Enable the vendor LVTS thermal controller driver for MT6990 SoCs.
++
+ endif
 diff --git a/drivers/thermal/mediatek/Makefile b/drivers/thermal/mediatek/Makefile
 index 1c6daa1..57f198b 100644
 --- a/drivers/thermal/mediatek/Makefile
@@ -10,4 +24,4 @@ index 1c6daa1..57f198b 100644
 @@ -1,2 +1,3 @@
  obj-$(CONFIG_MTK_SOC_THERMAL)	+= auxadc_thermal.o
  obj-$(CONFIG_MTK_LVTS_THERMAL)	+= lvts_thermal.o
-+obj-$(CONFIG_MTK_LVTS_THERMAL) += soc_temp_lvts.o
++obj-$(CONFIG_MTK_MT6990_LVTS_THERMAL) += soc_temp_lvts.o

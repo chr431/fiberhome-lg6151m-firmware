@@ -10,9 +10,9 @@ target/linux/mediatek/Makefile	apply-patch	file:openwrt/target/mt6990/mediatek-m
 target/linux/mediatek/mt6990	copy-dir	dir:openwrt/target/mt6990/subtarget	MT6990 subtarget target.mk on official OpenWrt
 target/linux/mediatek/files-6.18	copy-dir	dir:openwrt/target/mt6990/files-6.18	MT6990 kernel drivers and headers (CCCI, DPMAIF, CCMNI, clk, thermal, watchdog)
 target/linux/mediatek/patches-6.18	copy-dir	dir:openwrt/target/mt6990/patches-6.18	MT6990 target kernel patches on linux-6.18.68
-target/linux/mediatek/image/mt6990.mk	replace	file:openwrt/target/mt6990/image-mt6990.mk	fiberhome_lg6151m device definition and rootfs_b.img target
+target/linux/mediatek/image/mt6990.mk	copy	file:openwrt/target/mt6990/image-mt6990.mk	fiberhome_lg6151m device definition and rootfs_b.img target
 package/kernel/mt76/patches	copy-dir	dir:openwrt/target/mt76/patches	MT7996 stability and calibration-skip patches for mt76
-target/linux/mediatek/mt6990/base-files/lib/upgrade/platform.sh	replace	file:openwrt/target/base-files/lib/upgrade/platform.sh	the LG6151M symmetric A/B sysupgrade hooks replace the vendor platform.sh
+target/linux/mediatek/mt6990/base-files/lib/upgrade/platform.sh	copy	file:openwrt/target/base-files/lib/upgrade/platform.sh	LG6151M symmetric A/B sysupgrade hooks for the mt6990 subtarget
 target/linux/mediatek/mt6990/config-6.18	merge-config-fail-closed	file:openwrt/target/config-6.18-mt6990.fragment	MT6990 SoC, Cortex-A55 errata, and platform kernel symbols synthesized fail-closed (ADR-0065)
 target/linux/mediatek/mt6990/config-6.18	merge-config-fail-closed	file:openwrt/target/config-6.18-lg6151m.fragment	the board's SPMI, LED, USB, MTU3 and Type-C symbols are merged fail-closed into the target config (ADR-0065)
 target/linux/mediatek/mt6990/config-6.18	merge-config-fail-closed	file:openwrt/target/config-6.18-hardening.fragment	V5 field hardening decisions migrated to V6 and merged fail-closed (ADR-0065)

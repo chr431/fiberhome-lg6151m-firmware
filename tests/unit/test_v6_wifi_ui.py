@@ -102,7 +102,9 @@ class V6WifiUiTests(unittest.TestCase):
         self.assertFalse(has_crlf, "patch file must use LF line endings")
         self.assertEqual(from_h, [expected_target])  # lgt: text-ok patch header names the exact upstream file it patches
         self.assertEqual(to_h, [expected_target])  # lgt: text-ok patch header names the exact upstream file it patches
-        self.assertGreaterEqual(hunks, 5, "expected multi-radio hunks across lookup/device/network helpers")
+        self.assertGreaterEqual(hunks, 7, "expected multi-radio hunks across lookup/device/network helpers")
+        patch_text = NETWORK_PATCH.read_text(encoding="utf-8")
+        self.assertIn("getWifiNetidBySid(wf_if['.name'], dev)", patch_text)  # lgt: text-ok asserts the getDevices() hunk passes the radio argument
 
         rows = [
             line.split("\t")
