@@ -1,13 +1,58 @@
 From: OpenWrt MT6990 integration <dev@local>
-Subject: [PATCH] misc mediatek eccci handle optional md regulators
+Subject: [PATCH] misc: mediatek: eccci: strictly handle optional MD regulators
+
+Replace blanket regulator-error skipping in md1_pmic_setting_init() with
+explicit per-entry optional flags in md_reg_table[].  Only -ENODEV for
+explicitly optional supplies absent in DT is skipped (on MT6990/LG6151M
+the modem firmware controls MT6361 BUCK6 cpu, LDO19 vsram_modem, and
+BUCK8 vrfdig directly over SPMI and mddriver omits *-supply in DT).
+
+Propagate real regulator lookup errors, skip already-acquired rails when
+retrying -EPROBE_DEFER, guard NULL references in md1_pmic_setting_on(),
+and bound -EPROBE_DEFER retries in md_start_platform() so real failures
+return immediately instead of spinning forever.
 
 Upstream-Status: Inappropriate [mt6990 vendor integration]
 
-diff --git a/drivers/misc/mediatek/eccci/platform/md_sys1_platform.c b/drivers/misc/mediatek/eccci/platform/md_sys1_platform.c
-index 535d6f6..0464e4e 100755
 --- a/drivers/misc/mediatek/eccci/platform/md_sys1_platform.c
 +++ b/drivers/misc/mediatek/eccci/platform/md_sys1_platform.c
-@@ -618,18 +618,21 @@ static int md1_pmic_setting_init(struct platform_device *plat_dev)
+@@ -61,16 +61,21 @@
+ 	unsigned char *reg_name;
+ 	unsigned long reg_vol0;
+ 	unsigned long reg_vol1;
++	bool optional;
+ };
+ static struct ccci_md_regulator md_reg_table[] = {
+ #ifndef _CTRL_PLANE_GEN98_
+-	{ NULL, "vmd11", 825000, 825000},
+-	{ NULL, "vsram_md", 825000, 825000},
+-	{ NULL, "vrfdig", 700000, 700000},
++	{ NULL, "vmd11", 825000, 825000, false},
++	{ NULL, "vsram_md", 825000, 825000, false},
++	{ NULL, "vrfdig", 700000, 700000, false},
+ #else
+-	{ NULL, "cpu", 800000, 800000},
+-	{ NULL, "vsram_modem", 800000, 800000},
+-	{ NULL, "vrfdig", 725000, 725000},
++	/* On MT6990/LG6151M the modem firmware controls MT6361 BUCK6 (cpu),
++	 * LDO19 (vsram_modem), and BUCK8 (vrfdig) directly over SPMI and
++	 * mddriver omits *-supply properties in DT.
++	 */
++	{ NULL, "cpu", 800000, 800000, true},
++	{ NULL, "vsram_modem", 800000, 800000, true},
++	{ NULL, "vrfdig", 725000, 725000, true},
+ #endif
+ };
+ 
+@@ -613,27 +618,34 @@
+ 
+ 	CCCI_BOOTUP_LOG(-1, TAG, "get pmic setting\n");
+ 	for (idx = 0; idx < ARRAY_SIZE(md_reg_table); idx++) {
++		if (md_reg_table[idx].reg_ref)
++			continue;
++
+ 		md_reg_table[idx].reg_ref =
+ 			devm_regulator_get_optional(&plat_dev->dev,
  			md_reg_table[idx].reg_name);
  		if (IS_ERR(md_reg_table[idx].reg_ref)) {
  			ret = PTR_ERR(md_reg_table[idx].reg_ref);
@@ -17,27 +62,38 @@ index 535d6f6..0464e4e 100755
 -					md_reg_table[idx].reg_name, ret);
 -				//return -1;
 -			} else
+-				CCCI_ERROR_LOG(-1, TAG,
+-					"get regulator(%s) fail 1: ret = %d\n",
+-					md_reg_table[idx].reg_name, ret);
+-
+ 			md_reg_table[idx].reg_ref = NULL;
+-			return -1;
+-		} else
+-			CCCI_NORMAL_LOG(-1, TAG,
+-					"get regulator(%s) successfully\n",
 +
 +			if (ret == -EPROBE_DEFER)
 +				return ret;
 +
-+			if (ret == -ENODEV)
++			if (ret == -ENODEV && md_reg_table[idx].optional) {
 +				CCCI_NORMAL_LOG(-1, TAG,
-+					"optional regulator(%s) absent, skip\n",
-+					md_reg_table[idx].reg_name);
-+			else
- 				CCCI_ERROR_LOG(-1, TAG,
--					"get regulator(%s) fail 1: ret = %d\n",
-+					"get regulator(%s) fail: ret = %d, skip\n",
- 					md_reg_table[idx].reg_name, ret);
- 
- 			md_reg_table[idx].reg_ref = NULL;
--			return -1;
-+			continue;
- 		} else
- 			CCCI_NORMAL_LOG(-1, TAG,
- 					"get regulator(%s) successfully\n",
-@@ -646,6 +649,9 @@ static void md1_pmic_setting_on(void)
++					"optional regulator(%s) absent in DT, skip\n",
+ 					md_reg_table[idx].reg_name);
++				continue;
++			}
++
++			CCCI_ERROR_LOG(-1, TAG,
++				"get regulator(%s) fail: ret = %d\n",
++				md_reg_table[idx].reg_name, ret);
++			return ret;
++		}
++		CCCI_NORMAL_LOG(-1, TAG,
++				"get regulator(%s) successfully\n",
++				md_reg_table[idx].reg_name);
+ 	}
+ 	return 0;
+ }
+@@ -646,6 +658,9 @@
  	CCCI_NORMAL_LOG(-1, TAG, "[POWER ON]%s start\n", __func__);
  
  	for (idx = 0; idx < ARRAY_SIZE(md_reg_table); idx++) {
@@ -47,3 +103,25 @@ index 535d6f6..0464e4e 100755
  		if (IS_ERR(md_reg_table[idx].reg_ref)) {
  			ret = PTR_ERR(md_reg_table[idx].reg_ref);
  			if (ret != -ENODEV) {
+@@ -732,8 +747,19 @@
+ 	if ((md->per_md_data.config.setting&MD_SETTING_FIRST_BOOT) == 0)
+ 		return 0;
+ 
+-	while (md1_pmic_setting_init(md->plat_dev) != 0) {
+-		msleep(10);
++	{
++		int reg_retry = 100; /* 100 * 10ms = 1s */
++		int reg_ret;
++
++		while ((reg_ret = md1_pmic_setting_init(md->plat_dev)) == -EPROBE_DEFER &&
++		       reg_retry-- > 0) {
++			msleep(10);
++		}
++		if (reg_ret) {
++			CCCI_ERROR_LOG(md->index, TAG,
++				"md1_pmic_setting_init fail: %d\n", reg_ret);
++			return reg_ret;
++		}
+ 	}
+ 
+ 	while (timeout > 0) {

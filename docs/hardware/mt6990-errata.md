@@ -462,11 +462,27 @@
   - After waking `11230000.mmc` via `dd` (`active`), `msdc0_axi_wrap_cken`
     dynamically transitioned `N -> Y` and `clk_summary` exited `0` (`448`
     lines), with zero `BUG`/`WARNING`/sleeping-in-atomic messages in `dmesg`.
-- **Remaining deferred SoC modeling scope**: Full MT6990 VLP clock (`9815`) and
-  `scpsys` power-domain (`9808`) modeling (beyond the always-on/MD/NETSYS/SGMII
-  bring-up domains) and strict `md_reg_table` matching (`9890`) remain
-  deferred. Stock `spm_is_md1_sleep()` (`9895`) is itself a no-op stub returning
-  `0`.
+- **Resolved bring-up clock/regulator items (`6.0.0-alpha.11.dev.4`, Slot A)**:
+  - **`SYM-02` (`9815`)**: `spmi-mtk-pmif.c` now carries per-SoC required clock
+    tables in `struct pmif_data` (`mt6990_pmif_arb` requires
+    `vlp_pmif_clk_mux` and `vlp_spmimst_m_clk_mux` via `devm_clk_bulk_get()`);
+    the optional-clock bootloader assumption fallback has been removed.
+    Verified live: `12804000.spmi` holds both `vlp_pwrap_ulposc_sel` and
+    `vlp_spmi_m_sel` (`en=1, prep=1`), `spmi-0`/`0-04`/`0-06`/`0-09` and
+    `mt6361-pwrkey` bound cleanly, zero fallback warnings.
+  - **`SYM-04` (`9890`)**: `md_reg_table[]` uses explicit `.optional = true`
+    flags for the three MT6990 firmware-managed MT6361 rails (`cpu`,
+    `vsram_modem`, `vrfdig`); `md1_pmic_setting_init()` only skips `-ENODEV`
+    when `.optional` is set, propagates real errors, skips already-acquired
+    rails across `-EPROBE_DEFER` retries, and `md_start_platform()` bounds
+    `-EPROBE_DEFER` retries (100 × 10 ms) instead of looping forever. Verified
+    live: `optional regulator(...) absent in DT, skip` logged cleanly for all
+    three, `md1:4`, `+CFUN: 1`, `+CPIN: READY`, `+CSQ: 20, 99`, `wwan0` ping
+    2/2 0% loss.
+- **Remaining deferred SoC modeling scope**: Full MT6990 `scpsys` power-domain
+  (`9808`) modeling (beyond the always-on/MD/NETSYS/SGMII bring-up domains)
+  remains deferred. Stock `spm_is_md1_sleep()` (`9895`) is itself a no-op stub
+  returning `0`.
 
 ## 8. `mtu3` USB gadget `SSUSB_IP_DEV_PDN` / `force-vbus` ordering
 
