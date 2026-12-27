@@ -214,11 +214,11 @@
 		"title": "Diagnostics",
 		"order": 50,
 		"action": {
-			"type": "view",
-			"path": "network/diagnostics"
+			"type": "alias",
+			"path": "admin/lg6151m/diagnostics"
 		},
 		"depends": {
-			"acl": [ "luci-mod-network-diagnostics" ]
+			"acl": [ "luci-mod-network-diagnostics", "luci-app-lg6151m" ]
 		}
 	},
 

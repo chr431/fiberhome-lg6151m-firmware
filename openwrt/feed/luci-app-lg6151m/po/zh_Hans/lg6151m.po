@@ -1382,3 +1382,147 @@ msgstr "主用 w=%d"
 
 msgid "Standby (#%d)"
 msgstr "备援 #%d"
+
+msgid "Diagnostics"
+msgstr "网络诊断"
+
+msgid "Test local connection speed between this device and the router, or run standard network diagnostic commands."
+msgstr "测试当前设备与路由器之间的局域网连接速度，或运行常规网络诊断命令。"
+
+msgid "LAN Speedtest"
+msgstr "局域网测速"
+
+msgid "Device ↔ Router"
+msgstr "设备 ↔ 路由器"
+
+msgid "Streams"
+msgstr "并发流"
+
+msgid "1 stream"
+msgstr "1 线程"
+
+msgid "4 streams (Recommended)"
+msgstr "4 线程（推荐）"
+
+msgid "6 streams"
+msgstr "6 线程"
+
+msgid "Start Speedtest"
+msgstr "开始测速"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Stop & Restart"
+msgstr "停止并重新测速"
+
+msgid "Ready"
+msgstr "就绪"
+
+msgid "Starting engine..."
+msgstr "正在启动测速引擎..."
+
+msgid "Checking reachability..."
+msgstr "正在检测连通性..."
+
+msgid "Testing latency..."
+msgstr "正在测试延迟..."
+
+msgid "Testing download..."
+msgstr "正在测试下载..."
+
+msgid "Testing upload..."
+msgstr "正在测试上传..."
+
+msgid "Complete"
+msgstr "测速完成"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "HTTP"
+msgstr "HTTP"
+
+msgid "HTTPS TLS"
+msgstr "HTTPS TLS"
+
+msgid "Download"
+msgstr "下载"
+
+msgid "Upload"
+msgstr "上传"
+
+msgid "Mbps"
+msgstr "Mbps"
+
+msgid "Mbps (router-verified)"
+msgstr "Mbps（路由器实收）"
+
+msgid "Live: %s Mbps"
+msgstr "实时：%s Mbps"
+
+msgid "Latency & Jitter"
+msgstr "延迟与抖动"
+
+msgid "Idle RTT"
+msgstr "空载 RTT"
+
+msgid "Jitter %s"
+msgstr "抖动 %s"
+
+msgid "DL %s"
+msgstr "下行 %s"
+
+msgid "UL %s"
+msgstr "上行 %s"
+
+msgid "Router CPU"
+msgstr "路由器 CPU"
+
+msgid "Peak core: %s"
+msgstr "单核峰值：%s"
+
+msgid "TLS CPU near saturation"
+msgstr "TLS 加密 CPU 接近瓶颈"
+
+msgid "CPU near saturation"
+msgstr "路由器 CPU 接近瓶颈"
+
+msgid "No history is saved."
+msgstr "不保存测速历史记录。"
+
+msgid "Another speedtest session is already running."
+msgstr "已有其他测速任务正在运行。"
+
+msgid "Failed to start speedtest engine: "
+msgstr "启动测速引擎失败："
+
+msgid "RPCD call failed"
+msgstr "RPCD 调用失败"
+
+msgid "Cannot reach the LAN speedtest port directly. Connect over the local network (port-80/443-only proxies or SSH tunnels are not supported)."
+msgstr "无法直连局域网测速端口。请在局域网内直接访问路由器（不支持仅转发 80/443 的反向代理或 SSH 隧道）。"
+
+msgid "Speedtest failed: "
+msgstr "测速失败："
+
+msgid "Network Tools"
+msgstr "常规网络工具"
+
+msgid "Client Link"
+msgstr "当前终端链路"
+
+msgid "Wired LAN"
+msgstr "有线 LAN"
+
+msgid "USB-C LAN"
+msgstr "USB-C 网卡"
+
+msgid "LAN"
+msgstr "局域网"
+
+msgid "full"
+msgstr "全双工"
+
+msgid "half"
+msgstr "半双工"

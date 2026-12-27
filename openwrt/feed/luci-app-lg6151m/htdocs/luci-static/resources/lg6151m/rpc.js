@@ -81,6 +81,23 @@ return baseclass.extend({
 		params: [ 'hw_flow', 'wed_mode' ],
 		expect: {}
 	}),
+	speedtestStart: rpc.declare({
+		object: 'luci.lg6151m',
+		method: 'speedtest_start',
+		params: [ 'prefer_https' ],
+		expect: {}
+	}),
+	speedtestStop: rpc.declare({
+		object: 'luci.lg6151m',
+		method: 'speedtest_stop',
+		expect: {}
+	}),
+	speedtestClientInfo: rpc.declare({
+		object: 'luci.lg6151m',
+		method: 'speedtest_client_info',
+		params: [ 'ip' ],
+		expect: {}
+	}),
 	modemStatus: rpc.declare({
 		object: 'luci.lg6151m',
 		method: 'modem_status',
