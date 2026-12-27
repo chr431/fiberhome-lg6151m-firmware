@@ -245,20 +245,25 @@
     `816.28 / 823.08 Mbps` (CPU `5.2%`, `sirq 1.3%`); UL **`924.56 / 947.57 Mbps`**
     (`retrans=80`, CPU `18.8%`, `sirq 13.8%`, `Q2B+=643,159 / 643,340` =
     **99.97%**); `PPE0=8` + `PPE1=8` (`BND IPv6 5T`), `free_mpdu=8192`.
-  - **802.1Q VLAN 100 (`eth1.100 ↔ phy1.1-ap0`, patch `9871`)**:
-    - **Bug found**: `mtk_tx_set_dma_desc_mt6990()` hardcodes `desc->txd6 = 0`
-      and ignores `info->vlan` / `info->vlan_tci`, yet `mt6990_data`
-      advertised `NETIF_F_HW_VLAN_CTAG_TX` (`tx-vlan-offload: on`), silently
-      stripping 802.1Q tags from every Linux-transmitted frame (ARP/ICMP/non-offloaded).
-    - **Fix (`9871`)**: Clear `NETIF_F_HW_VLAN_CTAG_TX` in
-      `mt6990_data.hw_features` (`tx-vlan-offload: off [fixed]`); slow-path TX
-      inserts tags in software while PPE continues HW VLAN insertion
-      (`vlan=100,0`).
-    - **Verified on `dev.8` (no `ethtool` workaround)**: ping `< 1 ms`, DL
-      `833.00 / 838.17 Mbps` (CPU `5.0%`, `sirq 1.0%`), UL
-      `893.73 / 910.63 Mbps` (`retrans=15`, CPU `18.8%`, `sirq 13.4%`,
-      `Q2B+=612,021 / 612,186` = **99.97%**), `PPE1=8` (`vlan=100,0`,
-      `ib1=0x205440a1`, `ib2=0x00f08501`) + `PPE0=8`, `free_mpdu=8192`.
+  - **802.1Q VLAN TX hardware offload (`SYM-01`, resolved in `9842`; `9871` removed)**:
+    - **Previous bug**: `mtk_tx_set_dma_desc_mt6990()` hardcoded
+      `desc->txd6 = 0` and ignored `info->vlan` / `info->vlan_tci`, while
+      `mt6990_data` advertised `NETIF_F_HW_VLAN_CTAG_TX`, silently stripping
+      802.1Q tags from slow-path TX frames. Patch `9871` previously worked
+      around this by clearing `NETIF_F_HW_VLAN_CTAG_TX`.
+    - **Fix (`9842`)**: Populate `desc->txd6 = TX_DMA_INS_VLAN_V2 | info->vlan_tci`
+      when `info->first && info->vlan` (matching the MT6990 `NETSYS_V2` 32-byte
+      TXDMAD layout) and delete `9871` so `mt6990_data.hw_features` keeps
+      `NETIF_F_HW_VLAN_CTAG_TX` (`tx-vlan-offload: on`).
+    - **Verified on `6.0.0-alpha.11.dev.3` (Slot B, wire capture via Windows
+      `pktmon` on Realtek GbE NDIS `comp 272`, VLAN ID filter)**:
+      `HW VLAN 100` (`offload=on, tx_vid=100, filter_vid=100`) matched `3/3`,
+      negative control (`tx_vid=101, filter_vid=100`) matched `0/3`,
+      `HW VLAN 101` (`tx_vid=101, filter_vid=101`) matched `3/3`, matching the
+      `SW VLAN` baseline (`offload=off`: `100/100=3/3`, `101/100=0/3`).
+      (`eth0`/`eth1` both report `tx-vlan-offload: on`; PPE hardware VLAN
+      insertion continues unaffected, previously verified at `833–893 Mbps` on
+      `eth1.100 ↔ phy1.1-ap0`.)
   - **PPPoE (code audit only; no `pppoe-server` in test rig)**:
     `pppoe_fill_forward_path()` (`drivers/net/ppp/pppoe.c:989`),
     `ppp_fill_forward_path()` (`drivers/net/ppp/ppp_generic.c:1600`),
@@ -423,24 +428,45 @@
   unselectable in OpenWrt without `KASAN_HW_TAGS` and must not appear in
   hardening fragments.
 
-## 7. Reading `/sys/kernel/debug/clk/clk_summary` hangs the SoC
+## 7. Reading `/sys/kernel/debug/clk/clk_summary` hung the SoC (`SYM-06`, resolved)
 
-- **Symptom**: On Linux `6.18.68`, reading `/sys/kernel/debug/clk/clk_summary`
-  stalls the MT6990 bus immediately with no kernel panic log written to
-  `/sys/fs/pstore`, and the box resets after the 30 s `mtk-wdt` hardware
-  watchdog expires (observed live on 2026-12-23; `bootctrl` remained intact
-  and the device recovered cleanly into the committed slot).
-- **Root cause**: The debugfs clock summary walk queries an unpowered MT6990
-  clock domain register, hanging the interconnect bus.
-- **Required rule**: Never read `/sys/kernel/debug/clk/clk_summary` on MT6990
-  in scripts, diagnostics, or automated audits.
-- **Deferred SoC power/clock modeling scope**: Until full MT6990 VLP clock
-  (`9815`), `scpsys` power-domain (`9808`), and safe `.is_enabled` register
-  guards are modeled, the bring-up drivers rely on bootloader-enabled gates and
-  `scpsys_power_noop` stubs. Heavy items deferred alongside these include
-  `mtk_tx_set_dma_desc_mt6990()` TX VLAN descriptor insertion (`9871`),
-  `spm_is_md1_sleep()` hook (`9895`), and strict `md_reg_table` matching
-  (`9890`).
+- **Historical symptom**: Previously on Linux `6.18.68`, reading
+  `/sys/kernel/debug/clk/clk_summary` stalled the MT6990 bus immediately with
+  no kernel panic log written to `/sys/fs/pstore`, resetting the box after the
+  30 s `mtk-wdt` hardware watchdog expired (observed live on 2026-12-23).
+- **Root cause**: Walking `.is_enabled` across peripheral sub-block clock
+  gates (`msdc0` at `0x11230068`/`0x112300b4` while `11230000.mmc` was
+  runtime-PM suspended with `perao_msdc50_hclk`/`perao_msdc0_slave` gated off,
+  and unguarded sub-block gates on `msdc1`, `ssusb`, and `ssusb_phy`) accessed
+  clock-gated/unpowered registers and stalled the interconnect bus. In
+  addition, `mtk_get_clockgating()` in `drivers/clk/mediatek/clk-gate.c`
+  ignored `regmap_read()` errors and read an uninitialized stack variable (hit
+  by `imp_iic_top_wrap`'s out-of-range offsets `0xD44E00`/`0xED2E00`).
+- **Fix (`clk-mt6990-peri.c` + `9807`)**:
+  - `openwrt/target/mt6990/files-6.18/drivers/clk/mediatek/clk-mt6990-peri.c`
+    caches the `mediatek,mt6990-scpsys` and `mediatek,mt6990-pericfg_ao`
+    regmaps at probe and guards `msdc0`, `msdc1`, `ssusb`, and `ssusb_phy`
+    gate `.is_enabled`/`.enable`/`.disable` callbacks on SPM power status
+    (`0x0F38 & 0x0F3C`) and active-low `PERICFG_AO` bus-clock bits (`0x3C` /
+    `0x40`).
+  - `openwrt/target/mt6990/patches-6.18/9807-clk-mediatek-gate-guard-regmap-read-errors.patch`
+    propagates `regmap_read()` errors from `mtk_get_clockgating()` and returns
+    `0` (disabled) in `mtk_cg_bit_is_cleared()` / `mtk_cg_bit_is_set()`.
+- **Verified on `6.0.0-alpha.11.dev.3` (Slot B, live)**:
+  - With `11230000.mmc` `runtime_status=suspended`: `cat /sys/kernel/debug/clk/clk_summary`
+    exited `0` immediately (`448` lines, unchanged `boot_id`),
+    `clk_orphan_summary` exited `0` (`15` lines), `clk_dump` exited `0`.
+  - `msdc0_axi_wrap_cken=N`, `msdc0_msdc_rx=N`, `msdc1_msdc_rx=N`,
+    `imp_iic_wrap_i2c0..5=N`, `usb_t5ff_chgdt_en=N`, `mm_sel=Y`,
+    `perao_msdc1_hclk=Y`.
+  - After waking `11230000.mmc` via `dd` (`active`), `msdc0_axi_wrap_cken`
+    dynamically transitioned `N -> Y` and `clk_summary` exited `0` (`448`
+    lines), with zero `BUG`/`WARNING`/sleeping-in-atomic messages in `dmesg`.
+- **Remaining deferred SoC modeling scope**: Full MT6990 VLP clock (`9815`) and
+  `scpsys` power-domain (`9808`) modeling (beyond the always-on/MD/NETSYS/SGMII
+  bring-up domains) and strict `md_reg_table` matching (`9890`) remain
+  deferred. Stock `spm_is_md1_sleep()` (`9895`) is itself a no-op stub returning
+  `0`.
 
 ## 8. `mtu3` USB gadget `SSUSB_IP_DEV_PDN` / `force-vbus` ordering
 

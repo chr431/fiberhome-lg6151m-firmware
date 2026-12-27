@@ -199,7 +199,7 @@ index 7759f46..9e2adda 100644
  
  			txd->txd3 = TX_DMA_PLEN0(MTK_QDMA_PAGE_SIZE);
  			if (MTK_HAS_CAPS(soc->caps, MTK_36BIT_DMA))
-@@ -1629,13 +1716,52 @@ static void mtk_tx_set_dma_desc_v2(struct net_device *dev, void *txd,
+@@ -1629,13 +1716,54 @@ static void mtk_tx_set_dma_desc_v2(struct net_device *dev, void *txd,
  	WRITE_ONCE(desc->txd8, 0);
  }
  
@@ -210,7 +210,7 @@ index 7759f46..9e2adda 100644
 +	struct mtk_mac *mac = netdev_priv(dev);
 +	struct mtk_eth *eth = mac->hw;
 +	struct mtk_tx_dma_v2 *desc = txd;
-+	u32 txd3, txd4, txd5 = 0;
++	u32 txd3, txd4, txd5 = 0, txd6 = 0;
 +
 +	WRITE_ONCE(desc->txd1, info->addr);
 +
@@ -234,8 +234,10 @@ index 7759f46..9e2adda 100644
 +	}
 +	WRITE_ONCE(desc->txd5, txd5);
 +
-+	/* SDK does not use the legacy txd4 VLAN encoding on MT6990. */
-+	WRITE_ONCE(desc->txd6, 0);
++	/* MT6990 uses NETSYS_V2 32-byte TXDMAD txd6 for 802.1Q VLAN insertion. */
++	if (info->first && info->vlan)
++		txd6 |= TX_DMA_INS_VLAN_V2 | info->vlan_tci;
++	WRITE_ONCE(desc->txd6, txd6);
 +	WRITE_ONCE(desc->txd7, 0);
 +	WRITE_ONCE(desc->txd8, 0);
 +}
