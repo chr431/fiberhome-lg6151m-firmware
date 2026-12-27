@@ -1,0 +1,61 @@
+From: FiberHome LG6151M Project <dev@local>
+Subject: [PATCH] clk: mediatek: gate: guard regmap_read errors
+
+mtk_get_clockgating() ignores the return value of regmap_read() and reads
+an uninitialized stack variable when regmap_read() fails (for example when
+an out-of-range register offset such as MT6990 imp_iic_top_wrap's
+0xD44E00/0xED2E00 is rejected with -EINVAL by syscon's max_register).
+
+Propagate the regmap_read() error from mtk_get_clockgating() and treat a
+failed read as disabled (return 0) in mtk_cg_bit_is_cleared() and
+mtk_cg_bit_is_set().
+
+Upstream-Status: Pending [MT6990 clk-gate error guard]
+
+--- a/drivers/clk/mediatek/clk-gate.c
++++ b/drivers/clk/mediatek/clk-gate.c
+@@ -28,24 +28,38 @@ static inline struct mtk_clk_gate *to_mtk_clk_gate(struct clk_hw *hw)
+ 	return container_of(hw, struct mtk_clk_gate, hw);
+ }
+ 
+-static u32 mtk_get_clockgating(struct clk_hw *hw)
++static int mtk_get_clockgating(struct clk_hw *hw, u32 *val)
+ {
+ 	struct mtk_clk_gate *cg = to_mtk_clk_gate(hw);
+-	u32 val;
++	u32 reg = 0;
++	int ret;
+ 
+-	regmap_read(cg->regmap, cg->gate->regs->sta_ofs, &val);
++	ret = regmap_read(cg->regmap, cg->gate->regs->sta_ofs, &reg);
++	if (ret)
++		return ret;
+ 
+-	return val & BIT(cg->gate->shift);
++	*val = reg & BIT(cg->gate->shift);
++	return 0;
+ }
+ 
+ static int mtk_cg_bit_is_cleared(struct clk_hw *hw)
+ {
+-	return mtk_get_clockgating(hw) == 0;
++	u32 val;
++
++	if (mtk_get_clockgating(hw, &val))
++		return 0;
++
++	return val == 0;
+ }
+ 
+ static int mtk_cg_bit_is_set(struct clk_hw *hw)
+ {
+-	return mtk_get_clockgating(hw) != 0;
++	u32 val;
++
++	if (mtk_get_clockgating(hw, &val))
++		return 0;
++
++	return val != 0;
+ }
+ 
+ static void mtk_cg_set_bit(struct clk_hw *hw)

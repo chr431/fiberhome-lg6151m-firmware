@@ -4,9 +4,11 @@
 // Author: Pei-hsuan Cheng <pei-hsuan.cheng@mediatek.com>
 
 #include <linux/clk-provider.h>
+#include <linux/mfd/syscon.h>
 #include <linux/module.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
+#include <linux/regmap.h>
 
 #include "clk-mtk.h"
 #include "clk-gate.h"
@@ -18,6 +20,115 @@
 /* Regular Number Definition */
 #define INV_OFS			-1
 #define INV_BIT			-1
+
+#define MT6990_SPM_PWR_STATUS		0x0F38
+#define MT6990_SPM_PWR_STATUS_2ND	0x0F3C
+#define MT6990_PWR_MSDC_MASK		BIT(16)
+#define MT6990_PWR_SSUSB_TOP_MASK	BIT(18)
+#define MT6990_PWR_SSUSB_PHY_MASK	BIT(19)
+
+#define PERAO0_CG_OFS			0x3C
+#define PERAO1_CG_OFS			0x40
+#define PERAO0_MSDC0_BUS_MASK		(BIT(30) | BIT(31))
+#define PERAO0_MSDC1_BUS_MASK		BIT(27)
+#define PERAO1_USB_SYS_MASK		BIT(15)
+
+static struct regmap *mt6990_scpsys_regmap;
+static struct regmap *mt6990_perao_regmap;
+
+static void mt6990_peri_init_guards(void)
+{
+	struct regmap *rm;
+
+	if (!READ_ONCE(mt6990_scpsys_regmap)) {
+		rm = syscon_regmap_lookup_by_compatible("mediatek,mt6990-scpsys");
+		if (!IS_ERR(rm))
+			WRITE_ONCE(mt6990_scpsys_regmap, rm);
+	}
+	if (!READ_ONCE(mt6990_perao_regmap)) {
+		rm = syscon_regmap_lookup_by_compatible("mediatek,mt6990-pericfg_ao");
+		if (IS_ERR(rm))
+			rm = syscon_regmap_lookup_by_compatible("mediatek,mt6990-pericfg-ao");
+		if (!IS_ERR(rm))
+			WRITE_ONCE(mt6990_perao_regmap, rm);
+	}
+}
+
+static bool mt6990_peri_subsys_accessible(u32 pwr_mask, u32 perao_ofs,
+					  u32 cg_mask)
+{
+	struct regmap *scpsys = READ_ONCE(mt6990_scpsys_regmap);
+	struct regmap *perao = READ_ONCE(mt6990_perao_regmap);
+	u32 pwr_sta = 0, pwr_sta2 = 0, cg = 0;
+
+	if (!scpsys || !perao)
+		return false;
+
+	if (regmap_read(scpsys, MT6990_SPM_PWR_STATUS, &pwr_sta) ||
+	    regmap_read(scpsys, MT6990_SPM_PWR_STATUS_2ND, &pwr_sta2))
+		return false;
+
+	if (((pwr_sta & pwr_sta2) & pwr_mask) != pwr_mask)
+		return false;
+
+	if (cg_mask) {
+		if (regmap_read(perao, perao_ofs, &cg))
+			return false;
+		/* PERICFG_AO gates are active-low: bit=1 means clock gated off. */
+		if (cg & cg_mask)
+			return false;
+	}
+
+	return true;
+}
+
+#define DEFINE_MT6990_PERI_GUARDED_GATE_OPS(_prefix, _base_ops,		\
+					    _pwr_mask, _perao_ofs,	\
+					    _cg_mask)			\
+static int _prefix##_is_enabled(struct clk_hw *hw)			\
+{									\
+	if (!mt6990_peri_subsys_accessible(_pwr_mask, _perao_ofs,	\
+					   _cg_mask))			\
+		return 0;						\
+	return (_base_ops).is_enabled(hw);				\
+}									\
+static int _prefix##_enable(struct clk_hw *hw)				\
+{									\
+	if (!mt6990_peri_subsys_accessible(_pwr_mask, _perao_ofs,	\
+					   _cg_mask))			\
+		return -ENODEV;						\
+	return (_base_ops).enable(hw);					\
+}									\
+static void _prefix##_disable(struct clk_hw *hw)			\
+{									\
+	if (!mt6990_peri_subsys_accessible(_pwr_mask, _perao_ofs,	\
+					   _cg_mask))			\
+		return;							\
+	(_base_ops).disable(hw);					\
+}									\
+static const struct clk_ops _prefix##_ops = {				\
+	.is_enabled = _prefix##_is_enabled,				\
+	.enable = _prefix##_enable,					\
+	.disable = _prefix##_disable,					\
+}
+
+DEFINE_MT6990_PERI_GUARDED_GATE_OPS(mt6990_msdc0_gate,
+				    mtk_clk_gate_ops_no_setclr_inv,
+				    MT6990_PWR_MSDC_MASK, PERAO0_CG_OFS,
+				    PERAO0_MSDC0_BUS_MASK);
+DEFINE_MT6990_PERI_GUARDED_GATE_OPS(mt6990_msdc1_gate,
+				    mtk_clk_gate_ops_no_setclr_inv,
+				    MT6990_PWR_MSDC_MASK, PERAO0_CG_OFS,
+				    PERAO0_MSDC1_BUS_MASK);
+DEFINE_MT6990_PERI_GUARDED_GATE_OPS(mt6990_ssusb_gate,
+				    mtk_clk_gate_ops_no_setclr,
+				    MT6990_PWR_SSUSB_TOP_MASK, PERAO1_CG_OFS,
+				    PERAO1_USB_SYS_MASK);
+DEFINE_MT6990_PERI_GUARDED_GATE_OPS(mt6990_ssusb_phy_gate,
+				    mtk_clk_gate_ops_no_setclr_inv,
+				    MT6990_PWR_SSUSB_TOP_MASK |
+				    MT6990_PWR_SSUSB_PHY_MASK,
+				    PERAO1_CG_OFS, PERAO1_USB_SYS_MASK);
 
 static const struct mtk_gate_regs imp_iic_top_wrap0_cg_regs = {
 	.set_ofs = 0xD44E00,
@@ -89,7 +200,7 @@ static const struct mtk_gate_regs msdc01_cg_regs = {
 		.parent_name = _parent,			\
 		.regs = &msdc00_cg_regs,			\
 		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr_inv,	\
+		.ops = &mt6990_msdc0_gate_ops,		\
 	}
 
 #define GATE_MSDC01(_id, _name, _parent, _shift) {	\
@@ -98,7 +209,7 @@ static const struct mtk_gate_regs msdc01_cg_regs = {
 		.parent_name = _parent,			\
 		.regs = &msdc01_cg_regs,			\
 		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr_inv,	\
+		.ops = &mt6990_msdc0_gate_ops,		\
 	}
 
 static const struct mtk_gate msdc0_clks[] = {
@@ -127,7 +238,7 @@ static const struct mtk_gate_regs msdc1_cg_regs = {
 		.parent_name = _parent,			\
 		.regs = &msdc1_cg_regs,			\
 		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr_inv,	\
+		.ops = &mt6990_msdc1_gate_ops,		\
 	}
 
 static const struct mtk_gate msdc1_clks[] = {
@@ -360,7 +471,7 @@ static const struct mtk_gate_regs usb_sif2_cg_regs = {
 		.parent_name = _parent,			\
 		.regs = &usb_sif0_cg_regs,			\
 		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr,	\
+		.ops = &mt6990_ssusb_gate_ops,		\
 	}
 
 #define GATE_USB_SIF1(_id, _name, _parent, _shift) {	\
@@ -369,7 +480,7 @@ static const struct mtk_gate_regs usb_sif2_cg_regs = {
 		.parent_name = _parent,			\
 		.regs = &usb_sif1_cg_regs,			\
 		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr,	\
+		.ops = &mt6990_ssusb_gate_ops,		\
 	}
 
 #define GATE_USB_SIF2(_id, _name, _parent, _shift) {	\
@@ -378,7 +489,7 @@ static const struct mtk_gate_regs usb_sif2_cg_regs = {
 		.parent_name = _parent,			\
 		.regs = &usb_sif2_cg_regs,			\
 		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr,	\
+		.ops = &mt6990_ssusb_gate_ops,		\
 	}
 
 static const struct mtk_gate usb_sif_clks[] = {
@@ -410,7 +521,7 @@ static const struct mtk_gate_regs usb_t5ff_cg_regs = {
 		.parent_name = _parent,			\
 		.regs = &usb_t5ff_cg_regs,			\
 		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr_inv,	\
+		.ops = &mt6990_ssusb_phy_gate_ops,	\
 	}
 
 static const struct mtk_gate usb_t5ff_clks[] = {
@@ -510,12 +621,17 @@ static int clk_mt6990_peri_msdc1_probe(struct platform_device *pdev)
 static int clk_mt6990_peri_perao_probe(struct platform_device *pdev)
 {
 	struct clk_hw_onecell_data *clk_data;
+	struct regmap *rm;
 	int r;
 	struct device_node *node = pdev->dev.of_node;
 
 #if MT_CCF_BRINGUP
 	pr_notice("%s init begin\n", __func__);
 #endif
+
+	rm = syscon_node_to_regmap(node);
+	if (!IS_ERR(rm))
+		WRITE_ONCE(mt6990_perao_regmap, rm);
 
 	clk_data = mtk_alloc_clk_data(CLK_PERAO_NR_CLK);
 
@@ -628,6 +744,8 @@ static int clk_mt6990_peri_grp_probe(struct platform_device *pdev)
 	clk_probe = of_device_get_match_data(&pdev->dev);
 	if (!clk_probe)
 		return -EINVAL;
+
+	mt6990_peri_init_guards();
 
 	r = clk_probe(pdev);
 	if (r)
