@@ -19,9 +19,29 @@ MT6990 integrates WED v2.3 (REV_ID=0x20030000, no HW-RRO v3):
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
 ---
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -1418,6 +1418,7 @@
+ int mt7996_mmio_wed_init(struct mt7996_dev *dev, void *pdev_ptr,
+ 			 bool hif2, int *irq);
+ u32 mt7996_wed_init_buf(void *ptr, dma_addr_t phys, int token_id);
++u32 mt7996_wed_v2_init_buf(void *ptr, dma_addr_t phys, int token_id);
+ 
+ int mt7996_dma_rro_init(struct mt7996_dev *dev);
+ void mt7996_dma_rro_start(struct mt7996_dev *dev);
 --- a/mt7996/mmio.c
 +++ b/mt7996/mmio.c
-@@ -636,10 +636,12 @@
+@@ -621,7 +621,8 @@
+ 	wed->wlan.amsdu_max_subframes = 8;
+ 	wed->wlan.amsdu_max_len = 1536;
+ 
+-	wed->wlan.init_buf = mt7996_wed_init_buf;
++	wed->wlan.init_buf = is_mt7992(&dev->mt76) ? mt7996_wed_v2_init_buf
++						   : mt7996_wed_init_buf;
+ 	wed->wlan.init_rx_buf = mt76_wed_init_rx_buf;
+ 	wed->wlan.release_rx_buf = mt76_wed_release_rx_buf;
+ 	wed->wlan.offload_enable = mt76_wed_offload_enable;
+@@ -636,10 +637,12 @@
  		return 0;
  
  	if (!hif2) {
@@ -72,26 +92,27 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  		mt7996_mac_init_band(dev, i);
 --- a/mt7996/mac.c
 +++ b/mt7996/mac.c
-@@ -1421,13 +1421,10 @@
- 	__le32 *txwi = ptr;
--	u32 val;
+@@ -1437,4 +1437,19 @@
  
- 	memset(ptr, 0, MT_TXD_SIZE + sizeof(*txp));
- 
--	val = FIELD_PREP(MT_TXD0_TX_BYTES, MT_TXD_SIZE) |
--	      FIELD_PREP(MT_TXD0_PKT_FMT, MT_TX_TYPE_CT);
--	txwi[0] = cpu_to_le32(val);
--
--	val = BIT(31) |
--	      FIELD_PREP(MT_TXD1_HDR_FORMAT, MT_HDR_FORMAT_802_3);
--	txwi[1] = cpu_to_le32(val);
-+	/* MT7992 + WED v2.3 (0x20030000) expects HIF_TXD_V1: DW0=0,
-+	 * DW1=BIT(31), DW6=0 (src=0 routes TX_FREE_DONE to Ring 2, matching
-+	 * stock fmac_hif_txd_v1_init() and wed_fdesc_init()).
-+	 */
+ 	return MT_TXD_SIZE + sizeof(*txp);
+ }
++
++/* MT7992 + WED v2.3 (0x20030000) expects HIF_TXD_V1: DW0=0, DW1=BIT(31),
++ * DW6=0 (src=0 routes TX_FREE_DONE to Ring 2, matching stock
++ * fmac_hif_txd_v1_init() and wed_fdesc_init()). Keep mt7996_wed_init_buf()
++ * unchanged for non-MT7992 devices.
++ */
++u32 mt7996_wed_v2_init_buf(void *ptr, dma_addr_t phys, int token_id)
++{
++	__le32 *txwi = ptr;
++	u32 len = mt7996_wed_init_buf(ptr, phys, token_id);
++
++	txwi[0] = 0;
 +	txwi[1] = cpu_to_le32(BIT(31));
++	return len;
++}
  
-@@ -3085,8 +3082,11 @@
+@@ -3085,8 +3099,11 @@
  				   dev->mt76.mmio.irqmask;
  
  		mt76_wr(dev, MT_INT_MASK_CSR, wed_irq_mask);

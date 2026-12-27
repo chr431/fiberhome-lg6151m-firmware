@@ -18,7 +18,7 @@ diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/
 index 114bac6..dda2f97 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -37,11 +37,26 @@
+@@ -37,11 +37,35 @@
  
  #include "mtk_eth_soc.h"
  #include "mtk_wed.h"
@@ -28,6 +28,15 @@ index 114bac6..dda2f97 100644
  module_param_named(msg_level, mtk_msg_level, int, 0);
  MODULE_PARM_DESC(msg_level, "Message level (-1=defaults,0=none,...,16=all)");
  
++/* Default-off runtime switch for the MT6990 TX lost-completion detector and
++ * reclaim safety net. Root cause (polling dtx_ptr instead of drx_ptr) is fixed
++ * in mtk_poll_tx_qdma(), so leave this disabled unless diagnosing a stall.
++ */
++static bool mt6990_tx_reclaim;
++module_param(mt6990_tx_reclaim, bool, 0644);
++MODULE_PARM_DESC(mt6990_tx_reclaim,
++		 "Enable MT6990 TX lost-completion detector and reclaim safety net (default: false)");
++
 +/* Fault injection, for the detector's and the reclaim's test on the box
 + * (patch 0019): 1, the next TX poll that meets a buffer at dtx_ptr with
 + * the release anchor done stands on that descriptor as the loop before
@@ -76,7 +85,7 @@ index 114bac6..dda2f97 100644
  static int mtk_poll_tx(struct mtk_eth *eth, int budget)
  {
  	struct mtk_tx_ring *ring = &eth->tx_ring;
-@@ -2968,6 +2989,24 @@ static int mtk_poll_tx(struct mtk_eth *eth, int budget)
+@@ -2968,6 +2989,25 @@ static int mtk_poll_tx(struct mtk_eth *eth, int budget)
  	if (state.txq)
  		netdev_tx_completed_queue(state.txq, state.done, state.bytes);
  
@@ -87,7 +96,8 @@ index 114bac6..dda2f97 100644
 +	 * transmit timeout asks for the same with the state bit.
 +	 */
 +	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
-+		if (!test_bit(MTK_TX_RECLAIMING, &eth->state) &&
++		if (READ_ONCE(mt6990_tx_reclaim) &&
++		    !test_bit(MTK_TX_RECLAIMING, &eth->state) &&
 +		    budget > 0 &&
 +		    time_after_eq(jiffies, READ_ONCE(eth->tx_lost_next)) &&
 +		    mtk_tx_lost_completion(eth)) {
@@ -101,10 +111,16 @@ index 114bac6..dda2f97 100644
  	dim_update_sample(eth->tx_events, eth->tx_packets, eth->tx_bytes,
  			  &dim_sample);
  	net_dim(&eth->tx_dim, &dim_sample);
-@@ -2999,6 +3038,20 @@ static u32 mtk_tx_done_mask(struct mtk_eth *eth)
+@@ -2999,6 +3038,26 @@ static u32 mtk_tx_done_mask(struct mtk_eth *eth)
  	return MTK_TX_DONE_INT;
  }
  
++/* MT6990's FE TX IRQ is level-triggered at the GIC and remains asserted until
++ * tx_napi clears MTK_TX_DONE_INT | MTK_TX_DONE_INT0. Mask the GIC line while
++ * tx_napi is scheduled to prevent a level IRQ storm, and track the disabled
++ * state via MTK_TX_IRQ_DISABLED so mtk_stop()/mtk_open() always keep IRQ depth
++ * balanced.
++ */
 +static inline void mtk_mt6990_tx_irq_disable(struct mtk_eth *eth)
 +{
 +	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) &&
@@ -609,7 +625,7 @@ index 114bac6..dda2f97 100644
  		netdev_err(dev,
  			   "MT6990 TX state: free=%d size=%u thresh=%u next=%td last=%td last_ptr=%#x ctx=%#x dtx=%#x crx=%#x drx=%#x int=%#x mask=%#x\n",
  			   atomic_read(&ring->free_count), ring->dma_size,
-@@ -3797,19 +4301,55 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
+@@ -3797,19 +4301,57 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
  			   (char *)ring->next_free - (char *)ring->dma,
  			   (char *)ring->last_free - (char *)ring->dma,
  			   ring->last_free_ptr,
@@ -656,11 +672,13 @@ index 114bac6..dda2f97 100644
 +			 * and, if no poll is coming, one more: the balanced poll of
 +			 * patch 0016, which its own completion re-arms.
 +			 */
-+			set_bit(MTK_TX_RECLAIMING, &eth->state);
-+			if (napi_schedule_prep(&eth->tx_napi)) {
-+				mtk_mt6990_tx_irq_disable(eth);
-+				mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
-+				__napi_schedule(&eth->tx_napi);
++			if (READ_ONCE(mt6990_tx_reclaim)) {
++				set_bit(MTK_TX_RECLAIMING, &eth->state);
++				if (napi_schedule_prep(&eth->tx_napi)) {
++					mtk_mt6990_tx_irq_disable(eth);
++					mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
++					__napi_schedule(&eth->tx_napi);
++				}
 +			}
 +			return;
 +		}

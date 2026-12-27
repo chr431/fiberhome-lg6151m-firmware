@@ -13,7 +13,22 @@ diff --git a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c b/drivers/misc/me
 index dbe43b2..d8a55f7 100755
 --- a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
 +++ b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
-@@ -567,10 +567,28 @@ static void dpmaif_traffic_monitor_func(struct timer_list *t)
+@@ -119,6 +119,14 @@
+ static int disable_rx_pitnat_log = 1;
+ module_param(disable_rx_pitnat_log, uint, 0644);
+ MODULE_PARM_DESC (disable_rx_pitnat_log, "disable rx_pitnat_log debugging");
++/* Default-off runtime switch for the MT6990 MEDHW DL stall re-kick watchdog.
++ * The IPI lost-wakeup race is fixed directly below; leave this off unless
++ * diagnosing a stalled rxq0.
++ */
++static bool mt6990_dl_stall_kick;
++module_param(mt6990_dl_stall_kick, bool, 0644);
++MODULE_PARM_DESC(mt6990_dl_stall_kick,
++		 "Enable MT6990 DPMAIF DL stall re-kick watchdog (default: false)");
+ #if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
+ uint32_t msg_med_ccci[2]; //dummy msg for ipi usage
+ static DEFINE_MUTEX(scp_A_notify_mutex);
+@@ -567,10 +575,36 @@ static void dpmaif_traffic_monitor_func(struct timer_list *t)
  	}
  #if defined(_DPMAIF_GEN98_CODA_V2) && defined(_DPMAIF_MED_SUPPORT_) && \
  	defined(DPMAIF_MEDHW_RXIRQ)
@@ -30,12 +45,20 @@ index dbe43b2..d8a55f7 100755
 +			hw_wr = drv_dpmaif_dl_get_med_wridx(0);
 +			if (hw_wr != rxq0->pit_rd_idx &&
 +			    atomic_read(&rxq0->rx_processing) == 0) {
-+				CCCI_ERROR_LOG(hif_ctrl->md_id, TAG,
-+					"MT6990 MEDHW DL stall detected: rd=%u hw_wr=%u ipi=%d refire=%d, kicking rxq0\n",
-+					rxq0->pit_rd_idx, hw_wr,
-+					atomic_read(&rxq0->ipi_processing),
-+					atomic_read(&rxq0->should_ipi_re_process));
-+				dpmaif_ipi_rx_request(0, NULL, 0);
++				if (READ_ONCE(mt6990_dl_stall_kick)) {
++					CCCI_ERROR_LOG(hif_ctrl->md_id, TAG,
++						"MT6990 MEDHW DL stall detected: rd=%u hw_wr=%u ipi=%d refire=%d, kicking rxq0\n",
++						rxq0->pit_rd_idx, hw_wr,
++						atomic_read(&rxq0->ipi_processing),
++						atomic_read(&rxq0->should_ipi_re_process));
++					dpmaif_ipi_rx_request(0, NULL, 0);
++				} else {
++					CCCI_ERROR_LOG(hif_ctrl->md_id, TAG,
++						"MT6990 MEDHW DL stall detected: rd=%u hw_wr=%u ipi=%d refire=%d (kick disabled; set mt6990_dl_stall_kick=1 to enable)\n",
++						rxq0->pit_rd_idx, hw_wr,
++						atomic_read(&rxq0->ipi_processing),
++						atomic_read(&rxq0->should_ipi_re_process));
++				}
 +			}
 +		}
 +		CCCI_NORMAL_LOG(hif_ctrl->md_id, TAG,

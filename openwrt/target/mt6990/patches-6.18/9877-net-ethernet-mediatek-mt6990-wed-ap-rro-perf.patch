@@ -132,12 +132,12 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	}
  
  	if (from_timer) {
-@@ -754,7 +753,7 @@
+@@ -767,7 +766,7 @@
  			(rro->miod_idx - 1) & AP_RRO_MIOD_MASK);
  	}
  
--	if ((miod_done >= 64 || ret == -ENOSPC || (ret == -EAGAIN && !from_timer)) &&
-+	if ((miod_done >= 256 || ret == -ENOSPC || (ret == -EAGAIN && !from_timer)) &&
+-	if ((miod_done >= 64 || ret == -ENOSPC ||
++	if ((miod_done >= 256 || ret == -ENOSPC ||
+ 	     (ret == -EAGAIN && !from_timer &&
+ 	      rro->coh_retries <= AP_RRO_COH_RESCHED_MAX)) &&
  	    rro->running &&
- 	    rro->miod_idx != (wed_r32(dev, MTK_WED_RROQM_MIOD_CTRL3) & AP_RRO_MIOD_MASK))
- 		need_resched = true;

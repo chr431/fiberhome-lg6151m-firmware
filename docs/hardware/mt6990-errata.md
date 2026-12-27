@@ -361,6 +361,22 @@
   cases (`A_no_offload`, `B_sw_offload`, `C_hw_offload_ppe0`) with zero
   `TX reclaim`, zero `NETDEV WATCHDOG`, and zero hangs.
 - **Patches**: Maintained in `openwrt/target/mt6990/patches-6.18/9865-net-ethernet-mediatek-mt6990-tx-reclaim-and-ppe-fixes.patch`.
+- **Self-healing switch (`mt6990_tx_reclaim`, default `false`)**: Because the
+  root cause (`dtx_ptr` vs `drx_ptr`) is fixed directly in
+  `mtk_poll_tx_qdma()`, the `mtk_tx_lost_completion()` / `mtk_tx_reclaim()`
+  safety net is gated behind `/sys/module/mtk_eth/parameters/mt6990_tx_reclaim`
+  (0644, default `N`). Diagnostic dumps in `mtk_tx_timeout()` remain active.
+- **Level-triggered GIC TX IRQ masking (`9842` / `9865`)**: MT6990's FE TX IRQ
+  stays asserted until `tx_napi` clears `MTK_TX_DONE_INT | MTK_TX_DONE_INT0`.
+  `mtk_mt6990_tx_irq_disable()` masks the GIC line while `tx_napi` is scheduled
+  and tracks `MTK_TX_IRQ_DISABLED` so `mtk_stop()`/`mtk_open()` keep IRQ depth
+  balanced.
+- **HWRSS shared Ring 2/3 status register (`9875`)**: MT6990 silicon
+  intentionally shares W1C status register `0x42a0` between ring 2
+  (`0x04040000`) and ring 3 (`0x08080000`) with distinct mask registers
+  `0x42a4` and `0x42ac` (verified against stock `mtk_hwrss_rx_init` and live
+  `/proc/interrupts`). `mtk_get_stats64()` reads hardware MAC counters
+  (`gdm1_cnt`), while per-ring `rss->rx_packets`/`rx_bytes` drive Net DIM.
 
 ## 3. MT6685 RTC has no battery retention
 
@@ -390,6 +406,11 @@
 - **Boot order**: `SET_MD_IMG_EXIST`, `RELOAD_MD_TYPE`, `GET_MD_TYPE`,
   `SET_BOOT_DATA`, and `ccb_register_users()` must run *before* `DO_START_MD`.
   `mdfs` must wait until `md1:2` before opening the port.
+- **DPMAIF DL stall watchdog switch (`9893`)**: With the IPI lost-wakeup race
+  fixed via `atomic_cmpxchg`/`atomic_xchg` memory barriers, the periodic rxq0
+  re-kick in `dpmaif_traffic_monitor_func()` is gated behind
+  `/sys/module/ccci_hif_all/parameters/mt6990_dl_stall_kick` (0644, default
+  `N`). Stall diagnostics continue to log even while re-kicking is off.
 
 ## 6. Linux 6.18.44 SLUB / `page_alloc` diagnostic notes
 
@@ -413,3 +434,29 @@
   clock domain register, hanging the interconnect bus.
 - **Required rule**: Never read `/sys/kernel/debug/clk/clk_summary` on MT6990
   in scripts, diagnostics, or automated audits.
+- **Deferred SoC power/clock modeling scope**: Until full MT6990 VLP clock
+  (`9815`), `scpsys` power-domain (`9808`), and safe `.is_enabled` register
+  guards are modeled, the bring-up drivers rely on bootloader-enabled gates and
+  `scpsys_power_noop` stubs. Heavy items deferred alongside these include
+  `mtk_tx_set_dma_desc_mt6990()` TX VLAN descriptor insertion (`9871`),
+  `spm_is_md1_sleep()` hook (`9895`), and strict `md_reg_table` matching
+  (`9890`).
+
+## 8. `mtu3` USB gadget `SSUSB_IP_DEV_PDN` / `force-vbus` ordering
+
+- **Symptom**: After moving `ssusb_device_mode_program()` out of atomic
+  `mtu3_start()` into `mtu3_gadget_start()` (to avoid sleeping in
+  `phy_set_mode()` under `mtu->lock`), `U3D_MISC_CTRL` read back `0x80000000`
+  without `VBUS_FRC_EN | VBUS_ON` (`0x3`), leaving `/sys/class/udc/11201000.usb/state`
+  stuck in `not attached` and `usb0` `DOWN`.
+- **Root cause**: `ssusb_gadget_init()` calls `mtu3_stop()` (`SSUSB_IP_DEV_PDN=1`)
+  at probe. Writing `U3D_MISC_CTRL` before `mtu3_start()` runs
+  `mtu3_dev_power_on()` / `mtu3_csr_init()` loses the forced-VBUS bits.
+- **Required invariant (`9885`)**: Run sleepable `phy_set_mode()` in
+  `mtu3_gadget_start()` before taking `mtu->lock`, cache
+  `mediatek,force-vbus` during `get_ssusb_rscs()`, and re-apply the atomic-safe
+  MMIO helper `ssusb_device_mode_regs_program()` (`FORCE_IDDIG` +
+  `VBUS_FRC_EN | VBUS_ON`) inside `mtu3_start()` right after `mtu3_csr_init()`.
+- **IDDIG polarity (`9882`)**: Gate MT6990's inverted `P2D_RG_IDDIG` polarity in
+  `phy-mtk-xsphy.c` on `xsphy->mt6990_power_seq` so other SoCs keep upstream
+  polarity.

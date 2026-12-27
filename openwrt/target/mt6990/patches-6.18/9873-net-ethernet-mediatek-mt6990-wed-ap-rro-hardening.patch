@@ -157,6 +157,13 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  #include "mtk_wed.h"
  #include "mtk_wed_regs.h"
  
+@@ -47,5 +47,6 @@
+ #define AP_RRO_BA_WIN_MASK	(AP_RRO_BA_WIN_MAX - 1)
+ #define AP_RRO_BA_TIMEOUT_MS	40
+ #define AP_RRO_TIMER_MS		10
++#define AP_RRO_COH_RESCHED_MAX	16
+ 
+ #define AP_RRO_FDBK_CMD_IND	0
 @@ -86,7 +87,9 @@
  #define C3_RXD10_QOS_CTL_MASK	GENMASK(31, 16)
  
@@ -167,6 +174,15 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  #define C3_BA_TYPE_RECIPIENT	2
  
  struct ap_rro_sta_req_hdr {
+@@ -174,7 +177,8 @@
+ 	u64 irq_cnt;
+ 	u64 timer_pkts;
+ 	u32 last_hdr_gap;
+ 	u32 last_ethertype;
++	u32 coh_retries;
+ };
+ 
+ static inline void ap_rro_free_mpdu_push(struct mtk_wed_ap_rro *rro, u16 mpdu)
 @@ -384,10 +387,20 @@
  
  	for (i = 0; i < AP_RRO_BA_WIN_MAX; i++) {
@@ -254,17 +270,29 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  				u16 sn = (ba->head_sn + i) & 0xfff;
  				struct mtk_wed_ap_ba_slot *s =
  					&ba->slots[sn & AP_RRO_BA_WIN_MASK];
-@@ -718,7 +754,8 @@
+@@ -718,7 +721,20 @@
  			(rro->miod_idx - 1) & AP_RRO_MIOD_MASK);
  	}
  
 -	if ((miod_done >= 64 || ret == -ENOSPC) && rro->running &&
-+	if ((miod_done >= 64 || ret == -ENOSPC || (ret == -EAGAIN && !from_timer)) &&
++	/* Three-tier recovery for an unready MIOD slot (COH bit not yet set):
++	 * tasklet reschedules immediately up to AP_RRO_COH_RESCHED_MAX times
++	 * to handle transient DMA visibility latency; if still stuck, yield to
++	 * the 10 ms periodic timer instead of spinning in softirq context.
++	 */
++	if (ret == -EAGAIN && !miod_done)
++		rro->coh_retries++;
++	else
++		rro->coh_retries = 0;
++
++	if ((miod_done >= 64 || ret == -ENOSPC ||
++	     (ret == -EAGAIN && !from_timer &&
++	      rro->coh_retries <= AP_RRO_COH_RESCHED_MAX)) &&
 +	    rro->running &&
  	    rro->miod_idx != (wed_r32(dev, MTK_WED_RROQM_MIOD_CTRL3) & AP_RRO_MIOD_MASK))
  		need_resched = true;
  
-@@ -780,16 +817,37 @@
+@@ -780,16 +817,38 @@
  {
  	struct mtk_wed_ap_rro *rro = dev->hw->ap_rro;
  	unsigned long flags;
@@ -299,6 +327,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	rro->fdbk_hw_cidx = 0;
  	rro->fdbk_tail = 0;
 -	rro->running = true;
++	rro->coh_retries = 0;
 +	WRITE_ONCE(rro->running, true);
  	spin_unlock_irqrestore(&rro->lock, flags);
  
