@@ -4852,6 +4852,7 @@
 		mediatek,wed = <&wed0>, <&wed1>, <&wed2>;
 		mediatek,pericfg-ao = <&pericfg_ao>;
 		mediatek,vlpcfg = <&vlpcfg>;
+		power-domains = <&scpsys MT6990_POWER_DOMAIN_NET>;
 		#address-cells = <0x01>;
 		#size-cells = <0x00>;
 		status = "okay";

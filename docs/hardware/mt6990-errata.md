@@ -479,10 +479,35 @@
     live: `optional regulator(...) absent in DT, skip` logged cleanly for all
     three, `md1:4`, `+CFUN: 1`, `+CPIN: READY`, `+CSQ: 20, 99`, `wwan0` ping
     2/2 0% loss.
-- **Remaining deferred SoC modeling scope**: Full MT6990 `scpsys` power-domain
-  (`9808`) modeling (beyond the always-on/MD/NETSYS/SGMII bring-up domains)
-  remains deferred. Stock `spm_is_md1_sleep()` (`9895`) is itself a no-op stub
-  returning `0`.
+- **MT6990 `scpsys` full 22-domain modeling (`SYM-05`, `9808`, host-verified — pending device trial)**:
+  - Replaced all 14 `MT6990_ALWAYS_ON_DOMAIN` / `scpsys_power_noop` stubs in
+    `drivers/pmdomain/mediatek/mtk-scpsys.c` (`9808`) with exact stock
+    `vmlinux.elf` register offsets, status masks, SRAM power/sleep/ISO
+    sequences, multi-step `infracfg` bus-protection tables (ACK-polled on
+    enable, `ignore_clr_ack` on disable), per-domain clocks, and
+    `pericfg`/SPM PCIe sequencing across all 22 domains (`0..21`).
+  - Removed erroneous `.sram_pdn_bits = BIT(8)` on `xfi_top_0/1`,
+    `xfi_phy_0/1`, and `sgmii_top_0/1` (stock defines none).
+  - Wired all 5 stock subdomain edges: `ssusb_phy -> ssusb_top`,
+    `xfi_phy_0 -> xfi_top_0`, `xfi_phy_1 -> xfi_top_1`,
+    `xfi_phy_0 -> sgmii_top_0`, and `xfi_phy_1 -> sgmii_top_1`.
+  - Marked the 5 stock `scpsys_probe` skip-list domains (`conn_on`, `disp`,
+    `eth`, `medsys`, `hsm_top`) as `MTK_SCPD_KEEP_DEFAULT_OFF` so
+    `mtk_register_power_domains()` skips initial power-on and calls
+    `pm_genpd_init(genpd, NULL, true)`.
+  - Bound `ethernet@15100000` (the node driven by `mtk_eth_soc.c`) to
+    `<&scpsys MT6990_POWER_DOMAIN_NET>` so `netsys` drops
+    `GENPD_FLAG_ALWAYS_ON` and uses symmetric power-on/off.
+  - **`MSDC` (`6`) safety invariant**: Modeled with full hardware registers,
+    SRAM, and `infracfg` bus protection plus real `power_on`/`power_off`
+    callbacks (no noop), while retaining `GENPD_FLAG_ALWAYS_ON` solely on
+    `MSDC` because `mmc0` (`11230000.mmc`, rootfs eMMC) enables
+    `supports-cqe` and `msdc_runtime_suspend()` does not call
+    `cqhci_suspend()` or save CQE registers, and neither stock DTB nor board
+    DT attaches `MSDC` to `mmc0`. Without `GENPD_FLAG_ALWAYS_ON`,
+    `genpd_power_off_unused()` would cut rootfs eMMC power at
+    `late_initcall_sync`.
+  - Stock `spm_is_md1_sleep()` (`9895`) is itself a no-op stub returning `0`.
 
 ## 8. `mtu3` USB gadget `SSUSB_IP_DEV_PDN` / `force-vbus` ordering
 
