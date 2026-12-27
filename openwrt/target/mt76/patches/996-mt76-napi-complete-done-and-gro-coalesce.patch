@@ -1,0 +1,30 @@
+From: LG6151M V6 <dev@local>
+Subject: [PATCH] mt76: use napi_complete_done() and enable GRO/IRQ deferral
+
+Reduce excessive tasklet/IRQ churn on MT7996/MT7992 Wi-Fi 7 RX under heavy
+multi-stream load by reporting work done with napi_complete_done(napi, done)
+and enabling mild NAPI deferral (gro_flush_timeout=20000 ns,
+napi_defer_hard_irqs=2) on the threaded RX napi_dev.
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+--- a/dma.c
++++ b/dma.c
+@@ -1088,7 +1088,7 @@
+ 
+ 	rcu_read_unlock();
+ 
+-	if (done < budget && napi_complete(napi))
++	if (done < budget && napi_complete_done(napi, done))
+ 		dev->drv->rx_poll_complete(dev, qid);
+ 
+ 	return done;
+@@ -1132,6 +1132,8 @@
+ 	snprintf(dev->napi_dev->name, sizeof(dev->napi_dev->name), "%s",
+ 		 wiphy_name(dev->hw->wiphy));
+ 	dev->napi_dev->threaded = 1;
++	dev->napi_dev->gro_flush_timeout = 20000;
++	dev->napi_dev->napi_defer_hard_irqs = 2;
+ 	init_completion(&dev->mmio.wed_reset);
+ 	init_completion(&dev->mmio.wed_reset_complete);
+ 

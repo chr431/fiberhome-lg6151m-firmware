@@ -259,6 +259,7 @@ cmd_start() {
 		--bind "$ST_BIND" \
 		--port 0 \
 		--token-file "$TOKEN_FILE" \
+		--unlink-token \
 		--state-file "$STATE_FILE" \
 		--idle-timeout "$ST_IDLE_S" \
 		--max-lifetime "$ST_LIFE_S" \
@@ -266,6 +267,9 @@ cmd_start() {
 
 	if [ -n "$ST_IFACE" ]; then
 		set -- "$@" --iface "$ST_IFACE"
+		if command -v "$NFT_BIN" >/dev/null 2>&1; then
+			set -- "$@" --cleanup-nft-table "$ST_NFT_TABLE"
+		fi
 	fi
 	if [ "$use_tls" -eq 1 ]; then
 		set -- "$@" --cert "$cert" --key "$key"

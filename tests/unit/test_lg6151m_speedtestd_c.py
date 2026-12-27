@@ -261,6 +261,54 @@ class SpeedtestDaemonTest(CSuite):
         self.assertEqual(rc_s, 0, f"HTTPS daemon failed SIGTERM exit: stderr={proc_s.stderr.read() if proc_s.stderr else ''}")
         self.assertFalse(state_file_s.exists(), "HTTPS state file should be unlinked on SIGTERM")
 
+    def test_unlink_token_and_cleanup_nft_table_validation(self) -> None:
+        exe = self._ensure_binary()
+        auth_val = "abcdef0123456789" * 2
+        tok_file = self.tmp / "ephemeral-token.txt"
+        tok_file.write_text(auth_val + "\n", encoding="utf-8")
+        os.chmod(tok_file, 0o600)
+
+        for bad_name in ("", "bad;name", "bad-name", "a" * 64, "foo bar"):
+            bad = subprocess.run(
+                [
+                    str(exe),
+                    "--bind", "127.0.0.1",
+                    "--port", "0",
+                    "--token-file", str(tok_file),
+                    "--cleanup-nft-table", bad_name,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            self.assertEqual(bad.returncode, 2, f"expected rejection for {bad_name!r}, got rc={bad.returncode}")
+
+        state_file = self.tmp / "state-unlink.txt"
+        proc = subprocess.Popen(
+            [
+                str(exe),
+                "--bind", "127.0.0.1",
+                "--port", "0",
+                "--token-file", str(tok_file),
+                "--unlink-token",
+                "--cleanup-nft-table", "lg6151m_test_tbl",
+                "--state-file", str(state_file),
+                "--idle-timeout", "1",
+                "--max-lifetime", "10",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.addCleanup(self._stop_proc, proc)
+        _read_state(state_file)
+        rc = proc.wait(timeout=5)
+        self.assertEqual(rc, 0, proc.stderr.read() if proc.stderr else "")
+        self.assertFalse(tok_file.exists(), "token file should be unlinked on idle exit with --unlink-token")
+        self.assertFalse(state_file.exists(), "state file should be unlinked on idle exit")
+
 
 if __name__ == "__main__":
     unittest.main()
