@@ -297,16 +297,13 @@ index 7759f46..9e2adda 100644
  
  		tx_buf = mtk_desc_to_tx_buf(ring, desc,
  					    eth->soc->tx.desc_shift);
-@@ -2851,15 +2990,25 @@ static void mtk_handle_status_irq(struct mtk_eth *eth)
+@@ -2851,15 +2990,22 @@ static void mtk_handle_status_irq(struct mtk_eth *eth)
  	}
  }
  
 +static u32 mtk_tx_done_mask(struct mtk_eth *eth)
 +{
-+	/* MT6990 routes the SDK delayed TX completion bit to the FE IRQ. */
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990))
-+		return MTK_TX_DONE_INT;
-+
++	/* MT6990 routes the same delayed TX completion bit to the FE IRQ. */
 +	return MTK_TX_DONE_INT;
 +}
 +

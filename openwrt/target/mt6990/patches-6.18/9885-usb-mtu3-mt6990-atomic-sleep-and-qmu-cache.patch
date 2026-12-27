@@ -1,15 +1,31 @@
 From: FiberHome LG6151M Project <dev@local>
-Subject: [PATCH] usb: mtu3: avoid sleeping under spinlock and cache qmu-gpd-checksum
+Subject: [PATCH] usb: mtu3: avoid sleeping under spinlock and keep force-VBUS after csr_init
 
-Move ssusb_device_mode_program() out of atomic mtu3_start() into
-mtu3_gadget_start() before taking mtu->lock, and cache the
-mediatek,qmu-gpd-checksum DT property once during mtu3_hw_init().
+Move phy_set_mode() out of atomic mtu3_start() into mtu3_gadget_start()
+before taking mtu->lock, cache mediatek,force-vbus and
+mediatek,qmu-gpd-checksum during probe/init, and re-apply the atomic-safe
+MMIO device-mode bits (FORCE_IDDIG and VBUS_FRC_EN | VBUS_ON) via
+ssusb_device_mode_regs_program() right after mtu3_csr_init() in
+mtu3_start().
+
+Calling ssusb_device_mode_program() only before mtu3_start() left
+U3D_MISC_CTRL written while SSUSB_IP_DEV_PDN was still asserted, so
+mtu3_dev_power_on()/mtu3_csr_init() lost VBUS_FRC_EN | VBUS_ON and the
+UDC stayed in 'not attached'.
 
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
 --- a/drivers/usb/mtu3/mtu3.h
 +++ b/drivers/usb/mtu3/mtu3.h
-@@ -358,6 +358,7 @@
+@@ -255,6 +255,7 @@
+ 	struct otg_switch_mtk otg_switch;
+ 	enum usb_dr_mode dr_mode;
+ 	bool is_host;
++	bool force_vbus;
+ 	int u2_ports;
+ 	int u3_ports;
+ 	int u2p_dis_msk;
+@@ -358,6 +359,7 @@
  	unsigned u3_capable:1;
  	unsigned delayed_status:1;
  	unsigned gen2cp:1;
@@ -17,19 +33,95 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	unsigned connected:1;
  	unsigned async_callbacks:1;
  	unsigned separate_fifo:1;
+@@ -416,6 +418,7 @@
+ 
+ int ssusb_check_clocks(struct ssusb_mtk *ssusb, u32 ex_clks);
+ void ssusb_device_mode_program(struct ssusb_mtk *ssusb);
++void ssusb_device_mode_regs_program(struct ssusb_mtk *ssusb);
+ struct usb_request *mtu3_alloc_request(struct usb_ep *ep, gfp_t gfp_flags);
+ void mtu3_free_request(struct usb_ep *ep, struct usb_request *req);
+ void mtu3_req_complete(struct mtu3_ep *mep,
+
+--- a/drivers/usb/mtu3/mtu3_plat.c
++++ b/drivers/usb/mtu3/mtu3_plat.c
+@@ -228,6 +228,8 @@
+ 	int i;
+ 	int ret;
+ 
++	ssusb->force_vbus = device_property_read_bool(dev, "mediatek,force-vbus");
++
+ 	ssusb->vusb33 = devm_regulator_get(dev, "vusb33");
+ 	if (IS_ERR(ssusb->vusb33)) {
+ 		dev_warn(dev, "vusb33 provider unavailable, relying on boot firmware\n");
 
 --- a/drivers/usb/mtu3/mtu3_core.c
 +++ b/drivers/usb/mtu3/mtu3_core.c
-@@ -421,8 +421,6 @@
- 	 * with the host enumerating. Re-apply the device-mode programme
- 	 * after csr_init, on every start.
+@@ -102,14 +102,10 @@
+  * reaches: mtu3_plat.c overrides dr_mode from the config, so the OTG case - and
+  * with it the role switch - is compiled out.
+  */
+-void ssusb_device_mode_program(struct ssusb_mtk *ssusb)
++void ssusb_device_mode_regs_program(struct ssusb_mtk *ssusb)
+ {
+-	unsigned int i;
+ 	u32 value;
+ 
+-	for (i = 0; i < ssusb->num_phys; i++)
+-		phy_set_mode(ssusb->phys[i], PHY_MODE_USB_DEVICE);
+-
+ 	/*
+ 	 * The board has no ID pin: the Type-C port controller never answers
+ 	 * (the HD3SS3220 at i2c-4 0x47 times out on the vendor kernel too,
+@@ -127,13 +122,23 @@
+ 	value |= SSUSB_U2_PORT_FORCE_IDDIG;
+ 	mtu3_writel(ssusb->ippc_base, SSUSB_U2_CTRL(0), value);
+ 
+-	if (device_property_read_bool(ssusb->dev, "mediatek,force-vbus")) {
++	if (ssusb->force_vbus) {
+ 		value = mtu3_readl(ssusb->ippc_base, SSUSB_U2_CTRL(0));
+ 		value &= ~SSUSB_U2_PORT_OTG_SEL;
+ 		mtu3_writel(ssusb->ippc_base, SSUSB_U2_CTRL(0), value);
+ 
+ 		mtu3_setbits(ssusb->mac_base, U3D_MISC_CTRL,
+ 			     VBUS_FRC_EN | VBUS_ON);
+ 	}
++}
++
++void ssusb_device_mode_program(struct ssusb_mtk *ssusb)
++{
++	unsigned int i;
++
++	for (i = 0; i < ssusb->num_phys; i++)
++		phy_set_mode(ssusb->phys[i], PHY_MODE_USB_DEVICE);
++
++	ssusb_device_mode_regs_program(ssusb);
+ }
+ 
+@@ -412,17 +417,14 @@
+ 	mtu3_dev_power_on(mtu);
+ 	mtu3_csr_init(mtu);
+ 	/*
+-	 * mtu3_csr_init() clears the forced-VBUS bits "vbus detected by HW",
+-	 * and this board has no usable VBUS-valid pin in device mode, so the
+-	 * MAC would sit without a session and never assert its pull-up. The
+-	 * alpha.23 USB round measured exactly that: the register readback
+-	 * showed the bits gone after every gadget start, and writing them
+-	 * back by hand flipped the UDC from 'not attached' to 'configured'
+-	 * with the host enumerating. Re-apply the device-mode programme
+-	 * after csr_init, on every start.
++	 * mtu3_dev_power_on() / mtu3_csr_init() bring the MAC out of
++	 * SSUSB_IP_DEV_PDN and reset U3D_MISC_CTRL, losing any forced-VBUS
++	 * write done earlier while powered down. Re-apply the atomic-safe
++	 * MMIO bits here; sleepable phy_set_mode() runs in
++	 * mtu3_gadget_start() before taking mtu->lock.
  	 */
--	if (mtu->ssusb->dr_mode != USB_DR_MODE_OTG)
+ 	if (mtu->ssusb->dr_mode != USB_DR_MODE_OTG)
 -		ssusb_device_mode_program(mtu->ssusb);
++		ssusb_device_mode_regs_program(mtu->ssusb);
  	mtu3_set_speed(mtu, mtu->speed);
  
  	/* Initialize the default interrupts */
-@@ -927,6 +925,8 @@
+@@ -927,6 +930,8 @@
  	 * original QMU GPD layout.  The extended layout makes a 24-byte RX
  	 * buffer look like one byte to hardware and breaks ADB's CNXN packet.
  	 */

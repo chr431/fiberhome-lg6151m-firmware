@@ -609,7 +609,7 @@ Upstream-Status: Pending [MT6990 HWRSS]
  	mtk_mdio_cleanup(eth);
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -695,6 +695,30 @@
+@@ -695,6 +695,34 @@
  #define MTK_MT6990_FE_IRQ_TX	1
  #define MTK_MT6990_FE_IRQ_RX	2
  
@@ -629,6 +629,10 @@ Upstream-Status: Pending [MT6990 HWRSS]
 +#define MTK_PDMA_RSS_INT_MASK_2		0x42a4
 +#define MTK_PDMA_RSS_INT_ACK_2		0x04040000
 +#define MTK_PDMA_RSS_INT_EN_2		0x04000000
++/* MT6990 silicon intentionally shares W1C status register 0x42a0 between
++ * ring 2 (0x04040000) and ring 3 (0x08080000) with distinct masks (0x42a4/0x42ac);
++ * verified against stock mtk_hwrss_rx_init and live /proc/interrupts.
++ */
 +#define MTK_PDMA_RSS_INT_STATUS_3	0x42a0
 +#define MTK_PDMA_RSS_INT_MASK_3		0x42ac
 +#define MTK_PDMA_RSS_INT_ACK_3		0x08080000
