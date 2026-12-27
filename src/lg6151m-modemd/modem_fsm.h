@@ -79,7 +79,8 @@ enum lg_redial_trigger {
     LG_RT_NONE = 0,
     LG_RT_REG_RETURN,
     LG_RT_SIM_RETURN,
-    LG_RT_NO_BEARER
+    LG_RT_NO_BEARER,
+    LG_RT_FLIGHT_RECOVERY
 };
 
 enum lg_redial_decision {
@@ -95,10 +96,21 @@ struct lg_redial_budget {
     unsigned long long no_bearer_since_ms; /* 0 = bearer present or not yet seen */
     int sim_was_absent;             /* a positively absent/locked SIM was seen */
     unsigned long long sim_ready_since_ms;
+    unsigned long long flight_since_ms; /* 0 = not in unintended CFUN=0 */
     unsigned attempts;              /* dials started inside the window */
     unsigned long long window_start_ms;
     unsigned long long busy_until_ms;
 };
+
+/* Pure decision for recovering from an unintended CFUN=0 state (e.g. after an
+ * MD1 reset without explicit flight-mode flag). Shares the attempt budget and
+ * busy window with lg_redial_want(). */
+enum lg_redial_decision lg_flight_recovery_want(struct lg_redial_budget *b,
+                                                unsigned long long now_ms, int cfun,
+                                                int flight_allowed, unsigned max_attempts,
+                                                unsigned long long window_ms,
+                                                unsigned long long flight_settle_ms,
+                                                unsigned long long busy_ms);
 
 /* Pure decision. Mutates *b: tracks registration and bearer history, rolls
  * the window, and on DIAL consumes one attempt and sets the busy window.

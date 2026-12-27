@@ -111,6 +111,7 @@ const char *lg_redial_trigger_name(enum lg_redial_trigger why)
     case LG_RT_REG_RETURN: return "reg-return";
     case LG_RT_SIM_RETURN: return "sim-return";
     case LG_RT_NO_BEARER: return "no-bearer";
+    case LG_RT_FLIGHT_RECOVERY: return "flight-recovery";
     case LG_RT_NONE:
     default: return "none";
     }
@@ -208,5 +209,41 @@ enum lg_redial_decision lg_redial_want(struct lg_redial_budget *b,
     if (why != NULL) {
         *why = trigger;
     }
+    return LG_REDIAL_DIAL;
+}
+
+enum lg_redial_decision lg_flight_recovery_want(struct lg_redial_budget *b,
+                                                unsigned long long now_ms, int cfun,
+                                                int flight_allowed, unsigned max_attempts,
+                                                unsigned long long window_ms,
+                                                unsigned long long flight_settle_ms,
+                                                unsigned long long busy_ms)
+{
+    if (b == NULL) {
+        return LG_REDIAL_NONE;
+    }
+    if (now_ms < b->busy_until_ms) {
+        return LG_REDIAL_WAIT;
+    }
+    if (b->window_start_ms == 0 || now_ms - b->window_start_ms >= window_ms) {
+        b->window_start_ms = now_ms;
+        b->attempts = 0;
+    }
+    if (cfun != 0 || flight_allowed) {
+        b->flight_since_ms = 0;
+        return LG_REDIAL_NONE;
+    }
+    if (b->flight_since_ms == 0) {
+        b->flight_since_ms = now_ms;
+    }
+    if (now_ms - b->flight_since_ms < flight_settle_ms) {
+        return LG_REDIAL_WAIT;
+    }
+    if (b->attempts >= max_attempts) {
+        return LG_REDIAL_NONE;
+    }
+    b->attempts++;
+    b->flight_since_ms = 0;
+    b->busy_until_ms = now_ms + busy_ms;
     return LG_REDIAL_DIAL;
 }

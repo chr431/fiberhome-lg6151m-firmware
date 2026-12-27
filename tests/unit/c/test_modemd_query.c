@@ -235,6 +235,10 @@ static void test_at_parsers(void)
        "cpin ready");
     ok(modem_parse_cpin("+CME ERROR: 10\r\n") == MODEM_SIM_ABSENT,
        "cpin error 10 is absence");
+    ok(modem_parse_cpin("+CME ERROR: 14\r\n") == MODEM_SIM_BUSY,
+       "cpin error 14 is busy");
+    ok(modem_parse_cpin("+CME ERROR: SIM busy\r\n") == MODEM_SIM_BUSY,
+       "cpin text SIM busy is busy");
     ok(modem_parse_cpin("+CPIN: SIM PIN\r\n") == MODEM_SIM_LOCKED,
        "cpin pin lock");
     ok(modem_parse_cpin("+CPIN: SIM PUK\r\n") == MODEM_SIM_LOCKED,
@@ -246,7 +250,43 @@ static void test_at_parsers(void)
     ok(strcmp(modem_sim_name(MODEM_SIM_ABSENT), "absent") == 0, "sim name absent");
     ok(strcmp(modem_sim_name(MODEM_SIM_READY), "ready") == 0, "sim name ready");
     ok(strcmp(modem_sim_name(MODEM_SIM_LOCKED), "locked") == 0, "sim name locked");
+    ok(strcmp(modem_sim_name(MODEM_SIM_BUSY), "busy") == 0, "sim name busy");
     ok(strcmp(modem_sim_name(MODEM_SIM_UNKNOWN), "unknown") == 0, "sim name unknown");
+}
+
+static void test_neighbor_band_inference(void)
+{
+    uint8_t buf[1024];
+    uint8_t cnt[4];
+    uint8_t arr[5 * MODEM_CELL_REC];
+    struct modem_cell cells[MODEM_CELL_MAX];
+    char bstr[16];
+    size_t off = 0;
+    int k;
+
+    build_cell(arr + 0 * MODEM_CELL_REC, 1, "46000", 1, 2, 509, 504990, 10, -84, 7, -12, 41);
+    build_cell(arr + 1 * MODEM_CELL_REC, 0, "", 0, 0, 838, 504990, 0, -88, 1, -13, 0);
+    build_cell(arr + 2 * MODEM_CELL_REC, 0, "", 0, 0, 99, 721824, 0, -102, 3, -13, 0);
+    build_cell(arr + 3 * MODEM_CELL_REC, 0, "", 0, 0, 12, 1850, 0, -90, 5, -11, 0);
+    build_cell(arr + 4 * MODEM_CELL_REC, 0, "", 0, 0, 34, 0, 0, -99, 0, -15, 0);
+    put32(cnt, 5);
+    ok(mipc_tlv_put(buf, sizeof buf, 0, 0x010a, cnt, 4, &off) == 0 &&
+       mipc_tlv_put(buf, sizeof buf, off, 0x010b, arr, sizeof arr, &off) == 0,
+       "neighbor band vector built");
+    k = modem_cells_decode(buf, off, cells, MODEM_CELL_MAX);
+    ok(k == 5, "five cells decoded for band inference");
+    if (k == 5) {
+        modem_format_cell_band(&cells[0], bstr, sizeof bstr);
+        ok(strcmp(bstr, "N41") == 0, "serving cell formatted as N41");
+        modem_format_cell_band(&cells[1], bstr, sizeof bstr);
+        ok(strcmp(bstr, "N41") == 0, "same-ARFCN neighbor inherits N41");
+        modem_format_cell_band(&cells[2], bstr, sizeof bstr);
+        ok(strcmp(bstr, "N79") == 0, "721824 neighbor inferred as N79");
+        modem_format_cell_band(&cells[3], bstr, sizeof bstr);
+        ok(strcmp(bstr, "B3") == 0, "1850 LTE neighbor inferred as B3");
+        modem_format_cell_band(&cells[4], bstr, sizeof bstr);
+        ok(strcmp(bstr, "-") == 0, "unknown arfcn formats as -");
+    }
 }
 
 
@@ -338,6 +378,7 @@ int main(void)
     test_band_decode();
     test_band_query();
     test_at_parsers();
+    test_neighbor_band_inference();
     test_default_route();
     test_cgpaddr_has_ip();
     printf("modemd_query host tests: %d checks, %d failures\n", checks, failures);

@@ -10,11 +10,36 @@ start_service() {
 	procd_set_param command /bin/sh -c '
 		sleep 15
 		stuck=0
+		stale=0
 		while true; do
+			flight=0
+			[ -f /run/lg6151m/flight-mode ] || [ -f /etc/lg6151m/flight-mode ] && flight=1
+			sim_st=""
+			if [ -r /run/lg6151m/lg6151m-modemd.state ]; then
+				sim_st=$(sed -n "s/^modem\.sim=//p" /run/lg6151m/lg6151m-modemd.state 2>/dev/null | head -n 1)
+			fi
 			st=$(ubus call network.interface.wwan status 2>/dev/null || true)
 			if printf "%s" "$st" | grep -Eq "\"up\"[[:space:]]*:[[:space:]]*true"; then
 				stuck=0
+				if [ "$flight" = "1" ] || [ "$sim_st" = "absent" ] || [ "$sim_st" = "locked" ]; then
+					stale=0
+				else
+					car=$(cat /sys/class/net/wwan0/carrier 2>/dev/null || echo 0)
+					if [ "$car" = "1" ]; then
+						stale=0
+					else
+						stale=$((stale + 1))
+						if [ "$stale" -ge 3 ]; then
+							logger -t modem_watch "wwan0 carrier down while netifd up; bouncing wwan"
+							ubus call network.interface.wwan down >/dev/null 2>&1 || true
+							sleep 1
+							ubus call network.interface.wwan up >/dev/null 2>&1 || ifup wwan >/dev/null 2>&1 || true
+							stale=0
+						fi
+					fi
+				fi
 			elif printf "%s" "$st" | grep -Eq "\"pending\"[[:space:]]*:[[:space:]]*true"; then
+				stale=0
 				stuck=$((stuck + 1))
 				if [ "$stuck" -ge 3 ]; then
 					ubus call network.interface.wwan down >/dev/null 2>&1 || true
@@ -24,7 +49,10 @@ start_service() {
 				fi
 			else
 				stuck=0
-				ubus call network.interface.wwan up >/dev/null 2>&1 || ifup wwan >/dev/null 2>&1 || true
+				stale=0
+				if [ "$flight" != "1" ]; then
+					ubus call network.interface.wwan up >/dev/null 2>&1 || ifup wwan >/dev/null 2>&1 || true
+				fi
 			fi
 			sleep 15
 		done

@@ -44,6 +44,7 @@ if [ "$POST_RESTORE" != "1" ]; then
 	_wifi_key1=$(wifi_random_key)
 	uci -q batch <<-EOF
 		set system.@system[0].hostname='lg6151m'
+		set system.@system[0].log_size='1024'
 		set network.lan.ipaddr='192.168.9.1'
 		set network.lan.netmask='255.255.255.0'
 		set wireless.radio0=wifi-device
@@ -781,6 +782,16 @@ _cur_maxreq=$(uci -q get uhttpd.main.max_requests || true)
 if [ -z "$_cur_maxreq" ] || [ "$_cur_maxreq" = "3" ]; then
 	uci -q set uhttpd.main.max_requests='16'
 	uci -q commit uhttpd
+fi
+
+# Raise syslog ring buffer to 1024 KiB so modem assert diagnostics are not overwritten quickly.
+_cur_log_size=$(uci -q get system.@system[0].log_size || echo 0)
+case "$_cur_log_size" in
+	''|*[!0-9]*) _cur_log_size=0 ;;
+esac
+if [ "$_cur_log_size" -lt 512 ]; then
+	uci -q set system.@system[0].log_size='1024'
+	uci -q commit system
 fi
 
 # Ensure active LuCI theme points to an installed theme (e.g. post-restore after Argon -> Aurora).

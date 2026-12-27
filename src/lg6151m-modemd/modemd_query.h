@@ -20,6 +20,7 @@
 
 struct modem_cell {
     int serving;
+    int is_lte;
     char plmn[8];
     uint32_t cid;
     uint32_t ta;
@@ -44,6 +45,14 @@ struct modem_band {
  * array). Returns the number of records decoded, or -1 when the array tag is
  * absent. */
 int modem_cells_decode(const uint8_t *payload, size_t len, struct modem_cell *out, int maxout);
+
+/* Infer 3GPP NR (TS 38.104) or LTE (TS 36.101) band number from DL ARFCN.
+ * Sets *is_lte_out to 1 for LTE EARFCN matches and 0 for NR-ARFCN matches.
+ * Returns 0 when the ARFCN does not fall in a known range. */
+unsigned modem_infer_band_from_arfcn(uint32_t arfcn, int *is_lte_out);
+
+/* Format a decoded cell's band ("N41", "B3", or "-" when unknown). */
+void modem_format_cell_band(const struct modem_cell *c, char *buf, size_t sz);
 
 /* Decode a get_band_info response payload (TLV 0x0109). */
 int modem_band_decode(const uint8_t *payload, size_t len, struct modem_band *out);
@@ -94,7 +103,8 @@ enum modem_sim {
     MODEM_SIM_UNKNOWN = -1,
     MODEM_SIM_ABSENT = 0,
     MODEM_SIM_READY = 1,
-    MODEM_SIM_LOCKED = 2
+    MODEM_SIM_LOCKED = 2,
+    MODEM_SIM_BUSY = 3
 };
 
 int modem_parse_cpin(const char *text);

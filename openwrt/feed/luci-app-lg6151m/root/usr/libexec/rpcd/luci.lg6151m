@@ -189,9 +189,15 @@ case "${1:-}" in
 				if [ -r "$RUN_DIR/bearer.state" ]; then
 					gw=$(sed -n 's/^GW=//p' "$RUN_DIR/bearer.state" 2>/dev/null | head -n1 | tr -d '\r')
 				fi
+				sim=""
+				reg=""
+				cfun=""
 				if [ -r "$RUN_DIR/lg6151m-modemd.state" ]; then
 					rssi=$(sed -n 's/^modem\.rssi=//p' "$RUN_DIR/lg6151m-modemd.state" 2>/dev/null | head -n1 | tr -d '\r')
 					case "$rssi" in ''|*[!0-9]*) ;; *) csq="$rssi,99" ;; esac
+					sim=$(sed -n 's/^modem\.sim=//p' "$RUN_DIR/lg6151m-modemd.state" 2>/dev/null | head -n1 | tr -d '\r')
+					reg=$(sed -n 's/^modem\.reg=//p' "$RUN_DIR/lg6151m-modemd.state" 2>/dev/null | head -n1 | tr -d '\r')
+					cfun=$(sed -n 's/^modem\.cfun=//p' "$RUN_DIR/lg6151m-modemd.state" 2>/dev/null | head -n1 | tr -d '\r')
 				fi
 				if [ "$up" -eq 1 ] && { [ -z "$gw" ] || [ -z "$csq" ]; }; then
 					if [ -r "$MODEM_LOG" ]; then
@@ -200,8 +206,9 @@ case "${1:-}" in
 						[ -z "$csq" ] && csq=$(printf '%s\n' "$tail_log" | sed -n 's/.*csq=+CSQ: *\([0-9, ]*\).*/\1/p' | tr -d '\r' | tail -n1)
 					fi
 				fi
-				printf '{"md1_state":"%s","wwan0_up":%d,"wwan0_ip4":"%s","wwan0_gw":"%s","csq":"%s"}\n' \
-					"$(json_escape "$md1")" "$up" "$(json_escape "$ip4")" "$(json_escape "$gw")" "$(json_escape "$csq")"
+				printf '{"md1_state":"%s","wwan0_up":%d,"wwan0_ip4":"%s","wwan0_gw":"%s","csq":"%s","sim":"%s","reg":"%s","cfun":"%s"}\n' \
+					"$(json_escape "$md1")" "$up" "$(json_escape "$ip4")" "$(json_escape "$gw")" "$(json_escape "$csq")" \
+					"$(json_escape "$sim")" "$(json_escape "$reg")" "$(json_escape "$cfun")"
 				;;
 
 			upgrade_status)
