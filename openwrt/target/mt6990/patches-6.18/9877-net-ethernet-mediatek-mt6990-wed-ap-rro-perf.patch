@@ -1,0 +1,143 @@
+From: LG6151M V6 <dev@local>
+Subject: [PATCH] net: ethernet: mediatek: reduce AP-RRO barriers, MMIO reads, and raise poll budget
+
+Reduce CPU 0 softirq overhead during high-rate Wi-Fi 7 (MT7992 + WED1) RX
+offload handled by AP-RRO:
+- Use readl_relaxed()/readb_relaxed()/writel_relaxed() for Device-nGnRE DLM
+  MIOD/FDBK accesses after the single acquiring readl(m + 0x04) coherence
+  check, and drop the redundant wmb() before writing the FDBK entry (wmb()
+  already runs in ap_rro_kick_fdbk() before ringing FDBK_CTRL2).
+- Drop the redundant dma_sync_single_for_device() after the read-only 2-byte
+  ethertype peek.
+- Refresh MTK_WED_RROQM_MIOD_CTRL3 only when miod_idx catches up to didx.
+- Raise the per-poll MIOD budget from 64 to 256 while preserving the 8-frame
+  doorbell cadence (AP_RRO_MIOD_CNT == 16).
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed_ap_rro.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed_ap_rro.c
+@@ -205,7 +205,7 @@
+ 	void __iomem *fdbk = rro->dev->rro.dlm_va + AP_RRO_FDBK_OFS;
+ 
+ 	while (rro->fdbk_tail != rro->fdbk_cidx) {
+-		u32 val = readl(fdbk + rro->fdbk_tail * 4);
++		u32 val = readl_relaxed(fdbk + rro->fdbk_tail * 4);
+ 
+ 		if (val & AP_RRO_FDBK_VLD)
+ 			break;
+@@ -259,7 +259,7 @@
+ 		rro->fdbk_full++;
+ 		return -ENOSPC;
+ 	}
+-	writel(val, fdbk + rro->fdbk_cidx * 4);
++	writel_relaxed(val, fdbk + rro->fdbk_cidx * 4);
+ 	rro->fdbk_mpdu[rro->fdbk_cidx] = recycle_mpdu;
+ 	rro->fdbk_cidx = (rro->fdbk_cidx + 1) & AP_RRO_FDBK_MASK;
+ 	return 0;
+@@ -277,7 +277,7 @@
+ 	if (drop)
+ 		dw1 |= AP_RRO_MOD_DROP;
+ 
+-	writel(dw1, m + 0x04);
++	writel_relaxed(dw1, m + 0x04);
+ }
+ 
+ /*
+@@ -297,8 +297,7 @@
+ 	}
+ 
+ 	ap_rro_write_mod(m, orig_dw1, hdr_gap, to_host, drop);
+-	wmb();
+-	writel(fdbk_val, fdbk + rro->fdbk_cidx * 4);
++	writel_relaxed(fdbk_val, fdbk + rro->fdbk_cidx * 4);
+ 	rro->fdbk_mpdu[rro->fdbk_cidx] = AP_RRO_MPDU_NONE;
+ 	rro->fdbk_cidx = (rro->fdbk_cidx + 1) & AP_RRO_FDBK_MASK;
+ 	rro->rx_pkts++;
+@@ -421,11 +420,11 @@
+ 		return -EAGAIN;
+ 	}
+ 
+-	rxd0 = readl(m + 0x10);
+-	rxd1 = readl(m + 0x14);
+-	rxd2 = readl(m + 0x18);
+-	rxd3 = readl(m + 0x1c);
+-	rxd4 = readl(m + 0x20);
++	rxd0 = readl_relaxed(m + 0x10);
++	rxd1 = readl_relaxed(m + 0x14);
++	rxd2 = readl_relaxed(m + 0x18);
++	rxd3 = readl_relaxed(m + 0x1c);
++	rxd4 = readl_relaxed(m + 0x20);
+ 
+ 	pkt_type = FIELD_GET(C3_RXD0_PKT_TYPE_MASK, rxd0);
+ 	wcid = FIELD_GET(C3_RXD1_WLAN_IDX_MASK, rxd1);
+@@ -442,7 +441,7 @@
+ 	rro->last_hdr_gap = hdr_gap;
+ 
+ 	if (g4) {
+-		u32 v2 = readl(m + 0x38);
++		u32 v2 = readl_relaxed(m + 0x38);
+ 
+ 		seq_ctrl = FIELD_GET(C3_RXD10_SEQ_CTRL_MASK, v2);
+ 		qos_ctl = FIELD_GET(C3_RXD10_QOS_CTL_MASK, v2);
+@@ -459,15 +458,15 @@
+ 	    (rxd3 & C3_RXD3_FCS_ERR) || hdr_gap < 32 || hdr_gap > 126) {
+ 		to_host = true;
+ 	} else {
+-		u32 buf_phys = readl(m + 0x00);
++		u32 buf_phys = readl_relaxed(m + 0x00);
+ 		u32 buf_len = (dw1 >> 16) & 0x3fff;
+ 		u16 ethertype = 0;
+ 		bool have_et = false;
+ 
+ 		if (hdr_gap + 14 <= 96) {
+ 			/* MID reliably holds bytes +0x10..+0x6f (96 bytes) */
+-			u8 et0 = readb(m + 0x10 + hdr_gap + 12);
+-			u8 et1 = readb(m + 0x10 + hdr_gap + 13);
++			u8 et0 = readb_relaxed(m + 0x10 + hdr_gap + 12);
++			u8 et1 = readb_relaxed(m + 0x10 + hdr_gap + 13);
+ 
+ 			ethertype = ((u16)et0 << 8) | et1;
+ 			have_et = true;
+@@ -480,8 +479,6 @@
+ 			dma_sync_single_for_cpu(ddev, buf_phys + hdr_gap + 12,
+ 						2, DMA_FROM_DEVICE);
+ 			ethertype = get_unaligned_be16(va + hdr_gap + 12);
+-			dma_sync_single_for_device(ddev, buf_phys + hdr_gap + 12,
+-						   2, DMA_FROM_DEVICE);
+ 			have_et = true;
+ 		}
+ 
+@@ -723,7 +720,12 @@
+ 	ap_rro_reclaim_fdbk(rro);
+ 
+ 	didx = wed_r32(dev, MTK_WED_RROQM_MIOD_CTRL3) & AP_RRO_MIOD_MASK;
+-	while (rro->miod_idx != didx) {
++	while (miod_done < 256) {
++		if (rro->miod_idx == didx) {
++			didx = wed_r32(dev, MTK_WED_RROQM_MIOD_CTRL3) & AP_RRO_MIOD_MASK;
++			if (rro->miod_idx == didx)
++				break;
++		}
+ 		ret = ap_rro_handle_miod(rro, rro->miod_idx, &fdbk_pushed);
+ 		if (ret)
+ 			break;
+@@ -736,9 +738,6 @@
+ 			wed_w32(dev, MTK_WED_RROQM_MIOD_CTRL2,
+ 				(rro->miod_idx - 1) & AP_RRO_MIOD_MASK);
+ 		}
+-		if (miod_done >= 64)
+-			break;
+-		didx = wed_r32(dev, MTK_WED_RROQM_MIOD_CTRL3) & AP_RRO_MIOD_MASK;
+ 	}
+ 
+ 	if (from_timer) {
+@@ -754,7 +753,7 @@
+ 			(rro->miod_idx - 1) & AP_RRO_MIOD_MASK);
+ 	}
+ 
+-	if ((miod_done >= 64 || ret == -ENOSPC || (ret == -EAGAIN && !from_timer)) &&
++	if ((miod_done >= 256 || ret == -ENOSPC || (ret == -EAGAIN && !from_timer)) &&
+ 	    rro->running &&
+ 	    rro->miod_idx != (wed_r32(dev, MTK_WED_RROQM_MIOD_CTRL3) & AP_RRO_MIOD_MASK))
+ 		need_resched = true;
