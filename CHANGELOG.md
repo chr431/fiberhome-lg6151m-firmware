@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.10] - 2026-12-27
+
+- **V6 alpha.10 checkpoint (`6.0.0-alpha.10`)**: Fixes LuCI cache-busting and live wireless status reporting (`#163`, `#164`), adds a zero-dependency LAN speedtest with MT6990 4-ring PDMA HWRSS (`#165`), and completes per-ring HWRSS lock/DIM, PDMA `page_pool`, IPv6/`notrack` speedtest polish, and WED AP-RRO / `mt76` NAPI coalescing (`#166`). Live-verified on `6.0.0-alpha.10.dev.13` (Slot B, committed, `boot_audit` 12/12, `lg6151m-health` 10/10 ok, clean `dmesg`).
+- **LuCI cache-busting & Wi-Fi status fixes (`#163`, `#164`)**:
+  - Replaced absent BusyBox `cksum` with BusyBox-safe `/usr/sbin/lg6151m-luci-cache-bust` (`sha256sum`/`awk`/`printf`), added boot init `S48lg6151m_luci_cache`, build-time `ASSET_REV` stamping, and one-shot `assertFresh()` self-healing reload across LuCI views (`#163`).
+  - Switched `wifi.js` from unauthorized `network.wireless.status` to `luci-rpc.getWirelessDevices` with embedded `iwinfo` fallback and granted `iwinfo.info` in the RPCD ACL (`#164`).
+- **Zero-dependency LAN speedtest & Diagnostics UI (`#165`, `#166`)**:
+  - Added native C11 `lg6151m-speedtestd` daemon (splice/zero-copy DL, server-side UL accounting, `NETLINK_ROUTE` `RTM_GETNEIGH` IPv4+IPv6 neighbor MAC Wi-Fi detection with `/proc/net/arp` fallback, `--unlink-token`, and strictly validated `--cleanup-nft-table` self-exit cleanup) and `lg6151m-speedtest-ctl` ephemeral `notrack` controller.
+  - Added LuCI Diagnostics speedtest view (`diagnostics.js`, `speedtest.js`, `lg6151m.css`, `zh_Hans` i18n) with `1500 ms` `fetchStats()` timeout and `16 MiB` 6-stream download chunks.
+- **MT6990 4-ring PDMA HWRSS, `page_pool`, CFS IRQ steering & Wi-Fi 7 MLO tuning (`#165`, `#166`)**:
+  - Added `9875-net-ethernet-mediatek-mt6990-hwrss.patch` and `9876-net-ethernet-mediatek-mt6990-hwrss-per-ring-dim-and-page-pool.patch`: 4-ring PDMA HWRSS (`mt6990_hwrss=Y`), per-ring `irq_lock`, `____cacheline_aligned_in_smp`, per-ring `mtk_dim_rx_rss()`, MT6990 PDMA RX `page_pool` (`mt6990_page_pool=Y`, skipping unused QDMA RX pool for 8 MiB RAM savings), and streamlined CFS IRQ steering in `lg6151m-irq`.
+  - Added `9877-net-ethernet-mediatek-mt6990-wed-ap-rro-perf.patch` and `996-mt76-napi-complete-done-and-gro-coalesce.patch`: relaxed DLM MIOD/FDBK MMIO ordering, dropped redundant `dma_sync_single_for_device()`, on-demand `MIOD_CTRL3` refresh, `64 -> 256` AP-RRO poll budget, `napi_complete_done()`, and mild `mt76` NAPI coalescing (`gro_flush_timeout=20000`, `napi_defer_hard_irqs=2`).
+- **Live verification (`6.0.0-alpha.10.dev.13`, Slot B, committed)**:
+  - Boot `80.8 s`, `boot_audit` 12/12 OK, `lg6151m-health` 10/10 ok, clean `dmesg`, `mt6990_hwrss=Y`, `mt6990_page_pool=Y`, and verified automatic cleanup of `inet lg6151m_st_notrack`, token, and state on idle timeout.
+  - Wired 1G: DL-4 `947.03` (`dev.12`) / `944.85` (`dev.13`) Mbps (avg ~50%, peak ~75%), UL-4 `947.50–950.14` (`dev.12`) / `945.65` (`dev.13`) Mbps (avg ~39–41%), idle ping `0.46 ms`.
+  - Wi-Fi 7 MLO (160 MHz + 20 MHz dual-link, ADB phone): idle ping `4.43 ms` (0% loss), 4-DL `812.66` Mbps / 4-UL `802.93` Mbps / 6-DL `796.46` Mbps / 6-UL `765.33` Mbps with `AP_RRO` `coh_wait=0`/`fdbk_full=0`/`drop_err=0`, cutting UL `TASKLET` by `16–45.6%`, `ksoftirqd/0` by `~50%`, and `napi/phy0-0` by `4.2–9.8 pp` vs `dev.12`.
+
 ## [6.0.0-alpha.9] - 2026-12-26
 
 - **V6 alpha.9 checkpoint (`6.0.0-alpha.9`)**: Adds native `nftables` weighted multi-egress aggregation (`wan` / `wwan` / `wifiwan`), unified Role/Weight/Priority egress configuration, per-uplink DNS filtering, and Wi-Fi STA uplink relay with full Wi-Fi 7 MLO + same-radio STA coexistence (`#161`). Live-verified on `6.0.0-alpha.9.dev.7` (Slot B, committed, `10/10 ok`, `dmesg` 0 new errors).
