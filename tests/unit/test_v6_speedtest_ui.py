@@ -13,7 +13,6 @@ import unittest
 from pathlib import Path
 
 import pytest
-
 from _c_suite import HOST_TESTS, run_runner
 
 ROOT = Path(__file__).resolve().parents[2]
