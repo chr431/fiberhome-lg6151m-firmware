@@ -131,19 +131,38 @@ function pingOnce(baseUrl, token, timeoutMs, outerSignal) {
 	});
 }
 
-function fetchStats(baseUrl, token, reset, signal) {
+function fetchStats(baseUrl, token, reset, outerSignal, timeoutMs) {
 	var path = reset ? '/stats?reset=1' : '/stats';
+	var ctrl = new AbortController();
+	var ms = (typeof timeoutMs === 'number' && timeoutMs > 0) ? timeoutMs : 1500;
+	var timer = window.setTimeout(function() {
+		ctrl.abort();
+	}, ms);
+	function onOuterAbort() {
+		ctrl.abort();
+	}
+	if (outerSignal) {
+		if (outerSignal.aborted) {
+			window.clearTimeout(timer);
+			return Promise.reject(createAbortError());
+		}
+		outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+	}
 	return fetch(baseUrl + path, {
 		method: 'GET',
 		mode: 'cors',
 		cache: 'no-store',
 		credentials: 'omit',
 		headers: { 'X-Speedtest-Token': token },
-		signal: signal
+		signal: ctrl.signal
 	}).then(function(res) {
 		if (!res.ok)
 			throw new Error('stats HTTP ' + res.status);
 		return res.json();
+	}).finally(function() {
+		window.clearTimeout(timer);
+		if (outerSignal)
+			outerSignal.removeEventListener('abort', onOuterAbort);
 	});
 }
 
@@ -166,7 +185,7 @@ function runDownloadPhase(opts, state, notify) {
 
 	var totalBytes = 0;
 	var activeWorkers = [];
-	var dlChunkBytes = (streams >= 6) ? (4 * 1024 * 1024) : 536870912;
+	var dlChunkBytes = (streams >= 6) ? (16 * 1024 * 1024) : 536870912;
 
 	function dlWorker() {
 		function loop() {
@@ -234,7 +253,7 @@ function runDownloadPhase(opts, state, notify) {
 			steadyTime0 = now;
 			lastBytes = totalBytes;
 			lastTime = now;
-			fetchStats(baseUrl, authTok, true, dlCtrl.signal).catch(function() {});
+			fetchStats(baseUrl, authTok, true, dlCtrl.signal, 1500).catch(function() {});
 		} else {
 			var dt = Math.max(1, now - lastTime);
 			var db = Math.max(0, totalBytes - lastBytes);
@@ -252,7 +271,7 @@ function runDownloadPhase(opts, state, notify) {
 			}
 			if (!statsInFlight) {
 				statsInFlight = true;
-				fetchStats(baseUrl, authTok, false, dlCtrl.signal).then(function(st) {
+				fetchStats(baseUrl, authTok, false, dlCtrl.signal, 1500).then(function(st) {
 					if (st && typeof st.cpu_pct === 'number') {
 						state.cpuPct = st.cpu_pct;
 						if (typeof st.cpu_max_core_pct === 'number')
@@ -290,7 +309,7 @@ function runDownloadPhase(opts, state, notify) {
 			return Promise.all(activeWorkers).then(function() {
 				if (outerSignal && outerSignal.aborted)
 					return;
-				return fetchStats(baseUrl, authTok, false, outerSignal).then(function(st) {
+				return fetchStats(baseUrl, authTok, false, outerSignal, 1500).then(function(st) {
 					if (st && typeof st.cpu_pct === 'number') {
 						state.cpuPct = st.cpu_pct;
 						if (typeof st.cpu_max_core_pct === 'number')
@@ -326,8 +345,6 @@ function runUploadPhase(opts, state, notify) {
 	var payload = fillRandomBuffer(new Uint8Array(4 * 1024 * 1024));
 	var stopped = false;
 	var xhrs = [];
-	var clientLoadedByIdx = [];
-	for (var c = 0; c < streams; c++) clientLoadedByIdx.push(0);
 
 	function abortAll() {
 		stopped = true;
@@ -351,17 +368,10 @@ function runUploadPhase(opts, state, notify) {
 		xhr.open('POST', baseUrl + '/ul', true);
 		xhr.setRequestHeader('X-Speedtest-Token', authTok);
 		xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-		if (xhr.upload) {
-			xhr.upload.onprogress = function(ev) {
-				if (ev && ev.lengthComputable)
-					clientLoadedByIdx[idx] = ev.loaded;
-			};
-		}
 		xhr.onreadystatechange = function() {
 			if (xhr.readyState !== 4 || completed)
 				return;
 			completed = true;
-			clientLoadedByIdx[idx] = 0;
 			if (!stopped && !(outerSignal && outerSignal.aborted)) {
 				if (xhr.status === 200)
 					startWorker(idx);
@@ -372,7 +382,6 @@ function runUploadPhase(opts, state, notify) {
 		xhr.onerror = function() {
 			if (!completed) {
 				completed = true;
-				clientLoadedByIdx[idx] = 0;
 				if (!stopped && !(outerSignal && outerSignal.aborted))
 					window.setTimeout(function() { startWorker(idx); }, 80);
 			}
@@ -390,7 +399,6 @@ function runUploadPhase(opts, state, notify) {
 	var lastUlBytes = 0;
 	var loadedPings = [];
 	var pingInFlight = false;
-	var statsInFlight = false;
 
 	function sampleLoop() {
 		if (outerSignal && outerSignal.aborted) {
@@ -405,7 +413,7 @@ function runUploadPhase(opts, state, notify) {
 
 		var statsPromise;
 		if (!warmed && elapsed >= warmupMs) {
-			statsPromise = fetchStats(baseUrl, authTok, true, outerSignal).then(function(st) {
+			statsPromise = fetchStats(baseUrl, authTok, true, outerSignal, 1500).then(function(st) {
 				if (!st || typeof st.uptime_ms !== 'number')
 					return;
 				warmed = true;
@@ -414,7 +422,7 @@ function runUploadPhase(opts, state, notify) {
 				lastUlBytes = 0;
 			}).catch(function() {});
 		} else {
-			statsPromise = fetchStats(baseUrl, authTok, false, outerSignal).then(function(st) {
+			statsPromise = fetchStats(baseUrl, authTok, false, outerSignal, 1500).then(function(st) {
 				if (!st)
 					return;
 				if (typeof st.cpu_pct === 'number') {
@@ -525,7 +533,7 @@ function run(opts) {
 	setPhase('probe');
 	return pingOnce(opts.baseUrl, opts.auth, 1500, signal).then(function() {
 		if (typeof opts.onClientIp === 'function') {
-			fetchStats(opts.baseUrl, opts.auth, false, signal).then(function(st) {
+			fetchStats(opts.baseUrl, opts.auth, false, signal, 1500).then(function(st) {
 				if (st && st.client_ip)
 					opts.onClientIp(st.client_ip);
 			}).catch(function() {});

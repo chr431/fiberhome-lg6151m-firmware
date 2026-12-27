@@ -22,6 +22,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/netlink.h>
+#include <linux/rtnetlink.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -40,6 +42,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -66,6 +69,8 @@ struct st_config {
     const char *cert_path;
     const char *key_path;
     const char *state_file;
+    const char *cleanup_nft_table;
+    int unlink_token;
     int idle_timeout_s;
     int max_lifetime_s;
     int max_duration_s;
@@ -429,8 +434,195 @@ struct st_fdb_entry {
 
 _Static_assert(sizeof(struct st_fdb_entry) == 16, "fdb entry size");
 
-/* Pure procfs/sysfs lookup: returns 1 if peer is on a Wi-Fi bridge port,
- * 0 if wired/non-Wi-Fi bridge port, or -1 if unknown (e.g. IPv6 / missing).
+static int valid_nft_table_name(const char *s)
+{
+    size_t i, len;
+
+    if (!s || !s[0])
+        return 0;
+    len = strlen(s);
+    if (len > 63)
+        return 0;
+    for (i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        int ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                 (c >= '0' && c <= '9') || c == '_';
+        if (!ok)
+            return 0;
+    }
+    return 1;
+}
+
+static void cleanup_nft_table_exec(const char *table_name)
+{
+    const char *nft_bin = NULL;
+    pid_t pid;
+
+    if (!valid_nft_table_name(table_name))
+        return;
+    if (access("/usr/sbin/nft", X_OK) == 0)
+        nft_bin = "/usr/sbin/nft";
+    else if (access("/sbin/nft", X_OK) == 0)
+        nft_bin = "/sbin/nft";
+    else
+        return;
+
+    pid = fork();
+    if (pid < 0)
+        return;
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_RDWR);
+        char *const argv[] = {
+            (char *)nft_bin,
+            (char *)"delete",
+            (char *)"table",
+            (char *)"inet",
+            (char *)table_name,
+            NULL
+        };
+        if (devnull >= 0) {
+            (void)dup2(devnull, STDIN_FILENO);
+            (void)dup2(devnull, STDOUT_FILENO);
+            (void)dup2(devnull, STDERR_FILENO);
+            if (devnull > STDERR_FILENO)
+                close(devnull);
+        }
+        execv(nft_bin, argv);
+        _exit(127);
+    }
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR)
+            break;
+    }
+}
+
+/* Query kernel neighbor table via NETLINK_ROUTE RTM_GETNEIGH (IPv4 and IPv6).
+ * Returns 1 if MAC was found, 0 if not found, -1 on netlink error.
+ */
+static int lookup_neigh_mac_netlink(const char *bridge_iface, const char *norm_ip,
+                                    uint8_t mac_out[6])
+{
+    unsigned int ifidx = if_nametoindex(bridge_iface);
+    uint8_t target[16];
+    int family;
+    size_t addr_len;
+    int fd;
+    struct timeval tv;
+    struct {
+        struct nlmsghdr nlh;
+        struct ndmsg ndm;
+    } req;
+    const uint32_t seq = 1;
+    uint8_t buf[8192];
+    int found = 0;
+
+    if (ifidx == 0)
+        return -1;
+    if (strchr(norm_ip, ':') != NULL) {
+        struct in6_addr a6;
+        if (inet_pton(AF_INET6, norm_ip, &a6) != 1)
+            return -1;
+        family = AF_INET6;
+        addr_len = 16;
+        memcpy(target, &a6.s6_addr, 16);
+    } else {
+        struct in_addr a4;
+        if (inet_pton(AF_INET, norm_ip, &a4) != 1)
+            return -1;
+        family = AF_INET;
+        addr_len = 4;
+        memset(target, 0, sizeof(target));
+        memcpy(target, &a4.s_addr, 4);
+    }
+
+    fd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE);
+    if (fd < 0)
+        return -1;
+
+    tv.tv_sec = 0;
+    tv.tv_usec = 200000;
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    memset(&req, 0, sizeof(req));
+    req.nlh.nlmsg_len = NLMSG_LENGTH(sizeof(req.ndm));
+    req.nlh.nlmsg_type = RTM_GETNEIGH;
+    req.nlh.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
+    req.nlh.nlmsg_seq = seq;
+    req.ndm.ndm_family = (unsigned char)family;
+    req.ndm.ndm_ifindex = (int)ifidx;
+
+    if (send(fd, &req, req.nlh.nlmsg_len, 0) < 0) {
+        close(fd);
+        return -1;
+    }
+
+    for (;;) {
+        ssize_t n = recv(fd, buf, sizeof(buf), 0);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            close(fd);
+            return found ? 1 : -1;
+        }
+        if (n == 0)
+            break;
+
+        const struct nlmsghdr *nlh = (const struct nlmsghdr *)buf;
+        size_t rem = (size_t)n;
+        for (; NLMSG_OK(nlh, rem); nlh = NLMSG_NEXT(nlh, rem)) {
+            if (nlh->nlmsg_type == NLMSG_DONE) {
+                close(fd);
+                return found ? 1 : 0;
+            }
+            if (nlh->nlmsg_type == NLMSG_ERROR) {
+                close(fd);
+                return found ? 1 : -1;
+            }
+            if (nlh->nlmsg_type != RTM_NEWNEIGH ||
+                nlh->nlmsg_len < NLMSG_LENGTH(sizeof(struct ndmsg))) {
+                continue;
+            }
+            struct ndmsg ndm;
+            memcpy(&ndm, NLMSG_DATA(nlh), sizeof(ndm));
+            if (ndm.ndm_family != (unsigned char)family ||
+                (unsigned int)ndm.ndm_ifindex != ifidx) {
+                continue;
+            }
+            const struct rtattr *rta =
+                (const struct rtattr *)((const uint8_t *)NLMSG_DATA(nlh) +
+                                        NLMSG_ALIGN(sizeof(struct ndmsg)));
+            int rta_len = (int)nlh->nlmsg_len -
+                          (int)NLMSG_LENGTH(sizeof(struct ndmsg));
+            int dst_match = 0;
+            int has_mac = 0;
+            uint8_t cand_mac[6];
+
+            for (; rta_len > 0 && RTA_OK(rta, rta_len); rta = RTA_NEXT(rta, rta_len)) {
+                size_t plen = RTA_PAYLOAD(rta);
+                if (rta->rta_type == NDA_DST && plen == addr_len) {
+                    if (memcmp(RTA_DATA(rta), target, addr_len) == 0)
+                        dst_match = 1;
+                } else if (rta->rta_type == NDA_LLADDR && plen == 6) {
+                    memcpy(cand_mac, RTA_DATA(rta), 6);
+                    has_mac = 1;
+                }
+            }
+            if (dst_match && has_mac && !found) {
+                memcpy(mac_out, cand_mac, 6);
+                found = 1;
+            }
+        }
+    }
+
+    close(fd);
+    return found ? 1 : 0;
+}
+
+/* Pure netlink/procfs/sysfs lookup: returns 1 if peer is on a Wi-Fi bridge port,
+ * 0 if wired/non-Wi-Fi bridge port, or -1 if unknown (e.g. missing neighbor).
  */
 static int detect_peer_is_wifi(const char *bridge_iface, const char *peer_ip)
 {
@@ -446,31 +638,34 @@ static int detect_peer_is_wifi(const char *bridge_iface, const char *peer_ip)
         return -1;
     if (!peer_ip || st_normalize_ip(peer_ip, norm_ip, sizeof(norm_ip)) != 0)
         return -1;
-    if (strchr(norm_ip, ':') != NULL)
-        return -1;
 
-    fp = fopen("/proc/net/arp", "r");
-    if (!fp)
-        return -1;
-    if (fgets(line, (int)sizeof(line), fp)) {
-        while (fgets(line, (int)sizeof(line), fp)) {
-            char ip_col[48], mac_col[32], dev_col[64];
-            if (sscanf(line, "%45s %*s %*s %31s %*s %63s", ip_col, mac_col, dev_col) == 3 &&
-                strcmp(dev_col, bridge_iface) == 0 &&
-                strcmp(ip_col, norm_ip) == 0) {
-                unsigned int m[6];
-                if (sscanf(mac_col, "%2x:%2x:%2x:%2x:%2x:%2x",
-                           &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) == 6) {
-                    int k;
-                    for (k = 0; k < 6; k++)
-                        mac[k] = (uint8_t)m[k];
-                    found_mac = 1;
+    if (lookup_neigh_mac_netlink(bridge_iface, norm_ip, mac) == 1)
+        found_mac = 1;
+
+    if (!found_mac && strchr(norm_ip, ':') == NULL) {
+        fp = fopen("/proc/net/arp", "r");
+        if (fp) {
+            if (fgets(line, (int)sizeof(line), fp)) {
+                while (fgets(line, (int)sizeof(line), fp)) {
+                    char ip_col[48], mac_col[32], dev_col[64];
+                    if (sscanf(line, "%45s %*s %*s %31s %*s %63s", ip_col, mac_col, dev_col) == 3 &&
+                        strcmp(dev_col, bridge_iface) == 0 &&
+                        strcmp(ip_col, norm_ip) == 0) {
+                        unsigned int m[6];
+                        if (sscanf(mac_col, "%2x:%2x:%2x:%2x:%2x:%2x",
+                                   &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) == 6) {
+                            int k;
+                            for (k = 0; k < 6; k++)
+                                mac[k] = (uint8_t)m[k];
+                            found_mac = 1;
+                        }
+                        break;
+                    }
                 }
-                break;
             }
+            fclose(fp);
         }
     }
-    fclose(fp);
     if (!found_mac)
         return -1;
 
@@ -1338,6 +1533,8 @@ static void usage(const char *prog)
             "  --allowed-origin-host <h>  restrict CORS Origin host\n"
             "  --cert <pem> --key <pem>   enable HTTPS/TLS mode\n"
             "  --state-file <path>        write pid/port/proto/ready atomically\n"
+            "  --unlink-token             unlink --token-file on exit\n"
+            "  --cleanup-nft-table <name> delete inet nft table on exit\n"
             "  --idle-timeout <1..300>    exit after idle seconds (default 30)\n"
             "  --max-lifetime <5..600>    hard lifetime seconds (default 120)\n"
             "  --max-duration <1..60>     per-transfer cap seconds (default 30)\n",
@@ -1361,6 +1558,10 @@ static int parse_args(int argc, char **argv, struct st_config *cfg)
         if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0) {
             usage(argv[0]);
             exit(0);
+        }
+        if (strcmp(a, "--unlink-token") == 0) {
+            cfg->unlink_token = 1;
+            continue;
         }
         if (i + 1 >= argc) {
             fprintf(stderr, "lg6151m-speedtestd: missing value for %s\n", a);
@@ -1388,7 +1589,13 @@ static int parse_args(int argc, char **argv, struct st_config *cfg)
             cfg->key_path = v;
         else if (strcmp(a, "--state-file") == 0)
             cfg->state_file = v;
-        else if (strcmp(a, "--idle-timeout") == 0) {
+        else if (strcmp(a, "--cleanup-nft-table") == 0) {
+            if (!valid_nft_table_name(v)) {
+                fprintf(stderr, "lg6151m-speedtestd: invalid --cleanup-nft-table name\n");
+                return -1;
+            }
+            cfg->cleanup_nft_table = v;
+        } else if (strcmp(a, "--idle-timeout") == 0) {
             if (parse_int_range(v, 1, 300, &cfg->idle_timeout_s) != 0)
                 return -1;
         } else if (strcmp(a, "--max-lifetime") == 0) {
@@ -1576,6 +1783,10 @@ int main(int argc, char **argv)
     }
     if (g_ssl_ctx)
         SSL_CTX_free(g_ssl_ctx);
+    if (g_cfg.cleanup_nft_table && g_cfg.cleanup_nft_table[0])
+        cleanup_nft_table_exec(g_cfg.cleanup_nft_table);
+    if (g_cfg.unlink_token && g_cfg.token_file && g_cfg.token_file[0])
+        unlink(g_cfg.token_file);
     if (g_cfg.state_file && g_cfg.state_file[0])
         unlink(g_cfg.state_file);
 
