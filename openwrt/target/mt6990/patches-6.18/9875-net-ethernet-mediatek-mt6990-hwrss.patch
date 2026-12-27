@@ -1,0 +1,669 @@
+From: LG6151M V6 <dev@local>
+Subject: [PATCH] net: ethernet: mediatek: enable MT6990 4-ring PDMA HWRSS
+
+Enable the 4-ring PDMA hardware receive-side scaling (RSS) engine on MT6990
+using the verified SDK register layout (0x4180, 0x422c, 0x4250/4254,
+0x4270..0x4278, 0x4290..0x42ac, 0x436c/43ac/43ec, 0x2800, 0x2850..0x286c)
+with per-ring threaded NAPI instances and IRQ affinity names (<dev>-rx0..rx3).
+
+Mirror delay_irq moderation to rings 1..3 (0x4270..0x4278), skip disabling
+legacy 0x4228 when HWRSS is active, and allocate dummy_dev + register NAPI
+instances before devm_request_irq(). Only ring 0 updates shared
+eth->rx_packets/rx_bytes and net_dim() to avoid SMP races across concurrent
+RSS NAPI threads. Gated by module parameter mt6990_hwrss (default: true).
+
+Upstream-Status: Pending [MT6990 HWRSS]
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -69,6 +69,16 @@
+ MODULE_PARM_DESC(mt6990_ppe_mdma,
+ 		 "Enable MT6990 PPE1 MDMA/wwan0 offload (default true; 0 keeps PPE1 bypass-only)");
+ 
++static bool mt6990_hwrss = true;
++module_param(mt6990_hwrss, bool, 0444);
++MODULE_PARM_DESC(mt6990_hwrss,
++		 "Enable 4-ring PDMA hardware RSS on MT6990 (default: true)");
++
++static inline bool mtk_mt6990_hwrss_enabled(const struct mtk_eth *eth)
++{
++	return MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) && mt6990_hwrss;
++}
++
+ static inline bool mtk_eth_ppe_enabled(const struct mtk_eth *eth)
+ {
+ 	if (!eth->soc->offload_version)
+@@ -1610,6 +1620,121 @@
+ 	spin_unlock_irqrestore(&eth->rx_irq_lock, flags);
+ }
+ 
++static inline void mtk_rss_rx_irq_enable(struct mtk_eth *eth,
++					 struct mtk_rss_napi *rss)
++{
++	unsigned long flags;
++	u32 val;
++
++	spin_lock_irqsave(&eth->rx_irq_lock, flags);
++	val = mtk_r32(eth, rss->mask_reg);
++	mtk_w32(eth, val | rss->irq_en, rss->mask_reg);
++	spin_unlock_irqrestore(&eth->rx_irq_lock, flags);
++}
++
++static inline void mtk_rss_rx_irq_disable(struct mtk_eth *eth,
++					  struct mtk_rss_napi *rss)
++{
++	unsigned long flags;
++	u32 val;
++
++	spin_lock_irqsave(&eth->rx_irq_lock, flags);
++	val = mtk_r32(eth, rss->mask_reg);
++	mtk_w32(eth, val & ~rss->irq_en, rss->mask_reg);
++	spin_unlock_irqrestore(&eth->rx_irq_lock, flags);
++}
++
++static void mtk_rss_rx_irq_enable_all(struct mtk_eth *eth)
++{
++	int i;
++
++	for (i = 0; i < MTK_MAX_RX_RING_NUM; i++)
++		mtk_rss_rx_irq_enable(eth, &eth->rx_napi_rss[i]);
++}
++
++static void mtk_rss_rx_irq_disable_all(struct mtk_eth *eth)
++{
++	int i;
++
++	for (i = 0; i < MTK_MAX_RX_RING_NUM; i++)
++		mtk_rss_rx_irq_disable(eth, &eth->rx_napi_rss[i]);
++}
++
++static void mtk_rss_rx_irq_clear_all(struct mtk_eth *eth)
++{
++	mtk_w32(eth, MTK_PDMA_RSS_INT_ACK_0, MTK_PDMA_RSS_INT_STATUS_0);
++	mtk_w32(eth, MTK_PDMA_RSS_INT_ACK_1, MTK_PDMA_RSS_INT_STATUS_1);
++	mtk_w32(eth, MTK_PDMA_RSS_INT_ACK_2 | MTK_PDMA_RSS_INT_ACK_3,
++		MTK_PDMA_RSS_INT_STATUS_2);
++}
++
++static void mtk_init_rss_napi_meta(struct mtk_eth *eth)
++{
++	static const struct {
++		u32 status_reg;
++		u32 mask_reg;
++		u32 irq_ack;
++		u32 irq_en;
++	} cfg[MTK_MAX_RX_RING_NUM] = {
++		{ MTK_PDMA_RSS_INT_STATUS_0, MTK_PDMA_RSS_INT_MASK_0,
++		  MTK_PDMA_RSS_INT_ACK_0, MTK_PDMA_RSS_INT_EN_0 },
++		{ MTK_PDMA_RSS_INT_STATUS_1, MTK_PDMA_RSS_INT_MASK_1,
++		  MTK_PDMA_RSS_INT_ACK_1, MTK_PDMA_RSS_INT_EN_1 },
++		{ MTK_PDMA_RSS_INT_STATUS_2, MTK_PDMA_RSS_INT_MASK_2,
++		  MTK_PDMA_RSS_INT_ACK_2, MTK_PDMA_RSS_INT_EN_2 },
++		{ MTK_PDMA_RSS_INT_STATUS_3, MTK_PDMA_RSS_INT_MASK_3,
++		  MTK_PDMA_RSS_INT_ACK_3, MTK_PDMA_RSS_INT_EN_3 },
++	};
++	int i;
++
++	for (i = 0; i < MTK_MAX_RX_RING_NUM; i++) {
++		struct mtk_rss_napi *rss = &eth->rx_napi_rss[i];
++
++		rss->eth = eth;
++		rss->ring_id = i;
++		rss->status_reg = cfg[i].status_reg;
++		rss->mask_reg = cfg[i].mask_reg;
++		rss->irq_ack = cfg[i].irq_ack;
++		rss->irq_en = cfg[i].irq_en;
++		snprintf(rss->irq_name, sizeof(rss->irq_name), "%s-rx%d",
++			 dev_name(eth->dev), i);
++	}
++}
++
++static void mtk_hwrss_rx_init(struct mtk_eth *eth)
++{
++	u32 val;
++	int i;
++
++	val = mtk_r32(eth, MTK_PDMA_LRO_RING_CTRL_DW2(1));
++	val = (val & ~0xc0U) | 0x40U;
++	for (i = 1; i < MTK_MAX_RX_RING_NUM; i++)
++		mtk_w32(eth, val, MTK_PDMA_LRO_RING_CTRL_DW2(i));
++
++	val = mtk_r32(eth, MTK_MT6990_PDMA_LRO_CTRL_DW0);
++	mtk_w32(eth, val | 0x24U, MTK_MT6990_PDMA_LRO_CTRL_DW0);
++
++	val = mtk_r32(eth, MTK_FE_RSS_GLO_CFG);
++	mtk_w32(eth, val | 0x7700U, MTK_FE_RSS_GLO_CFG);
++
++	for (i = 0; i < 8; i++)
++		mtk_w32(eth, 0x39393939U, MTK_FE_RSS_INDR_TABLE(i));
++
++	val = mtk_r32(eth, MTK_FE_RSS_GLO_CFG);
++	mtk_w32(eth, val | BIT(2), MTK_FE_RSS_GLO_CFG);
++	val = mtk_r32(eth, MTK_FE_RSS_GLO_CFG);
++	mtk_w32(eth, val | BIT(0), MTK_FE_RSS_GLO_CFG);
++	val = mtk_r32(eth, MTK_FE_RSS_GLO_CFG);
++	mtk_w32(eth, val & ~BIT(2), MTK_FE_RSS_GLO_CFG);
++}
++
++static void mtk_hwrss_rx_uninit(struct mtk_eth *eth)
++{
++	u32 val = mtk_r32(eth, MTK_FE_RSS_GLO_CFG);
++
++	mtk_w32(eth, val & ~BIT(0), MTK_FE_RSS_GLO_CFG);
++}
++
+ static int mtk_set_mac_address(struct net_device *dev, void *p)
+ {
+ 	int ret = eth_mac_addr(dev, p);
+@@ -2941,8 +3066,8 @@
+ 	return act;
+ }
+ 
+-static int mtk_poll_rx(struct napi_struct *napi, int budget,
+-		       struct mtk_eth *eth)
++static int mtk_poll_rx_ring(struct napi_struct *napi, int budget,
++			    struct mtk_eth *eth, int ring_id)
+ {
+ 	struct dim_sample dim_sample = {};
+ 	struct mtk_rx_ring *ring;
+@@ -2968,7 +3093,10 @@
+ 		 */
+ 		dma_addr = DMA_MAPPING_ERROR;
+ 
+-		ring = mtk_get_rx_ring(eth);
++		if (ring_id >= 0)
++			ring = &eth->rx_ring[ring_id];
++		else
++			ring = mtk_get_rx_ring(eth);
+ 		if (unlikely(!ring))
+ 			goto rx_done;
+ 
+@@ -3133,7 +3261,7 @@
+ 		if (reason == MTK_PPE_CPU_REASON_HIT_UNBIND_RATE_REACHED)
+ 			mtk_ppe_check_skb(eth->ppe[ppe_idx], skb, hash, -1, 0);
+ 
+-		skb_record_rx_queue(skb, 0);
++		skb_record_rx_queue(skb, ring_id >= 0 ? ring_id : 0);
+ 		napi_gro_receive(napi, skb);
+ 
+ skip_rx:
+@@ -3163,14 +3291,23 @@
+ 		 * we continue
+ 		 */
+ 		wmb();
+-		mtk_update_rx_cpu_idx(eth);
++		if (ring_id >= 0)
++			mtk_w32(eth, eth->rx_ring[ring_id].calc_idx,
++				eth->rx_ring[ring_id].crx_idx_reg);
++		else
++			mtk_update_rx_cpu_idx(eth);
+ 	}
+ 
+-	eth->rx_packets += done;
+-	eth->rx_bytes += bytes;
+-	dim_update_sample(eth->rx_events, eth->rx_packets, eth->rx_bytes,
+-			  &dim_sample);
+-	net_dim(&eth->rx_dim, &dim_sample);
++	/* Only ring 0 (or non-RSS mode) updates shared rx stats and net_dim
++	 * to avoid cross-CPU races and cacheline bouncing across RSS rings.
++	 */
++	if (ring_id <= 0) {
++		eth->rx_packets += done;
++		eth->rx_bytes += bytes;
++		dim_update_sample(eth->rx_events, eth->rx_packets,
++				  eth->rx_bytes, &dim_sample);
++		net_dim(&eth->rx_dim, &dim_sample);
++	}
+ 
+ 	if (xdp_flush)
+ 		xdp_do_flush();
+@@ -3178,6 +3315,12 @@
+ 	return done;
+ }
+ 
++static int mtk_poll_rx(struct napi_struct *napi, int budget,
++		       struct mtk_eth *eth)
++{
++	return mtk_poll_rx_ring(napi, budget, eth, -1);
++}
++
+ struct mtk_poll_state {
+     struct netdev_queue *txq;
+     unsigned int total;
+@@ -3463,6 +3606,42 @@
+ 	return rx_done_total;
+ }
+ 
++static int mtk_napi_rx_rss(struct napi_struct *napi, int budget)
++{
++	struct mtk_rss_napi *rss = container_of(napi, struct mtk_rss_napi, napi);
++	struct mtk_eth *eth = rss->eth;
++	int rx_done_total = 0;
++
++	if (rss->ring_id == 0)
++		mtk_handle_status_irq(eth);
++
++	do {
++		int rx_done;
++
++		mtk_w32(eth, rss->irq_ack, rss->status_reg);
++		rx_done = mtk_poll_rx_ring(napi, budget - rx_done_total, eth,
++					   rss->ring_id);
++		rx_done_total += rx_done;
++
++		if (unlikely(netif_msg_intr(eth))) {
++			dev_info(eth->dev,
++				 "done rss rx%u %d, intr 0x%08x/0x%08x\n",
++				 rss->ring_id, rx_done,
++				 mtk_r32(eth, rss->status_reg),
++				 mtk_r32(eth, rss->mask_reg));
++		}
++
++		if (rx_done_total == budget)
++			return budget;
++
++	} while (mtk_r32(eth, rss->status_reg) & rss->irq_ack);
++
++	if (napi_complete_done(napi, rx_done_total))
++		mtk_rss_rx_irq_enable(eth, rss);
++
++	return rx_done_total;
++}
++
+ static int mtk_tx_alloc(struct mtk_eth *eth)
+ {
+ 	const struct mtk_soc_data *soc = eth->soc;
+@@ -4111,6 +4290,13 @@
+ 		err = mtk_hwlro_rx_init(eth);
+ 		if (err)
+ 			return err;
++	} else if (mtk_mt6990_hwrss_enabled(eth)) {
++		for (i = 1; i < MTK_MAX_RX_RING_NUM; i++) {
++			err = mtk_rx_alloc(eth, i, MTK_RX_FLAGS_HWRSS);
++			if (err)
++				return err;
++		}
++		mtk_hwrss_rx_init(eth);
+ 	}
+ 
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA)) {
+@@ -4157,6 +4343,10 @@
+ 		mtk_hwlro_rx_uninit(eth);
+ 		for (i = 1; i < MTK_MAX_RX_RING_NUM; i++)
+ 			mtk_rx_clean(eth, &eth->rx_ring[i], false);
++	} else if (mtk_mt6990_hwrss_enabled(eth)) {
++		mtk_hwrss_rx_uninit(eth);
++		for (i = 1; i < MTK_MAX_RX_RING_NUM; i++)
++			mtk_rx_clean(eth, &eth->rx_ring[i], false);
+ 	}
+ 
+ 	for (i = 0; i < DIV_ROUND_UP(soc->tx.fq_dma_size, MTK_FQ_DMA_LENGTH); i++) {
+@@ -4788,6 +4978,21 @@
+ 	return IRQ_HANDLED;
+ }
+ 
++static irqreturn_t mtk_handle_irq_rx_rss(int irq, void *_rss)
++{
++	struct mtk_rss_napi *rss = _rss;
++	struct mtk_eth *eth = rss->eth;
++
++	if (rss->ring_id == 0)
++		eth->rx_events++;
++	if (likely(napi_schedule_prep(&rss->napi))) {
++		mtk_rss_rx_irq_disable(eth, rss);
++		__napi_schedule(&rss->napi);
++	}
++
++	return IRQ_HANDLED;
++}
++
+ static irqreturn_t mtk_handle_irq_tx(int irq, void *_eth)
+ {
+ 	struct mtk_eth *eth = _eth;
+@@ -4829,10 +5034,21 @@
+ 	struct mtk_eth *eth = mac->hw;
+ 
+ 	mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
+-	mtk_rx_irq_disable(eth, eth->soc->rx.irq_done_mask);
+-	mtk_handle_irq_rx(eth->irq[mtk_rx_irq_index(eth)], eth);
+-	mtk_tx_irq_enable(eth, mtk_tx_done_mask(eth));
+-	mtk_rx_irq_enable(eth, eth->soc->rx.irq_done_mask);
++	if (mtk_mt6990_hwrss_enabled(eth)) {
++		int i;
++
++		mtk_rss_rx_irq_disable_all(eth);
++		for (i = 0; i < MTK_MAX_RX_RING_NUM; i++)
++			mtk_handle_irq_rx_rss(eth->irq[MTK_MT6990_FE_IRQ_RX + i],
++					      &eth->rx_napi_rss[i]);
++		mtk_tx_irq_enable(eth, mtk_tx_done_mask(eth));
++		mtk_rss_rx_irq_enable_all(eth);
++	} else {
++		mtk_rx_irq_disable(eth, eth->soc->rx.irq_done_mask);
++		mtk_handle_irq_rx(eth->irq[mtk_rx_irq_index(eth)], eth);
++		mtk_tx_irq_enable(eth, mtk_tx_done_mask(eth));
++		mtk_rx_irq_enable(eth, eth->soc->rx.irq_done_mask);
++	}
+ }
+ #endif
+ 
+@@ -5085,10 +5301,19 @@
+ 			mtk_ppe_update_mtu(eth->ppe[i], mtu);
+ 
+ 		napi_enable(&eth->tx_napi);
+-		napi_enable(&eth->rx_napi);
+-		mtk_tx_irq_enable(eth, mtk_tx_done_mask(eth));
+-		mtk_mt6990_tx_irq_enable(eth);
+-		mtk_rx_irq_enable(eth, soc->rx.irq_done_mask);
++		if (mtk_mt6990_hwrss_enabled(eth)) {
++			for (i = 0; i < MTK_MAX_RX_RING_NUM; i++)
++				napi_enable(&eth->rx_napi_rss[i].napi);
++			mtk_tx_irq_enable(eth, mtk_tx_done_mask(eth));
++			mtk_mt6990_tx_irq_enable(eth);
++			mtk_rss_rx_irq_clear_all(eth);
++			mtk_rss_rx_irq_enable_all(eth);
++		} else {
++			napi_enable(&eth->rx_napi);
++			mtk_tx_irq_enable(eth, mtk_tx_done_mask(eth));
++			mtk_mt6990_tx_irq_enable(eth);
++			mtk_rx_irq_enable(eth, soc->rx.irq_done_mask);
++		}
+ 		refcount_set(&eth->dma_refcnt, 1);
+ 	} else {
+ 		refcount_inc(&eth->dma_refcnt);
+@@ -5173,9 +5398,17 @@
+ 		mtk_gdm_config(eth, i, MTK_GDMA_DROP_ALL);
+ 
+ 	mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
+-	mtk_rx_irq_disable(eth, eth->soc->rx.irq_done_mask);
++	if (mtk_mt6990_hwrss_enabled(eth))
++		mtk_rss_rx_irq_disable_all(eth);
++	else
++		mtk_rx_irq_disable(eth, eth->soc->rx.irq_done_mask);
+ 	napi_disable(&eth->tx_napi);
+-	napi_disable(&eth->rx_napi);
++	if (mtk_mt6990_hwrss_enabled(eth)) {
++		for (i = 0; i < MTK_MAX_RX_RING_NUM; i++)
++			napi_disable(&eth->rx_napi_rss[i].napi);
++	} else {
++		napi_disable(&eth->rx_napi);
++	}
+ 
+ 	cancel_work_sync(&eth->rx_dim.work);
+ 	cancel_work_sync(&eth->tx_dim.work);
+@@ -5187,6 +5420,8 @@
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
+ 		mtk_w32(eth, mtk_tx_done_mask(eth) | MTK_TX_DONE_INT0,
+ 			eth->soc->reg_map->tx_irq_status);
++		if (mtk_mt6990_hwrss_enabled(eth))
++			mtk_rss_rx_irq_clear_all(eth);
+ 		mtk_mt6990_tx_irq_enable(eth);
+ 	}
+ 
+@@ -5312,6 +5547,12 @@
+ 	val |= cur << MTK_PDMA_DELAY_RX_PINT_SHIFT;
+ 
+ 	mtk_w32(eth, val, reg_map->pdma.delay_irq);
++	if (mtk_mt6990_hwrss_enabled(eth)) {
++		int r;
++
++		for (r = 1; r < MTK_MAX_RX_RING_NUM; r++)
++			mtk_w32(eth, val, MTK_PDMA_DELAY_IRQ_RING(r));
++	}
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA))
+ 		mtk_w32(eth, val, reg_map->qdma.delay_irq);
+ 
+@@ -5713,19 +5954,41 @@
+ 	mtk_dim_tx(&eth->tx_dim.work);
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
+ 		mtk_w32(eth, 0x8f0f8f0f, reg_map->pdma.delay_irq);
++		if (mtk_mt6990_hwrss_enabled(eth)) {
++			int r;
++
++			for (r = 1; r < MTK_MAX_RX_RING_NUM; r++)
++				mtk_w32(eth, 0x8f0f8f0f,
++					MTK_PDMA_DELAY_IRQ_RING(r));
++		}
+ 		mtk_w32(eth, 0x8f0f8f0f, reg_map->qdma.delay_irq);
+ 	}
+ 
+ 	/* disable delay and normal interrupt */
+ 	mtk_tx_irq_disable(eth, ~0);
+-	mtk_rx_irq_disable(eth, ~0);
++	if (mtk_mt6990_hwrss_enabled(eth)) {
++		mtk_init_rss_napi_meta(eth);
++		mtk_rss_rx_irq_disable_all(eth);
++		mtk_rss_rx_irq_clear_all(eth);
++	} else {
++		mtk_rx_irq_disable(eth, ~0);
++	}
+ 
+ 	/* FE int grouping */
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
+-		/* Exact non-HWRSS MT6890-family grouping used by the MT6990 SDK. */
+-		mtk_w32(eth, 0, reg_map->pdma.int_grp);
+-		mtk_w32(eth, 0, reg_map->pdma.int_grp + 4);
+-		mtk_w32(eth, 0, reg_map->pdma.int_grp + 8);
++		if (mtk_mt6990_hwrss_enabled(eth)) {
++			/* Vendor MT6990 4-ring HWRSS PDMA IRQ grouping. */
++			val = mtk_r32(eth, MTK_MT6990_PDMA_LRO_CTRL_DW0);
++			mtk_w32(eth, val | BIT(5), MTK_MT6990_PDMA_LRO_CTRL_DW0);
++			mtk_w32(eth, 0x02020000, reg_map->pdma.int_grp);
++			mtk_w32(eth, 0x04040000, reg_map->pdma.int_grp + 4);
++			mtk_w32(eth, 0x08080000, MTK_PDMA_INT_GRP3);
++		} else {
++			/* Exact non-HWRSS MT6890-family grouping used by the MT6990 SDK. */
++			mtk_w32(eth, 0, reg_map->pdma.int_grp);
++			mtk_w32(eth, 0, reg_map->pdma.int_grp + 4);
++			mtk_w32(eth, 0, reg_map->pdma.int_grp + 8);
++		}
+ 		mtk_w32(eth, mtk_tx_done_mask(eth), reg_map->qdma.int_grp);
+ 		mtk_w32(eth, 0x01000000, MTK_FE_INT_GRP);
+ 
+@@ -5922,7 +6185,10 @@
+ 
+ 	phylink_disconnect_phy(mac->phylink);
+ 	mtk_tx_irq_disable(eth, ~0);
+-	mtk_rx_irq_disable(eth, ~0);
++	if (mtk_mt6990_hwrss_enabled(eth))
++		mtk_rss_rx_irq_disable_all(eth);
++	else
++		mtk_rx_irq_disable(eth, ~0);
+ }
+ 
+ static int mtk_change_mtu(struct net_device *dev, int new_mtu)
+@@ -6530,7 +6796,9 @@
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA))
+ 		txqs = eth->soc->num_tx_queues;
+ 
+-	eth->netdev[id] = alloc_etherdev_mqs(sizeof(*mac), txqs, 1);
++	eth->netdev[id] = alloc_etherdev_mqs(sizeof(*mac), txqs,
++					     mtk_mt6990_hwrss_enabled(eth) ?
++					     MTK_MAX_RX_RING_NUM : 1);
+ 	if (!eth->netdev[id]) {
+ 		dev_err(eth->dev, "alloc_etherdev failed\n");
+ 		return -ENOMEM;
+@@ -7083,6 +7351,29 @@
+ 			goto err_deinit_hw;
+ 	}
+ 
++	/* we run 2 devices on the same DMA ring so we need a dummy device
++	 * for NAPI to work. Allocate it and register NAPI instances before
++	 * requesting IRQs or registering netdevs so neither an early IRQ nor
++	 * a concurrent ndo_open can observe uninitialized NAPI/dummy_dev state.
++	 */
++	eth->dummy_dev = alloc_netdev_dummy(0);
++	if (!eth->dummy_dev) {
++		err = -ENOMEM;
++		dev_err(eth->dev, "failed to allocated dummy device\n");
++		goto err_free_dev;
++	}
++	eth->dummy_dev->threaded = 1;
++	strcpy(eth->dummy_dev->name, "mtk_eth");
++	netif_napi_add(eth->dummy_dev, &eth->tx_napi, mtk_napi_tx);
++	if (mtk_mt6990_hwrss_enabled(eth)) {
++		for (i = 0; i < MTK_MAX_RX_RING_NUM; i++)
++			netif_napi_add(eth->dummy_dev,
++				       &eth->rx_napi_rss[i].napi,
++				       mtk_napi_rx_rss);
++	} else {
++		netif_napi_add(eth->dummy_dev, &eth->rx_napi, mtk_napi_rx);
++	}
++
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SHARED_INT)) {
+ 		err = devm_request_irq(eth->dev, eth->irq[MTK_FE_IRQ_SHARED],
+ 				       mtk_handle_irq, 0,
+@@ -7092,20 +7383,35 @@
+ 				       mtk_handle_irq_tx, 0,
+ 				       dev_name(eth->dev), eth);
+ 		if (err)
+-			goto err_free_dev;
++			goto err_deinit_ppe;
+ 
+-		err = devm_request_irq(eth->dev, eth->irq[mtk_rx_irq_index(eth)],
+-				       mtk_handle_irq_rx, 0,
+-				       dev_name(eth->dev), eth);
++		if (mtk_mt6990_hwrss_enabled(eth)) {
++			mtk_init_rss_napi_meta(eth);
++			for (i = 0; i < MTK_MAX_RX_RING_NUM; i++) {
++				err = devm_request_irq(
++					eth->dev,
++					eth->irq[MTK_MT6990_FE_IRQ_RX + i],
++					mtk_handle_irq_rx_rss, 0,
++					eth->rx_napi_rss[i].irq_name,
++					&eth->rx_napi_rss[i]);
++				if (err)
++					goto err_deinit_ppe;
++			}
++		} else {
++			err = devm_request_irq(eth->dev,
++					       eth->irq[mtk_rx_irq_index(eth)],
++					       mtk_handle_irq_rx, 0,
++					       dev_name(eth->dev), eth);
++		}
+ 	}
+ 	if (err)
+-		goto err_free_dev;
++		goto err_deinit_ppe;
+ 
+ 	/* No MT7628/88 support yet */
+ 	if (!MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628)) {
+ 		err = mtk_mdio_init(eth);
+ 		if (err)
+-			goto err_free_dev;
++			goto err_deinit_ppe;
+ 	}
+ 
+ 	if (mtk_eth_ppe_enabled(eth)) {
+@@ -7135,24 +7441,6 @@
+ 			mtk_eth_mdma_register(eth);
+ 	}
+ 
+-	/* we run 2 devices on the same DMA ring so we need a dummy device
+-	 * for NAPI to work. Allocate it before registering the netdevs so a
+-	 * concurrent ndo_open (e.g. netifd bringing the first netdev up the
+-	 * instant it is registered) never observes eth->dummy_dev == NULL in
+-	 * mtk_dma_init() -> mtk_rx_alloc() -> __xdp_rxq_info_reg() (net/core/xdp.c
+-	 * "Missing net_device from driver") and fails the first open.
+-	 */
+-	eth->dummy_dev = alloc_netdev_dummy(0);
+-	if (!eth->dummy_dev) {
+-		err = -ENOMEM;
+-		dev_err(eth->dev, "failed to allocated dummy device\n");
+-		goto err_unreg_netdev;
+-	}
+-	eth->dummy_dev->threaded = 1;
+-	strcpy(eth->dummy_dev->name, "mtk_eth");
+-	netif_napi_add(eth->dummy_dev, &eth->tx_napi, mtk_napi_tx);
+-	netif_napi_add(eth->dummy_dev, &eth->rx_napi, mtk_napi_rx);
+-
+ 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+ 		if (!eth->netdev[i])
+ 			continue;
+@@ -7183,7 +7471,12 @@
+ 	cancel_work_sync(&eth->pending_work);
+ 	if (eth->dummy_dev) {
+ 		netif_napi_del(&eth->tx_napi);
+-		netif_napi_del(&eth->rx_napi);
++		if (mtk_mt6990_hwrss_enabled(eth)) {
++			for (i = 0; i < MTK_MAX_RX_RING_NUM; i++)
++				netif_napi_del(&eth->rx_napi_rss[i].napi);
++		} else {
++			netif_napi_del(&eth->rx_napi);
++		}
+ 		free_netdev(eth->dummy_dev);
+ 	}
+ 	mtk_eth_mdma_unregister(eth);
+@@ -7221,7 +7514,12 @@
+ 	mtk_hw_deinit(eth);
+ 
+ 	netif_napi_del(&eth->tx_napi);
+-	netif_napi_del(&eth->rx_napi);
++	if (mtk_mt6990_hwrss_enabled(eth)) {
++		for (i = 0; i < MTK_MAX_RX_RING_NUM; i++)
++			netif_napi_del(&eth->rx_napi_rss[i].napi);
++	} else {
++		netif_napi_del(&eth->rx_napi);
++	}
+ 	mtk_cleanup(eth);
+ 	free_netdev(eth->dummy_dev);
+ 	mtk_mdio_cleanup(eth);
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -695,6 +695,30 @@
+ #define MTK_MT6990_FE_IRQ_TX	1
+ #define MTK_MT6990_FE_IRQ_RX	2
+ 
++/* MT6990 PDMA hardware RSS registers (verified against vendor SDK) */
++#define MTK_MT6990_PDMA_LRO_CTRL_DW0	0x4180
++#define MTK_PDMA_INT_GRP3		0x422c
++#define MTK_PDMA_DELAY_IRQ_RING(n)	(0x4270 + ((n) - 1) * 4)
++#define MTK_PDMA_RSS_INT_STATUS_0	0x4290
++#define MTK_PDMA_RSS_INT_MASK_0		0x4294
++#define MTK_PDMA_RSS_INT_ACK_0		0x40000000
++#define MTK_PDMA_RSS_INT_EN_0		0x40000000
++#define MTK_PDMA_RSS_INT_STATUS_1	0x4298
++#define MTK_PDMA_RSS_INT_MASK_1		0x429c
++#define MTK_PDMA_RSS_INT_ACK_1		0x02020000
++#define MTK_PDMA_RSS_INT_EN_1		0x02000000
++#define MTK_PDMA_RSS_INT_STATUS_2	0x42a0
++#define MTK_PDMA_RSS_INT_MASK_2		0x42a4
++#define MTK_PDMA_RSS_INT_ACK_2		0x04040000
++#define MTK_PDMA_RSS_INT_EN_2		0x04000000
++#define MTK_PDMA_RSS_INT_STATUS_3	0x42a0
++#define MTK_PDMA_RSS_INT_MASK_3		0x42ac
++#define MTK_PDMA_RSS_INT_ACK_3		0x08080000
++#define MTK_PDMA_RSS_INT_EN_3		0x08000000
++#define MTK_PDMA_LRO_RING_CTRL_DW2(n)	(0x436c + ((n) - 1) * 0x40)
++#define MTK_FE_RSS_GLO_CFG		0x2800
++#define MTK_FE_RSS_INDR_TABLE(i)	(0x2850 + ((i) * 4))
++
+ struct mtk_rx_dma {
+ 	unsigned int rxd1;
+ 	unsigned int rxd2;
+@@ -1005,6 +1029,18 @@
+ 	MTK_RX_FLAGS_NORMAL = 0,
+ 	MTK_RX_FLAGS_HWLRO,
+ 	MTK_RX_FLAGS_QDMA,
++	MTK_RX_FLAGS_HWRSS,
++};
++
++struct mtk_rss_napi {
++	struct napi_struct	napi;
++	struct mtk_eth		*eth;
++	u32			ring_id;
++	u32			status_reg;
++	u32			mask_reg;
++	u32			irq_ack;
++	u32			irq_en;
++	char			irq_name[32];
+ };
+ 
+ /* struct mtk_rx_ring -	This struct holds info describing a RX ring
+@@ -1438,6 +1474,7 @@
+ 	struct mtk_rx_ring		rx_ring_qdma;
+ 	struct napi_struct		tx_napi;
+ 	struct napi_struct		rx_napi;
++	struct mtk_rss_napi		rx_napi_rss[MTK_MAX_RX_RING_NUM];
+ 	void				*scratch_ring;
+ 	dma_addr_t			phy_scratch_ring;
+ 	void				*scratch_head[MTK_FQ_DMA_HEAD];
