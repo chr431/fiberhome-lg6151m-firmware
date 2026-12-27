@@ -26,12 +26,12 @@ SH = shutil.which("sh")
 EXPECTED_READ = {
     "slot_status", "thermal_fan", "modem_status", "upgrade_status",
     "modem_cells", "modem_config_get", "sms_list", "usb_status",
-    "offload_status",
+    "offload_status", "speedtest_client_info",
 }
 EXPECTED_WRITE = {
     "slot_commit", "slot_rollback", "modem_redial", "modem_config_set",
     "modem_reattach", "sms_send", "sms_delete", "usb_mode_set",
-    "offload_set",
+    "offload_set", "speedtest_start", "speedtest_stop",
 }
 
 
@@ -119,6 +119,7 @@ class V6ModemRpcdTests(unittest.TestCase):
         self._stub("upgrade", '#!/bin/sh\nprintf "upgrade %s\\n" "$*" >> "$LG_TEST_CALLS"\ncase "$1" in status) printf "running=6.0.0-alpha.1\\nfloor=6.0.0-alpha.1\\nactive_slot=a\\ntrial=none\\n";; *) echo "OK";; esac\n')
         self._stub("usb-apply", '#!/bin/sh\nprintf "usb-apply %s\\n" "$*" >> "$LG_TEST_CALLS"\nprintf \'{"ok":true,"mode":"%s"}\\n\' "$([ "$1" = 1 ] && echo lan_bridge || echo oob)"\n')
         self._stub("offload-apply", '#!/bin/sh\nprintf "offload-apply %s\\n" "$*" >> "$LG_TEST_CALLS"\nif [ "$1" = "status" ]; then printf \'{"ok":true,"hw_flow_configured":true,"hw_flow_active":true,"wed_mode_configured":"tx","wed_mode_active":"tx","reboot_required":false}\\n\'; else printf \'{"ok":true,"hw_flow_configured":%s,"wed_mode_configured":"%s","reboot_required":false}\\n\' "$([ "$2" = 1 ] && echo true || echo false)" "$3"; fi\n')
+        self._stub("speedtest-ctl", '#!/bin/sh\nprintf "speedtest-ctl %s\\n" "$*" >> "$LG_TEST_CALLS"\nm_fake="02"":00:00:00:00:02"\ncase "$1" in\n  start) proto="http"; [ "${2:-}" = "--prefer-https" ] && proto="https"; printf \'{"ok":true,"proto":"%s","port":18080,"token":"0123456789abcdef0123456789abcdef","ttl_s":120,"idle_timeout_s":30}\\n\' "$proto" ;;\n  client-info) printf \'{"ok":true,"ip":"%s","mac":"%s","type":"wired","iface":"eth0","ssid":"","band":"","signal_dbm":null,"tx_bitrate_mbps":"","rx_bitrate_mbps":"","speed_mbps":1000,"duplex":"full"}\\n\' "$2" "$m_fake" ;;\n  *) printf \'{"ok":true,"stopped":true}\\n\' ;;\nesac\n')
         self._stub("ifup", '#!/bin/sh\nprintf "ifup %s\\n" "$*" >> "$LG_TEST_CALLS"\n')
 
     def _stub(self, name: str, body: str) -> Path:
@@ -141,6 +142,7 @@ class V6ModemRpcdTests(unittest.TestCase):
             "LG_FIRSTBOOT_BIN": msys_path(FIRSTBOOT_BIN),
             "LG_USB_APPLY": msys_path(self.stubs / "usb-apply"),
             "LG_OFFLOAD_APPLY": msys_path(self.stubs / "offload-apply"),
+            "LG_SPEEDTEST_CTL": msys_path(self.stubs / "speedtest-ctl"),
             "LG_IFUP_BIN": msys_path(self.stubs / "ifup"),
             "LG_SHADOW": msys_path(self.shadow),
             "LG_FIRSTBOOT_FLAG": msys_path(self.flag),
@@ -217,6 +219,15 @@ class V6ModemRpcdTests(unittest.TestCase):
                 data = json.loads(res.stdout)
                 self.assertTrue(check(data), f"{method} returned unexpected {data}")
 
+        # speedtest_client_info accepts valid IP and rejects invalid/injection input
+        ci_ok = json.loads(self._call("call", "speedtest_client_info", '{"ip":"192.0.2.10"}').stdout)
+        self.assertTrue(ci_ok["ok"])
+        self.assertEqual(ci_ok["type"], "wired")
+        self.assertEqual(ci_ok["speed_mbps"], 1000)
+        for bad_ip in ('{"ip":"-bad"}', '{"ip":"1.2.3.4;id"}', '{"ip":""}'):
+            ci_bad = json.loads(self._call("call", "speedtest_client_info", bad_ip).stdout)
+            self.assertFalse(ci_bad["ok"], f"accepted invalid ip {bad_ip}")
+
     def test_write_methods_and_strict_validation_refusals(self) -> None:
         # 1. sms_send validation refusals
         for bad_payload, err_substr in (
@@ -255,6 +266,18 @@ class V6ModemRpcdTests(unittest.TestCase):
         self.assertFalse(json.loads(self._call("call", "offload_set", '{"hw_flow":"maybe","wed_mode":"tx"}').stdout)["ok"])
         self.assertFalse(json.loads(self._call("call", "offload_set", '{"hw_flow":true,"wed_mode":"wo"}').stdout)["ok"])
         self.assertTrue(json.loads(self._call("call", "offload_set", '{"hw_flow":true,"wed_mode":"full"}').stdout)["ok"])
+
+        # 4c. speedtest_start / speedtest_stop validation & success
+        self.assertFalse(json.loads(self._call("call", "speedtest_start", '{"prefer_https":"maybe"}').stdout)["ok"])
+        st_http = json.loads(self._call("call", "speedtest_start", "{}").stdout)
+        self.assertTrue(st_http["ok"])
+        self.assertEqual(st_http["proto"], "http")
+        st_https = json.loads(self._call("call", "speedtest_start", '{"prefer_https":true}').stdout)
+        self.assertTrue(st_https["ok"])
+        self.assertEqual(st_https["proto"], "https")
+        st_stop = json.loads(self._call("call", "speedtest_stop", "{}").stdout)
+        self.assertTrue(st_stop["ok"])
+        self.assertTrue(st_stop["stopped"])
 
         # 5. slot_commit, slot_rollback, modem_redial, modem_reattach, unknown method
         self.assertTrue(json.loads(self._call("call", "slot_commit").stdout)["ok"])

@@ -23,7 +23,7 @@ define Package/lg6151m-base-files
   SECTION:=base
   CATEGORY:=Base system
   TITLE:=LG6151M OpenWrt base-files, security baseline, USB gadget, and WiFi EEPROM
-  DEPENDS:=@(TARGET_mediatek_mt6990) +e2fsprogs +openssl-util
+  DEPENDS:=@(TARGET_mediatek_mt6990) +e2fsprogs +openssl-util +libopenssl
 endef
 
 define Package/lg6151m-base-files/description
@@ -38,6 +38,11 @@ define Build/Compile
 		-o $(PKG_BUILD_DIR)/lg6151m-wanprobed \
 		$(LG_REPO_ROOT)/src/lg6151m-wanprobe/wanprobe_core.c \
 		$(LG_REPO_ROOT)/src/lg6151m-wanprobe/lg6151m-wanprobed.c
+	$(TARGET_CC) $(LG_WP_CFLAGS) -pthread -I$(LG_REPO_ROOT)/src/lg6151m-speedtestd $(LG_WP_LDFLAGS) \
+		-o $(PKG_BUILD_DIR)/lg6151m-speedtestd \
+		$(LG_REPO_ROOT)/src/lg6151m-speedtestd/speedtest_core.c \
+		$(LG_REPO_ROOT)/src/lg6151m-speedtestd/lg6151m-speedtestd.c \
+		-lssl -lcrypto
 endef
 
 define Package/lg6151m-base-files/install
@@ -92,6 +97,8 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-time $(1)/usr/sbin/lg6151m-time
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wanprobe $(1)/usr/sbin/lg6151m-wanprobe
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/lg6151m-wanprobed $(1)/usr/sbin/lg6151m-wanprobed
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/lg6151m-speedtestd $(1)/usr/sbin/lg6151m-speedtestd
+	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-speedtest-ctl $(1)/usr/sbin/lg6151m-speedtest-ctl
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-egress $(1)/usr/sbin/lg6151m-egress
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wifi-relay $(1)/usr/sbin/lg6151m-wifi-relay
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-irq $(1)/usr/sbin/lg6151m-irq

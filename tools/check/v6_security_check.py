@@ -53,6 +53,7 @@ ALLOWED_READ_METHODS = {
     "sms_list",
     "usb_status",
     "offload_status",
+    "speedtest_client_info",
 }
 ALLOWED_WRITE_METHODS = {
     "slot_commit",
@@ -64,6 +65,8 @@ ALLOWED_WRITE_METHODS = {
     "sms_delete",
     "usb_mode_set",
     "offload_set",
+    "speedtest_start",
+    "speedtest_stop",
 }
 
 SECURE_CONTEXT_API_RE = re.compile(

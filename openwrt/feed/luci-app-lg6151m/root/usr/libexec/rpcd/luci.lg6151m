@@ -15,6 +15,7 @@ UPGRADE_BIN="${LG_UPGRADE_BIN:-/usr/sbin/lg6151m-upgrade}"
 FIRSTBOOT_BIN="${LG_FIRSTBOOT_BIN:-/usr/sbin/lg6151m-firstboot-auth}"
 USB_APPLY="${LG_USB_APPLY:-/usr/sbin/lg6151m-usb-apply}"
 OFFLOAD_APPLY="${LG_OFFLOAD_APPLY:-/usr/sbin/lg6151m-offload-apply}"
+SPEEDTEST_CTL="${LG_SPEEDTEST_CTL:-/usr/sbin/lg6151m-speedtest-ctl}"
 MODEM_REDIAL="${LG_MODEM_REDIAL:-/usr/sbin/lg6151m-modem-redial}"
 IFUP_BIN="${LG_IFUP_BIN:-ifup}"
 JSHN_SH="${LG_JSHN:-/usr/share/libubox/jshn.sh}"
@@ -100,7 +101,7 @@ json_extract_indices() {
 
 case "${1:-}" in
 	list)
-		echo '{"slot_status":{},"thermal_fan":{},"modem_status":{},"upgrade_status":{},"modem_cells":{},"modem_config_get":{},"sms_list":{},"usb_status":{},"offload_status":{},"slot_commit":{},"slot_rollback":{},"modem_redial":{},"modem_config_set":{"network_mode":"str","nr_mode":"str","band_lock":{},"cell_lock":{}},"modem_reattach":{},"sms_send":{"number":"str","text":"str"},"sms_delete":{"indices":[]},"usb_mode_set":{"lan_bridge":true},"offload_set":{"hw_flow":true,"wed_mode":"str"}}'
+		echo '{"slot_status":{},"thermal_fan":{},"modem_status":{},"upgrade_status":{},"modem_cells":{},"modem_config_get":{},"sms_list":{},"usb_status":{},"offload_status":{},"speedtest_client_info":{"ip":"str"},"slot_commit":{},"slot_rollback":{},"modem_redial":{},"modem_config_set":{"network_mode":"str","nr_mode":"str","band_lock":{},"cell_lock":{}},"modem_reattach":{},"sms_send":{"number":"str","text":"str"},"sms_delete":{"indices":[]},"usb_mode_set":{"lan_bridge":true},"offload_set":{"hw_flow":true,"wed_mode":"str"},"speedtest_start":{"prefer_https":false},"speedtest_stop":{}}'
 		;;
 	call)
 		if [ -x "$FIRSTBOOT_BIN" ] && ! "$FIRSTBOOT_BIN" check-rpc >/dev/null 2>&1; then
@@ -725,6 +726,77 @@ case "${1:-}" in
 				case "$out" in
 					\{*\}) printf '%s\n' "$out" ;;
 					*) printf '{"ok":false,"error":"lg6151m-offload-apply set failed"}\n' ;;
+				esac
+				;;
+
+			speedtest_start)
+				if [ ! -x "$SPEEDTEST_CTL" ]; then
+					printf '{"ok":false,"error":"lg6151m-speedtest-ctl not installed"}\n'
+					exit 0
+				fi
+				input=$(read_bounded_stdin 1024) || {
+					printf '{"ok":false,"error":"request exceeds 1024 byte cap"}\n'
+					exit 0
+				}
+				pref=""
+				if [ -n "$input" ]; then
+					pref=$(json_extract_str "$input" prefer_https 2>/dev/null || true)
+				fi
+				case "$pref" in
+					""|0|false|False)
+						out=$("$SPEEDTEST_CTL" start 2>/dev/null || true)
+						;;
+					1|true|True)
+						out=$("$SPEEDTEST_CTL" start --prefer-https 2>/dev/null || true)
+						;;
+					*)
+						printf '{"ok":false,"error":"prefer_https must be boolean"}\n'
+						exit 0
+						;;
+				esac
+				case "$out" in
+					\{*\}) printf '%s\n' "$out" ;;
+					*) printf '{"ok":false,"error":"lg6151m-speedtest-ctl start failed"}\n' ;;
+				esac
+				;;
+
+			speedtest_stop)
+				if [ ! -x "$SPEEDTEST_CTL" ]; then
+					printf '{"ok":false,"error":"lg6151m-speedtest-ctl not installed"}\n'
+					exit 0
+				fi
+				out=$("$SPEEDTEST_CTL" stop 2>/dev/null || true)
+				case "$out" in
+					\{*\}) printf '%s\n' "$out" ;;
+					*) printf '{"ok":false,"error":"lg6151m-speedtest-ctl stop failed"}\n' ;;
+				esac
+				;;
+
+			speedtest_client_info)
+				if [ ! -x "$SPEEDTEST_CTL" ]; then
+					printf '{"ok":false,"error":"lg6151m-speedtest-ctl not installed"}\n'
+					exit 0
+				fi
+				input=$(read_bounded_stdin 1024) || {
+					printf '{"ok":false,"error":"request exceeds 1024 byte cap"}\n'
+					exit 0
+				}
+				ip_arg=$(json_extract_str "$input" ip 2>/dev/null || true)
+				ip_len=${#ip_arg}
+				if [ "$ip_len" -lt 3 ] || [ "$ip_len" -gt 47 ]; then
+					printf '{"ok":false,"error":"invalid client ip"}\n'
+					exit 0
+				fi
+				case "$ip_arg" in
+					-*|*[!0-9a-fA-F.:\[\]]*)
+						printf '{"ok":false,"error":"invalid client ip"}\n'
+						exit 0
+						;;
+				esac
+				out=$("$SPEEDTEST_CTL" client-info "$ip_arg" 2>/dev/null || true)
+				case "$out" in
+					\{*\}) printf '%s\n' "$out" ;;
+					*) printf '{"ok":false,"error":"lg6151m-speedtest-ctl client-info failed"}\n' ;;
 				esac
 				;;
 

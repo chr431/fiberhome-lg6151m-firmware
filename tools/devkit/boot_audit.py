@@ -556,7 +556,7 @@ def parse_v6_snapshot(stdout: str, expected_version: str, skip_rows=()):
         uplink = wp_kv.get("active_uplink", "")
         if p_state not in ("down", "healthy", "demoted"):
             wp_val = "invalid_state(%s)" % (p_state or "?")
-        elif uplink not in ("wan", "wwan", "none"):
+        elif uplink not in ("wan", "wwan", "wifiwan", "balanced", "none"):
             wp_val = "invalid_uplink(%s)" % (uplink or "?")
         else:
             wp_val = "ok"
