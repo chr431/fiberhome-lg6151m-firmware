@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.11] - 2026-12-28
+
+- **V6 alpha.11 checkpoint (`6.0.0-alpha.11`)**: Completes the V6 overlay root-cause audit remediation (`#168`–`#174`), covering kernel/overlay hygiene, modem crash recovery, default-off self-healing switches, USB gadget `force-VBUS`, MT6990 TX VLAN HW offload, `clk_summary` bus-hang root-cause fix, SPMI VLP clocks, MD regulator init hardening, full 22-domain MT6990 `scpsys` power-domain modeling (`SYM-05`), and independent post-fix review follow-ups (`RV-01`..`RV-11`). Live-verified on `6.0.0-alpha.11.dev.6` (Slot A, committed & reboot-verified, `boot_audit` 12/12, `lg6151m-health` 10/10 ok, zero `dmesg` errors).
+- **Overlay hygiene, SLUB backport & LuCI decoupling (`#168`)**:
+  - Removed shadowed kernel headers, fixed the SLUB `alloc_empty_sheaf()` `__GFP_NOFAIL` handling, tightened `v6_prepare_tree.sh` `--verify` / `copy-dir` collision checks, and decoupled LuCI login plugin selectors from specific themes.
+- **Modem crash recovery, flight-mode control & band inference (`#169`, `#174`)**:
+  - Added crash-recovery handoff hook (`lg6151m-md-recovered`), timestamped crash snapshots (`log_size=1024`), `MODEM_SIM_BUSY` handling, carrier-based `wwan0` checks, automatic `CFUN=0` recovery, and neighbor cell band inference.
+  - Added `lg6151m-modemd flight-mode <on|off|status> [--persist]` (`RV-04`) with runbook docs and host CLI tests; verified B20/n20 DL ARFCN ranges against 3GPP TS 36.101/38.104 and locked them in unit tests (`RV-08`).
+- **Self-healing switches, USB gadget & WED/mt76 hardening (`#170`, `#174`)**:
+  - Gated proactive `mt6990_tx_reclaim` (keeping `mtk_tx_timeout()` drained-ring reclaim active, `RV-02`) and `mt6990_dl_stall_kick` behind default-off sysfs switches; restored `mtu3` `force-VBUS` register programming after `mtu3_csr_init()` (`SYM-11`); scoped inverted IDDIG polarity to MT6990; hardened WED/AP-RRO and `mt76`.
+- **TX VLAN offload, `clk_summary` guard, SPMI clocks & MD regulators (`#171`, `#172`, `#174`)**:
+  - Implemented MT6990 `NETSYS_V2` descriptor TX VLAN insertion (`SYM-01`, removing workaround patch `9871`) and guarded `msdc0`/`msdc1`/`ssusb`/`ssusb_phy` clock gates plus `clk-gate` error propagation to resolve the `clk_summary` bus hang (`SYM-06`), with `pr_err_once()` logging on syscon lookup failure (`RV-09`).
+  - Added required SPMI VLP clock tables in `spmi-mtk-pmif.c` (`SYM-02`) and explicit `.optional` flags plus bounded `-EPROBE_DEFER` retries for MD regulators (`SYM-04`).
+- **Full 22-domain MT6990 `scpsys` power domains (`#173`)**:
+  - Replaced all 14 `scpsys_power_noop` stubs in `9808` with real register, SRAM, clock, and bus-protection modeling across all 22 domains, wired all 5 stock subdomain edges, marked 5 skip-list domains `MTK_SCPD_KEEP_DEFAULT_OFF`, bound `ethernet@15100000` to `MT6990_POWER_DOMAIN_NET`, and retained `GENPD_FLAG_ALWAYS_ON` solely on `msdc` (due to `mmc0` `supports-cqe`).
+- **Audit review polish & patch hygiene (`#174`)**:
+  - Made `verify_kernel_files_shadow()` select the kernel tarball deterministically via `sources.lock` / `target/linux/generic/kernel-6.18` / `sort -V` with skip logging (`RV-01`), required matching EC keypairs in `is_openwrt_apk_build_key()` (`RV-10`), and regenerated `9819`/`9857`/`9865`/`9873`/`9877`/`9885` so all 45/45 MT6990 overlay patches apply with zero fuzz and zero rejects on `linux-6.18.68` (`RV-06`, `RV-11`).
+- **Live verification (`6.0.0-alpha.11.dev.6`, Slot A, committed & reboot-verified)**:
+  - Boot `78.5 s` (reboot `80.7 s` with new `boot_id`), `boot_audit` 12/12 OK, `lg6151m-health` 10/10 ok, `dmesg` zero `BUG`/`WARNING`/`Call Trace`/`bus prot` timeouts.
+  - `pm_genpd_summary` 11 `on` / 11 `off-0`; `eth0`/`eth1` UP with `tx-vlan-offload: on` and `mt6990_tx_reclaim=N`; `clk_summary` readable (`454` lines, `11230000.mmc` `suspended`, `peri_syscon_err=0`); `flight-mode` CLI lifecycle verified and cleared; modem `md1:4`, `+CFUN: 1`, `+CPIN: READY`, `+CSQ: 21, 99`, `wwan0` ping 2/2 0% loss; Wi-Fi `ap-mld0`/`phy0.1-sta0` UP; USB gadget `configured` (`usb0` UP in `br-lan`).
+
 ## [6.0.0-alpha.10] - 2026-12-27
 
 - **V6 alpha.10 checkpoint (`6.0.0-alpha.10`)**: Fixes LuCI cache-busting and live wireless status reporting (`#163`, `#164`), adds a zero-dependency LAN speedtest with MT6990 4-ring PDMA HWRSS (`#165`), and completes per-ring HWRSS lock/DIM, PDMA `page_pool`, IPv6/`notrack` speedtest polish, and WED AP-RRO / `mt76` NAPI coalescing (`#166`). Live-verified on `6.0.0-alpha.10.dev.13` (Slot B, committed, `boot_audit` 12/12, `lg6151m-health` 10/10 ok, clean `dmesg`).
