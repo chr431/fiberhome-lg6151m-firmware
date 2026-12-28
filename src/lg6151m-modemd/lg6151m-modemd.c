@@ -165,6 +165,8 @@ static void usage(void)
            "  doc apply FILE        apply it, read every value back, print one JSON line\n"
            "  doc show [FILE]       the live RAT/SA-NSA/cell-lock state as JSON\n"
            "  reattach              AT+CFUN=0, 8 s, AT+CFUN=1 (the mode change's re-select)\n"
+           "  flight-mode <on|off|status> [--persist]\n"
+           "                        manage /run/lg6151m/flight-mode (or /etc/lg6151m/flight-mode)\n"
            "  sms list              list stored SMS messages as JSON (MIPC 0x0607, PDU mode)\n"
            "  sms send NUM TEXT     send one SMS: AT+CMGS with the PDU (one message: 160 GSM\n"
            "                        7-bit or 70 UCS2 characters), AT+EMGS when the modem\n"
@@ -1630,13 +1632,128 @@ static int parse_args(int argc, char **argv, struct config *cfg)
     return 0;
 }
 
+static void flight_flag_paths(const char **run_out, const char **persist_out)
+{
+    const char *rf = getenv("LG_FLIGHT_FLAG");
+    const char *pf = getenv("LG_PERSIST_FLIGHT_FLAG");
+
+    *run_out = (rf != NULL && rf[0] != '\0') ? rf : "/run/lg6151m/flight-mode";
+    *persist_out = (pf != NULL && pf[0] != '\0') ? pf : "/etc/lg6151m/flight-mode";
+}
+
+static int ensure_parent_dir(const char *path)
+{
+    char buf[512];
+    char *slash;
+    int n;
+
+    n = snprintf(buf, sizeof buf, "%s", path);
+    if (n <= 0 || (size_t)n >= sizeof buf) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    slash = strrchr(buf, '/');
+    if (slash == NULL || slash == buf) {
+        return 0;
+    }
+    *slash = '\0';
+    for (char *p = buf + 1; *p != '\0'; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(buf, 0755) != 0 && errno != EEXIST) {
+                return -1;
+            }
+            *p = '/';
+        }
+    }
+    if (mkdir(buf, 0755) != 0 && errno != EEXIST) {
+        return -1;
+    }
+    return 0;
+}
+
+static int modemd_flight_mode_cmd(int argc, char **argv)
+{
+    const char *run_flag = NULL;
+    const char *persist_flag = NULL;
+    const char *verb = NULL;
+    int persist = 0;
+
+    if (argc < 3) {
+        fprintf(stderr, "usage: lg6151m-modemd flight-mode <on|off|status> [--persist]\n");
+        return 2;
+    }
+    verb = argv[2];
+    for (int i = 3; i < argc; i++) {
+        if (strcmp(argv[i], "--persist") == 0) {
+            persist = 1;
+        } else {
+            fprintf(stderr, "lg6151m-modemd: unknown flight-mode option %s\n", argv[i]);
+            return 2;
+        }
+    }
+    flight_flag_paths(&run_flag, &persist_flag);
+
+    if (strcmp(verb, "status") == 0) {
+        int run_on = access(run_flag, F_OK) == 0;
+        int persist_on = access(persist_flag, F_OK) == 0;
+        printf("flight-mode=%s run=%d persist=%d\n",
+               (run_on || persist_on) ? "on" : "off", run_on, persist_on);
+        return 0;
+    }
+    if (strcmp(verb, "on") == 0) {
+        const char *target = persist ? persist_flag : run_flag;
+        int fd;
+
+        if (ensure_parent_dir(target) != 0) {
+            fprintf(stderr, "lg6151m-modemd: cannot create parent dir for %s: %s\n",
+                    target, strerror(errno));
+            return 1;
+        }
+        fd = open(target, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd < 0) {
+            fprintf(stderr, "lg6151m-modemd: cannot write %s: %s\n",
+                    target, strerror(errno));
+            return 1;
+        }
+        (void)close(fd);
+        printf("flight-mode=on path=%s\n", target);
+        return 0;
+    }
+    if (strcmp(verb, "off") == 0) {
+        if (unlink(run_flag) != 0 && errno != ENOENT) {
+            fprintf(stderr, "lg6151m-modemd: cannot remove %s: %s\n",
+                    run_flag, strerror(errno));
+            return 1;
+        }
+        if (persist) {
+            if (unlink(persist_flag) != 0 && errno != ENOENT) {
+                fprintf(stderr, "lg6151m-modemd: cannot remove %s: %s\n",
+                        persist_flag, strerror(errno));
+                return 1;
+            }
+        } else if (access(persist_flag, F_OK) == 0) {
+            fprintf(stderr,
+                    "lg6151m-modemd: flight-mode: persistent flag still present at %s; pass --persist to clear\n",
+                    persist_flag);
+        }
+        printf("flight-mode=%s\n", access(persist_flag, F_OK) == 0 ? "on" : "off");
+        return 0;
+    }
+    fprintf(stderr, "usage: lg6151m-modemd flight-mode <on|off|status> [--persist]\n");
+    return 2;
+}
+
 static int flight_mode_allowed(const struct config *cfg)
 {
+    const char *run_flag = NULL;
+    const char *persist_flag = NULL;
+
     if (cfg != NULL && cfg->flight_flag != NULL && cfg->flight_flag[0] != '\0') {
         return access(cfg->flight_flag, F_OK) == 0;
     }
-    return access("/run/lg6151m/flight-mode", F_OK) == 0 ||
-           access("/etc/lg6151m/flight-mode", F_OK) == 0;
+    flight_flag_paths(&run_flag, &persist_flag);
+    return access(run_flag, F_OK) == 0 || access(persist_flag, F_OK) == 0;
 }
 
 static void recover_flight_mode(struct config *cfg, struct modem_snapshot *snap,
@@ -1687,6 +1804,9 @@ int main(int argc, char **argv)
     }
     if (argc > 1 && strcmp(argv[1], "reattach") == 0) {
         return modemd_reattach_cmd();
+    }
+    if (argc > 1 && strcmp(argv[1], "flight-mode") == 0) {
+        return modemd_flight_mode_cmd(argc, argv);
     }
     if (argc > 1 && strcmp(argv[1], "sms") == 0) {
         return modemd_sms_cmd(argc, argv);

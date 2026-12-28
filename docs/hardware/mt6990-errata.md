@@ -368,9 +368,12 @@
 - **Patches**: Maintained in `openwrt/target/mt6990/patches-6.18/9865-net-ethernet-mediatek-mt6990-tx-reclaim-and-ppe-fixes.patch`.
 - **Self-healing switch (`mt6990_tx_reclaim`, default `false`)**: Because the
   root cause (`dtx_ptr` vs `drx_ptr`) is fixed directly in
-  `mtk_poll_tx_qdma()`, the `mtk_tx_lost_completion()` / `mtk_tx_reclaim()`
-  safety net is gated behind `/sys/module/mtk_eth/parameters/mt6990_tx_reclaim`
-  (0644, default `N`). Diagnostic dumps in `mtk_tx_timeout()` remain active.
+  `mtk_poll_tx_qdma()`, the proactive per-jiffy `mtk_tx_lost_completion()`
+  detector in `mtk_poll_tx()` is gated behind
+  `/sys/module/mtk_eth/parameters/mt6990_tx_reclaim` (0644, default `N`).
+  The drained-ring reclaim fallback in `mtk_tx_timeout()` and diagnostic dumps
+  always remain active when a queue has already stalled for the watchdog
+  timeout.
 - **Level-triggered GIC TX IRQ masking (`9842` / `9865`)**: MT6990's FE TX IRQ
   stays asserted until `tx_napi` clears `MTK_TX_DONE_INT | MTK_TX_DONE_INT0`.
   `mtk_mt6990_tx_irq_disable()` masks the GIC line while `tx_napi` is scheduled
