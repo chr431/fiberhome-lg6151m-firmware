@@ -10,7 +10,6 @@
 #include <linux/of.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
-#include <linux/iopoll.h>
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/slab.h>
@@ -18,78 +17,23 @@
 
 #define MT6990_SGMII_PLL_CON0	0x008
 #define MT6990_SGMII_PLL_EN	BIT(31)
-#define MT6990_PWR_STATUS	0xf38
-#define MT6990_PWR_STATUS_2ND	0xf3c
-#define MT6990_SGMII_TOP0_PWR_CON 0xe8c
-#define MT6990_SGMII_TOP1_PWR_CON 0xe90
-#define MT6990_PWR_RST_B	BIT(0)
-#define MT6990_PWR_ISO		BIT(1)
-#define MT6990_PWR_ON		BIT(2)
-#define MT6990_PWR_ON_2ND	BIT(3)
-#define MT6990_PWR_CLK_DIS	BIT(4)
-#define MT6990_SRAM_PDN		BIT(8)
 
 struct mt6990_sgmii_phy {
 	void __iomem *base;
 	struct regmap *pll;
-	struct regmap *spm;
 	struct device *top_pd;
-	u32 top_ctl;
-	u32 top_sta_mask;
+	bool pm_active;
 	bool configured;
 };
-
-static int mt6990_sgmii_top_cycle(struct mt6990_sgmii_phy *priv)
-{
-	u32 val;
-	int ret;
-
-	/* Exact SDK SGMII_TOP MTCMOS off/on ordering. Bus-protect callbacks for
-	 * these domains are empty in the MT6990 vendor implementation.
-	 */
-	regmap_update_bits(priv->spm, priv->top_ctl, MT6990_SRAM_PDN,
-			   MT6990_SRAM_PDN);
-	regmap_update_bits(priv->spm, priv->top_ctl,
-			   MT6990_PWR_ISO | MT6990_PWR_CLK_DIS,
-			   MT6990_PWR_ISO | MT6990_PWR_CLK_DIS);
-	regmap_update_bits(priv->spm, priv->top_ctl,
-			   MT6990_PWR_RST_B | MT6990_PWR_ON | MT6990_PWR_ON_2ND, 0);
-	ret = regmap_read_poll_timeout(priv->spm, MT6990_PWR_STATUS, val,
-				       !(val & priv->top_sta_mask), 10, 1000000);
-	if (ret)
-		return ret;
-	ret = regmap_read_poll_timeout(priv->spm, MT6990_PWR_STATUS_2ND, val,
-				       !(val & priv->top_sta_mask), 10, 1000000);
-	if (ret)
-		return ret;
-
-	regmap_update_bits(priv->spm, priv->top_ctl,
-			   MT6990_PWR_ON | MT6990_PWR_ON_2ND,
-			   MT6990_PWR_ON | MT6990_PWR_ON_2ND);
-	ret = regmap_read_poll_timeout(priv->spm, MT6990_PWR_STATUS, val,
-				       (val & priv->top_sta_mask) == priv->top_sta_mask,
-				       10, 1000000);
-	if (ret)
-		return ret;
-	ret = regmap_read_poll_timeout(priv->spm, MT6990_PWR_STATUS_2ND, val,
-				       (val & priv->top_sta_mask) == priv->top_sta_mask,
-				       10, 1000000);
-	if (ret)
-		return ret;
-
-	regmap_update_bits(priv->spm, priv->top_ctl,
-			   MT6990_PWR_CLK_DIS | MT6990_PWR_ISO, 0);
-	regmap_update_bits(priv->spm, priv->top_ctl, MT6990_PWR_RST_B,
-			   MT6990_PWR_RST_B);
-	regmap_update_bits(priv->spm, priv->top_ctl, MT6990_SRAM_PDN, 0);
-	return 0;
-}
 
 static void mt6990_sgmii_runtime_disable(void *data)
 {
 	struct mt6990_sgmii_phy *priv = data;
 
-	pm_runtime_put_sync(priv->top_pd);
+	if (priv->pm_active) {
+		pm_runtime_put_sync(priv->top_pd);
+		priv->pm_active = false;
+	}
 	pm_runtime_disable(priv->top_pd);
 }
 
@@ -203,17 +147,23 @@ static int mt6990_sgmii_phy_reset(struct phy *phy)
 	struct mt6990_sgmii_phy *priv = phy_get_drvdata(phy);
 	int ret;
 
-	/* The generic power-domain core owns this device's runtime-PM reference.
-	 * Cycling it here underflows the usage count during phylink configure and
-	 * races the two ports through their shared parent domain.  The TOP domain
-	 * is already on at probe time; invalidate the analog state so set_mode()
-	 * reapplies the complete SDK Gen2 table after the PCS force-mode writes.
+	/* Cycle the attached SGMII_TOP_0/1 genpd through scpsys via runtime PM.
+	 * devm_phy_create() ran before pm_runtime_enable(&pdev->dev) so the
+	 * child phy->dev does not hold its own runtime-PM reference that would
+	 * prevent powering off the domain during reset.
 	 */
 	regmap_update_bits(priv->pll, MT6990_SGMII_PLL_CON0,
 			   MT6990_SGMII_PLL_EN, MT6990_SGMII_PLL_EN);
-	ret = mt6990_sgmii_top_cycle(priv);
-	if (ret)
+	if (priv->pm_active) {
+		ret = pm_runtime_put_sync(priv->top_pd);
+		if (ret < 0)
+			return ret;
+		priv->pm_active = false;
+	}
+	ret = pm_runtime_resume_and_get(priv->top_pd);
+	if (ret < 0)
 		return ret;
+	priv->pm_active = true;
 
 	priv->configured = false;
 	return 0;
@@ -238,7 +188,6 @@ static int mt6990_sgmii_phy_probe(struct platform_device *pdev)
 	struct phy_provider *provider;
 	struct mt6990_sgmii_phy *priv;
 	struct phy *phy;
-	u32 id;
 	int ret;
 
 	priv = devm_kzalloc(&pdev->dev, sizeof(*priv), GFP_KERNEL);
@@ -249,11 +198,25 @@ static int mt6990_sgmii_phy_probe(struct platform_device *pdev)
 	if (IS_ERR(priv->base))
 		return PTR_ERR(priv->base);
 
+	priv->pll = syscon_regmap_lookup_by_phandle(pdev->dev.of_node,
+						   "mediatek,sgmii-pll");
+	if (IS_ERR(priv->pll))
+		return dev_err_probe(&pdev->dev, PTR_ERR(priv->pll),
+				     "failed to get shared SGMII PLL\n");
+
+	/* Create the PHY before enabling runtime PM on pdev->dev so phy-core
+	 * does not enable runtime PM on phy->dev (which would pin the parent
+	 * genpd on during phy_reset()).
+	 */
+	phy = devm_phy_create(&pdev->dev, NULL, &mt6990_sgmii_phy_ops);
+	if (IS_ERR(phy))
+		return PTR_ERR(phy);
+
+	phy_set_drvdata(phy, priv);
+
 	/* The platform core has already attached the single power-domains
-	 * entry to this device before probe. Attaching it again by name returns
-	 * -EEXIST and prevents both PHYs, and therefore Ethernet, from probing.
-	 * Operate the already attached SGMII TOP domain through this device's
-	 * runtime-PM handle.
+	 * entry to this device before probe. Operate the attached SGMII TOP
+	 * domain through this device's runtime-PM handle.
 	 */
 	priv->top_pd = &pdev->dev;
 	pm_runtime_enable(priv->top_pd);
@@ -261,40 +224,13 @@ static int mt6990_sgmii_phy_probe(struct platform_device *pdev)
 	ret = pm_runtime_resume_and_get(priv->top_pd);
 	if (ret < 0)
 		goto err_disable_runtime;
+	priv->pm_active = true;
 
 	ret = devm_add_action_or_reset(&pdev->dev, mt6990_sgmii_runtime_disable,
 				       priv);
 	if (ret)
 		return ret;
 
-	priv->pll = syscon_regmap_lookup_by_phandle(pdev->dev.of_node,
-						   "mediatek,sgmii-pll");
-	if (IS_ERR(priv->pll))
-		return dev_err_probe(&pdev->dev, PTR_ERR(priv->pll),
-				     "failed to get shared SGMII PLL\n");
-
-	priv->spm = syscon_regmap_lookup_by_phandle(pdev->dev.of_node,
-						   "mediatek,spm");
-	if (IS_ERR(priv->spm))
-		return dev_err_probe(&pdev->dev, PTR_ERR(priv->spm),
-				     "failed to get SPM syscon\n");
-	if (of_property_read_u32(pdev->dev.of_node, "mediatek,sgmii-id", &id))
-		return dev_err_probe(&pdev->dev, -EINVAL, "missing SGMII id\n");
-	if (id == 0) {
-		priv->top_ctl = MT6990_SGMII_TOP0_PWR_CON;
-		priv->top_sta_mask = BIT(27);
-	} else if (id == 1) {
-		priv->top_ctl = MT6990_SGMII_TOP1_PWR_CON;
-		priv->top_sta_mask = BIT(28);
-	} else {
-		return dev_err_probe(&pdev->dev, -EINVAL, "invalid SGMII id\n");
-	}
-
-	phy = devm_phy_create(&pdev->dev, NULL, &mt6990_sgmii_phy_ops);
-	if (IS_ERR(phy))
-		return PTR_ERR(phy);
-
-	phy_set_drvdata(phy, priv);
 	provider = devm_of_phy_provider_register(&pdev->dev,
 						 of_phy_simple_xlate);
 

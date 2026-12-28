@@ -136,57 +136,76 @@ DEFINE_MT6990_PERI_GUARDED_GATE_OPS(mt6990_ssusb_phy_gate,
 				    MT6990_PWR_SSUSB_PHY_MASK,
 				    PERAO1_CG_OFS, PERAO1_USB_SYS_MASK);
 
-static const struct mtk_gate_regs imp_iic_top_wrap0_cg_regs = {
-	.set_ofs = 0xD44E00,
-	.clr_ofs = 0xD44E00,
-	.sta_ofs = 0xD44E00,
+#define MT6990_IMP_IIC_CG_OFS		0xE00
+
+struct mt6990_imp_i2c_gate {
+	struct clk_hw hw;
+	struct regmap *regmap;
+	u8 shift;
 };
 
-static const struct mtk_gate_regs imp_iic_top_wrap1_cg_regs = {
-	.set_ofs = 0xED2E00,
-	.clr_ofs = 0xED2E00,
-	.sta_ofs = 0xED2E00,
+static int mt6990_imp_i2c_gate_is_enabled(struct clk_hw *hw)
+{
+	struct mt6990_imp_i2c_gate *cg =
+		container_of(hw, struct mt6990_imp_i2c_gate, hw);
+	u32 val = 0;
+
+	if (regmap_read(cg->regmap, MT6990_IMP_IIC_CG_OFS, &val))
+		return 0;
+
+	/* MTK no_setclr gate: bit=0 means enabled, bit=1 means gated off. */
+	return !(val & BIT(cg->shift));
+}
+
+static int mt6990_imp_i2c_gate_enable(struct clk_hw *hw)
+{
+	struct mt6990_imp_i2c_gate *cg =
+		container_of(hw, struct mt6990_imp_i2c_gate, hw);
+
+	return regmap_update_bits(cg->regmap, MT6990_IMP_IIC_CG_OFS,
+				  BIT(cg->shift), 0);
+}
+
+static void mt6990_imp_i2c_gate_disable(struct clk_hw *hw)
+{
+	struct mt6990_imp_i2c_gate *cg =
+		container_of(hw, struct mt6990_imp_i2c_gate, hw);
+
+	regmap_update_bits(cg->regmap, MT6990_IMP_IIC_CG_OFS,
+			   BIT(cg->shift), BIT(cg->shift));
+}
+
+static const struct clk_ops mt6990_imp_i2c_gate_ops = {
+	.is_enabled = mt6990_imp_i2c_gate_is_enabled,
+	.enable = mt6990_imp_i2c_gate_enable,
+	.disable = mt6990_imp_i2c_gate_disable,
 };
 
-#define GATE_IMP_IIC_TOP_WRAP0(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &imp_iic_top_wrap0_cg_regs,			\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr,	\
-	}
-
-#define GATE_IMP_IIC_TOP_WRAP1(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &imp_iic_top_wrap1_cg_regs,			\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr,	\
-	}
-
-static const struct mtk_gate imp_iic_top_wrap_clks[] = {
-	/* IMP_IIC_TOP_WRAP0 */
-	GATE_IMP_IIC_TOP_WRAP0(CLK_IMP_IIC_TOP_WRAP_I2C0, "imp_iic_wrap_i2c0",
-			"i2c_ck"/* parent */, 0),
-	GATE_IMP_IIC_TOP_WRAP0(CLK_IMP_IIC_TOP_WRAP_I2C1, "imp_iic_wrap_i2c1",
-			"i2c_ck"/* parent */, 1),
-	GATE_IMP_IIC_TOP_WRAP0(CLK_IMP_IIC_TOP_WRAP_I2C4, "imp_iic_wrap_i2c4",
-			"i2c_ck"/* parent */, 2),
-	GATE_IMP_IIC_TOP_WRAP0(CLK_IMP_IIC_TOP_WRAP_I2C5, "imp_iic_wrap_i2c5",
-			"i2c_ck"/* parent */, 3),
-	/* IMP_IIC_TOP_WRAP1 */
-	GATE_IMP_IIC_TOP_WRAP1(CLK_IMP_IIC_TOP_WRAP_I2C2, "imp_iic_wrap_i2c2",
-			"i2c_ck"/* parent */, 0),
-	GATE_IMP_IIC_TOP_WRAP1(CLK_IMP_IIC_TOP_WRAP_I2C3, "imp_iic_wrap_i2c3",
-			"i2c_ck"/* parent */, 1),
+struct mt6990_imp_i2c_desc {
+	int id;
+	const char *name;
+	const char *parent_name;
+	u8 shift;
+	u8 window;
 };
 
-//static const struct mtk_clk_desc imp_iic_top_wrap_mcd = {
-//	.clks = imp_iic_top_wrap_clks,
-//	.num_clks = CLK_IMP_IIC_TOP_WRAP_NR_CLK,
-//};
+static const struct mt6990_imp_i2c_desc imp_iic_top_wrap_clks[] = {
+	/* IMP_IIC_TOP_WRAP0 (0x11d44000 + 0xE00) */
+	{ CLK_IMP_IIC_TOP_WRAP_I2C0, "imp_iic_wrap_i2c0", "i2c_ck", 0, 0 },
+	{ CLK_IMP_IIC_TOP_WRAP_I2C1, "imp_iic_wrap_i2c1", "i2c_ck", 1, 0 },
+	{ CLK_IMP_IIC_TOP_WRAP_I2C4, "imp_iic_wrap_i2c4", "i2c_ck", 2, 0 },
+	{ CLK_IMP_IIC_TOP_WRAP_I2C5, "imp_iic_wrap_i2c5", "i2c_ck", 3, 0 },
+	/* IMP_IIC_TOP_WRAP1 (0x11ed2000 + 0xE00) */
+	{ CLK_IMP_IIC_TOP_WRAP_I2C2, "imp_iic_wrap_i2c2", "i2c_ck", 0, 1 },
+	{ CLK_IMP_IIC_TOP_WRAP_I2C3, "imp_iic_wrap_i2c3", "i2c_ck", 1, 1 },
+};
+
+static const struct regmap_config mt6990_imp_i2c_regmap_cfg = {
+	.reg_bits = 32,
+	.val_bits = 32,
+	.reg_stride = 4,
+	.max_register = 0xffc,
+};
 
 static const struct mtk_gate_regs msdc00_cg_regs = {
 	.set_ofs = 0x68,
@@ -221,7 +240,7 @@ static const struct mtk_gate_regs msdc01_cg_regs = {
 static const struct mtk_gate msdc0_clks[] = {
 	/* MSDC00 */
 	GATE_MSDC00(CLK_MSDC0_MSDC_NEW_RX_PATH_SEL, "msdc0_msdc_rx",
-			"msdc0_new_rx_ck"/* parent */, 0),
+			"msdc50_0_ck"/* parent */, 0),
 	/* MSDC01 */
 	GATE_MSDC01(CLK_MSDC0_AXI_WRAP_CKEN, "msdc0_axi_wrap_cken",
 			"axi_ck"/* parent */, 22),
@@ -275,32 +294,44 @@ static const struct mtk_gate_regs perao2_cg_regs = {
 	.sta_ofs = 0x44,
 };
 
-#define GATE_PERAO0(_id, _name, _parent, _shift) {	\
+#define GATE_PERAO0_FLAGS(_id, _name, _parent, _shift, _flags) {	\
 		.id = _id,				\
 		.name = _name,				\
 		.parent_name = _parent,			\
-		.regs = &perao0_cg_regs,			\
+		.regs = &perao0_cg_regs,		\
 		.shift = _shift,			\
 		.ops = &mtk_clk_gate_ops_no_setclr,	\
+		.flags = _flags,			\
 	}
 
-#define GATE_PERAO1(_id, _name, _parent, _shift) {	\
+#define GATE_PERAO0(_id, _name, _parent, _shift)	\
+	GATE_PERAO0_FLAGS(_id, _name, _parent, _shift, 0)
+
+#define GATE_PERAO1_FLAGS(_id, _name, _parent, _shift, _flags) {	\
 		.id = _id,				\
 		.name = _name,				\
 		.parent_name = _parent,			\
-		.regs = &perao1_cg_regs,			\
+		.regs = &perao1_cg_regs,		\
 		.shift = _shift,			\
 		.ops = &mtk_clk_gate_ops_no_setclr,	\
+		.flags = _flags,			\
 	}
 
-#define GATE_PERAO2(_id, _name, _parent, _shift) {	\
+#define GATE_PERAO1(_id, _name, _parent, _shift)	\
+	GATE_PERAO1_FLAGS(_id, _name, _parent, _shift, 0)
+
+#define GATE_PERAO2_FLAGS(_id, _name, _parent, _shift, _flags) {	\
 		.id = _id,				\
 		.name = _name,				\
 		.parent_name = _parent,			\
-		.regs = &perao2_cg_regs,			\
+		.regs = &perao2_cg_regs,		\
 		.shift = _shift,			\
 		.ops = &mtk_clk_gate_ops_no_setclr,	\
+		.flags = _flags,			\
 	}
+
+#define GATE_PERAO2(_id, _name, _parent, _shift)	\
+	GATE_PERAO2_FLAGS(_id, _name, _parent, _shift, 0)
 
 static const struct mtk_gate perao_clks[] = {
 	/* PERAO0 */
@@ -336,8 +367,8 @@ static const struct mtk_gate perao_clks[] = {
 			"peri_axi_ck"/* parent */, 16),
 	GATE_PERAO0(CLK_PERAO_SPIS_HCLK, "perao_spis_hclk",
 			"peri_axi_ck"/* parent */, 17),
-	GATE_PERAO0(CLK_PERAO_I2C_SLAVE, "perao_i2c_slave",
-			"i2c_ck"/* parent */, 18),
+	GATE_PERAO0_FLAGS(CLK_PERAO_I2C_SLAVE, "perao_i2c_slave",
+			"i2c_ck"/* parent */, 18, CLK_IS_CRITICAL),
 	GATE_PERAO0(CLK_PERAO_DISP_PWM_BCLK, "perao_disp_pwm_bclk",
 			"disp_pwm_ck"/* parent */, 20),
 	GATE_PERAO0(CLK_PERAO_FLASHIFLASH_CLK, "perao_flash_clk",
@@ -377,18 +408,18 @@ static const struct mtk_gate perao_clks[] = {
 			"peri_axi_ck"/* parent */, 10),
 	GATE_PERAO1(CLK_PERAO_PTP_THERM_SYS, "perao_ptp_therm_sys",
 			"f26m_ck"/* parent */, 11),
-	GATE_PERAO1(CLK_PERAO_USB_FRMCNT, "perao_usb_frmcnt",
-			"f_fssusn_fmcnt_ck"/* parent */, 14),
+	GATE_PERAO1_FLAGS(CLK_PERAO_USB_FRMCNT, "perao_usb_frmcnt",
+			"tck_26m_mx9_ck"/* parent */, 14, CLK_IS_CRITICAL),
 	GATE_PERAO1(CLK_PERAO_USB_SYS, "perao_usb_sys",
 			"usb_ck"/* parent */, 15),
 	GATE_PERAO1(CLK_PERAO_USB_XCHI, "perao_usb_xchi",
 			"ssusb_xhci_ck"/* parent */, 16),
-	GATE_PERAO1(CLK_PERAO_USB_DMA, "perao_usb_dma",
-			"peri_axi_ck"/* parent */, 20),
-	GATE_PERAO1(CLK_PERAO_USB_MCU, "perao_usb_mcu",
-			"peri_axi_ck"/* parent */, 21),
-	GATE_PERAO1(CLK_PERAO_USB_26M, "perao_usb_26m",
-			"f26m_ck"/* parent */, 22),
+	GATE_PERAO1_FLAGS(CLK_PERAO_USB_DMA, "perao_usb_dma",
+			"peri_axi_ck"/* parent */, 20, CLK_IS_CRITICAL),
+	GATE_PERAO1_FLAGS(CLK_PERAO_USB_MCU, "perao_usb_mcu",
+			"peri_axi_ck"/* parent */, 21, CLK_IS_CRITICAL),
+	GATE_PERAO1_FLAGS(CLK_PERAO_USB_26M, "perao_usb_26m",
+			"f26m_ck"/* parent */, 22, CLK_IS_CRITICAL),
 	GATE_PERAO1(CLK_PERAO_DWC_RMII, "perao_dwc_rmii",
 			"snps_eth_50m_rmii_ck"/* parent */, 23),
 	GATE_PERAO1(CLK_PERAO_DWC_250, "perao_dwc_250",
@@ -424,26 +455,26 @@ static const struct mtk_gate perao_clks[] = {
 			"peri_axi_ck"/* parent */, 10),
 	GATE_PERAO2(CLK_PERAO_AUDIO_26M, "perao_audio_26m",
 			"f26m_ck"/* parent */, 11),
-	GATE_PERAO2(CLK_PERAO_MED_MAIN, "perao_med_main",
-			"netsys_med_mcu_ck"/* parent */, 12),
-	GATE_PERAO2(CLK_PERAO_MED_26M, "perao_med_26m",
-			"f26m_ck"/* parent */, 14),
+	GATE_PERAO2_FLAGS(CLK_PERAO_MED_MAIN, "perao_med_main",
+			"netsys_med_mcu_ck"/* parent */, 12, CLK_IS_CRITICAL),
+	GATE_PERAO2_FLAGS(CLK_PERAO_MED_26M, "perao_med_26m",
+			"f26m_ck"/* parent */, 14, CLK_IS_CRITICAL),
 	GATE_PERAO2(CLK_PERAO_DWC_CSR, "perao_dwc_csr",
 			"peri_axi_ck"/* parent */, 15),
-	GATE_PERAO2(CLK_PERAO_MDAP_BUS, "perao_mdap_bus",
-			"peri_axi_ck"/* parent */, 16),
-	GATE_PERAO2(CLK_PERAO_MDAP_26M, "perao_mdap_26m",
-			"f26m_ck"/* parent */, 17),
-	GATE_PERAO2(CLK_PERAO_P2P_EAST_TX, "perao_p2p_east_tx",
-			"peri_axi_ck"/* parent */, 18),
-	GATE_PERAO2(CLK_PERAO_P2P_WEST_TX, "perao_p2p_west_tx",
-			"peri_axi_ck"/* parent */, 19),
-	GATE_PERAO2(CLK_PERAO_P2P_SOUTH_TX, "perao_p2p_south_tx",
-			"peri_axi_ck"/* parent */, 20),
-	GATE_PERAO2(CLK_PERAO_P2P_NORTH_TX, "perao_p2p_north_tx",
-			"peri_axi_ck"/* parent */, 21),
-	GATE_PERAO2(CLK_PERAO_P2P_WEST_NORTH_TX, "perao_p2p_wn_tx",
-			"peri_axi_ck"/* parent */, 22),
+	GATE_PERAO2_FLAGS(CLK_PERAO_MDAP_BUS, "perao_mdap_bus",
+			"peri_axi_ck"/* parent */, 16, CLK_IS_CRITICAL),
+	GATE_PERAO2_FLAGS(CLK_PERAO_MDAP_26M, "perao_mdap_26m",
+			"f26m_ck"/* parent */, 17, CLK_IS_CRITICAL),
+	GATE_PERAO2_FLAGS(CLK_PERAO_P2P_EAST_TX, "perao_p2p_east_tx",
+			"peri_axi_ck"/* parent */, 18, CLK_IS_CRITICAL),
+	GATE_PERAO2_FLAGS(CLK_PERAO_P2P_WEST_TX, "perao_p2p_west_tx",
+			"peri_axi_ck"/* parent */, 19, CLK_IS_CRITICAL),
+	GATE_PERAO2_FLAGS(CLK_PERAO_P2P_SOUTH_TX, "perao_p2p_south_tx",
+			"peri_axi_ck"/* parent */, 20, CLK_IS_CRITICAL),
+	GATE_PERAO2_FLAGS(CLK_PERAO_P2P_NORTH_TX, "perao_p2p_north_tx",
+			"peri_axi_ck"/* parent */, 21, CLK_IS_CRITICAL),
+	GATE_PERAO2_FLAGS(CLK_PERAO_P2P_WEST_NORTH_TX, "perao_p2p_wn_tx",
+			"peri_axi_ck"/* parent */, 22, CLK_IS_CRITICAL),
 	GATE_PERAO2(CLK_PERAO_PERI2PCIE0__TX, "perao_peri2pcie0__tx",
 			"peri_axi_ck"/* parent */, 23),
 };
@@ -471,43 +502,55 @@ static const struct mtk_gate_regs usb_sif2_cg_regs = {
 	.sta_ofs = 0x80,
 };
 
-#define GATE_USB_SIF0(_id, _name, _parent, _shift) {	\
+#define GATE_USB_SIF0_FLAGS(_id, _name, _parent, _shift, _flags) {	\
 		.id = _id,				\
 		.name = _name,				\
 		.parent_name = _parent,			\
-		.regs = &usb_sif0_cg_regs,			\
+		.regs = &usb_sif0_cg_regs,		\
 		.shift = _shift,			\
 		.ops = &mt6990_ssusb_gate_ops,		\
+		.flags = _flags,			\
 	}
 
-#define GATE_USB_SIF1(_id, _name, _parent, _shift) {	\
+#define GATE_USB_SIF0(_id, _name, _parent, _shift)	\
+	GATE_USB_SIF0_FLAGS(_id, _name, _parent, _shift, 0)
+
+#define GATE_USB_SIF1_FLAGS(_id, _name, _parent, _shift, _flags) {	\
 		.id = _id,				\
 		.name = _name,				\
 		.parent_name = _parent,			\
-		.regs = &usb_sif1_cg_regs,			\
+		.regs = &usb_sif1_cg_regs,		\
 		.shift = _shift,			\
 		.ops = &mt6990_ssusb_gate_ops,		\
+		.flags = _flags,			\
 	}
 
-#define GATE_USB_SIF2(_id, _name, _parent, _shift) {	\
+#define GATE_USB_SIF1(_id, _name, _parent, _shift)	\
+	GATE_USB_SIF1_FLAGS(_id, _name, _parent, _shift, 0)
+
+#define GATE_USB_SIF2_FLAGS(_id, _name, _parent, _shift, _flags) {	\
 		.id = _id,				\
 		.name = _name,				\
 		.parent_name = _parent,			\
-		.regs = &usb_sif2_cg_regs,			\
+		.regs = &usb_sif2_cg_regs,		\
 		.shift = _shift,			\
 		.ops = &mt6990_ssusb_gate_ops,		\
+		.flags = _flags,			\
 	}
+
+#define GATE_USB_SIF2(_id, _name, _parent, _shift)	\
+	GATE_USB_SIF2_FLAGS(_id, _name, _parent, _shift, 0)
 
 static const struct mtk_gate usb_sif_clks[] = {
 	/* USB_SIF0 */
-	GATE_USB_SIF0(CLK_USB_SIF_USB_U3_P, "usb_sif_usb_u3_p",
-			"usb_ck"/* parent */, 0),
+	GATE_USB_SIF0_FLAGS(CLK_USB_SIF_USB_U3_P, "usb_sif_usb_u3_p",
+			"usb_ck"/* parent */, 0, CLK_IS_CRITICAL),
 	/* USB_SIF1 */
-	GATE_USB_SIF1(CLK_USB_SIF_USB_U2_P, "usb_sif_usb_u2_p",
-			"usb_ck"/* parent */, 0),
+	GATE_USB_SIF1_FLAGS(CLK_USB_SIF_USB_U2_P, "usb_sif_usb_u2_p",
+			"usb_ck"/* parent */, 0, CLK_IS_CRITICAL),
 	/* USB_SIF2 */
-	GATE_USB_SIF2(CLK_USB_SIF_USB_IP_DMA_B, "usb_sif_usb_dma",
-			"axi_ck"/* parent */, 0),
+	GATE_USB_SIF2_FLAGS(CLK_USB_SIF_USB_IP_DMA_B, "usb_sif_usb_dma",
+			"axi_ck"/* parent */, 0, CLK_IS_CRITICAL),
 };
 
 //static const struct mtk_clk_desc usb_sif_mcd = {
@@ -532,7 +575,7 @@ static const struct mtk_gate_regs usb_t5ff_cg_regs = {
 
 static const struct mtk_gate usb_t5ff_clks[] = {
 	GATE_USB_T5FF(CLK_USB_T5FF_RG_CHGDT_EN, "usb_t5ff_chgdt_en",
-			"hd_faxi_west_ck"/* parent */, 0),
+			"peri_axi_ck"/* parent */, 0),
 };
 
 //static const struct mtk_clk_desc usb_t5ff_mcd = {
@@ -543,17 +586,55 @@ static const struct mtk_gate usb_t5ff_clks[] = {
 static int clk_mt6990_peri_imp_i2c_probe(struct platform_device *pdev)
 {
 	struct clk_hw_onecell_data *clk_data;
-	int r;
+	struct regmap *regmaps[2];
+	void __iomem *base;
+	int i, r;
 	struct device_node *node = pdev->dev.of_node;
 
 #if MT_CCF_BRINGUP
 	pr_notice("%s init begin\n", __func__);
 #endif
 
-	clk_data = mtk_alloc_clk_data(CLK_IMP_IIC_TOP_WRAP_NR_CLK);
+	for (i = 0; i < 2; i++) {
+		base = devm_platform_ioremap_resource(pdev, i);
+		if (IS_ERR(base))
+			return PTR_ERR(base);
 
-	mtk_clk_register_gates(&pdev->dev, node, imp_iic_top_wrap_clks, ARRAY_SIZE(imp_iic_top_wrap_clks),
-			clk_data);
+		regmaps[i] = devm_regmap_init_mmio(&pdev->dev, base,
+						   &mt6990_imp_i2c_regmap_cfg);
+		if (IS_ERR(regmaps[i]))
+			return PTR_ERR(regmaps[i]);
+	}
+
+	clk_data = mtk_alloc_clk_data(CLK_IMP_IIC_TOP_WRAP_NR_CLK);
+	if (!clk_data)
+		return -ENOMEM;
+
+	for (i = 0; i < ARRAY_SIZE(imp_iic_top_wrap_clks); i++) {
+		const struct mt6990_imp_i2c_desc *d = &imp_iic_top_wrap_clks[i];
+		struct clk_init_data init = {};
+		struct mt6990_imp_i2c_gate *cg;
+
+		cg = devm_kzalloc(&pdev->dev, sizeof(*cg), GFP_KERNEL);
+		if (!cg)
+			return -ENOMEM;
+
+		init.name = d->name;
+		init.ops = &mt6990_imp_i2c_gate_ops;
+		init.flags = CLK_OPS_PARENT_ENABLE | CLK_SET_RATE_PARENT;
+		init.parent_names = &d->parent_name;
+		init.num_parents = 1;
+
+		cg->regmap = regmaps[d->window];
+		cg->shift = d->shift;
+		cg->hw.init = &init;
+
+		r = devm_clk_hw_register(&pdev->dev, &cg->hw);
+		if (r)
+			return r;
+
+		clk_data->hws[d->id] = &cg->hw;
+	}
 
 	r = of_clk_add_hw_provider(node, of_clk_hw_onecell_get, clk_data);
 

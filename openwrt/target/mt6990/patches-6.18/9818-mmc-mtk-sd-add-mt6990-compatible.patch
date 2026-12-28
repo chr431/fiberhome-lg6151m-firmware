@@ -1,5 +1,5 @@
 From: OpenWrt MT6990 integration <dev@local>
-Subject: [PATCH] mmc mtk sd add mt6990 compatible
+Subject: [PATCH] mmc: mtk-sd: add MT6990 compatible and CQE runtime PM
 
 Upstream-Status: Pending [MT6990 msdc compatible]
 
@@ -50,3 +50,54 @@ index 7907429..db256e5 100644
  	ret = mmc_regulator_get_supply(mmc);
  	if (ret)
  		return ret;
+@@ -3304,10 +3326,20 @@ static int msdc_runtime_suspend(struct device *dev)
+ {
+ 	struct mmc_host *mmc = dev_get_drvdata(dev);
+ 	struct msdc_host *host = mmc_priv(mmc);
++	int ret;
++	u32 val;
+ 
+ 	if (host->hsq_en)
+ 		mmc_hsq_suspend(mmc);
+ 
++	if (mmc->caps2 & MMC_CAP2_CQE) {
++		ret = cqhci_suspend(mmc);
++		if (ret)
++			return ret;
++		val = readl(host->base + MSDC_INT);
++		writel(val, host->base + MSDC_INT);
++	}
++
+ 	msdc_save_reg(host);
+ 
+ 	if (sdio_irq_claimed(mmc)) {
+@@ -3335,6 +3367,12 @@ static int msdc_runtime_resume(struct device *dev)
+ 
+ 	msdc_restore_reg(host);
+ 
++	if (mmc->caps2 & MMC_CAP2_CQE) {
++		ret = cqhci_resume(mmc);
++		if (ret)
++			return ret;
++	}
++
+ 	if (sdio_irq_claimed(mmc) && host->pins_eint) {
+ 		pinctrl_select_state(host->pinctrl, host->pins_uhs);
+ 		enable_irq(host->irq);
+@@ -3350,16 +3388,6 @@ static int msdc_suspend(struct device *dev)
+ {
+ 	struct mmc_host *mmc = dev_get_drvdata(dev);
+ 	struct msdc_host *host = mmc_priv(mmc);
+-	int ret;
+-	u32 val;
+-
+-	if (mmc->caps2 & MMC_CAP2_CQE) {
+-		ret = cqhci_suspend(mmc);
+-		if (ret)
+-			return ret;
+-		val = readl(host->base + MSDC_INT);
+-		writel(val, host->base + MSDC_INT);
+-	}
+ 
+ 	/*
+ 	 * Bump up runtime PM usage counter otherwise dev->power.needs_force_resume will

@@ -63,14 +63,18 @@ static const struct mtk_gate_regs ifrao2_cg_regs = {
 		.ops = &mtk_clk_gate_ops_setclr,	\
 	}
 
-#define GATE_IFRAO2_I(_id, _name, _parent, _shift) {	\
+#define GATE_IFRAO2_I_FLAGS(_id, _name, _parent, _shift, _flags) {	\
 		.id = _id,				\
 		.name = _name,				\
 		.parent_name = _parent,			\
-		.regs = &ifrao2_cg_regs,			\
+		.regs = &ifrao2_cg_regs,		\
 		.shift = _shift,			\
 		.ops = &mtk_clk_gate_ops_setclr_inv,	\
+		.flags = _flags,			\
 	}
+
+#define GATE_IFRAO2_I(_id, _name, _parent, _shift)	\
+	GATE_IFRAO2_I_FLAGS(_id, _name, _parent, _shift, 0)
 
 static const struct mtk_gate ifrao_clks[] = {
 	/* IFRAO0 */
@@ -100,14 +104,14 @@ static const struct mtk_gate ifrao_clks[] = {
 			"axi_ck"/* parent */, 7),
 	GATE_IFRAO2_I(CLK_IFRAO_CQ_DMA, "ifrao_cq_dma",
 			"axi_ck"/* parent */, 8),
-	GATE_IFRAO2_I(CLK_IFRAO_SRAMROM, "ifrao_sramrom",
-			"axi_ck"/* parent */, 10),
+	GATE_IFRAO2_I_FLAGS(CLK_IFRAO_SRAMROM, "ifrao_sramrom",
+			"axi_ck"/* parent */, 10, CLK_IS_CRITICAL),
 	GATE_IFRAO2_I(CLK_IFRAO_CCIF0, "ifrao_ccif0",
 			"axi_ck"/* parent */, 12),
 	GATE_IFRAO2_I(CLK_IFRAO_CCIF1, "ifrao_ccif1",
 			"axi_ck"/* parent */, 13),
-	GATE_IFRAO2_I(CLK_IFRAO_CCIF3, "ifrao_ccif3",
-			"axi_ck"/* parent */, 14),
+	GATE_IFRAO2_I_FLAGS(CLK_IFRAO_CCIF3, "ifrao_ccif3",
+			"axi_ck"/* parent */, 14, CLK_IS_CRITICAL),
 	GATE_IFRAO2(CLK_IFRAO_RG_MMW_DPMAIF26M_CK, "ifrao_dpmaif_26m",
 			"f26m_ck"/* parent */, 17),
 };

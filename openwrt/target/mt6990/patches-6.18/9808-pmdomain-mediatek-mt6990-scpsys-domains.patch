@@ -8,11 +8,6 @@ disable), per-domain clocks, pericfg/SPM PCIe sequencing, all 5 stock
 subdomain edges, and MTK_SCPD_KEEP_DEFAULT_OFF for the 5 domains skipped
 during initial probe power-on (conn_on, disp, eth, medsys, hsm_top).
 
-Keep GENPD_FLAG_ALWAYS_ON solely on MSDC (still backed by full hardware
-registers and real power_on/power_off callbacks) because mmc0 enables
-supports-cqe, mtk-sd msdc_runtime_suspend() does not suspend or save CQE
-state, and neither stock DTB nor board DT links mmc0 to MSDC.
-
 Upstream-Status: Inappropriate [mt6990 vendor integration]
 
 diff --git a/drivers/pmdomain/mediatek/mtk-scpsys.c b/drivers/pmdomain/mediatek/mtk-scpsys.c
@@ -39,12 +34,11 @@ diff --git a/drivers/pmdomain/mediatek/mtk-scpsys.c b/drivers/pmdomain/mediatek/
  #include <dt-bindings/power/mt7622-power.h>
  #include <dt-bindings/power/mt7623a-power.h>
  #include <dt-bindings/power/mt8173-power.h>
-@@ -25,6 +28,15 @@
+@@ -25,6 +28,14 @@
  
  #define MTK_SCPD_ACTIVE_WAKEUP		BIT(0)
  #define MTK_SCPD_FWAIT_SRAM		BIT(1)
 +#define MTK_SCPD_SRAM_ISO		BIT(2)
-+#define MTK_SCPD_ALWAYS_ON		BIT(3)
 +#define MTK_SCPD_KEEP_DEFAULT_OFF	BIT(4)
 +#define MTK_SCPD_IS_PWR_CON_ON		BIT(5)
 +#define MTK_SCPD_MT6990_GENERIC		BIT(6)
@@ -813,7 +807,7 @@ diff --git a/drivers/pmdomain/mediatek/mtk-scpsys.c b/drivers/pmdomain/mediatek/
  	for (i = 0; i < num; i++) {
  		struct scp_domain *scpd = &scp->domains[i];
  		const struct scp_domain_data *data = &scp_domain_data[i];
-@@ -503,11 +1215,42 @@
+@@ -503,11 +1215,40 @@
  			scpd->clk[j] = c;
  		}
  
@@ -853,8 +847,6 @@ diff --git a/drivers/pmdomain/mediatek/mtk-scpsys.c b/drivers/pmdomain/mediatek/
 +		}
  		if (MTK_SCPD_CAPS(scpd, MTK_SCPD_ACTIVE_WAKEUP))
  			genpd->flags |= GENPD_FLAG_ACTIVE_WAKEUP;
-+		if (MTK_SCPD_CAPS(scpd, MTK_SCPD_ALWAYS_ON))
-+			genpd->flags |= GENPD_FLAG_ALWAYS_ON;
  	}
  
  	return scp;
@@ -874,7 +866,7 @@ diff --git a/drivers/pmdomain/mediatek/mtk-scpsys.c b/drivers/pmdomain/mediatek/
  	}
  
  	/*
-@@ -1043,6 +1789,389 @@
+@@ -1043,6 +1789,384 @@
  	.bus_prot_reg_update = true,
  };
  
@@ -886,11 +878,6 @@ diff --git a/drivers/pmdomain/mediatek/mtk-scpsys.c b/drivers/pmdomain/mediatek/
 + * protection tables, domain clocks, subdomains, and the initial power-on
 + * skip list (MTK_SCPD_KEEP_DEFAULT_OFF) match the vendor MT6990 scpsys
 + * specification.
-+ *
-+ * MSDC retains GENPD_FLAG_ALWAYS_ON because mmc0 (11230000.mmc, rootfs eMMC)
-+ * enables supports-cqe while mtk-sd msdc_runtime_suspend() does not suspend
-+ * or save CQE state, and neither stock DTB nor board DT links mmc0 to MSDC;
-+ * without ALWAYS_ON, genpd_power_off_unused() would cut eMMC power at boot.
 + */
 +
 +static const char * const mt6990_disp_clks[] = { "disp" };
@@ -1122,7 +1109,7 @@ diff --git a/drivers/pmdomain/mediatek/mtk-scpsys.c b/drivers/pmdomain/mediatek/
 +		.sram_pdn_bits = BIT(8),
 +		.sram_pdn_ack_bits = BIT(12),
 +		.mt6990 = &mt6990_msdc_ext,
-+		.caps = MTK_SCPD_MT6990_GENERIC | MTK_SCPD_ALWAYS_ON,
++		.caps = MTK_SCPD_MT6990_GENERIC,
 +	},
 +	[MT6990_POWER_DOMAIN_ETH] = {
 +		.name = "eth",
