@@ -584,6 +584,65 @@
     UP (`tx-vlan-offload: on`, `eth1` bounce via `scpsys` OK), `mt7996e`
     (`wed_enable=Y`) `ap-mld0`/`phy0.1-sta0` UP, `11201000.usb` `configured`/
     `usb0` UP, `[ccci_poll1]` `IW` (0 D-state), zero `dmesg` errors.
+- **Batch 3 cleanup (`6.0.0-alpha.12.dev.5`, Slot A committed)**:
+  - **Removed 2 dead non-MT6990 kernel drivers** in
+    `openwrt/target/config-6.18-mt6990.fragment`: disabled
+    `CONFIG_ARM_MEDIATEK_CPUFREQ` (matches `mt2701..mt8516` only) and
+    `CONFIG_ARM_MEDIATEK_CCI_DEVFREQ` (matches `mt8183`/`mt8186` only; depends
+    on `ARM_MEDIATEK_CPUFREQ`). Kept `CONFIG_MTK_REGULATOR_COUPLER=y` because
+    upstream `drivers/soc/mediatek/Kconfig` forces it via `default ARCH_MEDIATEK`
+    (`if COMPILE_TEST` prompt only) whenever `CONFIG_REGULATOR=y`. Kept
+    `CONFIG_MT6990_GLOBAL_HANGDET=y` intentionally for bounded
+    23 s RT-heartbeat panic capture inside the 31 s HW WDT window (`ramoops`).
+  - **LVTS evaluation (`lvts_thermal.c` vs `soc_temp_lvts.c`)**: Retained
+    `soc_temp_lvts.c` because upstream `lvts_thermal.c` does not model
+    MT6990's dual-domain single-node 4-clock no-reset binding, `CALI_HT` dual
+    formula, MT6980 RCK sequence, or sensor-0 `soc_max` aggregate zone.
+    Removed 8 dead `__maybe_unused` v1/v4/v5 functions and their exclusive
+    macros (-354 lines).
+  - **Board DTS cleanup & 15.75 MiB `reserved-memory` reclaim**:
+    Disabled `pwmleds` (`status = "disabled"`, no LCD panel or `disp_pwm0`;
+    clears the last `devices_deferred` entry and retires the `0012` hunk in
+    `openwrt/kernel/dts/v6-overlay.patch`). Reclaimed 15.75 MiB of `no-map`
+    DRAM (`wocpu0..2_emi` 3 × 256 KiB and `wocpu_data` 15 MiB; removed
+    `memory-region` from `wed0..2`; external WO blobs for `mt6990_wed_rx=1`
+    are retired in favor of zero-blob AP-RRO `rx=3`, keeping on-chip `wo-dlm`
+    SRAM and `ramoops@9dc40000` untouched).
+  - **LK DTB invariant (learned from `dev.4` trial rollback)**: Removing stock
+    vendor top-level nodes (`dfd_mcu@0c530000`, `gps@18C00000`,
+    `gps-reserve-memory`, etc.) in `6.0.0-alpha.12.dev.4` caused 4 consecutive
+    pre-`ramoops` (`< 0.041 s`, empty `pstore`) boot failures and automatic
+    fallback to Slot B (`dev.3`), because closed-source MTK LK (`lk_a`/`lk_b`)
+    queries stock DT paths (`/soc/dfd_mcu`, `/soc/gps`, `/reserved-memory`)
+    before jumping to Linux. Keep those nodes intact (with unbound `scpsys`
+    consumers disabled from Batch 2).
+  - **Live verification (`6.0.0-alpha.12.dev.5`, Slot A committed)**:
+    `boot_audit` 12/12 `ok` (`78.5 s`), `active_slot=a`, `state=committed`,
+    `floor=6.0.0-alpha.12.dev.5` (Slot B retains `6.0.0-alpha.12.dev.3`).
+    `MemTotal` rose from `1,736,696 kB` (`dev.3`) to `1,752,804 kB`
+    (`+16,108 kB` / `+15.73 MiB`, `MemAvailable` `1,388,560 -> 1,406,944 kB`);
+    all 4 `wocpu*` regions are absent from
+    `/sys/firmware/devicetree/base/reserved-memory` while `ramoops@9dc40000`
+    remains intact. `devices_deferred` is empty (`0` entries); all 13 LVTS
+    thermal zones report valid temperatures (`47.361–53.125 °C`);
+    `state_synced=1` (`UNBOUND_COUNT=0`), `HW_ON_TOTAL=263` /
+    `HW_OFF_TOTAL=117`, orphans = 3 DRAM clocks only, `imp_iic_wrap_i2c0..5`
+    all `N` with `11d44000`/`11ed2000` mapped; `mmc0=suspended` + `msdc off-0`
+    (`clk_summary` 455 lines clean while `off-0`, 8 MiB eMMC direct read +
+    512 KiB `conv=fsync` write/rm return to `msdc off-0`); `MT6990 MD off/on`
+    clean (`md1:4`, `wwan0` ping 3/3 0% loss `30.332–39.390 ms`);
+    `eth0`/`eth1` UP (`tx-vlan-offload: on`, `eth1` bounce via `scpsys`
+    recovered `1Gbps/Full`); `mt7996e` (`wed_enable=Y`) `ap-mld0`/
+    `phy0.1-sta0` UP; `11201000.usb` `configured`/`usb0` UP; `mt6361-pwrkey`
+    and `gpio-keys` present; `[ccci_poll1]` `IW` (0 D-state); zero `dmesg`
+    errors.
+  - **Deferred for live/bench verification (not guessed on host)**:
+    MT6361 minimal MFD + SPMI RCS IRQ + `vusb33` regulator (requires vendor
+    register extraction and bench verification; `mt6361-pwrkey.c` remains
+    read-only per [board-io-registry.md](../reference/board-io-registry.md)),
+    `CONFIG_ARM_MEDIATEK_CPUFREQ_HW` (requires live CSRAM `0x0011bc10` LUT
+    check; `devmem` is absent in shipped rootfs), and physical `RESET`
+    (pio 6 vs 110) / `LED-PWR` bench probes.
 
 ## 8. `mtu3` USB gadget `SSUSB_IP_DEV_PDN` / `force-vbus` ordering
 
