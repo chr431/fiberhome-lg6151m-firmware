@@ -8,6 +8,7 @@ Fix multiple MT6990 Ethernet/SGMII/PPE/HQoS issues found in pre-alpha.8 audit:
 - Fix mtk_poll_controller() passing net_device instead of mtk_eth.
 - Coordinate mtk_wed_fe_reset()/complete() and avoid double mtk_stop() in MT6990 mtk_pending_work().
 - Repoint MT6990 PPE1 MTK_PPE_TB_BASE back to dummy_foe on mtk_ppe_stop().
+- Pass netdev->dev_addr (not struct net_device *) to %pM at dev_info level in mtk_mac_assign_address().
 
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
@@ -185,6 +186,15 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 +		mtk_wed_fe_reset_complete();
  		rtnl_unlock();
  		return;
+ 	}
+@@ -6956,6 +6996,6 @@
+ 	if (err) {
+ 		/* If the mac address is invalid, use random mac address */
+ 		eth_hw_addr_random(eth->netdev[i]);
+-		dev_err(eth->dev, "generated random MAC address %pM\n",
+-			eth->netdev[i]);
++		dev_info(eth->dev, "generated random MAC address %pM\n",
++			 eth->netdev[i]->dev_addr);
  	}
 
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.c

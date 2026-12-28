@@ -1,0 +1,64 @@
+From: LG6151M Platform <noreply@lg6151m.local>
+Subject: mfd: regulator: add minimal MT6361 SPMI core and LDO27 (vusb) regulator
+
+Add Kconfig and Makefile entries for mt6361-core (minimal SPMI MFD parent
+populating DT children for mt6361-pwrkey and mt6361-regulator) and
+mt6361-regulator (LDO27/vusb enable control only; modem-owned rails stay
+unclaimed and voltage remains read-only).
+
+Upstream-Status: Pending [MT6361 core and vusb regulator]
+
+diff --git a/drivers/mfd/Kconfig b/drivers/mfd/Kconfig
+--- a/drivers/mfd/Kconfig
++++ b/drivers/mfd/Kconfig
+@@ -2581,6 +2581,14 @@ config MFD_MAX7360
+ 	  This driver provides common support for accessing the device;
+ 	  additional drivers must be enabled in order to use the functionality
+ 	  of the device.
++
++config MFD_MT6361
++	tristate "MediaTek MT6361 SPMI PMIC core"
++	depends on SPMI && OF
++	help
++	  Say Y or M to enable the minimal SPMI parent driver for the MediaTek
++	  MT6361 PMIC, which populates its device-tree child nodes for child
++	  drivers such as mt6361-pwrkey and mt6361-regulator.
+ 
+ endmenu
+ endif
+diff --git a/drivers/mfd/Makefile b/drivers/mfd/Makefile
+--- a/drivers/mfd/Makefile
++++ b/drivers/mfd/Makefile
+@@ -304,3 +304,4 @@ obj-$(CONFIG_MFD_RSMU_SPI)	+= rsmu_spi.o rsmu_core.o
+ obj-$(CONFIG_MFD_UPBOARD_FPGA)	+= upboard-fpga.o
+ 
+ obj-$(CONFIG_MFD_LOONGSON_SE)	+= loongson-se.o
++obj-$(CONFIG_MFD_MT6361)	+= mt6361-core.o
+diff --git a/drivers/regulator/Kconfig b/drivers/regulator/Kconfig
+--- a/drivers/regulator/Kconfig
++++ b/drivers/regulator/Kconfig
+@@ -943,6 +943,14 @@ config REGULATOR_MT6360
+ 	  This is support MT6360 PMIC/LDO part include
+ 	  2-channel buck with Thermal Shutdown and Overload Protection
+ 	  6-channel High PSRR and Low Dropout LDO.
++
++config REGULATOR_MT6361
++	tristate "MediaTek MT6361 LDO27 (vusb) Regulator"
++	depends on MFD_MT6361 && REGULATOR
++	help
++	  Say Y or M to enable the minimal MT6361 regulator driver exposing
++	  LDO27 (vusb) for USB PHY supply management. Modem-firmware-owned
++	  rails remain unclaimed.
+ 
+ config REGULATOR_MT6370
+ 	tristate "MT6370 SubPMIC Regulator"
+diff --git a/drivers/regulator/Makefile b/drivers/regulator/Makefile
+--- a/drivers/regulator/Makefile
++++ b/drivers/regulator/Makefile
+@@ -112,5 +112,6 @@ obj-$(CONFIG_REGULATOR_MT6357)	+= mt6357-regulator.o
+ obj-$(CONFIG_REGULATOR_MT6358)	+= mt6358-regulator.o
+ obj-$(CONFIG_REGULATOR_MT6359)	+= mt6359-regulator.o
+ obj-$(CONFIG_REGULATOR_MT6360) += mt6360-regulator.o
++obj-$(CONFIG_REGULATOR_MT6361) += mt6361-regulator.o
+ obj-$(CONFIG_REGULATOR_MT6370) += mt6370-regulator.o
+ obj-$(CONFIG_REGULATOR_MT6380)	+= mt6380-regulator.o

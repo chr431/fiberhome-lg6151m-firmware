@@ -16,7 +16,7 @@ index cc25586..620f6e4 100644
  
 +config INPUT_MT6361_PWRKEY
 +	tristate "MediaTek MT6361 polled PWRKEY"
-+	depends on SPMI && INPUT
++	depends on (MFD_MT6361 || SPMI) && INPUT
 +	help
 +	  Say Y or M to enable the read-only polled power key driver for
 +	  the MediaTek MT6361 PMIC over SPMI.

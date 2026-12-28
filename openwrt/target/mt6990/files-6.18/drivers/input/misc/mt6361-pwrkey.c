@@ -18,14 +18,14 @@
  * box).  A user-space reader of this key therefore has less than that to
  * decide and to act.
  *
- * It binds the PMIC's own node (compatible mediatek,mt6361), because the
- * device tree's keys child has no reg property and so is not an SPMI
- * device.  The DT's keys node is left as documentation of the irqs.
+ * Binds the DT keys child (compatible mediatek,mt6361-keys) populated by
+ * mt6361-core, accessing the parent SPMI device.
  */
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/of.h>
 #include <linux/input.h>
+#include <linux/platform_device.h>
 #include <linux/spmi.h>
 
 #define MT6361_REG_PWRKEY_STAT 0x0c0
@@ -37,6 +37,7 @@ MODULE_PARM_DESC(poll_ms, "poll period in ms, default 20");
 
 struct mt6361_pwrkey {
 	struct spmi_device *sdev;
+	struct device *dev;
 	struct input_dev *idev;
 	u8 last;
 };
@@ -51,7 +52,7 @@ static void mt6361_pwrkey_poll(struct input_dev *idev)
 	if (ret) {
 		/* say it once per outage, and make the next good read count */
 		if (pk->last != 0xff)
-			dev_err(&pk->sdev->dev, "0x%04x read failed (%d)\n",
+			dev_err(pk->dev, "0x%04x read failed (%d)\n",
 				MT6361_REG_PWRKEY_STAT, ret);
 		pk->last = 0xff;
 		return;
@@ -76,25 +77,32 @@ static void mt6361_pwrkey_close(struct input_dev *idev)
 	pk->last = 0xff;
 }
 
-static int mt6361_pwrkey_probe(struct spmi_device *sdev)
+static int mt6361_pwrkey_probe(struct platform_device *pdev)
 {
 	struct mt6361_pwrkey *pk;
 	struct input_dev *idev;
+	struct spmi_device *sdev;
 	int ret;
 
-	pk = devm_kzalloc(&sdev->dev, sizeof(*pk), GFP_KERNEL);
+	if (!pdev->dev.parent)
+		return -ENODEV;
+
+	sdev = to_spmi_device(pdev->dev.parent);
+
+	pk = devm_kzalloc(&pdev->dev, sizeof(*pk), GFP_KERNEL);
 	if (!pk)
 		return -ENOMEM;
 	pk->sdev = sdev;
+	pk->dev = &pdev->dev;
 	pk->last = 0xff;
 
-	idev = devm_input_allocate_device(&sdev->dev);
+	idev = devm_input_allocate_device(&pdev->dev);
 	if (!idev)
 		return -ENOMEM;
 
 	idev->name = "mt6361-pwrkey";
 	idev->id.bustype = BUS_HOST;
-	idev->dev.parent = &sdev->dev;
+	idev->dev.parent = &pdev->dev;
 	idev->close = mt6361_pwrkey_close;
 	input_set_capability(idev, EV_KEY, KEY_POWER);
 	input_set_drvdata(idev, pk);
@@ -105,28 +113,28 @@ static int mt6361_pwrkey_probe(struct spmi_device *sdev)
 
 	ret = input_register_device(idev);
 	if (ret) {
-		dev_err(&sdev->dev, "failed to register input: %d\n", ret);
+		dev_err(&pdev->dev, "failed to register input: %d\n", ret);
 		return ret;
 	}
-	dev_info(&sdev->dev, "MT6361 PWRKEY on KEY_POWER (%s), polled every %u ms\n",
+	dev_info(&pdev->dev, "MT6361 PWRKEY on KEY_POWER (%s), polled every %u ms\n",
 		 idev->name, poll_ms);
 	return 0;
 }
 
 static const struct of_device_id mt6361_pwrkey_of_match[] = {
-	{ .compatible = "mediatek,mt6361" },
+	{ .compatible = "mediatek,mt6361-keys" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, mt6361_pwrkey_of_match);
 
-static struct spmi_driver mt6361_pwrkey_driver = {
+static struct platform_driver mt6361_pwrkey_driver = {
 	.probe = mt6361_pwrkey_probe,
 	.driver = {
 		.name = "mt6361-pwrkey",
 		.of_match_table = mt6361_pwrkey_of_match,
 	},
 };
-module_spmi_driver(mt6361_pwrkey_driver);
+module_platform_driver(mt6361_pwrkey_driver);
 
 MODULE_DESCRIPTION("MT6361 PWRKEY as a polled power key");
 MODULE_LICENSE("GPL");

@@ -636,13 +636,82 @@
     `phy0.1-sta0` UP; `11201000.usb` `configured`/`usb0` UP; `mt6361-pwrkey`
     and `gpio-keys` present; `[ccci_poll1]` `IW` (0 D-state); zero `dmesg`
     errors.
-  - **Deferred for live/bench verification (not guessed on host)**:
-    MT6361 minimal MFD + SPMI RCS IRQ + `vusb33` regulator (requires vendor
-    register extraction and bench verification; `mt6361-pwrkey.c` remains
-    read-only per [board-io-registry.md](../reference/board-io-registry.md)),
-    `CONFIG_ARM_MEDIATEK_CPUFREQ_HW` (requires live CSRAM `0x0011bc10` LUT
-    check; `devmem` is absent in shipped rootfs), and physical `RESET`
-    (pio 6 vs 110) / `LED-PWR` bench probes.
+  - **Batch 4 cleanup (`6.0.0-alpha.12.dev.6`, Slot B committed, `floor=6.0.0-alpha.12.dev.6`)**:
+    - **MT6361 minimal MFD + `LDO27` (`vusb`) regulator (`9824`, `9822`, `9882`, `9885`)**:
+      Added `mt6361-core.c` (`compatible = "mediatek,mt6361"` at `0-04`,
+      populating DT children as platform devices with zero SPMI writes) and
+      `mt6361-regulator.c` (exposes only `LDO27`/`vusb` at `0x0864` bit 0,
+      read-only 3.3 V; skips redundant writes when already enabled; modem-owned
+      rails `BUCK6`/`BUCK8`/`LDO19` remain unclaimed per `9890`). Converted
+      both byte-identical copies of `mt6361-pwrkey.c` to `platform_driver`
+      (`mediatek,mt6361-keys`, strictly read-only `0x0c0` bit 4 per ADR-0044).
+      Removed the `vusb33` fallback hunk from `9882` and switched `9885` to
+      `dev_err_probe()`. Verified live: `0-04 -> mt6361-core`,
+      `keys -> mt6361-pwrkey` (`input0`), `regulator -> mt6361-regulator`
+      (`LDO27 (vusb) at 0x0864 (val=0x03, enabled)`, `regulator.5` `3300000 uV`),
+      zero `vusb33 provider unavailable` warning, `11201000.usb` `configured`,
+      `usb0` UP.
+    - **Hardware CPUFreq DVFS enabled (`CONFIG_ARM_MEDIATEK_CPUFREQ_HW=y`)**:
+      Enabled `mtk-cpufreq-hw` with `CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y`
+      (`# CONFIG_CPU_FREQ_DEFAULT_GOV_USERSPACE is not set`). Verified live on
+      MT6990 silicon: `scaling_driver=mtk-cpufreq-hw`,
+      `scaling_governor=schedutil`, 16 OPPs (`430000`–`2200000` kHz); idle
+      resides at `430 MHz` (`7965` cs in `time_in_state`) and `dd | sha256sum`
+      scaled `1492000 -> 2200000 kHz` immediately. (`cpu cpu0: supply cpu not
+      found, using dummy regulator` is benign because MCUPM manages voltage
+      internally.)
+    - **Boot errors, taint, and `dmesg` flood cleanup**:
+      - `mtk-devinfo.c`: switched to `subsys_initcall` (probes at `0.125 s`),
+        eliminating `mtk-xsphy` `Failed to create device link (0x180)` and
+        early LVTS `-EPROBE_DEFER`.
+      - `soc_temp_lvts.c`: switched `nvmem_cell_get()` failure to
+        `dev_err_probe()` as defense-in-depth.
+      - Excluded colliding `kmod-gpio-button-hotplug` (`image-mt6990.mk`,
+        `lg6151m-v6.defconfig`; 187/187 packages), removing all 4
+        `Driver 'gpio-keys' is already registered` errors and its OOT taint
+        (remaining `tainted=4096` is from `compat`/`mt76`).
+      - `9874` (`mtk_eth_soc.c`): fixed `%pM` pointer bug
+        (`eth->netdev[i]->dev_addr`) and lowered `dev_err` to `dev_info`
+        (logs valid locally-administered random MAC addresses instead of
+        bogus `struct net_device` header bytes).
+      - `board/lg6151m/mt6990-fiberhome-lg6151m.dts`: added
+        `device_type = "pci";` to `pcie@11280000`, `pcie@11288000`, and
+        `pcie@11290000` (clears `Missing device_type` warning).
+      - `medmcu_helper.c`: lowered `[MEDMCU] core_0 enable` from `pr_err` to
+        `pr_info`.
+      - `ccci_hif_dpmaif.c` (`9893`) & `ccci_hif_ccif.c`: gated routine 10 s
+        traffic dumps behind `dpmaif_traffic_log` / `ccif_traffic_log` bool
+        module params (default `false`) while keeping the `MT6990 MEDHW DL
+        stall detected` `CCCI_ERROR_LOG` watchdog active. Verified live:
+        `CCCI_SPAM_BEFORE=0 CCCI_SPAM_AFTER=0` over 15 s; `dmesg` retains
+        `[    0.000000]` boot banner (`843` lines).
+      - Refreshed stale header/comments in `9807` and `9816`.
+    - **Live regression (`6.0.0-alpha.12.dev.6`, Slot B committed, Slot A
+      retains `dev.5`)**: `boot_audit` 12/12 `ok` (`39.3 s`),
+      `MemTotal=1,752,804 kB`, `devices_deferred` empty (`0`),
+      `state_synced=1` (`UNBOUND_COUNT=0`), 13 LVTS zones valid
+      (`48.065–54.807 °C`), `HW_ON_TOTAL=264` / `HW_OFF_TOTAL=109`, orphans =
+      3 DRAM clocks only, `mmc0=suspended` + `msdc off-0` (`clk_summary` 455
+      lines clean while `off-0`, 8 MiB direct read + 512 KiB `conv=fsync`
+      write/rm return to `msdc off-0`), `md1:4` + `wwan0` ping 3/3 0% loss,
+      `eth0`/`eth1` UP (`tx-vlan-offload: on`), `mt7996e` (`wed_enable=Y`)
+      `ap-mld0`/`phy0.1-sta0` UP, `[ccci_poll1]` `IW` (0 D-state).
+    - **Remaining benign/stock-DT and physical-bench-only items**:
+      - Stock-DT / firmware-bounded log noise exposed now that `dmesg` retains
+        boot: `mt6361-regulator` 37× `Failed to create device link (0x180)`
+        with parent `0-04` (from stock child `interrupts` referencing parent
+        SPMI node), `debugfs: '11d44000.syscon' already exists in 'regmap'`,
+        4× `spmi spmi-0` vendor subnodes without `reg`
+        (`md1_sim{1,2}_hot_plug_eint`, `md1_pmic1_eint`, `md_attr`), and
+        duplicate stock EVB `i2c-3` `0x28` (`ps5169@28` + `mhl_switch@28`,
+        neither populated on CPE).
+      - `mt6361-pwrkey` stays polled read-only per ADR-0044 (no vendor SPMI
+        RCS IRQ map extracted).
+      - `mt7996e`: `eeprom load fail, use default bin` (factory board default
+        calibration EEPROM per `999`).
+      - `ccci1/rpc`: single `Unknown op_id=0x00004016` returning `FS_NO_OP`.
+      - Physical bench only (requires operator hands): `RESET` hole pad
+        (pio 6 vs pio 110 press probe) and `LED-PWR` channel identification.
 
 ## 8. `mtu3` USB gadget `SSUSB_IP_DEV_PDN` / `force-vbus` ordering
 

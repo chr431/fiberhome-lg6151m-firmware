@@ -115,7 +115,17 @@ static struct platform_driver mtk_devinfo_driver = {
 		.of_match_table = mtk_devinfo_of_match,
 	},
 };
-module_platform_driver(mtk_devinfo_driver);
+static int __init mtk_devinfo_init(void)
+{
+	return platform_driver_register(&mtk_devinfo_driver);
+}
+subsys_initcall(mtk_devinfo_init);
+
+static void __exit mtk_devinfo_exit(void)
+{
+	platform_driver_unregister(&mtk_devinfo_driver);
+}
+module_exit(mtk_devinfo_exit);
 
 MODULE_AUTHOR("MediaTek Inc.; OpenWrt MT6990 port");
 MODULE_DESCRIPTION("MediaTek bootloader devinfo NVMEM provider");

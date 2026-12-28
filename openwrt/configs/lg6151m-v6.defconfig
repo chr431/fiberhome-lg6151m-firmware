@@ -54,3 +54,4 @@ CONFIG_PACKAGE_luci-app-lg6151m=y
 # CONFIG_PACKAGE_mt6990-adb-usb is not set
 # CONFIG_PACKAGE_luci-app-5gmodem is not set
 # CONFIG_PACKAGE_luci-app-pwmfan is not set
+# CONFIG_PACKAGE_kmod-gpio-button-hotplug is not set

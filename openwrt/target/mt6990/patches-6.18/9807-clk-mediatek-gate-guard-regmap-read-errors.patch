@@ -2,9 +2,8 @@ From: FiberHome LG6151M Project <dev@local>
 Subject: [PATCH] clk: mediatek: gate: guard regmap_read errors
 
 mtk_get_clockgating() ignores the return value of regmap_read() and reads
-an uninitialized stack variable when regmap_read() fails (for example when
-an out-of-range register offset such as MT6990 imp_iic_top_wrap's
-0xD44E00/0xED2E00 is rejected with -EINVAL by syscon's max_register).
+an uninitialized stack variable when regmap_read() fails (for example if a
+gate register offset is rejected by regmap bounds checking).
 
 Propagate the regmap_read() error from mtk_get_clockgating() and treat a
 failed read as disabled (return 0) in mtk_cg_bit_is_cleared() and

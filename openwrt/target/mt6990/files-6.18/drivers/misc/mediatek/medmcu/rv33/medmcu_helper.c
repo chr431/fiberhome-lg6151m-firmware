@@ -3029,7 +3029,7 @@ static int medmcu_device_probe(struct platform_device *pdev)
 	if (err < 0 || strcmp(core_status, "enable") != 0)
 		pr_err("[MEDMCU] core_0 not enable\n");
 	else {
-		pr_err("[MEDMCU] core_0 enable\n");
+		pr_info("[MEDMCU] core_0 enable\n");
 		scp_enable[SCP_A_ID] = 1;
 	}
 

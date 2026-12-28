@@ -13,8 +13,8 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 diff --git a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
 --- a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
 +++ b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
-@@ -567,10 +567,27 @@
- 	}
+@@ -575,10 +575,28 @@
+ check_medhw:
  #if defined(_DPMAIF_GEN98_CODA_V2) && defined(_DPMAIF_MED_SUPPORT_) && \
  	defined(DPMAIF_MEDHW_RXIRQ)
 -	CCCI_NORMAL_LOG(hif_ctrl->md_id, TAG,
@@ -37,10 +37,11 @@ diff --git a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c b/drivers/misc/me
 +					atomic_read(&rxq0->should_ipi_re_process));
 +			}
 +		}
-+		CCCI_NORMAL_LOG(hif_ctrl->md_id, TAG,
-+			"MT6990 MEDHW DL irq=%d notif_w1c=0x%08x hw_wr=%u\n",
-+			atomic_read(&med_rx_irq_count),
-+			DPMA_READ_MED_INT(MEDHW_INT_NOTIF_W1C), hw_wr);
++		if (dpmaif_traffic_log)
++			CCCI_NORMAL_LOG(hif_ctrl->md_id, TAG,
++				"MT6990 MEDHW DL irq=%d notif_w1c=0x%08x hw_wr=%u\n",
++				atomic_read(&med_rx_irq_count),
++				DPMA_READ_MED_INT(MEDHW_INT_NOTIF_W1C), hw_wr);
 +	}
  #endif
  

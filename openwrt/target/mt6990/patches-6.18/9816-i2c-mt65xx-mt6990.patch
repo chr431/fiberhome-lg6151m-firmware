@@ -24,15 +24,13 @@ diff --git a/drivers/i2c/busses/i2c-mt65xx.c b/drivers/i2c/busses/i2c-mt65xx.c
 index e30baf2..1379219 100644
 --- a/drivers/i2c/busses/i2c-mt65xx.c
 +++ b/drivers/i2c/busses/i2c-mt65xx.c
-@@ -534,6 +534,12 @@ static const struct of_device_id mtk_i2c_of_match[] = {
+@@ -534,6 +534,10 @@ static const struct of_device_id mtk_i2c_of_match[] = {
  	{ .compatible = "mediatek,mt8186-i2c", .data = &mt8186_compat },
  	{ .compatible = "mediatek,mt8188-i2c", .data = &mt8188_compat },
  	{ .compatible = "mediatek,mt8192-i2c", .data = &mt8192_compat },
 +	/* MT6990: the register layout the board DT describes - a controller page
-+	 * plus one 0x80 DMA window - is the v3 one below, so this entry reuses the
-+	 * mt8188 data. Inferred rather than read out of a datasheet: the alpha.22
-+	 * USB work measures it by talking to the Type-C port controller at 0x47 on
-+	 * bus 4 (docs/investigations/usb-capability.md). */
++	 * plus one 0x80 DMA window - is the v3 layout shared with mt8188.
++	 * Verified live across I2C0..5 with imp_iic_top_wrap dual-window MMIO. */
 +	{ .compatible = "mediatek,mt6990-i2c", .data = &mt8188_compat },
  	{}
  };
