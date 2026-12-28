@@ -1,22 +1,29 @@
 From: OpenWrt MT6990 integration <dev@local>
 Subject: [PATCH] pmdomain: mediatek: add MT6990 scpsys power domains
 
-Consolidated from legacy 9808..9813 (always-on, NETSYS, regmap include, SGMII domains/subdomains, MD domain).
+Model all 22 MT6990 power domains (0..21) in mtk-scpsys using the vendor
+MT6990 SPM register map, SRAM power/sleep/ISO sequencing, multi-step
+infracfg bus-protection tables (ACK-polled on enable, ignore_clr_ack on
+disable), per-domain clocks, pericfg/SPM PCIe sequencing, all 5 stock
+subdomain edges, and MTK_SCPD_KEEP_DEFAULT_OFF for the 5 domains skipped
+during initial probe power-on (conn_on, disp, eth, medsys, hsm_top).
 
-- [PATCH] pmdomain mediatek mt6990 scpsys always on provider
-- [PATCH] pmdomain mediatek mt6990 enable netsys domain
-- [PATCH] pmdomain mediatek include regmap api
-- [PATCH] pmdomain mediatek mt6990 enable sgmii domains
-- [PATCH] pmdomain mediatek mt6990 add sgmii subdomains
-- [PATCH] pmdomain mediatek mt6990 enable md domain
+Keep GENPD_FLAG_ALWAYS_ON solely on MSDC (still backed by full hardware
+registers and real power_on/power_off callbacks) because mmc0 enables
+supports-cqe, mtk-sd msdc_runtime_suspend() does not suspend or save CQE
+state, and neither stock DTB nor board DT links mmc0 to MSDC.
 
 Upstream-Status: Inappropriate [mt6990 vendor integration]
 
 diff --git a/drivers/pmdomain/mediatek/mtk-scpsys.c b/drivers/pmdomain/mediatek/mtk-scpsys.c
-index 1a80c15..616da83 100644
 --- a/drivers/pmdomain/mediatek/mtk-scpsys.c
 +++ b/drivers/pmdomain/mediatek/mtk-scpsys.c
-@@ -7,6 +7,7 @@
+@@ -3,10 +3,12 @@
+  * Copyright (c) 2015 Pengutronix, Sascha Hauer <kernel@pengutronix.de>
+  */
+ #include <linux/clk.h>
++#include <linux/delay.h>
+ #include <linux/init.h>
  #include <linux/io.h>
  #include <linux/iopoll.h>
  #include <linux/mfd/syscon.h>
@@ -24,7 +31,7 @@ index 1a80c15..616da83 100644
  #include <linux/of.h>
  #include <linux/platform_device.h>
  #include <linux/pm_domain.h>
-@@ -16,6 +17,7 @@
+@@ -16,6 +18,7 @@
  #include <dt-bindings/power/mt2701-power.h>
  #include <dt-bindings/power/mt2712-power.h>
  #include <dt-bindings/power/mt6797-power.h>
@@ -32,214 +39,431 @@ index 1a80c15..616da83 100644
  #include <dt-bindings/power/mt7622-power.h>
  #include <dt-bindings/power/mt7623a-power.h>
  #include <dt-bindings/power/mt8173-power.h>
-@@ -25,6 +27,11 @@
+@@ -25,6 +28,15 @@
  
  #define MTK_SCPD_ACTIVE_WAKEUP		BIT(0)
  #define MTK_SCPD_FWAIT_SRAM		BIT(1)
-+#define MTK_SCPD_ALWAYS_ON		BIT(2)
-+#define MTK_SCPD_MT6990_NETSYS		BIT(3)
-+#define MTK_SCPD_MT6990_SGMII		BIT(4)
-+#define MTK_SCPD_MT6990_SGMII_TOP	BIT(5)
-+#define MTK_SCPD_MT6990_MD		BIT(6)
++#define MTK_SCPD_SRAM_ISO		BIT(2)
++#define MTK_SCPD_ALWAYS_ON		BIT(3)
++#define MTK_SCPD_KEEP_DEFAULT_OFF	BIT(4)
++#define MTK_SCPD_IS_PWR_CON_ON		BIT(5)
++#define MTK_SCPD_MT6990_GENERIC		BIT(6)
++#define MTK_SCPD_MT6990_MD		BIT(7)
++#define MTK_SCPD_MT6990_NETSYS		BIT(8)
++#define MTK_SCPD_MT6990_MEDSYS		BIT(9)
++#define MTK_SCPD_MT6990_PCIE		BIT(10)
  #define MTK_SCPD_CAPS(_scpd, _x)	((_scpd)->data->caps & (_x))
  
  #define SPM_VDE_PWR_CON			0x0210
-@@ -48,6 +55,43 @@
+@@ -48,6 +60,47 @@
  #define SPM_HIF1_PWR_CON		0x02e8	/* MT7622 */
  #define SPM_WB_PWR_CON			0x02ec	/* MT7622 */
  
-+#define MT6990_NETSYS_PWR_CON		0x0e50
-+#define MT6990_NETSYS_S_SRAM_CON	0x0f20
-+#define MT6990_PWR_STATUS		0x0f38
-+#define MT6990_PWR_STATUS_2ND		0x0f3c
-+#define MT6990_NETSYS_STA_MASK		BIT(21)
-+#define MT6990_NETSYS_PWR_SRAM_BIT	BIT(8)
-+#define MT6990_NETSYS_CLK_NUM		5
-+
 +#define MT6990_MD_PWR_CON		0x0e00
-+#define MT6990_MD_EXTB_ISO_CON		0x0f30
-+#define MT6990_MD_EXTB_ISO_MASK		GENMASK(1, 0)
-+#define MT6990_MD_STA_MASK		BIT(0)
-+#define MT6990_MD_PROT1_SET		0x02a8
-+#define MT6990_MD_PROT1_CLR		0x02ac
-+#define MT6990_MD_PROT1_MASK		(BIT(22) | BIT(2))
-+#define MT6990_MD_PROT2_SET		0x0714
-+#define MT6990_MD_PROT2_CLR		0x0718
-+#define MT6990_MD_PROT2_MASK		BIT(25)
-+
-+#define MT6990_XFI_PHY_0_PWR_CON	0x0e80
-+#define MT6990_XFI_PHY_1_PWR_CON	0x0e88
-+#define MT6990_XFI_PHY_0_STA_MASK	BIT(23)
-+#define MT6990_XFI_PHY_1_STA_MASK	BIT(24)
-+#define MT6990_XFI_PHY_PWR_SRAM_BIT	BIT(8)
-+
++#define MT6990_CONN_ON_PWR_CON		0x0e04
++#define MT6990_AUDIO_PWR_CON		0x0e14
++#define MT6990_DISP_PWR_CON		0x0e18
++#define MT6990_MFG0_PWR_CON		0x0e3c
++#define MT6990_EIP97_PWR_CON		0x0e40
++#define MT6990_MSDC_PWR_CON		0x0e44
++#define MT6990_ETH_PWR_CON		0x0e48
++#define MT6990_MEDSYS_PWR_CON		0x0e4c
++#define MT6990_NETSYS_PWR_CON		0x0e50
++#define MT6990_SSUSB_TOP_PWR_CON	0x0e54
++#define MT6990_SSUSB_PHY_PWR_CON	0x0e58
++#define MT6990_HSM_TOP_PWR_CON		0x0e5c
++#define MT6990_PCIE1_PWR_CON		0x0e60
++#define MT6990_PCIE1_PHY_PWR_CON	0x0e64
++#define MT6990_PCIE2_PWR_CON		0x0e68
++#define MT6990_PCIE2_PHY_PWR_CON	0x0e6c
++#define MT6990_PCIE0_PWR_CON		0x0e70
++#define MT6990_PCIE0_PHY_AO_PWR_CON	0x0e74
++#define MT6990_PCIE0_PHY_PD_PWR_CON	0x0e78
 +#define MT6990_XFI_TOP_0_PWR_CON	0x0e7c
++#define MT6990_XFI_PHY_0_PWR_CON	0x0e80
 +#define MT6990_XFI_TOP_1_PWR_CON	0x0e84
-+#define MT6990_XFI_TOP_0_STA_MASK	BIT(25)
-+#define MT6990_XFI_TOP_1_STA_MASK	BIT(26)
-+#define MT6990_XFI_TOP_PWR_SRAM_BIT	BIT(8)
-+
++#define MT6990_XFI_PHY_1_PWR_CON	0x0e88
 +#define MT6990_SGMII_TOP_0_PWR_CON	0x0e8c
 +#define MT6990_SGMII_TOP_1_PWR_CON	0x0e90
-+#define MT6990_SGMII_TOP_0_STA_MASK	BIT(27)
-+#define MT6990_SGMII_TOP_1_STA_MASK	BIT(28)
-+#define MT6990_SGMII_PWR_SRAM_BIT	BIT(8)
++
++#define MT6990_PCIE0_RST_CON		0x08d8
++#define MT6990_NETSYS_S_SRAM_CON	0x0f20
++#define MT6990_MD_EXTB_ISO_CON		0x0f30
++#define MT6990_MD_EXTB_ISO_MASK		GENMASK(1, 0)
++#define MT6990_PWR_STATUS		0x0f38
++#define MT6990_PWR_STATUS_2ND		0x0f3c
++#define MT6990_PCIE_ISO_CON		0x0f4c
++#define MT6990_NETSYS_PWR_SRAM_BIT	BIT(8)
++
++#define MT6990_PERICFG_PCIE_RST0	0x0b70
++#define MT6990_PERICFG_PCIE_RST1	0x0b74
++
++#define MT6990_MAX_CLKS			5
 +
  #define SPM_PWR_STATUS			0x060c
  #define SPM_PWR_STATUS_2ND		0x0610
  
-@@ -151,6 +195,7 @@ struct scp {
+@@ -56,6 +109,8 @@
+ #define PWR_ON_BIT			BIT(2)
+ #define PWR_ON_2ND_BIT			BIT(3)
+ #define PWR_CLK_DIS_BIT			BIT(4)
++#define SRAM_CKISO_BIT			BIT(5)
++#define SRAM_ISOINT_B_BIT		BIT(6)
+ 
+ #define PWR_STATUS_CONN			BIT(1)
+ #define PWR_STATUS_DISP			BIT(3)
+@@ -119,6 +174,30 @@
+  * @clk_id: The basic clocks required by this power domain.
+  * @caps: The flag for active wake-up action.
+  */
++struct mt6990_bus_prot {
++	u32 set_ofs;
++	u32 clr_ofs;
++	u32 sta_ofs;
++	u32 mask;
++	bool ignore_clr_ack;
++};
++
++struct mt6990_domain_ext {
++	const struct mt6990_bus_prot *bp;
++	u8 num_bp;
++	u32 sram_slp_bits;
++	u32 sram_slp_ack_bits;
++	u32 extb_iso_offs;
++	u32 extb_iso_bits;
++	u32 pcie_phy1_ctl;
++	u32 pcie_phy2_ctl;
++	u32 pcie_iso_mask;
++	u32 pcie_rst_mask;
++	bool pcie_rst_in_spm;
++	const char * const *clk_names;
++	u8 num_clks;
++};
++
+ struct scp_domain_data {
+ 	const char *name;
+ 	u32 sta_mask;
+@@ -127,7 +206,8 @@
+ 	u32 sram_pdn_ack_bits;
+ 	u32 bus_prot_mask;
+ 	enum clk_id clk_id[MAX_CLKS];
+-	u8 caps;
++	const struct mt6990_domain_ext *mt6990;
++	u16 caps;
+ };
+ 
+ struct scp;
+@@ -136,6 +216,7 @@
+ 	struct generic_pm_domain genpd;
+ 	struct scp *scp;
+ 	struct clk *clk[MAX_CLKS];
++	struct clk *mt6990_clk[MT6990_MAX_CLKS];
+ 	const struct scp_domain_data *data;
+ 	struct regulator *supply;
+ };
+@@ -151,6 +232,7 @@
  	struct device *dev;
  	void __iomem *base;
  	struct regmap *infracfg;
-+	struct clk *mt6990_netsys_clks[MT6990_NETSYS_CLK_NUM];
++	struct regmap *pericfg;
  	struct scp_ctrl_reg ctrl_reg;
  	bool bus_prot_reg_update;
  };
-@@ -358,6 +403,200 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
+@@ -358,6 +440,625 @@
  	return ret;
  }
  
-+static int scpsys_power_noop(struct generic_pm_domain *genpd)
++
++static int mt6990_domain_is_on(struct scp_domain *scpd)
 +{
-+	return 0;
++	struct scp *scp = scpd->scp;
++
++	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_IS_PWR_CON_ON)) {
++		u32 val = readl(scp->base + scpd->data->ctl_offs);
++		u32 mask = scpd->data->sta_mask;
++
++		if ((val & mask) == mask)
++			return 1;
++		if (!(val & mask))
++			return 0;
++		return -EINVAL;
++	}
++
++	return scpsys_domain_is_on(scpd);
 +}
 +
 +static int mt6990_md_is_on(struct scp_domain *scpd)
 +{
-+	return !!(readl(scpd->scp->base + MT6990_PWR_STATUS) & MT6990_MD_STA_MASK);
++	struct scp *scp = scpd->scp;
++
++	return !!(readl(scp->base + scp->ctrl_reg.pwr_sta_offs) &
++		  scpd->data->sta_mask);
 +}
 +
-+static int mt6990_md_bus_protect(struct scp *scp, bool enable)
++static int mt6990_bus_protect_enable(struct scp_domain *scpd)
 +{
++	const struct mt6990_domain_ext *ext = scpd->data->mt6990;
++	struct scp *scp = scpd->scp;
++	u32 val;
++	int i, ret;
++
++	if (!ext || !ext->num_bp)
++		return 0;
++
++	for (i = 0; i < ext->num_bp; i++) {
++		const struct mt6990_bus_prot *bp = &ext->bp[i];
++
++		ret = regmap_write(scp->infracfg, bp->set_ofs, bp->mask);
++		if (ret)
++			return ret;
++
++		ret = regmap_read_poll_timeout(scp->infracfg, bp->sta_ofs, val,
++					       (val & bp->mask) == bp->mask,
++					       MTK_POLL_DELAY_US,
++					       MTK_POLL_TIMEOUT);
++		if (ret) {
++			dev_err(scp->dev,
++				"%s: set bus prot step %d failed (ofs=0x%x sta=0x%x mask=0x%x val=0x%x)\n",
++				scpd->data->name, i, bp->set_ofs, bp->sta_ofs,
++				bp->mask, val);
++			return ret;
++		}
++	}
++
++	return 0;
++}
++
++static int mt6990_bus_protect_disable(struct scp_domain *scpd)
++{
++	const struct mt6990_domain_ext *ext = scpd->data->mt6990;
++	struct scp *scp = scpd->scp;
++	u32 val;
++	int i, ret;
++
++	if (!ext || !ext->num_bp)
++		return 0;
++
++	for (i = ext->num_bp - 1; i >= 0; i--) {
++		const struct mt6990_bus_prot *bp = &ext->bp[i];
++
++		ret = regmap_write(scp->infracfg, bp->clr_ofs, bp->mask);
++		if (ret)
++			return ret;
++
++		if (bp->ignore_clr_ack)
++			continue;
++
++		ret = regmap_read_poll_timeout(scp->infracfg, bp->sta_ofs, val,
++					       !(val & bp->mask),
++					       MTK_POLL_DELAY_US,
++					       MTK_POLL_TIMEOUT);
++		if (ret) {
++			dev_err(scp->dev,
++				"%s: clear bus prot step %d failed (ofs=0x%x sta=0x%x mask=0x%x val=0x%x)\n",
++				scpd->data->name, i, bp->clr_ofs, bp->sta_ofs,
++				bp->mask, val);
++			return ret;
++		}
++	}
++
++	return 0;
++}
++
++static int mt6990_sram_enable(struct scp_domain *scpd, void __iomem *ctl_addr)
++{
++	const struct mt6990_domain_ext *ext = scpd->data->mt6990;
++	struct scp *scp = scpd->scp;
++	u32 val, tmp;
++	int i, ret;
++
++	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_NETSYS)) {
++		void __iomem *sram_addr = scp->base + MT6990_NETSYS_S_SRAM_CON;
++
++		for (i = 0; i < 6; i++) {
++			u32 pdn = BIT(7 + i);
++			u32 ack = BIT(19 + i);
++
++			val = readl(sram_addr);
++			val &= ~pdn;
++			writel(val, sram_addr);
++
++			ret = readl_poll_timeout(sram_addr, tmp, !(tmp & ack),
++						 MTK_POLL_DELAY_US,
++						 MTK_POLL_TIMEOUT);
++			if (ret)
++				return ret;
++		}
++		return 0;
++	}
++
++	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_MEDSYS)) {
++		u32 slp = ext->sram_slp_bits;
++		u32 slp_ack = ext->sram_slp_ack_bits;
++		u32 pdn = scpd->data->sram_pdn_bits;
++		u32 pdn_ack = scpd->data->sram_pdn_ack_bits;
++
++		val = readl(ctl_addr) | slp;
++		writel(val, ctl_addr);
++		udelay(2);
++
++		val = readl(ctl_addr) | (slp << 1);
++		writel(val, ctl_addr);
++
++		ret = readl_poll_timeout(ctl_addr, tmp,
++					 (tmp & slp_ack) == slp_ack,
++					 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
++		if (ret)
++			return ret;
++
++		udelay(1);
++		val = readl(ctl_addr);
++		val |= SRAM_ISOINT_B_BIT;
++		writel(val, ctl_addr);
++		udelay(1);
++		val &= ~SRAM_CKISO_BIT;
++		writel(val, ctl_addr);
++
++		val = readl(ctl_addr) & ~pdn;
++		writel(val, ctl_addr);
++		udelay(2);
++
++		val = readl(ctl_addr) & ~(pdn << 1);
++		writel(val, ctl_addr);
++
++		return readl_poll_timeout(ctl_addr, tmp, !(tmp & pdn_ack),
++					  MTK_POLL_DELAY_US,
++					  MTK_POLL_TIMEOUT);
++	}
++
++	if (scpd->data->sram_pdn_bits) {
++		val = readl(ctl_addr) & ~scpd->data->sram_pdn_bits;
++		writel(val, ctl_addr);
++
++		ret = readl_poll_timeout(ctl_addr, tmp,
++					 !(tmp & scpd->data->sram_pdn_ack_bits),
++					 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
++		if (ret)
++			return ret;
++	}
++
++	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_SRAM_ISO)) {
++		val = readl(ctl_addr);
++		val |= SRAM_ISOINT_B_BIT;
++		writel(val, ctl_addr);
++		udelay(1);
++		val &= ~SRAM_CKISO_BIT;
++		writel(val, ctl_addr);
++	}
++
++	return 0;
++}
++
++static int mt6990_sram_disable(struct scp_domain *scpd, void __iomem *ctl_addr)
++{
++	const struct mt6990_domain_ext *ext = scpd->data->mt6990;
++	struct scp *scp = scpd->scp;
++	u32 val, tmp;
 +	int ret;
 +
-+	ret = regmap_write(scp->infracfg,
-+			enable ? MT6990_MD_PROT1_SET : MT6990_MD_PROT1_CLR,
-+			MT6990_MD_PROT1_MASK);
-+	if (ret)
-+		return ret;
-+	return regmap_write(scp->infracfg,
-+			enable ? MT6990_MD_PROT2_SET : MT6990_MD_PROT2_CLR,
-+			MT6990_MD_PROT2_MASK);
-+}
++	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_NETSYS)) {
++		void __iomem *sram_addr = scp->base + MT6990_NETSYS_S_SRAM_CON;
++		u32 mask = GENMASK(12, 7);
++		u32 ack = GENMASK(24, 19);
 +
-+static int mt6990_md_power_on(struct generic_pm_domain *genpd)
-+{
-+	struct scp_domain *scpd = container_of(genpd, struct scp_domain, genpd);
-+	struct scp *scp = scpd->scp;
-+	void __iomem *ctl = scp->base + MT6990_MD_PWR_CON;
-+	void __iomem *extb = scp->base + MT6990_MD_EXTB_ISO_CON;
-+	u32 val;
-+	int ret, state;
-+
-+	writel(readl(extb) & ~MT6990_MD_EXTB_ISO_MASK, extb);
-+	val = readl(ctl) | PWR_RST_B_BIT;
-+	writel(val, ctl);
-+	writel(val | PWR_ON_BIT, ctl);
-+	ret = readx_poll_timeout(mt6990_md_is_on, scpd, state, state,
-+				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
-+	if (!ret)
-+		ret = mt6990_md_bus_protect(scp, false);
-+	if (ret) {
-+		writel(readl(extb) | MT6990_MD_EXTB_ISO_MASK, extb);
-+		dev_err(scp->dev, "MT6990 MD power-on failed: %d E00=%08x F30=%08x F38=%08x\n",
-+			ret, readl(ctl), readl(extb), readl(scp->base + MT6990_PWR_STATUS));
-+		return ret;
++		writel(readl(sram_addr) | mask, sram_addr);
++		return readl_poll_timeout(sram_addr, tmp, (tmp & ack) == ack,
++					  MTK_POLL_DELAY_US,
++					  MTK_POLL_TIMEOUT);
 +	}
-+	dev_info(scp->dev, "MT6990 MD on: E00=%08x F30=%08x F38=%08x F3C=%08x\n",
-+		 readl(ctl), readl(extb), readl(scp->base + MT6990_PWR_STATUS),
-+		 readl(scp->base + MT6990_PWR_STATUS_2ND));
++
++	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_MEDSYS)) {
++		u32 pdn = scpd->data->sram_pdn_bits;
++		u32 pdn_ack = scpd->data->sram_pdn_ack_bits;
++		u32 slp = ext->sram_slp_bits;
++		u32 slp_ack = ext->sram_slp_ack_bits;
++
++		val = readl(ctl_addr) | pdn;
++		writel(val, ctl_addr);
++		udelay(2);
++
++		val = readl(ctl_addr) | (pdn << 1);
++		writel(val, ctl_addr);
++
++		ret = readl_poll_timeout(ctl_addr, tmp,
++					 (tmp & pdn_ack) == pdn_ack,
++					 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
++		if (ret)
++			return ret;
++
++		val = readl(ctl_addr);
++		val |= SRAM_CKISO_BIT;
++		writel(val, ctl_addr);
++		udelay(1);
++		val &= ~SRAM_ISOINT_B_BIT;
++		writel(val, ctl_addr);
++
++		val = readl(ctl_addr) & ~slp;
++		writel(val, ctl_addr);
++		udelay(2);
++
++		val = readl(ctl_addr) & ~(slp << 1);
++		writel(val, ctl_addr);
++
++		return readl_poll_timeout(ctl_addr, tmp, !(tmp & slp_ack),
++					  MTK_POLL_DELAY_US,
++					  MTK_POLL_TIMEOUT);
++	}
++
++	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_SRAM_ISO)) {
++		val = readl(ctl_addr);
++		val |= SRAM_CKISO_BIT;
++		writel(val, ctl_addr);
++		val &= ~SRAM_ISOINT_B_BIT;
++		writel(val, ctl_addr);
++		udelay(1);
++	}
++
++	if (scpd->data->sram_pdn_bits) {
++		val = readl(ctl_addr) | scpd->data->sram_pdn_bits;
++		writel(val, ctl_addr);
++
++		return readl_poll_timeout(ctl_addr, tmp,
++					  (tmp & scpd->data->sram_pdn_ack_bits) ==
++					  scpd->data->sram_pdn_ack_bits,
++					  MTK_POLL_DELAY_US,
++					  MTK_POLL_TIMEOUT);
++	}
++
 +	return 0;
 +}
 +
-+static int mt6990_md_power_off(struct generic_pm_domain *genpd)
++static int mt6990_power_on(struct generic_pm_domain *genpd)
 +{
 +	struct scp_domain *scpd = container_of(genpd, struct scp_domain, genpd);
 +	struct scp *scp = scpd->scp;
-+	void __iomem *ctl = scp->base + MT6990_MD_PWR_CON;
-+	void __iomem *extb = scp->base + MT6990_MD_EXTB_ISO_CON;
-+	int ret, state;
-+
-+	ret = mt6990_md_bus_protect(scp, true);
-+	if (ret)
-+		return ret;
-+	writel(readl(ctl) & ~PWR_ON_BIT, ctl);
-+	ret = readx_poll_timeout(mt6990_md_is_on, scpd, state, !state,
-+				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
-+	if (ret)
-+		return ret;
-+	writel(readl(extb) | MT6990_MD_EXTB_ISO_MASK, extb);
-+	writel(readl(ctl) & ~PWR_RST_B_BIT, ctl);
-+	dev_info(scp->dev, "MT6990 MD off: E00=%08x F30=%08x F38=%08x F3C=%08x\n",
-+		 readl(ctl), readl(extb), readl(scp->base + MT6990_PWR_STATUS),
-+		 readl(scp->base + MT6990_PWR_STATUS_2ND));
-+	return 0;
-+}
-+
-+
-+struct mt6990_netsys_bus_prot {
-+	u32 clr_ofs;
-+	u32 mask;
-+};
-+
-+static const char * const mt6990_netsys_clk_names[] = {
-+	"netsys",
-+	"wedsys",
-+	"medsys",
-+	"net500",
-+	"net2x",
-+};
-+
-+static const struct mt6990_netsys_bus_prot mt6990_netsys_bus_prot[] = {
-+	{ 0x0b88, BIT(5) },
-+	{ 0x0ba8, BIT(5) },
-+	{ 0x0718, GENMASK(14, 9) },
-+	{ 0x0b88, BIT(2) },
-+	{ 0x0ba8, BIT(2) },
-+	{ 0x02a4, BIT(8) },
-+	{ 0x0718, BIT(28) },
-+};
-+
-+static int mt6990_netsys_power_on(struct generic_pm_domain *genpd)
-+{
-+	struct scp_domain *scpd = container_of(genpd, struct scp_domain, genpd);
-+	struct scp *scp = scpd->scp;
-+	void __iomem *ctl_addr = scp->base + MT6990_NETSYS_PWR_CON;
-+	void __iomem *sram_addr = scp->base + MT6990_NETSYS_S_SRAM_CON;
++	void __iomem *ctl_addr = scp->base + scpd->data->ctl_offs;
 +	u32 val;
-+	int i, ret, tmp;
++	int ret, tmp;
 +
-+	ret = scpsys_clk_enable(scp->mt6990_netsys_clks,
-+				MT6990_NETSYS_CLK_NUM);
-+	if (ret) {
-+		dev_err(scp->dev, "MT6990 NETSYS: failed to enable clocks: %d\n",
-+			ret);
++	ret = scpsys_regulator_enable(scpd);
++	if (ret < 0)
 +		return ret;
-+	}
++
++	ret = scpsys_clk_enable(scpd->mt6990_clk, MT6990_MAX_CLKS);
++	if (ret)
++		goto err_clk;
 +
 +	val = readl(ctl_addr);
 +	val |= PWR_ON_BIT;
 +	writel(val, ctl_addr);
-+
 +	val |= PWR_ON_2ND_BIT;
 +	writel(val, ctl_addr);
 +
-+	ret = readl_poll_timeout(scp->base + MT6990_PWR_STATUS, tmp,
-+				 (tmp & MT6990_NETSYS_STA_MASK) ==
-+				 MT6990_NETSYS_STA_MASK,
++	ret = readx_poll_timeout(mt6990_domain_is_on, scpd, tmp, tmp > 0,
 +				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
-+	if (ret)
-+		goto err_disable_clks;
++	if (ret < 0)
++		goto err_pwr_ack;
 +
-+	ret = readl_poll_timeout(scp->base + MT6990_PWR_STATUS_2ND, tmp,
-+				 (tmp & MT6990_NETSYS_STA_MASK) ==
-+				 MT6990_NETSYS_STA_MASK,
-+				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
-+	if (ret)
-+		goto err_disable_clks;
-+
-+	val = readl(ctl_addr);
 +	val &= ~PWR_CLK_DIS_BIT;
 +	writel(val, ctl_addr);
 +
@@ -249,235 +473,781 @@ index 1a80c15..616da83 100644
 +	val |= PWR_RST_B_BIT;
 +	writel(val, ctl_addr);
 +
-+	val &= ~MT6990_NETSYS_PWR_SRAM_BIT;
-+	writel(val, ctl_addr);
-+
-+	for (i = 0; i < 6; i++) {
-+		u32 pdn = BIT(7 + i);
-+		u32 ack = BIT(19 + i);
-+
-+		val = readl(sram_addr);
-+		val &= ~pdn;
-+		writel(val, sram_addr);
-+
-+		ret = readl_poll_timeout(sram_addr, tmp, !(tmp & ack),
-+					 MTK_POLL_DELAY_US,
-+					 MTK_POLL_TIMEOUT);
-+		if (ret)
-+			goto err_disable_clks;
++	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_NETSYS)) {
++		val &= ~MT6990_NETSYS_PWR_SRAM_BIT;
++		writel(val, ctl_addr);
 +	}
 +
-+	for (i = ARRAY_SIZE(mt6990_netsys_bus_prot) - 1; i >= 0; i--) {
-+		ret = regmap_write(scp->infracfg,
-+				   mt6990_netsys_bus_prot[i].clr_ofs,
-+				   mt6990_netsys_bus_prot[i].mask);
-+		if (ret)
-+			goto err_disable_clks;
-+	}
++	ret = mt6990_sram_enable(scpd, ctl_addr);
++	if (ret < 0)
++		goto err_pwr_ack;
 +
-+	dev_info(scp->dev,
-+		 "MT6990 NETSYS on: E50=%08x F20=%08x F38=%08x F3C=%08x\n",
-+		 readl(ctl_addr), readl(sram_addr),
-+		 readl(scp->base + MT6990_PWR_STATUS),
-+		 readl(scp->base + MT6990_PWR_STATUS_2ND));
++	ret = mt6990_bus_protect_disable(scpd);
++	if (ret < 0)
++		goto err_pwr_ack;
++
++	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_NETSYS))
++		dev_info(scp->dev,
++			 "MT6990 NETSYS on: E50=%08x F20=%08x F38=%08x F3C=%08x\n",
++			 readl(ctl_addr),
++			 readl(scp->base + MT6990_NETSYS_S_SRAM_CON),
++			 readl(scp->base + MT6990_PWR_STATUS),
++			 readl(scp->base + MT6990_PWR_STATUS_2ND));
 +
 +	return 0;
 +
-+err_disable_clks:
-+	dev_err(scp->dev,
-+		"MT6990 NETSYS power-on failed: ret=%d E50=%08x F20=%08x F38=%08x F3C=%08x\n",
-+		ret, readl(ctl_addr), readl(sram_addr),
-+		readl(scp->base + MT6990_PWR_STATUS),
-+		readl(scp->base + MT6990_PWR_STATUS_2ND));
-+	scpsys_clk_disable(scp->mt6990_netsys_clks,
-+			   MT6990_NETSYS_CLK_NUM);
++err_pwr_ack:
++	scpsys_clk_disable(scpd->mt6990_clk, MT6990_MAX_CLKS);
++err_clk:
++	scpsys_regulator_disable(scpd);
++	dev_err(scp->dev, "Failed to power on domain %s: %d\n", genpd->name, ret);
++	return ret;
++}
++
++static int mt6990_power_off(struct generic_pm_domain *genpd)
++{
++	struct scp_domain *scpd = container_of(genpd, struct scp_domain, genpd);
++	struct scp *scp = scpd->scp;
++	void __iomem *ctl_addr = scp->base + scpd->data->ctl_offs;
++	u32 val;
++	int ret, tmp;
++
++	ret = mt6990_bus_protect_enable(scpd);
++	if (ret < 0)
++		goto out;
++
++	ret = mt6990_sram_disable(scpd, ctl_addr);
++	if (ret < 0)
++		goto out;
++
++	val = readl(ctl_addr);
++	val |= PWR_ISO_BIT;
++	writel(val, ctl_addr);
++
++	val |= PWR_CLK_DIS_BIT;
++	writel(val, ctl_addr);
++
++	val &= ~PWR_RST_B_BIT;
++	writel(val, ctl_addr);
++
++	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_NETSYS)) {
++		val |= MT6990_NETSYS_PWR_SRAM_BIT;
++		writel(val, ctl_addr);
++	}
++
++	val &= ~PWR_ON_BIT;
++	writel(val, ctl_addr);
++
++	val &= ~PWR_ON_2ND_BIT;
++	writel(val, ctl_addr);
++
++	ret = readx_poll_timeout(mt6990_domain_is_on, scpd, tmp, tmp == 0,
++				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
++	if (ret < 0)
++		goto out;
++
++	scpsys_clk_disable(scpd->mt6990_clk, MT6990_MAX_CLKS);
++
++	ret = scpsys_regulator_disable(scpd);
++	if (ret < 0)
++		goto out;
++
++	return 0;
++
++out:
++	dev_err(scp->dev, "Failed to power off domain %s: %d\n", genpd->name, ret);
++	return ret;
++}
++
++static int mt6990_md_power_on(struct generic_pm_domain *genpd)
++{
++	struct scp_domain *scpd = container_of(genpd, struct scp_domain, genpd);
++	const struct mt6990_domain_ext *ext = scpd->data->mt6990;
++	struct scp *scp = scpd->scp;
++	void __iomem *ctl = scp->base + scpd->data->ctl_offs;
++	void __iomem *extb = scp->base + ext->extb_iso_offs;
++	u32 val;
++	int ret, state;
++
++	ret = scpsys_regulator_enable(scpd);
++	if (ret < 0)
++		return ret;
++
++	writel(readl(extb) & ~ext->extb_iso_bits, extb);
++	val = readl(ctl) | PWR_RST_B_BIT;
++	writel(val, ctl);
++	writel(val | PWR_ON_BIT, ctl);
++
++	ret = readx_poll_timeout(mt6990_md_is_on, scpd, state, state,
++				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
++	if (!ret)
++		ret = mt6990_bus_protect_disable(scpd);
++	if (ret) {
++		writel(readl(extb) | ext->extb_iso_bits, extb);
++		scpsys_regulator_disable(scpd);
++		dev_err(scp->dev,
++			"MT6990 MD power-on failed: %d E00=%08x F30=%08x F38=%08x\n",
++			ret, readl(ctl), readl(extb),
++			readl(scp->base + MT6990_PWR_STATUS));
++		return ret;
++	}
++
++	dev_info(scp->dev, "MT6990 MD on: E00=%08x F30=%08x F38=%08x F3C=%08x\n",
++		 readl(ctl), readl(extb),
++		 readl(scp->base + MT6990_PWR_STATUS),
++		 readl(scp->base + MT6990_PWR_STATUS_2ND));
++	return 0;
++}
++
++static int mt6990_md_power_off(struct generic_pm_domain *genpd)
++{
++	struct scp_domain *scpd = container_of(genpd, struct scp_domain, genpd);
++	const struct mt6990_domain_ext *ext = scpd->data->mt6990;
++	struct scp *scp = scpd->scp;
++	void __iomem *ctl = scp->base + scpd->data->ctl_offs;
++	void __iomem *extb = scp->base + ext->extb_iso_offs;
++	int ret, state;
++
++	ret = mt6990_bus_protect_enable(scpd);
++	if (ret)
++		return ret;
++
++	writel(readl(ctl) & ~PWR_ON_BIT, ctl);
++	ret = readx_poll_timeout(mt6990_md_is_on, scpd, state, !state,
++				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
++	if (ret)
++		return ret;
++
++	writel(readl(extb) | ext->extb_iso_bits, extb);
++	writel(readl(ctl) & ~PWR_RST_B_BIT, ctl);
++	ret = scpsys_regulator_disable(scpd);
++	if (ret < 0)
++		return ret;
++
++	dev_info(scp->dev, "MT6990 MD off: E00=%08x F30=%08x F38=%08x F3C=%08x\n",
++		 readl(ctl), readl(extb),
++		 readl(scp->base + MT6990_PWR_STATUS),
++		 readl(scp->base + MT6990_PWR_STATUS_2ND));
++	return 0;
++}
++
++static inline void mt6990_pcie_update(void __iomem *reg, u32 set, u32 clr)
++{
++	u32 val = (readl(reg) & ~clr) | set;
++
++	writel(val, reg);
++}
++
++static int mt6990_pcie_rst_update(struct scp_domain *scpd, bool assert)
++{
++	const struct mt6990_domain_ext *ext = scpd->data->mt6990;
++	struct scp *scp = scpd->scp;
++	u32 val = assert ? ext->pcie_rst_mask : 0;
++	int ret;
++
++	if (ext->pcie_rst_in_spm) {
++		void __iomem *rst = scp->base + MT6990_PCIE0_RST_CON;
++
++		mt6990_pcie_update(rst, val, ext->pcie_rst_mask);
++		return 0;
++	}
++
++	ret = regmap_update_bits(scp->pericfg, MT6990_PERICFG_PCIE_RST1,
++				 ext->pcie_rst_mask, val);
++	if (ret)
++		return ret;
++
++	return regmap_update_bits(scp->pericfg, MT6990_PERICFG_PCIE_RST0,
++				  ext->pcie_rst_mask, val);
++}
++
++static int mt6990_pcie_power_on(struct generic_pm_domain *genpd)
++{
++	struct scp_domain *scpd = container_of(genpd, struct scp_domain, genpd);
++	const struct mt6990_domain_ext *ext = scpd->data->mt6990;
++	struct scp *scp = scpd->scp;
++	void __iomem *ctl_mac = scp->base + scpd->data->ctl_offs;
++	void __iomem *ctl_phy1 = scp->base + ext->pcie_phy1_ctl;
++	void __iomem *ctl_phy2 = scp->base + ext->pcie_phy2_ctl;
++	void __iomem *iso = scp->base + MT6990_PCIE_ISO_CON;
++	int ret, tmp;
++
++	ret = scpsys_regulator_enable(scpd);
++	if (ret < 0)
++		return ret;
++
++	ret = scpsys_clk_enable(scpd->mt6990_clk, MT6990_MAX_CLKS);
++	if (ret)
++		goto err_clk;
++
++	mt6990_pcie_update(ctl_mac, PWR_ON_BIT, 0);
++	mt6990_pcie_update(ctl_phy1, PWR_ON_BIT, 0);
++	if (ctl_phy2 != ctl_phy1)
++		mt6990_pcie_update(ctl_phy2, PWR_ON_BIT, 0);
++
++	mt6990_pcie_update(ctl_mac, PWR_ON_2ND_BIT, 0);
++	mt6990_pcie_update(ctl_phy1, PWR_ON_2ND_BIT, 0);
++	if (ctl_phy2 != ctl_phy1)
++		mt6990_pcie_update(ctl_phy2, PWR_ON_2ND_BIT, 0);
++
++	ret = readx_poll_timeout(mt6990_domain_is_on, scpd, tmp, tmp > 0,
++				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
++	if (ret < 0)
++		goto err_pwr_ack;
++
++	mt6990_pcie_update(ctl_mac, PWR_RST_B_BIT, 0);
++	mt6990_pcie_update(ctl_phy1, PWR_RST_B_BIT, 0);
++	if (ctl_phy2 != ctl_phy1)
++		mt6990_pcie_update(ctl_phy2, PWR_RST_B_BIT, 0);
++
++	mt6990_pcie_update(ctl_mac, 0, PWR_ISO_BIT);
++	mt6990_pcie_update(iso, ext->pcie_iso_mask, 0);
++	mt6990_pcie_update(ctl_phy1, 0, PWR_ISO_BIT);
++	if (ctl_phy2 != ctl_phy1)
++		mt6990_pcie_update(ctl_phy2, 0, PWR_ISO_BIT);
++
++	mt6990_pcie_update(ctl_mac, 0, PWR_CLK_DIS_BIT);
++	mt6990_pcie_update(ctl_phy1, 0, PWR_CLK_DIS_BIT);
++	if (ctl_phy2 != ctl_phy1)
++		mt6990_pcie_update(ctl_phy2, 0, PWR_CLK_DIS_BIT);
++
++	ret = mt6990_sram_enable(scpd, ctl_mac);
++	if (ret < 0)
++		goto err_pwr_ack;
++
++	ret = mt6990_pcie_rst_update(scpd, false);
++	if (ret < 0)
++		goto err_pwr_ack;
++
++	return 0;
++
++err_pwr_ack:
++	scpsys_clk_disable(scpd->mt6990_clk, MT6990_MAX_CLKS);
++err_clk:
++	scpsys_regulator_disable(scpd);
++	dev_err(scp->dev, "Failed to power on domain %s: %d\n", genpd->name, ret);
++	return ret;
++}
++
++static int mt6990_pcie_power_off(struct generic_pm_domain *genpd)
++{
++	struct scp_domain *scpd = container_of(genpd, struct scp_domain, genpd);
++	const struct mt6990_domain_ext *ext = scpd->data->mt6990;
++	struct scp *scp = scpd->scp;
++	void __iomem *ctl_mac = scp->base + scpd->data->ctl_offs;
++	void __iomem *ctl_phy1 = scp->base + ext->pcie_phy1_ctl;
++	void __iomem *ctl_phy2 = scp->base + ext->pcie_phy2_ctl;
++	void __iomem *iso = scp->base + MT6990_PCIE_ISO_CON;
++	int ret, tmp;
++
++	ret = mt6990_pcie_rst_update(scpd, true);
++	if (ret < 0)
++		goto out;
++
++	/* Match stock scpsys_pcie_power_off(): set SRAM PDN without ACK poll. */
++	mt6990_pcie_update(ctl_mac, scpd->data->sram_pdn_bits, 0);
++
++	mt6990_pcie_update(ctl_phy1, PWR_ISO_BIT, 0);
++	if (ctl_phy2 != ctl_phy1)
++		mt6990_pcie_update(ctl_phy2, PWR_ISO_BIT, 0);
++
++	mt6990_pcie_update(iso, 0, ext->pcie_iso_mask);
++	mt6990_pcie_update(ctl_mac, PWR_ISO_BIT, 0);
++
++	mt6990_pcie_update(ctl_mac, PWR_CLK_DIS_BIT, 0);
++	mt6990_pcie_update(ctl_phy1, PWR_CLK_DIS_BIT, 0);
++	if (ctl_phy2 != ctl_phy1)
++		mt6990_pcie_update(ctl_phy2, PWR_CLK_DIS_BIT, 0);
++
++	mt6990_pcie_update(ctl_mac, 0, PWR_RST_B_BIT);
++	mt6990_pcie_update(ctl_phy1, 0, PWR_RST_B_BIT);
++	if (ctl_phy2 != ctl_phy1)
++		mt6990_pcie_update(ctl_phy2, 0, PWR_RST_B_BIT);
++
++	mt6990_pcie_update(ctl_mac, 0, PWR_ON_BIT);
++	mt6990_pcie_update(ctl_phy1, 0, PWR_ON_BIT);
++	if (ctl_phy2 != ctl_phy1)
++		mt6990_pcie_update(ctl_phy2, 0, PWR_ON_BIT);
++
++	mt6990_pcie_update(ctl_mac, 0, PWR_ON_2ND_BIT);
++	mt6990_pcie_update(ctl_phy1, 0, PWR_ON_2ND_BIT);
++	if (ctl_phy2 != ctl_phy1)
++		mt6990_pcie_update(ctl_phy2, 0, PWR_ON_2ND_BIT);
++
++	ret = readx_poll_timeout(mt6990_domain_is_on, scpd, tmp, tmp == 0,
++				 MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
++	if (ret < 0)
++		goto out;
++
++	scpsys_clk_disable(scpd->mt6990_clk, MT6990_MAX_CLKS);
++
++	ret = scpsys_regulator_disable(scpd);
++	if (ret < 0)
++		goto out;
++
++	return 0;
++
++out:
++	dev_err(scp->dev, "Failed to power off domain %s: %d\n", genpd->name, ret);
 +	return ret;
 +}
 +
  static int scpsys_power_off(struct generic_pm_domain *genpd)
  {
  	struct scp_domain *scpd = container_of(genpd, struct scp_domain, genpd);
-@@ -426,6 +665,7 @@ static struct scp *init_scp(struct platform_device *pdev,
- {
- 	struct genpd_onecell_data *pd_data;
- 	int i, j;
-+	bool needs_infracfg = false;
- 	struct scp *scp;
- 	struct clk *clk[CLK_MAX];
- 
-@@ -456,12 +696,43 @@ static struct scp *init_scp(struct platform_device *pdev,
- 	if (!pd_data->domains)
- 		return ERR_PTR(-ENOMEM);
- 
--	scp->infracfg = syscon_regmap_lookup_by_phandle(pdev->dev.of_node,
--			"infracfg");
--	if (IS_ERR(scp->infracfg)) {
--		dev_err(&pdev->dev, "Cannot find infracfg controller: %ld\n",
-+	for (i = 0; i < num; i++) {
-+		if (scp_domain_data[i].bus_prot_mask &&
-+		    !(scp_domain_data[i].caps & MTK_SCPD_ALWAYS_ON)) {
-+			needs_infracfg = true;
-+			break;
-+		}
-+	}
-+
-+	if (of_device_is_compatible(pdev->dev.of_node,
-+				    "mediatek,mt6990-scpsys"))
-+		needs_infracfg = true;
-+
-+	if (needs_infracfg) {
-+		scp->infracfg = syscon_regmap_lookup_by_phandle(pdev->dev.of_node,
-+				"infracfg");
-+		if (IS_ERR(scp->infracfg)) {
-+			dev_err(&pdev->dev,
-+				"Cannot find infracfg controller: %ld\n",
- 				PTR_ERR(scp->infracfg));
--		return ERR_CAST(scp->infracfg);
-+			return ERR_CAST(scp->infracfg);
-+		}
-+	}
-+
-+	if (of_device_is_compatible(pdev->dev.of_node,
-+				    "mediatek,mt6990-scpsys")) {
-+		for (i = 0; i < MT6990_NETSYS_CLK_NUM; i++) {
-+			scp->mt6990_netsys_clks[i] =
-+				devm_clk_get(&pdev->dev,
-+					     mt6990_netsys_clk_names[i]);
-+			if (IS_ERR(scp->mt6990_netsys_clks[i])) {
-+				dev_err(&pdev->dev,
-+					"MT6990 NETSYS: cannot get clock %s: %ld\n",
-+					mt6990_netsys_clk_names[i],
-+					PTR_ERR(scp->mt6990_netsys_clks[i]));
-+				return ERR_CAST(scp->mt6990_netsys_clks[i]);
-+			}
-+		}
+@@ -464,6 +1165,17 @@
+ 		return ERR_CAST(scp->infracfg);
  	}
  
++	if (of_device_is_compatible(pdev->dev.of_node,
++				    "mediatek,mt6990-scpsys")) {
++		scp->pericfg = syscon_regmap_lookup_by_phandle(
++			pdev->dev.of_node, "pericfg");
++		if (IS_ERR(scp->pericfg)) {
++			dev_err_probe(&pdev->dev, PTR_ERR(scp->pericfg),
++				      "Cannot find pericfg controller\n");
++			return ERR_CAST(scp->pericfg);
++		}
++	}
++
  	for (i = 0; i < num; i++) {
-@@ -504,8 +775,29 @@ static struct scp *init_scp(struct platform_device *pdev,
+ 		struct scp_domain *scpd = &scp->domains[i];
+ 		const struct scp_domain_data *data = &scp_domain_data[i];
+@@ -503,11 +1215,42 @@
+ 			scpd->clk[j] = c;
  		}
  
++		if (data->mt6990 && data->mt6990->num_clks) {
++			for (j = 0; j < data->mt6990->num_clks; j++) {
++				struct clk *c = devm_clk_get(&pdev->dev,
++					data->mt6990->clk_names[j]);
++
++				if (IS_ERR(c)) {
++					dev_err_probe(&pdev->dev, PTR_ERR(c),
++						      "%s: cannot get clock %s\n",
++						      data->name,
++						      data->mt6990->clk_names[j]);
++					return ERR_CAST(c);
++				}
++				scpd->mt6990_clk[j] = c;
++			}
++		}
++
  		genpd->name = data->name;
 -		genpd->power_off = scpsys_power_off;
 -		genpd->power_on = scpsys_power_on;
 +		if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_MD)) {
 +			genpd->power_off = mt6990_md_power_off;
 +			genpd->power_on = mt6990_md_power_on;
-+		} else if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_SGMII_TOP)) {
-+			genpd->power_off = scpsys_power_off;
-+			genpd->power_on = scpsys_power_on;
-+		} else if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_SGMII)) {
-+			genpd->power_off = scpsys_power_noop;
-+			genpd->power_on = scpsys_power_on;
-+			genpd->flags |= GENPD_FLAG_ALWAYS_ON;
-+		} else if (MTK_SCPD_CAPS(scpd,
-+					 MTK_SCPD_MT6990_NETSYS)) {
-+			genpd->power_off = scpsys_power_noop;
-+			genpd->power_on = mt6990_netsys_power_on;
-+			genpd->flags |= GENPD_FLAG_ALWAYS_ON;
-+		} else if (MTK_SCPD_CAPS(scpd, MTK_SCPD_ALWAYS_ON)) {
-+			genpd->power_off = scpsys_power_noop;
-+			genpd->power_on = scpsys_power_noop;
-+			genpd->flags |= GENPD_FLAG_ALWAYS_ON;
++		} else if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_PCIE)) {
++			genpd->power_off = mt6990_pcie_power_off;
++			genpd->power_on = mt6990_pcie_power_on;
++		} else if (MTK_SCPD_CAPS(scpd, MTK_SCPD_MT6990_GENERIC |
++					 MTK_SCPD_MT6990_NETSYS |
++					 MTK_SCPD_MT6990_MEDSYS)) {
++			genpd->power_off = mt6990_power_off;
++			genpd->power_on = mt6990_power_on;
 +		} else {
 +			genpd->power_off = scpsys_power_off;
 +			genpd->power_on = scpsys_power_on;
 +		}
  		if (MTK_SCPD_CAPS(scpd, MTK_SCPD_ACTIVE_WAKEUP))
  			genpd->flags |= GENPD_FLAG_ACTIVE_WAKEUP;
++		if (MTK_SCPD_CAPS(scpd, MTK_SCPD_ALWAYS_ON))
++			genpd->flags |= GENPD_FLAG_ALWAYS_ON;
  	}
-@@ -1043,6 +1335,109 @@ static const struct scp_soc_data mt6797_data = {
+ 
+ 	return scp;
+@@ -530,9 +1273,12 @@
+ 		 * software.  The unused domains will be switched off during
+ 		 * late_init time.
+ 		 */
+-		on = !WARN_ON(genpd->power_on(genpd) < 0);
+-
+-		pm_genpd_init(genpd, NULL, !on);
++		if (MTK_SCPD_CAPS(scpd, MTK_SCPD_KEEP_DEFAULT_OFF)) {
++			pm_genpd_init(genpd, NULL, true);
++		} else {
++			on = !WARN_ON(genpd->power_on(genpd) < 0);
++			pm_genpd_init(genpd, NULL, !on);
++		}
+ 	}
+ 
+ 	/*
+@@ -1043,6 +1789,389 @@
  	.bus_prot_reg_update = true,
  };
  
 +
-+#define MT6990_ALWAYS_ON_DOMAIN(_id, _name) \
-+	[_id] = { \
-+		.name = _name, \
-+		.caps = MTK_SCPD_ALWAYS_ON, \
-+	}
-+
 +/*
-+ * MT6990 bring-up provider.
++ * MT6990 power domain support.
 + *
-+ * The boot firmware owns the actual MT6990 MTCMOS sequencing on this target.
-+ * Keep every domain registered and logically on so consumers can attach
-+ * without Linux toggling modem, MED, MSDC or interconnect power controls.
++ * Register offsets, status masks, SRAM controls, multi-step infracfg bus
++ * protection tables, domain clocks, subdomains, and the initial power-on
++ * skip list (MTK_SCPD_KEEP_DEFAULT_OFF) match the vendor MT6990 scpsys
++ * specification.
++ *
++ * MSDC retains GENPD_FLAG_ALWAYS_ON because mmc0 (11230000.mmc, rootfs eMMC)
++ * enables supports-cqe while mtk-sd msdc_runtime_suspend() does not suspend
++ * or save CQE state, and neither stock DTB nor board DT links mmc0 to MSDC;
++ * without ALWAYS_ON, genpd_power_off_unused() would cut eMMC power at boot.
 + */
++
++static const char * const mt6990_disp_clks[] = { "disp" };
++static const char * const mt6990_eth_clks[] = { "eth1", "eth2", "eth3", "eth4" };
++static const char * const mt6990_netsys_clks[] = {
++	"netsys", "wedsys", "medsys", "net500", "net2x",
++};
++static const char * const mt6990_pcie0_clks[] = { "pcie0" };
++
++static const struct mt6990_bus_prot mt6990_md_bp[] = {
++	{ 0x02a8, 0x02ac, 0x0258, BIT(22), true },
++	{ 0x02a8, 0x02ac, 0x0258, BIT(2), true },
++	{ 0x0714, 0x0718, 0x0724, BIT(25), true },
++};
++
++static const struct mt6990_bus_prot mt6990_conn_on_bp[] = {
++	{ 0x0b84, 0x0b88, 0x0b90, BIT(6), true },
++	{ 0x0ba4, 0x0ba8, 0x0bb0, BIT(6), true },
++	{ 0x0b84, 0x0b88, 0x0b90, BIT(7), true },
++	{ 0x0ba4, 0x0ba8, 0x0bb0, BIT(7), true },
++	{ 0x02a0, 0x02a4, 0x0228, BIT(0), true },
++};
++
++static const struct mt6990_bus_prot mt6990_audio_bp[] = {
++	{ 0x02a8, 0x02ac, 0x0258, BIT(0), true },
++};
++
++static const struct mt6990_bus_prot mt6990_mfg0_bp[] = {
++	{ 0x0714, 0x0718, 0x0724, GENMASK(8, 5), true },
++	{ 0x0b84, 0x0b88, 0x0b90, BIT(0), true },
++	{ 0x0ba4, 0x0ba8, 0x0bb0, BIT(0), true },
++	{ 0x02a0, 0x02a4, 0x0228, BIT(7), true },
++	{ 0x0714, 0x0718, 0x0724, BIT(26), true },
++};
++
++static const struct mt6990_bus_prot mt6990_eip97_bp[] = {
++	{ 0x02a0, 0x02a4, 0x0228, BIT(2), true },
++};
++
++static const struct mt6990_bus_prot mt6990_msdc_bp[] = {
++	{ 0x02a8, 0x02ac, 0x0258, BIT(3), true },
++};
++
++static const struct mt6990_bus_prot mt6990_eth_bp[] = {
++	{ 0x02a8, 0x02ac, 0x0258, BIT(8), true },
++};
++
++static const struct mt6990_bus_prot mt6990_medsys_bp[] = {
++	{ 0x0ba4, 0x0ba8, 0x0bb0, GENMASK(14, 13), true },
++	{ 0x02a8, 0x02ac, 0x0258, GENMASK(21, 20), true },
++	{ 0x0b84, 0x0b88, 0x0b90, BIT(12), true },
++	{ 0x02a8, 0x02ac, 0x0258, GENMASK(19, 18), true },
++	{ 0x02a0, 0x02a4, 0x0228, BIT(12), true },
++};
++
++static const struct mt6990_bus_prot mt6990_netsys_bp[] = {
++	{ 0x0b84, 0x0b88, 0x0b90, BIT(5), true },
++	{ 0x0ba4, 0x0ba8, 0x0bb0, BIT(5), true },
++	{ 0x0714, 0x0718, 0x0724, GENMASK(14, 9), true },
++	{ 0x0b84, 0x0b88, 0x0b90, BIT(2), true },
++	{ 0x0ba4, 0x0ba8, 0x0bb0, BIT(2), true },
++	{ 0x02a0, 0x02a4, 0x0228, BIT(8), true },
++	{ 0x0714, 0x0718, 0x0724, BIT(28), true },
++};
++
++static const struct mt6990_bus_prot mt6990_ssusb_top_bp[] = {
++	{ 0x02a8, 0x02ac, 0x0258, BIT(9), true },
++};
++
++static const struct mt6990_bus_prot mt6990_hsm_top_bp[] = {
++	{ 0x0b84, 0x0b88, 0x0b90, GENMASK(11, 10), true },
++	{ 0x0ba4, 0x0ba8, 0x0bb0, GENMASK(11, 10), true },
++	{ 0x0b84, 0x0b88, 0x0b90, BIT(1), true },
++	{ 0x0ba4, 0x0ba8, 0x0bb0, BIT(1), true },
++	{ 0x0b84, 0x0b88, 0x0b90, GENMASK(15, 13), true },
++	{ 0x02a0, 0x02a4, 0x0228, BIT(4), true },
++};
++
++static const struct mt6990_domain_ext mt6990_md_ext = {
++	.bp = mt6990_md_bp,
++	.num_bp = ARRAY_SIZE(mt6990_md_bp),
++	.extb_iso_offs = MT6990_MD_EXTB_ISO_CON,
++	.extb_iso_bits = MT6990_MD_EXTB_ISO_MASK,
++};
++
++static const struct mt6990_domain_ext mt6990_conn_on_ext = {
++	.bp = mt6990_conn_on_bp,
++	.num_bp = ARRAY_SIZE(mt6990_conn_on_bp),
++};
++
++static const struct mt6990_domain_ext mt6990_audio_ext = {
++	.bp = mt6990_audio_bp,
++	.num_bp = ARRAY_SIZE(mt6990_audio_bp),
++};
++
++static const struct mt6990_domain_ext mt6990_disp_ext = {
++	.clk_names = mt6990_disp_clks,
++	.num_clks = ARRAY_SIZE(mt6990_disp_clks),
++};
++
++static const struct mt6990_domain_ext mt6990_mfg0_ext = {
++	.bp = mt6990_mfg0_bp,
++	.num_bp = ARRAY_SIZE(mt6990_mfg0_bp),
++};
++
++static const struct mt6990_domain_ext mt6990_eip97_ext = {
++	.bp = mt6990_eip97_bp,
++	.num_bp = ARRAY_SIZE(mt6990_eip97_bp),
++};
++
++static const struct mt6990_domain_ext mt6990_msdc_ext = {
++	.bp = mt6990_msdc_bp,
++	.num_bp = ARRAY_SIZE(mt6990_msdc_bp),
++};
++
++static const struct mt6990_domain_ext mt6990_eth_ext = {
++	.bp = mt6990_eth_bp,
++	.num_bp = ARRAY_SIZE(mt6990_eth_bp),
++	.clk_names = mt6990_eth_clks,
++	.num_clks = ARRAY_SIZE(mt6990_eth_clks),
++};
++
++static const struct mt6990_domain_ext mt6990_medsys_ext = {
++	.bp = mt6990_medsys_bp,
++	.num_bp = ARRAY_SIZE(mt6990_medsys_bp),
++	.sram_slp_bits = BIT(10),
++	.sram_slp_ack_bits = BIT(14),
++};
++
++static const struct mt6990_domain_ext mt6990_netsys_ext = {
++	.bp = mt6990_netsys_bp,
++	.num_bp = ARRAY_SIZE(mt6990_netsys_bp),
++	.clk_names = mt6990_netsys_clks,
++	.num_clks = ARRAY_SIZE(mt6990_netsys_clks),
++};
++
++static const struct mt6990_domain_ext mt6990_ssusb_top_ext = {
++	.bp = mt6990_ssusb_top_bp,
++	.num_bp = ARRAY_SIZE(mt6990_ssusb_top_bp),
++};
++
++static const struct mt6990_domain_ext mt6990_hsm_top_ext = {
++	.bp = mt6990_hsm_top_bp,
++	.num_bp = ARRAY_SIZE(mt6990_hsm_top_bp),
++};
++
++static const struct mt6990_domain_ext mt6990_pcie1_ext = {
++	.pcie_phy1_ctl = MT6990_PCIE1_PHY_PWR_CON,
++	.pcie_phy2_ctl = MT6990_PCIE1_PHY_PWR_CON,
++	.pcie_iso_mask = BIT(6),
++	.pcie_rst_mask = BIT(0),
++	.pcie_rst_in_spm = false,
++};
++
++static const struct mt6990_domain_ext mt6990_pcie2_ext = {
++	.pcie_phy1_ctl = MT6990_PCIE2_PHY_PWR_CON,
++	.pcie_phy2_ctl = MT6990_PCIE2_PHY_PWR_CON,
++	.pcie_iso_mask = BIT(7),
++	.pcie_rst_mask = BIT(1),
++	.pcie_rst_in_spm = false,
++};
++
++static const struct mt6990_domain_ext mt6990_pcie0_ext = {
++	.pcie_phy1_ctl = MT6990_PCIE0_PHY_AO_PWR_CON,
++	.pcie_phy2_ctl = MT6990_PCIE0_PHY_PD_PWR_CON,
++	.pcie_iso_mask = BIT(8),
++	.pcie_rst_mask = BIT(11),
++	.pcie_rst_in_spm = true,
++	.clk_names = mt6990_pcie0_clks,
++	.num_clks = ARRAY_SIZE(mt6990_pcie0_clks),
++};
++
 +static const struct scp_domain_data scp_domain_data_mt6990[] = {
 +	[MT6990_POWER_DOMAIN_MD] = {
 +		.name = "md",
-+		.sta_mask = MT6990_MD_STA_MASK,
++		.sta_mask = BIT(0),
 +		.ctl_offs = MT6990_MD_PWR_CON,
++		.mt6990 = &mt6990_md_ext,
 +		.caps = MTK_SCPD_MT6990_MD,
 +	},
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_CONN_ON, "conn_on"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_AUDIO, "audio"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_DISP, "disp"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_MFG0, "mfg0"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_EIP97, "eip97"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_MSDC, "msdc"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_ETH, "eth"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_MED, "medsys"),
++	[MT6990_POWER_DOMAIN_CONN_ON] = {
++		.name = "conn_on",
++		.sta_mask = BIT(1),
++		.ctl_offs = MT6990_CONN_ON_PWR_CON,
++		.mt6990 = &mt6990_conn_on_ext,
++		.caps = MTK_SCPD_MT6990_GENERIC | MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
++	[MT6990_POWER_DOMAIN_AUDIO] = {
++		.name = "audio",
++		.sta_mask = BIT(5),
++		.ctl_offs = MT6990_AUDIO_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_audio_ext,
++		.caps = MTK_SCPD_MT6990_GENERIC,
++	},
++	[MT6990_POWER_DOMAIN_DISP] = {
++		.name = "disp",
++		.sta_mask = BIT(6),
++		.ctl_offs = MT6990_DISP_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_disp_ext,
++		.caps = MTK_SCPD_MT6990_GENERIC | MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
++	[MT6990_POWER_DOMAIN_MFG0] = {
++		.name = "mfg0",
++		.sta_mask = GENMASK(31, 30),
++		.ctl_offs = MT6990_MFG0_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_mfg0_ext,
++		.caps = MTK_SCPD_MT6990_GENERIC | MTK_SCPD_SRAM_ISO |
++			MTK_SCPD_IS_PWR_CON_ON,
++	},
++	[MT6990_POWER_DOMAIN_EIP97] = {
++		.name = "eip97",
++		.sta_mask = BIT(8),
++		.ctl_offs = MT6990_EIP97_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_eip97_ext,
++		.caps = MTK_SCPD_MT6990_GENERIC,
++	},
++	[MT6990_POWER_DOMAIN_MSDC] = {
++		.name = "msdc",
++		.sta_mask = BIT(16),
++		.ctl_offs = MT6990_MSDC_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_msdc_ext,
++		.caps = MTK_SCPD_MT6990_GENERIC | MTK_SCPD_ALWAYS_ON,
++	},
++	[MT6990_POWER_DOMAIN_ETH] = {
++		.name = "eth",
++		.sta_mask = BIT(17),
++		.ctl_offs = MT6990_ETH_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_eth_ext,
++		.caps = MTK_SCPD_MT6990_GENERIC | MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
++	[MT6990_POWER_DOMAIN_MED] = {
++		.name = "medsys",
++		.sta_mask = BIT(20),
++		.ctl_offs = MT6990_MEDSYS_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_medsys_ext,
++		.caps = MTK_SCPD_MT6990_MEDSYS | MTK_SCPD_SRAM_ISO |
++			MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
 +	[MT6990_POWER_DOMAIN_NET] = {
 +		.name = "netsys",
-+		.sta_mask = MT6990_NETSYS_STA_MASK,
++		.sta_mask = BIT(21),
 +		.ctl_offs = MT6990_NETSYS_PWR_CON,
-+		.caps = MTK_SCPD_ALWAYS_ON | MTK_SCPD_MT6990_NETSYS,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_netsys_ext,
++		.caps = MTK_SCPD_MT6990_NETSYS,
 +	},
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_SSUSB_TOP, "ssusb_top"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_SSUSB_PHY, "ssusb_phy"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_HSM_TOP, "hsm_top"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_PCIE1, "pcie1"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_PCIE2, "pcie2"),
-+	MT6990_ALWAYS_ON_DOMAIN(MT6990_POWER_DOMAIN_PCIE0, "pcie0"),
++	[MT6990_POWER_DOMAIN_SSUSB_TOP] = {
++		.name = "ssusb_top",
++		.sta_mask = BIT(18),
++		.ctl_offs = MT6990_SSUSB_TOP_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_ssusb_top_ext,
++		.caps = MTK_SCPD_MT6990_GENERIC,
++	},
++	[MT6990_POWER_DOMAIN_SSUSB_PHY] = {
++		.name = "ssusb_phy",
++		.sta_mask = BIT(19),
++		.ctl_offs = MT6990_SSUSB_PHY_PWR_CON,
++		.caps = MTK_SCPD_MT6990_GENERIC,
++	},
++	[MT6990_POWER_DOMAIN_HSM_TOP] = {
++		.name = "hsm_top",
++		.sta_mask = BIT(22),
++		.ctl_offs = MT6990_HSM_TOP_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_hsm_top_ext,
++		.caps = MTK_SCPD_MT6990_GENERIC | MTK_SCPD_SRAM_ISO |
++			MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
++	[MT6990_POWER_DOMAIN_PCIE1] = {
++		.name = "pcie1",
++		.sta_mask = BIT(9),
++		.ctl_offs = MT6990_PCIE1_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_pcie1_ext,
++		.caps = MTK_SCPD_MT6990_PCIE,
++	},
++	[MT6990_POWER_DOMAIN_PCIE2] = {
++		.name = "pcie2",
++		.sta_mask = BIT(10),
++		.ctl_offs = MT6990_PCIE2_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_pcie2_ext,
++		.caps = MTK_SCPD_MT6990_PCIE,
++	},
++	[MT6990_POWER_DOMAIN_PCIE0] = {
++		.name = "pcie0",
++		.sta_mask = BIT(11),
++		.ctl_offs = MT6990_PCIE0_PWR_CON,
++		.sram_pdn_bits = BIT(8),
++		.sram_pdn_ack_bits = BIT(12),
++		.mt6990 = &mt6990_pcie0_ext,
++		.caps = MTK_SCPD_MT6990_PCIE,
++	},
 +	[MT6990_POWER_DOMAIN_XFI_TOP_0] = {
 +		.name = "xfi_top_0",
-+		.sta_mask = MT6990_XFI_TOP_0_STA_MASK,
++		.sta_mask = BIT(25),
 +		.ctl_offs = MT6990_XFI_TOP_0_PWR_CON,
-+		.sram_pdn_bits = MT6990_XFI_TOP_PWR_SRAM_BIT,
-+		.caps = MTK_SCPD_ALWAYS_ON | MTK_SCPD_MT6990_SGMII,
++		.caps = MTK_SCPD_MT6990_GENERIC,
 +	},
 +	[MT6990_POWER_DOMAIN_XFI_PHY_0] = {
 +		.name = "xfi_phy_0",
-+		.sta_mask = MT6990_XFI_PHY_0_STA_MASK,
++		.sta_mask = BIT(23),
 +		.ctl_offs = MT6990_XFI_PHY_0_PWR_CON,
-+		.sram_pdn_bits = MT6990_XFI_PHY_PWR_SRAM_BIT,
-+		.caps = MTK_SCPD_ALWAYS_ON | MTK_SCPD_MT6990_SGMII,
++		.caps = MTK_SCPD_MT6990_GENERIC,
 +	},
 +	[MT6990_POWER_DOMAIN_XFI_TOP_1] = {
 +		.name = "xfi_top_1",
-+		.sta_mask = MT6990_XFI_TOP_1_STA_MASK,
++		.sta_mask = BIT(26),
 +		.ctl_offs = MT6990_XFI_TOP_1_PWR_CON,
-+		.sram_pdn_bits = MT6990_XFI_TOP_PWR_SRAM_BIT,
-+		.caps = MTK_SCPD_ALWAYS_ON | MTK_SCPD_MT6990_SGMII,
++		.caps = MTK_SCPD_MT6990_GENERIC,
 +	},
 +	[MT6990_POWER_DOMAIN_XFI_PHY_1] = {
 +		.name = "xfi_phy_1",
-+		.sta_mask = MT6990_XFI_PHY_1_STA_MASK,
++		.sta_mask = BIT(24),
 +		.ctl_offs = MT6990_XFI_PHY_1_PWR_CON,
-+		.sram_pdn_bits = MT6990_XFI_PHY_PWR_SRAM_BIT,
-+		.caps = MTK_SCPD_ALWAYS_ON | MTK_SCPD_MT6990_SGMII,
++		.caps = MTK_SCPD_MT6990_GENERIC,
 +	},
 +	[MT6990_POWER_DOMAIN_SGMII_TOP_0] = {
 +		.name = "sgmii_top_0",
-+		.sta_mask = MT6990_SGMII_TOP_0_STA_MASK,
++		.sta_mask = BIT(27),
 +		.ctl_offs = MT6990_SGMII_TOP_0_PWR_CON,
-+		.sram_pdn_bits = MT6990_SGMII_PWR_SRAM_BIT,
-+		.caps = MTK_SCPD_MT6990_SGMII | MTK_SCPD_MT6990_SGMII_TOP,
++		.caps = MTK_SCPD_MT6990_GENERIC,
 +	},
 +	[MT6990_POWER_DOMAIN_SGMII_TOP_1] = {
 +		.name = "sgmii_top_1",
-+		.sta_mask = MT6990_SGMII_TOP_1_STA_MASK,
++		.sta_mask = BIT(28),
 +		.ctl_offs = MT6990_SGMII_TOP_1_PWR_CON,
-+		.sram_pdn_bits = MT6990_SGMII_PWR_SRAM_BIT,
-+		.caps = MTK_SCPD_MT6990_SGMII | MTK_SCPD_MT6990_SGMII_TOP,
++		.caps = MTK_SCPD_MT6990_GENERIC,
 +	},
 +};
 +
 +static const struct scp_subdomain scp_subdomain_mt6990[] = {
++	{ MT6990_POWER_DOMAIN_SSUSB_PHY, MT6990_POWER_DOMAIN_SSUSB_TOP },
 +	{ MT6990_POWER_DOMAIN_XFI_PHY_0, MT6990_POWER_DOMAIN_XFI_TOP_0 },
 +	{ MT6990_POWER_DOMAIN_XFI_PHY_1, MT6990_POWER_DOMAIN_XFI_TOP_1 },
++	{ MT6990_POWER_DOMAIN_XFI_PHY_0, MT6990_POWER_DOMAIN_SGMII_TOP_0 },
++	{ MT6990_POWER_DOMAIN_XFI_PHY_1, MT6990_POWER_DOMAIN_SGMII_TOP_1 },
 +};
 +
 +static const struct scp_soc_data mt6990_data = {
@@ -491,18 +1261,16 @@ index 1a80c15..616da83 100644
 +	},
 +};
 +
-+#undef MT6990_ALWAYS_ON_DOMAIN
-+
  static const struct scp_soc_data mt7622_data = {
  	.domains = scp_domain_data_mt7622,
  	.num_domains = ARRAY_SIZE(scp_domain_data_mt7622),
-@@ -1089,6 +1484,9 @@ static const struct of_device_id of_scpsys_match_tbl[] = {
- 	}, {
+@@ -1090,6 +2219,9 @@
  		.compatible = "mediatek,mt6797-scpsys",
  		.data = &mt6797_data,
-+	}, {
+ 	}, {
 +		.compatible = "mediatek,mt6990-scpsys",
 +		.data = &mt6990_data,
- 	}, {
++	}, {
  		.compatible = "mediatek,mt7622-scpsys",
  		.data = &mt7622_data,
+ 	}, {

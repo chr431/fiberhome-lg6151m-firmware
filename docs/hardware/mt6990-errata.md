@@ -479,10 +479,52 @@
     live: `optional regulator(...) absent in DT, skip` logged cleanly for all
     three, `md1:4`, `+CFUN: 1`, `+CPIN: READY`, `+CSQ: 20, 99`, `wwan0` ping
     2/2 0% loss.
-- **Remaining deferred SoC modeling scope**: Full MT6990 `scpsys` power-domain
-  (`9808`) modeling (beyond the always-on/MD/NETSYS/SGMII bring-up domains)
-  remains deferred. Stock `spm_is_md1_sleep()` (`9895`) is itself a no-op stub
-  returning `0`.
+- **MT6990 `scpsys` full 22-domain modeling (`SYM-05`, `9808`, verified live on `6.0.0-alpha.11.dev.5`, Slot B)**:
+  - Replaced all 14 `MT6990_ALWAYS_ON_DOMAIN` / `scpsys_power_noop` stubs in
+    `drivers/pmdomain/mediatek/mtk-scpsys.c` (`9808`) with exact stock
+    `vmlinux.elf` register offsets, status masks, SRAM power/sleep/ISO
+    sequences, multi-step `infracfg` bus-protection tables (ACK-polled on
+    enable, `ignore_clr_ack` on disable), per-domain clocks, and
+    `pericfg`/SPM PCIe sequencing across all 22 domains (`0..21`).
+  - Removed erroneous `.sram_pdn_bits = BIT(8)` on `xfi_top_0/1`,
+    `xfi_phy_0/1`, and `sgmii_top_0/1` (stock defines none).
+  - Wired all 5 stock subdomain edges: `ssusb_phy -> ssusb_top`,
+    `xfi_phy_0 -> xfi_top_0`, `xfi_phy_1 -> xfi_top_1`,
+    `xfi_phy_0 -> sgmii_top_0`, and `xfi_phy_1 -> sgmii_top_1`.
+  - Marked the 5 stock `scpsys_probe` skip-list domains (`conn_on`, `disp`,
+    `eth`, `medsys`, `hsm_top`) as `MTK_SCPD_KEEP_DEFAULT_OFF` so
+    `mtk_register_power_domains()` skips initial power-on and calls
+    `pm_genpd_init(genpd, NULL, true)`.
+  - Bound `ethernet@15100000` (the node driven by `mtk_eth_soc.c`) to
+    `<&scpsys MT6990_POWER_DOMAIN_NET>` so `netsys` drops
+    `GENPD_FLAG_ALWAYS_ON` and uses symmetric power-on/off.
+  - **`MSDC` (`6`) safety invariant**: Modeled with full hardware registers,
+    SRAM, and `infracfg` bus protection plus real `power_on`/`power_off`
+    callbacks (no noop), while retaining `GENPD_FLAG_ALWAYS_ON` solely on
+    `MSDC` because `mmc0` (`11230000.mmc`, rootfs eMMC) enables
+    `supports-cqe` and `msdc_runtime_suspend()` does not call
+    `cqhci_suspend()` or save CQE registers, and neither stock DTB nor board
+    DT attaches `MSDC` to `mmc0`. Without `GENPD_FLAG_ALWAYS_ON`,
+    `genpd_power_off_unused()` would cut rootfs eMMC power at
+    `late_initcall_sync`.
+  - **Live verification (`6.0.0-alpha.11.dev.5`, Slot B committed + reboot verified in 65.5 s)**:
+    - `dmesg` shows clean MD and NETSYS transitions (`E00=4000000d F30=00000000`,
+      `E50=c000000d F20=7e07e07e`, MD off/on cycle `F38=39bd4258 -> 39bd4259`),
+      zero `Failed to power on/off domain`, zero bus-protection timeouts, and
+      zero `BUG`/`WARNING`/`Call Trace` lines.
+    - `/sys/kernel/debug/pm_genpd/pm_genpd_summary` confirms all 22 domains
+      match expected hardware state (`11 on` / `11 off-0`): `md`, `msdc`,
+      `medsys`, `netsys` (`15100000.ethernet` active), `ssusb_phy`/`ssusb_top`
+      (`11201000.usb` active), `pcie1` (`11e00000.phy1` + `11288000.pcie`
+      active, MT7992E `0001:01:00.0` up), `xfi_phy_0/1`, and `sgmii_top_0/1`
+      are `on`; `conn_on`, `audio`, `disp`, `mfg0`, `eip97`, `eth`, `hsm_top`,
+      `pcie0`, `pcie2`, `xfi_top_0`, and `xfi_top_1` are `off-0`.
+    - Subsystems verified before and after reboot: `eth0`/`eth1` UP with
+      `tx-vlan-offload: on`, Wi-Fi radios UP, `md1:4` (`+CFUN: 1`,
+      `+CPIN: READY`, `+CSQ: 19, 99`, `wwan0` ping 2/2 0% loss),
+      `11230000.mmc` `suspended` with `clk_summary` returning 454 lines
+      cleanly, and `lg6151m-health` 10/10 `ok`.
+  - Stock `spm_is_md1_sleep()` (`9895`) is itself a no-op stub returning `0`.
 
 ## 8. `mtu3` USB gadget `SSUSB_IP_DEV_PDN` / `force-vbus` ordering
 
@@ -502,3 +544,8 @@
 - **IDDIG polarity (`9882`)**: Gate MT6990's inverted `P2D_RG_IDDIG` polarity in
   `phy-mtk-xsphy.c` on `xsphy->mt6990_power_seq` so other SoCs keep upstream
   polarity.
+- **Live verification (`6.0.0-alpha.11.dev.5`, Slot B, before and after reboot)**:
+  `/sys/class/udc/11201000.usb/state` reports `configured`, `mtu3` logs
+  `gadget (super-speed-plus) pullup D+`, `usb0` is `UP` and bridged into
+  `br-lan` (`entered forwarding state`), and the connected Windows host
+  enumerates `UsbNcm Host Device` as `Up` at `426.0 Mbps`.
