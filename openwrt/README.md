@@ -36,8 +36,8 @@ Domain ranges inside `target/mt6990/patches-6.18/` (gaps allowed, duplicate
 prefixes and letter suffixes forbidden):
 
 - `9800–9829`: SoC base (pinctrl, clk, pmdomain, spmi, i2c, pwm, mmc, thermal, nvmem, watchdog, input, ipi)
-- `9830–9839`: SoC DTS (`mt6990.dtsi`; board DT stays in `board/lg6151m/` + `v6-overlay.patch`)
-- `9840–9879`: Ethernet / PCS / SGMII PHY / HWNAT hook
+- `9830–9839`: Reserved (formerly unused `mt6990.dtsi`; board DT lives in `board/lg6151m/` + `v6-overlay.patch`)
+- `9840–9879`: Ethernet / PCS / SGMII PHY / PPE / WED / HQoS / HWRSS
 - `9880–9889`: PCIe / USB (`mtu3`, `phy-mtk-xsphy`)
 - `9890–9909`: Modem / CCCI / DPMAIF
 - `9910–9919`: Generic kernel fixes (`mm`, `sched`, `pstore`)
