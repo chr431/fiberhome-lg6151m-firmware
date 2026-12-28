@@ -13,16 +13,16 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
 --- a/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
 +++ b/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
-@@ -37,7 +37,7 @@
- 	u32 top_ctl;
- 	u32 top_sta_mask;
+@@ -24,7 +24,7 @@
+ 	struct device *top_pd;
+ 	bool pm_active;
  	bool configured;
 -	int speed;
 +	bool gen2;
  };
  
- static int mt6990_sgmii_top_cycle(struct mt6990_sgmii_phy *priv)
-@@ -118,7 +118,7 @@
+ static void mt6990_sgmii_runtime_disable(void *data)
+@@ -62,7 +62,7 @@
  	regmap_update_bits(priv->pll, MT6990_SGMII_PLL_CON0,
  			   MT6990_SGMII_PLL_EN, MT6990_SGMII_PLL_EN);
  
@@ -31,7 +31,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  		return 0;
  
  	dev_info(&phy->dev, "applying MT6990 SGMII %s SerDes settings (speed %d)\n",
-@@ -141,8 +141,7 @@
+@@ -85,8 +85,7 @@
  	mt6990_sgmii_rmw(priv, 0x3028, GENMASK(17, 0), 0x08a01);
  	mt6990_sgmii_rmw(priv, 0x302c, GENMASK(17, 0), 0x0a884);
  	mt6990_sgmii_rmw(priv, 0x3024, GENMASK(20, 8), 0x0830 << 8);
@@ -41,7 +41,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	mt6990_sgmii_rmw(priv, 0x3014, GENMASK(15, 8), (gen2 ? 0x50 : 0x08) << 8);
  	mt6990_sgmii_rmw(priv, 0x3018, GENMASK(15, 8), (gen2 ? 0x28 : 0x04) << 8);
  	mt6990_sgmii_rmw(priv, 0x301c, GENMASK(15, 8), (gen2 ? 0x50 : 0x08) << 8);
-@@ -181,7 +180,7 @@
+@@ -125,7 +124,7 @@
  		 readl(priv->base + 0x3028), readl(priv->base + 0x3080),
  		 readl(priv->base + 0x3040));
  	priv->configured = true;
@@ -50,8 +50,8 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  
  	return 0;
  }
-@@ -230,7 +229,7 @@
- 		return ret;
+@@ -180,7 +179,7 @@
+ 	priv->pm_active = true;
  
  	priv->configured = false;
 -	priv->speed = 0;
@@ -59,7 +59,6 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	return 0;
  }
  
-
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -850,8 +850,12 @@

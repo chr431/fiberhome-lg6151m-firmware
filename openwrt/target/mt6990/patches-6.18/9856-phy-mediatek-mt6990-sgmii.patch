@@ -41,18 +41,17 @@ index 1b8088d..0b99275 100644
  obj-$(CONFIG_PHY_MTK_UFS)		+= phy-mtk-ufs.o
  obj-$(CONFIG_PHY_MTK_XSPHY)		+= phy-mtk-xsphy.o
 diff --git a/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c b/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
-index 598f9c8..890e5b8 100755
 --- a/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
 +++ b/drivers/phy/mediatek/phy-mtk-mt6990-sgmii.c
-@@ -37,6 +37,7 @@ struct mt6990_sgmii_phy {
- 	u32 top_ctl;
- 	u32 top_sta_mask;
+@@ -24,6 +24,7 @@
+ 	struct device *top_pd;
+ 	bool pm_active;
  	bool configured;
 +	int speed;
  };
  
- static int mt6990_sgmii_top_cycle(struct mt6990_sgmii_phy *priv)
-@@ -103,73 +104,84 @@ static void mt6990_sgmii_rmw(struct mt6990_sgmii_phy *priv, u32 reg,
+ static void mt6990_sgmii_runtime_disable(void *data)
+@@ -47,73 +48,84 @@
  	writel(tmp, priv->base + reg);
  }
  
@@ -169,7 +168,7 @@ index 598f9c8..890e5b8 100755
  
  	return 0;
  }
-@@ -194,8 +206,10 @@ static int mt6990_sgmii_phy_set_mode(struct phy *phy, enum phy_mode mode,
+@@ -138,8 +150,10 @@
  	if (mode != PHY_MODE_ETHERNET)
  		return -EINVAL;
  
@@ -182,8 +181,8 @@ index 598f9c8..890e5b8 100755
  }
  
  static int mt6990_sgmii_phy_reset(struct phy *phy)
-@@ -216,6 +230,7 @@ static int mt6990_sgmii_phy_reset(struct phy *phy)
- 		return ret;
+@@ -166,6 +180,7 @@
+ 	priv->pm_active = true;
  
  	priv->configured = false;
 +	priv->speed = 0;

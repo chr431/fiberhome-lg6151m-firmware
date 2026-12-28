@@ -521,15 +521,14 @@
   - Bound `ethernet@15100000` (the node driven by `mtk_eth_soc.c`) to
     `<&scpsys MT6990_POWER_DOMAIN_NET>` so `netsys` drops
     `GENPD_FLAG_ALWAYS_ON` and uses symmetric power-on/off.
-  - **`MSDC` (`6`) safety invariant**: Modeled with full hardware registers,
-    SRAM, and `infracfg` bus protection plus real `power_on`/`power_off`
-    callbacks (no noop), while retaining `GENPD_FLAG_ALWAYS_ON` solely on
-    `MSDC` because `mmc0` (`11230000.mmc`, rootfs eMMC) enables
-    `supports-cqe` and `msdc_runtime_suspend()` does not call
-    `cqhci_suspend()` or save CQE registers, and neither stock DTB nor board
-    DT attaches `MSDC` to `mmc0`. Without `GENPD_FLAG_ALWAYS_ON`,
-    `genpd_power_off_unused()` would cut rootfs eMMC power at
-    `late_initcall_sync`.
+  - **`MSDC` (`6`) runtime PM (Batch 2, `9818` + `9808`, `GENPD_FLAG_ALWAYS_ON` removed)**:
+    `msdc_runtime_suspend()` now calls `cqhci_suspend(mmc)` and clears
+    `MSDC_INT` before `msdc_save_reg()`/`msdc_gate_clock()`, and
+    `msdc_runtime_resume()` calls `cqhci_resume(mmc)` after
+    `msdc_restore_reg()`. Both `mmc0` and `mmc1` attach
+    `power-domains = <&scpsys MT6990_POWER_DOMAIN_MSDC>;`, and
+    `MTK_SCPD_ALWAYS_ON` / `GENPD_FLAG_ALWAYS_ON` are removed from `9808`
+    (zero `ALWAYS_ON` domains remain across all 22 MT6990 domains).
   - **Live verification (`6.0.0-alpha.11.dev.5`, Slot B committed + reboot verified in 65.5 s)**:
     - `dmesg` shows clean MD and NETSYS transitions (`E00=4000000d F30=00000000`,
       `E50=c000000d F20=7e07e07e`, MD off/on cycle `F38=39bd4258 -> 39bd4259`),
@@ -547,7 +546,44 @@
       `+CPIN: READY`, `+CSQ: 19, 99`, `wwan0` ping 2/2 0% loss),
       `11230000.mmc` `suspended` with `clk_summary` returning 454 lines
       cleanly, and `lg6151m-health` 10/10 `ok`.
-  - Stock `spm_is_md1_sleep()` (`9895`) is itself a no-op stub returning `0`.
+  - **Stock `spm_is_md1_sleep()` (`9895`)** is itself a no-op stub returning `0`.
+- **Batch 2 clock/power/devlink cleanup (`6.0.0-alpha.12.dev.1` / `dev.3`, Slot B committed)**:
+  - **`imp_iic_top_wrap` dual-window MMIO**: Replaced the truncated
+    `syscon@11000000` (`0x1000`) mapping with `syscon@11d44000` carrying both
+    4 KiB register windows (`0x11d44000` and `0x11ed2000`, gate offset
+    `0xE00`, `CLK_OPS_PARENT_ENABLE`). `/proc/iomem` maps both windows and all
+    six `imp_iic_wrap_i2c0..5` clocks read real hardware status (`N`).
+  - **`sgmii_phy0`/`sgmii_phy1` via `scpsys` (`pm_runtime`)**: Removed direct
+    SPM register bypass and nonexistent `SRAM_PDN` (`BIT(8)`) writes from
+    `phy-mtk-mt6990-sgmii.c` (plus unused `mediatek,spm`/`mediatek,sgmii-id`
+    DTS properties); `devm_phy_create()` runs before `pm_runtime_enable()` so
+    child `phy->dev` does not pin `sgmii_top_0/1` on during `phy_reset()`.
+  - **Orphan clocks (`12 -> 3`)**: Fixed 9 missing/mismatched parent links
+    (`vlp_tl_vlp_ck`, `vlp_out_26m_ck`, `vlp_rgu_26m_ck`, `apll12_div4`,
+    `apll12_tdmout_m/b`, `msdc0_msdc_rx`, `perao_usb_frmcnt`,
+    `usb_t5ff_chgdt_en`). Only the 3 ATF/preloader-owned DRAM clocks
+    (`emipll_ck -> emi_n_sel -> emi_n_ck`) remain orphaned.
+  - **Removed `clk_ignore_unused` and `fw_devlink=off` from `bootargs`**:
+    Marked genuinely unclaimed hardware-active clocks with `CLK_IS_CRITICAL`
+    (`dvfsrc_sel`, `emi_546_sel`, `emi_624_sel`, `perao_i2c_slave`,
+    `perao_usb_*`, `perao_med_*`, `perao_mdap_*`, `perao_p2p_*`,
+    `usb_sif_usb_*`, `ifrao_sramrom`, `ifrao_ccif3`), disabled
+    `dma-controller@11300000`, and disabled 11 unbound/unpopulated `scpsys`
+    consumer DT nodes (`clkitg`, `disable_unused`, duplicate
+    `netsys@15100000`, `crypto@10320000`, empty `pcie@11280000/11290000`,
+    `gpufreq`, `mmsys_config@14000000`, `dispsys`, `mt6990-afe-pcm@11210000`,
+    `consys@18000000`).
+  - **Live verification (`6.0.0-alpha.12.dev.3`, Slot B committed)**:
+    `boot_audit` 12/12 `ok`, `/proc/cmdline` free of `clk_ignore_unused` and
+    `fw_devlink=off`, `12001000.power-controller/state_synced=1` (0 unbound
+    consumers), `HW_OFF_TOTAL=110` unused clocks gated off, `devices_deferred`
+    lists only `pwmleds`, `mmc0` `suspended` + `msdc off-0` (`clk_summary`
+    455 lines clean while `off-0`, 8 MiB direct eMMC read + 512 KiB
+    `conv=fsync` write/rm return to `msdc off-0`), `MT6990 MD off/on` ran
+    cleanly (`md1:4`, `wwan0` ping 3/3 0% loss `31.1–48.6 ms`), `eth0`/`eth1`
+    UP (`tx-vlan-offload: on`, `eth1` bounce via `scpsys` OK), `mt7996e`
+    (`wed_enable=Y`) `ap-mld0`/`phy0.1-sta0` UP, `11201000.usb` `configured`/
+    `usb0` UP, `[ccci_poll1]` `IW` (0 D-state), zero `dmesg` errors.
 
 ## 8. `mtu3` USB gadget `SSUSB_IP_DEV_PDN` / `force-vbus` ordering
 

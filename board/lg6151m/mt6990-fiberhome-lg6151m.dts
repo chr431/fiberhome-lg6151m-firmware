@@ -92,7 +92,7 @@
 		 * those armed the lab (ADR-0041). LK appends the ramoops parameters and
 		 * the bootslot/boot.reason pair to this string at boot, so pstore works
 		 * without a DT node of its own. */
-		bootargs = "console=tty0 console=ttyS0,921600n1 earlycon=8250,mmio32,0x11002000 loglevel=4 root=/dev/mmcblk0p24 rootwait rootfstype=squashfs mtk_printk_ctrl.disable_uart=0 clk_ignore_unused fw_devlink=off deferred_probe_timeout=10 panic=10 pci=pcie_bus_safe";
+		bootargs = "console=tty0 console=ttyS0,921600n1 earlycon=8250,mmio32,0x11002000 loglevel=4 root=/dev/mmcblk0p24 rootwait rootfstype=squashfs mtk_printk_ctrl.disable_uart=0 deferred_probe_timeout=10 panic=10 pci=pcie_bus_safe";
 		phandle = <0xb4>;
 	};
 
@@ -690,7 +690,7 @@
 	clkitg {
 		compatible = "simple-bus";
 		scpsys = <0x23>;
-		status = "okay";
+		status = "disabled";
 		phandle = <0xc9>;
 
 		bring-up {
@@ -702,7 +702,7 @@
 	/* stock boot DTB lines 583-750: disable_unused */
 	disable_unused {
 		compatible = "simple-bus";
-		status = "okay";
+		status = "disabled";
 		phandle = <0xca>;
 
 		disable-unused-clk-mdpsys {
@@ -988,10 +988,10 @@
 		phandle = <0x26>;
 	};
 
-	/* stock boot DTB lines 861-866: syscon@11000000 */
-	syscon@11000000 {
+	/* Dual-window IMP_IIC_TOP_WRAP gate registers (0x11d44e00, 0x11ed2e00). */
+	syscon@11d44000 {
 		compatible = "mediatek,mt6990-imp_iic_top_wrap\0syscon";
-		reg = <0x00 0x11000000 0x00 0x1000>;
+		reg = <0x00 0x11d44000 0x00 0x1000 0x00 0x11ed2000 0x00 0x1000>;
 		#clock-cells = <0x01>;
 		phandle = <0x2c>;
 	};
@@ -4583,6 +4583,7 @@
 		dma-bits = <0x22>;
 		clocks = <0x46>;
 		#dma-cells = <0x01>;
+		status = "disabled";
 		phandle = <0x64>;
 	};
 
@@ -4654,8 +4655,6 @@
 		power-domains = <&scpsys MT6990_POWER_DOMAIN_SGMII_TOP_0>;
 		power-domain-names = "sgmii-top";
 		mediatek,sgmii-pll = <&sgmiipll>;
-		mediatek,spm = <&scpsys>;
-		mediatek,sgmii-id = <0>;
 		#phy-cells = <0>;
 	};
 
@@ -4665,8 +4664,6 @@
 		power-domains = <&scpsys MT6990_POWER_DOMAIN_SGMII_TOP_1>;
 		power-domain-names = "sgmii-top";
 		mediatek,sgmii-pll = <&sgmiipll>;
-		mediatek,spm = <&scpsys>;
-		mediatek,sgmii-id = <1>;
 		#phy-cells = <0>;
 	};
 
@@ -4715,6 +4712,7 @@
 	/* stock boot DTB lines 4524-4586: netsys@15100000 */
 	netsys@15100000 {
 		compatible = "mediatek,mt6990-netsys";
+		status = "disabled";
 		reg = <0x00 0x15100000 0x00 0x20000>;
 		#address-cells = <0x02>;
 		#size-cells = <0x02>;
@@ -4925,6 +4923,7 @@
 	/* stock boot DTB lines 4588-4597: crypto@10320000 */
 	crypto@10320000 {
 		compatible = "inside-secure,mt6990-safexcel-eip97\0mediatek,mt6990-eip97";
+		status = "disabled";
 		reg = <0x00 0x10320000 0x00 0x40000>;
 		interrupts = <0x00 0xd9 0x04 0x00 0xda 0x04 0x00 0xdb 0x04 0x00 0xdc 0x04 0x00 0xdd 0x04>;
 		interrupt-names = "ring0\0ring1\0ring2\0ring3";
@@ -5153,7 +5152,7 @@
 		ranges = <0x82000000 0x00 0x30000000 0x00 0x30000000 0x00 0x10000000>;
 		phys = <0x75>;
 		phy-names = "pcie-phy";
-		status = "okay";
+		status = "disabled";
 		clocks = <0x2b 0x45 0x29 0x00 0x29 0x01 0x29 0x02 0x29 0x03 0x29 0x04 0x29 0x05 0x29 0x06 0x2d 0x10>;
 		power-domains = <0x23 0x0f>;
 		#interrupt-cells = <0x01>;
@@ -5219,7 +5218,7 @@
 		ranges = <0x82000000 0x00 0x44000000 0x00 0x44000000 0x00 0x4000000>;
 		phys = <0x7f>;
 		phy-names = "pcie-phy";
-		status = "okay";
+		status = "disabled";
 		clocks = <0x2b 0x34 0x2b 0x35 0x2b 0x36 0x2b 0x37 0x2b 0x38 0x24 0x18 0x24 0x3d>;
 		power-domains = <0x23 0x0e>;
 		#interrupt-cells = <0x01>;
@@ -5377,6 +5376,7 @@
 	/* stock boot DTB lines 5012-5018: gpufreq */
 	gpufreq {
 		compatible = "mediatek,gpufreq";
+		status = "disabled";
 		clocks = <0x24 0x0a 0x24 0x50 0x24 0x09 0x28 0x00>;
 		clock-names = "clk_mux\0clk_main_parent\0clk_sub_parent\0cg_bg3d";
 		power-domains = <0x23 0x04>;
@@ -5467,6 +5467,7 @@
 	/* stock boot DTB lines 5092-5103: mmsys_config@14000000 */
 	mmsys_config@14000000 {
 		compatible = "mediatek,mt6990-mmsys";
+		status = "disabled";
 		reg = <0x00 0x14000000 0x00 0x1000>;
 		mediatek,larb = <0x89>;
 		power-domains = <0x23 0x03>;
@@ -5591,6 +5592,7 @@
 	/* stock boot DTB lines 5227-5233: dispsys */
 	dispsys {
 		compatible = "mediatek,dispsys";
+		status = "disabled";
 		power-domains = <0x23 0x03>;
 		clocks = <0x27 0x00 0x27 0x01 0x27 0x02 0x27 0x03 0x27 0x04 0x27 0x05 0x27 0x06 0x27 0x07 0x27 0x08 0x27 0x09 0x27 0x0a 0x27 0x0b 0x27 0x0c 0x27 0x0d 0x27 0x0e 0x27 0x0f 0x27 0x10 0x27 0x11 0x46 0x8c>;
 		clock-names = "CLK_MMSYS_MUTEX0\0CLK_MMSYS_APB_BUS\0CLK_DISP_RSZ\0CLK_DISP_GAMMA0\0CLK_MM_MDP_WROT0\0CLK_DISP_COLOR0\0CLK_DISP_CCORR0\0CLK_DISP_AAL0\0CLK_DISP_RDMA0\0CLK_MM_MDP_RDMA0\0CLK_MMSYS_FAKE_ENG0\0CLK_DISP_DITHER0\0CLK_DISP_WDMA0\0CLK_MM_MDP_TDSHP0\0CLK_DISP_OVL0\0CLK_MM_DBPI0\0CLK_DSI0_MM_CK\0CLK_MMSYS_SMI_COMMON\0CLK_26M\0CLK_32K";
@@ -5772,6 +5774,7 @@
 	/* stock boot DTB lines 5394-5433: mt6990-afe-pcm@11210000 */
 	mt6990-afe-pcm@11210000 {
 		compatible = "mediatek,mt6990-sound";
+		status = "disabled";
 		reg = <0x00 0x11210000 0x00 0x1000>;
 		interrupts = <0x00 0x115 0x04>;
 		topckgen = <0x24>;
@@ -5807,7 +5810,6 @@
 		pinctrl-23 = <0xaa>;
 		pinctrl-24 = <0xab>;
 		pinctrl-25 = <0xac>;
-		status = "okay";
 		phandle = <0xad>;
 	};
 
@@ -5870,6 +5872,7 @@
 	/* stock boot DTB lines 5485-5502: consys@18000000 */
 	consys@18000000 {
 		compatible = "mediatek,mt6990-consys-atf";
+		status = "disabled";
 		#thermal-sensor-cells = <0x00>;
 		reg = <0x00 0x10001000 0x00 0xf68 0x00 0x10004000 0x00 0xa7c 0x00 0x11d20000 0x00 0xa04 0x00 0x12001000 0x00 0xfb0 0x00 0x18000000 0x00 0x470 0x00 0x18001000 0x00 0x658 0x00 0x18003000 0x00 0x204 0x00 0x1800e000 0x00 0x124 0x00 0x18011000 0x00 0x138 0x00 0x18012000 0x00 0x98 0x00 0x18020000 0x00 0x4c 0x00 0x18023000 0x00 0xe28 0x00 0x1803b000 0x00 0x18 0x00 0x18040000 0x00 0x2c 0x00 0x18041000 0x00 0x140 0x00 0x18042000 0x00 0x324 0x00 0x1804b000 0x00 0x414 0x00 0x1804d000 0x00 0x41c 0x00 0x1804f000 0x00 0x148 0x00 0x18051000 0x00 0x1000 0x00 0x18060000 0x00 0xbf8 0x00 0x18070000 0x00 0x7004>;
 		power-domains = <0x23 0x01>;
@@ -6031,6 +6034,7 @@
 		reg = <0x00 0x11230000 0x00 0x1000>,
 		      <0x00 0x11f00000 0x00 0x1000>;
 		interrupts = <0x00 0x104 0x04>;
+		power-domains = <&scpsys MT6990_POWER_DOMAIN_MSDC>;
 
 		clocks = <0x2b CLK_PERAO_MSDC50_SCAN>,
 			 <0x2b CLK_PERAO_MSDC50_HCLK>,
@@ -6066,6 +6070,7 @@
 		reg = <0x00 0x11240000 0x00 0x1000>,
 		      <0x00 0x11d60000 0x00 0x1000>;
 		interrupts = <0x00 0x105 0x04>;
+		power-domains = <&scpsys MT6990_POWER_DOMAIN_MSDC>;
 		clocks = <&clk26m>, <&clk26m>;
 		clock-names = "source", "hclk";
 		status = "disabled";
