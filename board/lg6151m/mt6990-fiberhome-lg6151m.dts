@@ -217,9 +217,10 @@
 		};
 	};
 
-	/* stock boot DTB lines 77-86: pwmleds */
+	/* stock boot DTB lines 77-86: pwmleds (no LCD/disp_pwm0 on LG6151M) */
 	pwmleds {
 		compatible = "mediatek,pwm-leds";
+		status = "disabled";
 
 		backlight {
 			label = "lcd-backlight";
@@ -607,38 +608,6 @@
 			alignment = <0x00 0x10000>;
 			alloc-ranges = <0x00 0x40000000 0x00 0x80000000>;
 			phandle = <0x90>;
-		};
-
-		wocpu0_emi: wocpu0_emi@A1BE0000 {
-			compatible = "mediatek,wocpu0_emi";
-			no-map;
-			reg = <0x00 0xa1be0000 0x00 0x40000>;
-			shared = <0x00>;
-			phandle = <0xc5>;
-		};
-
-		wocpu1_emi: wocpu1_emi@A1C20000 {
-			compatible = "mediatek,wocpu1_emi";
-			no-map;
-			reg = <0x00 0xa1c20000 0x00 0x40000>;
-			shared = <0x00>;
-			phandle = <0xc6>;
-		};
-
-		wocpu2_emi: wocpu2_emi@A1C60000 {
-			compatible = "mediatek,wocpu2_emi";
-			no-map;
-			reg = <0x00 0xa1c60000 0x00 0x40000>;
-			shared = <0x00>;
-			phandle = <0xc7>;
-		};
-
-		wocpu_data: wocpu_data@A30A0000 {
-			compatible = "mediatek,wocpu_data";
-			no-map;
-			reg = <0x00 0xa30a0000 0x00 0xf00000>;
-			shared = <0x01>;
-			phandle = <0xc8>;
 		};
 
 		/* Crash record that belongs to the kernel, not to LK.
@@ -4799,8 +4768,6 @@
 		mediatek,wo-ilm = <&wo_ilm0>;
 		mediatek,wo-dlm = <&wo_dlm0>;
 		mediatek,wo-cpuboot = <&wo_cpuboot0>;
-		memory-region = <&wocpu0_emi>, <&wocpu_data>;
-		memory-region-names = "wo-emi", "wo-data";
 	};
 
 	wed1: wed@15011000 {
@@ -4812,8 +4779,6 @@
 		mediatek,wo-ilm = <&wo_ilm1>;
 		mediatek,wo-dlm = <&wo_dlm1>;
 		mediatek,wo-cpuboot = <&wo_cpuboot1>;
-		memory-region = <&wocpu1_emi>, <&wocpu_data>;
-		memory-region-names = "wo-emi", "wo-data";
 	};
 
 	wed2: wed@15012000 {
@@ -4825,8 +4790,6 @@
 		mediatek,wo-ilm = <&wo_ilm2>;
 		mediatek,wo-dlm = <&wo_dlm2>;
 		mediatek,wo-cpuboot = <&wo_cpuboot2>;
-		memory-region = <&wocpu2_emi>, <&wocpu_data>;
-		memory-region-names = "wo-emi", "wo-data";
 	};
 
 	ethernet@15100000 {

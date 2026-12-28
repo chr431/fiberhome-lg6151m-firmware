@@ -89,30 +89,6 @@ static unsigned int g_lvts_controller_value_e[LVTS_CONTROLLER_DEBUG_NUM]
  * LVTS local common code
  *==================================================
  */
-static int __maybe_unused lvts_raw_to_temp_v1(struct formula_coeff *co, unsigned int sensor_id,
-	unsigned int msr_raw)
-{
-	/* This function returns degree mC */
-
-	int temp;
-
-	temp = (co->a[0] * ((unsigned long long)msr_raw)) >> 14;
-	temp = temp + co->golden_temp * 500 - co->a[0];
-
-	return temp;
-}
-
-static unsigned int __maybe_unused lvts_temp_to_raw_v1(struct formula_coeff *co, unsigned int sensor_id,
-	int temp)
-{
-	unsigned int msr_raw = 0;
-
-	msr_raw = ((long long)(((long long)co->golden_temp * 500 - co->a[0] - temp)) << 14)
-		/ (-1 * co->a[0]);
-
-	return msr_raw;
-}
-
 static int lvts_raw_to_temp_v2(struct formula_coeff *co, unsigned int sensor_id,
 	unsigned int msr_raw)
 {
@@ -326,29 +302,6 @@ static void lvts_reset(struct lvts_data *lvts_data)
 
 		if (lvts_data->domain[i].reset)
 			reset_control_deassert(lvts_data->domain[i].reset);
-	}
-}
-
-static void __maybe_unused device_identification_v1(struct lvts_data *lvts_data)
-{
-	struct device *dev = lvts_data->dev;
-	unsigned int i, data;
-	void __iomem *base;
-
-	for (i = 0; i < lvts_data->num_tc; i++) {
-		base = GET_BASE_ADDR(i);
-
-		writel(ENABLE_LVTS_CTRL_CLK, LVTSCLKEN_0 + base);
-
-		lvts_write_device(lvts_data, RESET_ALL_DEVICES, i);
-
-		lvts_write_device(lvts_data, READ_BACK_DEVICE_ID, i);
-
-		/* Check LVTS device ID */
-		data = (readl(LVTS_ID_0 + base) & GENMASK(7, 0));
-		if (data != (0x81 + i))
-			dev_err(dev, "LVTS_TC_%d, Device ID should be 0x%x, but 0x%x\n",
-				i, (0x81 + i), data);
 	}
 }
 
@@ -1124,43 +1077,6 @@ static int lvts_init(struct lvts_data *lvts_data)
 }
 
 
-static void __maybe_unused check_cal_data_v1(struct lvts_data *lvts_data)
-{
-	struct device *dev = lvts_data->dev;
-	struct sensor_cal_data *cal_data = &lvts_data->cal_data;
-	struct tc_settings *tc = lvts_data->tc;
-	int i;
-
-	cal_data->use_fake_efuse = 1;
-	if (cal_data->golden_temp != 0) {
-		cal_data->use_fake_efuse = 0;
-	} else {
-		for (i = 0; i < lvts_data->num_sensor; i++) {
-			if (cal_data->count_r[i] != 0 ||
-				cal_data->count_rc[i] != 0) {
-				cal_data->use_fake_efuse = 0;
-				break;
-			}
-		}
-	}
-
-	if (cal_data->use_fake_efuse) {
-		/* It means all efuse data are equal to 0 */
-		dev_info(dev,
-			"[lvts_cal] This sample is not calibrated, fake !!\n");
-
-		cal_data->golden_temp = cal_data->default_golden_temp;
-		for (i = 0; i < lvts_data->num_sensor; i++) {
-			cal_data->count_r[i] = cal_data->default_count_r;
-			cal_data->count_rc[i] = cal_data->default_count_rc;
-		}
-	}
-
-	for (i = 0; i < lvts_data->num_tc; i++)
-		tc[i].coeff.golden_temp = cal_data->golden_temp;
-
-}
-
 static int prepare_calibration_data(struct lvts_data *lvts_data)
 {
 	struct device *dev = lvts_data->dev;
@@ -1581,14 +1497,6 @@ static int lvts_resume_noirq(struct device *dev)
 #define SET_RG_TSFM_LPDLY_V4 (DEVICE_WRITE | RG_TSFM_CTRL_4 << 8 | 0xA6)
 #define SET_COUNTING_WINDOW_20US1_V4 (DEVICE_WRITE | RG_TSFM_CTRL_2 << 8 | 0x00)
 #define SET_COUNTING_WINDOW_20US2_V4 (DEVICE_WRITE | RG_TSFM_CTRL_1 << 8 | 0x20)
-#define TSV2F_CHOP_CKSEL_AND_TSV2F_EN_V4 (DEVICE_WRITE | RG_TSV2F_CTRL_2 << 8	\
-						| 0x84)
-#define TSBG_DEM_CKSEL_X_TSBG_CHOP_EN_V4 (DEVICE_WRITE | RG_TSV2F_CTRL_4 << 8	\
-						| 0x7C)
-#define SET_TS_RSV_V4 (DEVICE_WRITE | RG_TSV2F_CTRL_1 << 8 | 0x8D)
-#define SET_TS_EN_V4 (DEVICE_WRITE | RG_TSV2F_CTRL_0 << 8 | 0xF4)
-#define TOGGLE_RG_TSV2F_VCO_RST1_V4 (DEVICE_WRITE | RG_TSV2F_CTRL_0 << 8 | 0xFC)
-#define TOGGLE_RG_TSV2F_VCO_RST2_V4 (DEVICE_WRITE | RG_TSV2F_CTRL_0 << 8 | 0xF4)
 
 #define SET_LVTS_AUTO_RCK_V4 (DEVICE_WRITE | RG_TSV2F_CTRL_6 << 8 | 0x01)
 #define SELECT_SENSOR_RCK_V4(id) (DEVICE_WRITE | RG_TSV2F_CTRL_5 << 8 | id)
@@ -1597,49 +1505,6 @@ static int lvts_resume_noirq(struct device *dev)
 #define SET_SENSOR_NO_RCK_V4 (DEVICE_WRITE | RG_TSV2F_CTRL_5 << 8 | 0x10)
 #define SET_DEVICE_LOW_POWER_SINGLE_MODE_V4 (DEVICE_WRITE | RG_TSFM_CTRL_3 << 8	\
 						| 0xF8)
-static void __maybe_unused device_enable_and_init_v4(struct lvts_data *lvts_data)
-{
-	unsigned int i;
-
-	for (i = 0; i < lvts_data->num_tc; i++) {
-		lvts_write_device(lvts_data, STOP_COUNTING_V4, i);
-		lvts_write_device(lvts_data, SET_RG_TSFM_LPDLY_V4, i);
-		lvts_write_device(lvts_data, SET_COUNTING_WINDOW_20US1_V4, i);
-		lvts_write_device(lvts_data, SET_COUNTING_WINDOW_20US2_V4, i);
-		lvts_write_device(lvts_data, TSV2F_CHOP_CKSEL_AND_TSV2F_EN_V4, i);
-		lvts_write_device(lvts_data, TSBG_DEM_CKSEL_X_TSBG_CHOP_EN_V4, i);
-		lvts_write_device(lvts_data, SET_TS_RSV_V4, i);
-		lvts_write_device(lvts_data, SET_TS_EN_V4, i);
-		lvts_write_device(lvts_data, TOGGLE_RG_TSV2F_VCO_RST1_V4, i);
-		lvts_write_device(lvts_data, TOGGLE_RG_TSV2F_VCO_RST2_V4, i);
-	}
-
-	lvts_data->counting_window_us = 20;
-}
-
-#define TSBG_DEM_CKSEL_X_TSBG_CHOP_EN_V5 (DEVICE_WRITE | RG_TSV2F_CTRL_4 << 8	\
-						| 0xFC)
-#define TSV2F_CHOP_CKSEL_AND_TSV2F_EN_V5 (DEVICE_WRITE | RG_TSV2F_CTRL_2 << 8	\
-						| 0x8C)
-#define SET_TS_CHOP_CTRL_V5 (DEVICE_WRITE | RG_TSV2F_CTRL_0 << 8 | 0xF1)
-
-static void __maybe_unused device_enable_and_init_v5(struct lvts_data *lvts_data)
-{
-	unsigned int i;
-
-	for (i = 0; i < lvts_data->num_tc; i++) {
-		lvts_write_device(lvts_data, STOP_COUNTING_V4, i);//0300
-		lvts_write_device(lvts_data, SET_COUNTING_WINDOW_20US2_V4, i); //0420
-		lvts_write_device(lvts_data, SET_COUNTING_WINDOW_20US1_V4, i); //0500
-		lvts_write_device(lvts_data, SET_RG_TSFM_LPDLY_V4, i);//07A6
-		lvts_write_device(lvts_data, TSBG_DEM_CKSEL_X_TSBG_CHOP_EN_V5, i);//0CFC
-		lvts_write_device(lvts_data, TSV2F_CHOP_CKSEL_AND_TSV2F_EN_V5, i);//0A8C
-		lvts_write_device(lvts_data, SET_TS_RSV_V4, i); //098D
-		lvts_write_device(lvts_data, SET_TS_CHOP_CTRL_V5, i);//08F1
-	}
-
-	lvts_data->counting_window_us = 20;
-}
 
 static void device_enable_auto_rck_v4(struct lvts_data *lvts_data)
 {
@@ -1647,225 +1512,6 @@ static void device_enable_auto_rck_v4(struct lvts_data *lvts_data)
 
 	for (i = 0; i < lvts_data->num_tc; i++)
 		lvts_write_device(lvts_data, SET_LVTS_AUTO_RCK_V4, i);
-}
-
-static int __maybe_unused device_read_count_rc_n_v4(struct lvts_data *lvts_data)
-{
-
-	/* Resistor-Capacitor Calibration */
-	/* count_RC_N: count RC now */
-	struct device *dev = lvts_data->dev;
-	struct tc_settings *tc = lvts_data->tc;
-	struct sensor_cal_data *cal_data = &lvts_data->cal_data;
-	unsigned int size, s_index, data;
-	void __iomem *base;
-	int offset, ret, i, j;
-	char buffer[512];
-
-
-	if (lvts_data->init_done) {
-
-		for (i = 0; i < lvts_data->num_tc; i++) {
-			lvts_write_device(lvts_data, SET_SENSOR_NO_RCK_V4, i);
-			lvts_write_device(lvts_data, SET_DEVICE_LOW_POWER_SINGLE_MODE_V4, i);
-                }
-		return 0;
-	}
-
-
-	cal_data->count_rc_now = devm_kcalloc(dev, lvts_data->num_sensor,
-				sizeof(*cal_data->count_rc_now), GFP_KERNEL);
-
-	cal_data->efuse_data = devm_kcalloc(dev, lvts_data->num_sensor,
-				sizeof(*cal_data->efuse_data), GFP_KERNEL);
-
-	if ((!cal_data->count_rc_now) || (!cal_data->efuse_data))
-		return -ENOMEM;
-
-
-	for (i = 0; i < lvts_data->num_tc; i++) {
-		base = GET_BASE_ADDR(i);
-		for (j = 0; j < tc[i].num_sensor; j++) {
-			s_index = tc[i].sensor_map[j];
-
-			lvts_write_device(lvts_data, SELECT_SENSOR_RCK_V4(j), i);
-			lvts_write_device(lvts_data, SET_DEVICE_SINGLE_MODE_V4, i);
-			udelay(10);
-
-			lvts_write_device(lvts_data, KICK_OFF_RCK_COUNTING_V4, i);
-			udelay(30);
-
-			ret = readl_poll_timeout(LVTS_CONFIG_0 + base, data,
-				!(data & DEVICE_SENSING_STATUS),
-				2, 200);
-			if (ret)
-				dev_err(dev,
-					"Error: LVTS %d DEVICE_SENSING_STATUS didn't ready\n",
-					i);
-
-			data = lvts_read_device(lvts_data, 0x00, i);
-
-			cal_data->count_rc_now[s_index] = (data & GENMASK(23, 0));
-
-			/*count data here that want to set to efuse later*/
-			cal_data->efuse_data[s_index] = (((unsigned long long)
-				cal_data->count_rc_now[s_index]) *
-				cal_data->count_r[s_index]) >> 14;
-		}
-
-		/* Recover Setting for Normal Access on
-		 * temperature fetch
-		 */
-		lvts_write_device(lvts_data, SET_SENSOR_NO_RCK_V4, i);
-		lvts_write_device(lvts_data, SET_DEVICE_LOW_POWER_SINGLE_MODE_V4, i);
-	}
-
-	size = sizeof(buffer);
-	offset = snprintf(buffer, size, "[COUNT_RC_NOW] ");
-	if (offset < 0)
-		return -EINVAL;
-	if (offset >= size)
-		return -ENOMEM;
-	for (i = 0; i < lvts_data->num_sensor; i++)
-		offset += snprintf(buffer + offset, size - offset, "%d:%d ",
-				i, cal_data->count_rc_now[i]);
-	if (offset < 0)
-		return -EINVAL;
-	if (offset >= size)
-		return -ENOMEM;
-
-	buffer[offset] = '\0';
-	dev_info(dev, "%s\n", buffer);
-
-	return 0;
-}
-
-#define SET_DEVICE_SINGLE_MODE_V5 (DEVICE_WRITE | RG_TSFM_CTRL_3 << 8 | 0xf8)
-
-#define SET_LVTS_MANUAL_RCK_OPERATION_V5 (DEVICE_WRITE | RG_TSV2F_CTRL_6 << 8 | 0x00)
-
-#define SET_TS_DIS_V5 (DEVICE_WRITE | RG_TSV2F_CTRL_0 << 8 | 0xF1)
-
-static int __maybe_unused device_read_count_rc_n_v5(struct lvts_data *lvts_data)
-{
-
-	/* Resistor-Capacitor Calibration */
-	/* count_RC_N: count RC now */
-	struct device *dev = lvts_data->dev;
-	struct tc_settings *tc = lvts_data->tc;
-	struct sensor_cal_data *cal_data = &lvts_data->cal_data;
-	unsigned int offset, size, s_index, data;
-	void __iomem *base;
-	int ret, i, j;
-	char buffer[512];
-	unsigned int  rc_data;
-	int refine_data_idx[4] = {0};
-	int count_rc_delta = 0;
-
-
-	if (lvts_data->init_done) {
-
-		for (i = 0; i < lvts_data->num_tc; i++) {
-			lvts_write_device(lvts_data, SET_LVTS_MANUAL_RCK_OPERATION_V5, i);//0E00
-			lvts_write_device(lvts_data, SET_SENSOR_NO_RCK_V4, i);//0d10
-			lvts_write_device(lvts_data, SET_DEVICE_SINGLE_MODE_V5, i);//06f8
-		}
-		return 0;
-	}
-
-	cal_data->count_rc_now =
-		devm_kcalloc(dev, lvts_data->num_sensor,
-			sizeof(*cal_data->count_rc_now), GFP_KERNEL);
-
-	cal_data->efuse_data =
-		devm_kcalloc(dev, lvts_data->num_sensor,
-			sizeof(*cal_data->efuse_data), GFP_KERNEL);
-
-	if ((!cal_data->count_rc_now) || (!cal_data->efuse_data))
-		return -ENOMEM;
-
-
-	for (i = 0; i < lvts_data->num_tc; i++) {
-		base = GET_BASE_ADDR(i);
-		lvts_write_device(lvts_data, SET_LVTS_MANUAL_RCK_OPERATION_V5, i);
-
-		for (j = 0; j < tc[i].num_sensor; j++) {
-			refine_data_idx[j] = 0xff;
-			s_index = tc[i].sensor_map[j];
-
-			lvts_write_device(lvts_data, SELECT_SENSOR_RCK_V4(j), i);
-			lvts_write_device(lvts_data, SET_DEVICE_SINGLE_MODE_V5, i);
-
-			lvts_write_device(lvts_data, SET_COUNTING_WINDOW_20US1_V4, i);
-			lvts_write_device(lvts_data, SET_COUNTING_WINDOW_20US2_V4, i);
-
-
-			lvts_write_device(lvts_data, KICK_OFF_RCK_COUNTING_V4, i);
-			udelay(50);
-
-			ret = readl_poll_timeout(LVTS_CONFIG_0 + base, data,
-				!(data & DEVICE_SENSING_STATUS),
-				2, 200);
-			if (ret)
-				dev_info(dev,
-					"Error: LVTS %d DEVICE_SENSING_STATUS didn't ready\n", i);
-
-			/* Get RCK count data (sensor-N) */
-			data = lvts_read_device(lvts_data, 0x00, i);
-			udelay(5);
-
-			rc_data = (data & GENMASK(23, 0));
-
-			if (rc_data == 0) {
-				refine_data_idx[j] = s_index;
-				dev_info(dev, "rc_data %d, data_idx[%d]=%d\n", rc_data, j,
-					s_index);
-			} else {
-				if (cal_data->count_rc[i] > rc_data)
-					count_rc_delta = (cal_data->count_rc[i] * 1000) / rc_data;
-				else
-					count_rc_delta = (rc_data * 1000) / cal_data->count_rc[i];
-
-				if (count_rc_delta > 1061) {
-					refine_data_idx[j] = s_index;
-					dev_info(dev,
-						"delta %d, data_idx[%d]=%d\n",
-						count_rc_delta, j, s_index);
-				}
-			}
-
-
-
-			if (refine_data_idx[j] != 0xff) {
-				dev_info(dev, "refine_data_idx[%d]=%d\n", j, refine_data_idx[j]);
-				cal_data->count_rc_now[s_index] = cal_data->count_rc[i];
-			} else
-				cal_data->count_rc_now[s_index] = (rc_data & GENMASK(23, 0));
-
-			/*count data here that want to set to efuse later*/
-			cal_data->efuse_data[s_index] = (((unsigned long long)
-				cal_data->count_rc_now[s_index]) *
-				cal_data->count_r[s_index]) >> 14;
-		}
-
-		/* Recover Setting for Normal Access on
-		 * temperature fetch
-		 */
-		/* Select Sensor-N without RCK */
-		lvts_write_device(lvts_data, SET_SENSOR_NO_RCK_V4, i);
-	}
-
-
-	size = sizeof(buffer);
-	offset = snprintf(buffer, size, "[COUNT_RC_NOW] ");
-	for (i = 0; i < lvts_data->num_sensor; i++)
-		offset += snprintf(buffer + offset, size - offset, "%d:%d ",
-				i, cal_data->count_rc_now[i]);
-
-	buffer[offset] = '\0';
-	dev_info(dev, "%s\n", buffer);
-
-	return 0;
 }
 
 static void set_calibration_data_v4(struct lvts_data *lvts_data)
