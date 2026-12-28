@@ -15,10 +15,10 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -56,6 +56,20 @@
- module_param(tx_orphan_once, uint, 0600);
- MODULE_PARM_DESC(tx_orphan_once,
- 		 "1 or 2: lose the next TX completion on purpose, once");
+@@ -40,6 +40,20 @@
+ static int mtk_msg_level = -1;
+ module_param_named(msg_level, mtk_msg_level, int, 0);
+ MODULE_PARM_DESC(msg_level, "Message level (-1=defaults,0=none,...,16=all)");
 +
 +static bool mt6990_ppe = true;
 +module_param(mt6990_ppe, bool, 0444);

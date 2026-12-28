@@ -1,0 +1,32 @@
+From: FiberHome LG6151M Project <dev@local>
+Subject: [PATCH] ccci: fsm: use schedule_timeout_idle() in ccci_poll1
+
+fsm_poll_main() (kthread ccci_poll1) sleeps in msleep(15000) while waiting
+between modem status polls. Because msleep() uses TASK_UNINTERRUPTIBLE,
+the idle polling thread permanently inflates /proc/loadavg by +1.0 even
+when the system is completely idle.
+
+Use schedule_timeout_idle() (TASK_IDLE = TASK_UNINTERRUPTIBLE | TASK_NOLOAD)
+so the thread stays immune to spurious signals without inflating loadavg.
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+--- a/drivers/misc/mediatek/eccci/fsm/ccci_fsm_poller.c
++++ b/drivers/misc/mediatek/eccci/fsm/ccci_fsm_poller.c
+@@ -4,6 +4,7 @@
+  */
+ 
+ #include "ccci_fsm_internal.h"
++#include <linux/sched.h>
+ #include <linux/sched/clock.h> /* LG6851F Stage5I: local_clock declaration */
+ 
+ #define POLLING_INTERVAL_TIME 15000
+@@ -147,7 +148,7 @@
+ 			}
+ 		}
+ next:
+-		msleep(POLLING_INTERVAL_TIME);
++		schedule_timeout_idle(msecs_to_jiffies(POLLING_INTERVAL_TIME));
+ 	}
+ 	return 0;
+ }

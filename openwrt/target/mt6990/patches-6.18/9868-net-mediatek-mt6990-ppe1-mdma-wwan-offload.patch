@@ -529,13 +529,11 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  void __iomem *med_base;
  #define MTK_MED_BASE			(0x15B38000)
  #define MTK_FE_RANGE			(0x20000)
-@@ -1872,6 +1875,57 @@
+@@ -1872,6 +1875,54 @@
  }
  #endif
  
 +#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT) && IS_ENABLED(CONFIG_NET_MEDIATEK_SOC)
-+extern int (*ppe_hook_rx_modem)(struct sk_buff *skb, u8 drop, u8 channel);
-+
 +static int ccmni_mdma_fill_forward_path(struct net_device_path_ctx *ctx,
 +					struct net_device_path *path)
 +{
@@ -552,13 +550,13 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 +	return 0;
 +}
 +
-+static int ccmni_ppe_rx_modem_hook(struct sk_buff *skb, u8 drop, u8 channel)
++void ccmni_mdma_ppe_rx(struct sk_buff *skb, u8 drop, u8 channel)
 +{
 +	unsigned int foe_entry_num = 0, cpu_reason = 0, rdix;
 +	bool have_info = false;
 +
 +	if (unlikely(!med_base))
-+		return 1;
++		return;
 +
 +	if (unlikely(!med_info_base)) {
 +		struct medmcu_desc_info_t *desc_info = get_desc_info();
@@ -579,9 +577,8 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 +
 +	if (!drop && have_info && cpu_reason == 0x0f)
 +		mtk_eth_mdma_ppe_rx_check(skb, foe_entry_num);
-+
-+	return 1;
 +}
++EXPORT_SYMBOL_GPL(ccmni_mdma_ppe_rx);
 +#endif
 +
  static const struct net_device_ops ccmni_netdev_ops = {
@@ -609,26 +606,3 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	dev->features |= NETIF_F_HW_TC;
  	dev->hw_features |= NETIF_F_HW_TC;
  #endif
-@@ -2495,6 +2553,10 @@
- #if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT)
- 	CCMNI_INF_MSG(0, "%s: init med_base\n", __func__);
- 	med_base = ioremap(MTK_MED_BASE, MTK_FE_RANGE);
-+#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC)
-+	if (med_base)
-+		ppe_hook_rx_modem = ccmni_ppe_rx_modem_hook;
-+#endif
- #endif
- 
- 	if (unlikely(ccci_info->md_ability & MODEM_CAP_CCMNI_DISABLE)) {
-@@ -2720,6 +2782,11 @@
- 		return;
- 	}
- 	CCMNI_DBG_MSG(md_id, "%s\n", __func__);
-+
-+#if defined(CONFIG_MTK_TINYSYS_MEDMCU_SUPPORT) && IS_ENABLED(CONFIG_NET_MEDIATEK_SOC)
-+	if (ppe_hook_rx_modem == ccmni_ppe_rx_modem_hook)
-+		ppe_hook_rx_modem = NULL;
-+#endif
- 
- 	unregister_tcp_pacing_sysctl();
- 

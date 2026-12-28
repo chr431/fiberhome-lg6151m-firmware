@@ -9,11 +9,8 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
-#include <linux/pm_domain.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
-#include <linux/pm_domain.h>
-#include <linux/pm_runtime.h>
 #include <linux/slab.h>
 #include <linux/seq_file.h>
 
@@ -38,7 +35,6 @@
 #endif
 
 #include "clk-gate.h"
-#include "clkdbg.h"
 
 #include <dt-bindings/clock/mt6990-clk.h>
 
@@ -292,8 +288,6 @@
 #define SGMIIPLL_CON4				0x34C
 
 static DEFINE_SPINLOCK(mt6990_clk_lock);
-
-static void __iomem *apmixed_base;
 
 /* hw voter */
 #define HWV_PLL_SET				0x590
@@ -2342,8 +2336,6 @@ static int clk_mt6990_apmixed_probe(struct platform_device *pdev)
 		pr_err("%s(): could not register clock provider: %d\n",
 			__func__, r);
 
-	apmixed_base = base;
-
 #if MT_CCF_BRINGUP
 	pr_notice("%s init end\n", __func__);
 #endif
@@ -2438,205 +2430,6 @@ static int clk_mt6990_vlp_ck_probe(struct platform_device *pdev)
 	return r;
 }
 
-/* for suspend LDVT only */
-static void pll_force_off(void)
-{
-	void __iomem *rst_reg, *en_reg, *pwr_reg;
-	u32 i;
-
-	for (i = 0; i < ARRAY_SIZE(plls); i++) {
-		/* do not pwrdn the AO PLLs */
-		if ((plls[i].flags & PLL_AO) == PLL_AO){
-			pr_notice(" %s is AO pll \n",plls[i].name);
-			continue;
-		}
-		if ((plls[i].flags & HAVE_RST_BAR) == HAVE_RST_BAR) {
-			rst_reg = apmixed_base + plls[i].en_reg;
-			writel(readl(rst_reg) & ~plls[i].rst_bar_mask,
-				rst_reg);
-		}
-
-		en_reg = apmixed_base + plls[i].en_reg;
-
-		pwr_reg = apmixed_base + plls[i].pwr_reg;
-
-		writel(readl(en_reg) & ~plls[i].en_mask,
-				en_reg);
-		writel(readl(pwr_reg) | (0x2),
-				pwr_reg);
-		writel(readl(pwr_reg) & ~(0x1),
-				pwr_reg);
-		pr_notice(" force off %s \n",plls[i].name);
-	}
-}
-
-static struct generic_pm_domain **get_all_genpd(void)
-{
-	static struct generic_pm_domain *pds[31];
-	static int num_pds;
-	const size_t maxpd = ARRAY_SIZE(pds);
-	struct device_node *node;
-	struct platform_device *pdev;
-	int r;
-	if (num_pds != 0)
-		goto out;
-	node = of_find_node_with_property(NULL, "#power-domain-cells");
-	if (node == NULL)
-		return NULL;
-	pdev = platform_device_alloc("traverse", 0);
-	if (pdev == NULL)
-		return NULL;
-	for (num_pds = 0; num_pds < maxpd; num_pds++) {
-		struct of_phandle_args pa;
-		pa.np = node;
-		pa.args[0] = num_pds;
-		pa.args_count = 1;
-		r = of_genpd_add_device(&pa, &pdev->dev);
-		if (r == -EINVAL)
-			continue;
-		else if (r != 0)
-			pr_warn("%s(): of_genpd_add_device(%d)\n", __func__, r);
-		pds[num_pds] = pd_to_genpd(pdev->dev.pm_domain);
-		//r = pm_genpd_remove_device(pds[num_pds], &pdev->dev);
-		r = pm_genpd_remove_device(&pdev->dev);
-		if (r != 0)
-			pr_warn("%s(): pm_genpd_remove_device(%d)\n",
-					__func__, r);
-		if (IS_ERR(pds[num_pds])) {
-			pds[num_pds] = NULL;
-			break;
-		}
-	}
-	platform_device_put(pdev);
-out:
-	return pds;
-}
-
-static void subsys_force_off(void)
-{
-	struct generic_pm_domain *genpd;
-	int (*gpd_op)(struct generic_pm_domain *);
-	int r = 0;
-	struct generic_pm_domain **pds = get_all_genpd();
-	
-	if(pds != NULL) {
-		for (; *pds != NULL; pds++) {
-			genpd = *pds;
-			if (IS_ERR_OR_NULL(genpd))
-				continue;
-			if((genpd->flags & GENPD_FLAG_ALWAYS_ON)|(genpd->status == GENPD_STATE_OFF))
-				continue;
-			gpd_op = genpd->power_off;
-			r |= gpd_op(genpd);
-		}
-	}
-}
-
-static void pll_if_on(void)
-{
-    void __iomem *en_reg;
-    u32 i;
-	for (i = 0; i < ARRAY_SIZE(plls); i++) {
-
-        en_reg = apmixed_base + plls[i].en_reg;
-
-        if (readl(en_reg) & plls[i].en_mask)
-            pr_notice("suspend warning : %s is on !!!\n",plls[i].name);
-
-	}
-}
-
-static void mtcmos_if_on(void)
-{
-    static const char * const pwr_names[] = {
-		[0] = "MD1",
-		[1] = "CONN",
-		[3] = "IFR",
-		[4] = "PERI",
-		[5] = "AUDIO",
-		[6] = "DIS0",
-		[8] = "EIP97",
-		[9] = "PEXTP_R_2LX1_MAC",
-		[10] = "PEXTP_R_2LX2_MAC",
-		[11] = "PEXTP_D_2LX1_MAC",
-		[12] = "PEXTP_D_2LX1_PHY_AO",
-		[13] = "PEXTP_D_2LX1_PHY_PD",
-		[14] = "PEXTP_R_2LX1_PHY",
-		[15] = "PEXTP_R_2LX2_PHY",
-		[16] = "MSDC",
-		[17] = "ETH",
-		[18] = "SSUSB_TOP",
-		[19] = "SSUSB_PHY",
-		[20] = "MEDSYS",
-		[21] = "NETSYS",
-		[22] = "HSM_TOP",
-		[23] = "XFI_PHY_0",
-		[24] = "XFI_PHY_1",
-		[25] = "XFI_TOP_0",
-		[26] = "XFI_TOP_1",
-		[27] = "SGMII_TOP_0",
-		[28] = "SGMII_TOP_1",
-	};
-    u32 val = 0,i;
-    static void __iomem *scpsys_base, *pwr_sta, *pwr_sta_2nd;
-    scpsys_base = ioremap(0x12001000, PAGE_SIZE);
-    pwr_sta = scpsys_base + 0xF38;
-    pwr_sta_2nd = scpsys_base + 0xF3C;
-    val = readl(pwr_sta) & readl(pwr_sta_2nd);
-    for (i = 0; i < 29; i++) {
-        if((val & BIT(i)) != 0U)
-            pr_notice("suspend warning: %s is on!!\n",pwr_names[i]);
-    }
-}
-
-static int pll_status_cmd(struct seq_file *s, void *v)
-{
-	seq_printf(s, "Call pll_if_on \n");
-    pll_if_on();
-	return 0;
-}
-
-static int mtcmos_status_cmd(struct seq_file *s, void *v)
-{
-	seq_printf(s, "Call mtcmos_if_on \n");
-    mtcmos_if_on();
-	return 0;
-}
-
-static int pll_off_cmd(struct seq_file *s, void *v)
-{
-	seq_printf(s, "Call pll_force_off \n");
-    pll_force_off();
-	return 0;
-}
-
-static int mtcmos_off_cmd(struct seq_file *s, void *v)
-{
-	seq_printf(s, "Call subsys_force_off \n");
-    subsys_force_off();
-	return 0;
-}
-
-static int all_off_cmd(struct seq_file *s, void *v)
-{
-	seq_printf(s, "Call pll/mtcmos off and status \n");
-    pll_force_off();
-    subsys_force_off();
-    pll_if_on();
-    mtcmos_if_on();
-	return 0;
-}
-
-static const struct cmd_fn cmds[] = {
-    CMDFN("pll_status", pll_status_cmd),
-    CMDFN("mtcmos_status", mtcmos_status_cmd),
-    CMDFN("pll_off", pll_off_cmd),
-    CMDFN("mtcmos_off", mtcmos_off_cmd),
-    CMDFN("all_off", all_off_cmd),
-    {}
-};
-
-
 static const struct of_device_id of_match_clk_mt6990[] = {
 	{
 		.compatible = "mediatek,mt6990-apmixedsys",
@@ -2666,10 +2459,6 @@ static int clk_mt6990_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev,
 			"could not register clock provider: %s: %d\n",
 			pdev->name, r);
-
-#ifdef CONFIG_MTK_CLK_CHECK
-	set_custom_cmds(cmds);
-#endif
 
 	return r;
 }

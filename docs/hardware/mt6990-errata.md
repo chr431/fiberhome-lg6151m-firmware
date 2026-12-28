@@ -90,12 +90,26 @@
       mode before `mtk_open()` starts `eth->ppe[1]`, and `mtk_ppe_stop()`
       restores `MD_TOAP_BYP` instead of clearing `GLO_CFG_EN` so `wwan0` RX
       survives when `eth0`/`eth1` are down.
-    - `ccmni_ppe_rx_modem_hook()` unconditionally calls
+    - `ccmni_mdma_ppe_rx()` unconditionally calls
       `ccmni_recycle_med_hnat_info()` before invoking `mtk_ppe_check_skb()`
       so the `HNAT_INFO_HOST` ring never stalls after ~5.7k packets.
     - `mtk_ppe_skb_dscp()` and `__mtk_ppe_check_skb()` guard unset
       `mac_header` / `NULL skb->dev` for raw-IP `dpmaif` skbs.
     - Kill-switch: `mt6990_ppe_mdma=0` keeps `PPE1` in bypass-only mode.
+  - **Direct `dpmaif` -> `ccmni_mdma_ppe_rx()` wiring (Batch 1 cleanup)**:
+    Legacy vendor `CONFIG_HW_NAT`, patch `9840` (`net/core/skbuff.c`,
+    `tcp_input.c`, `udp.c`, `nf_conntrack_*`, `xfrm_output.c`),
+    `net/nat/foe_hook/*`, and `include/net/ra_nat.h` are removed. `dpmaif`
+    calls exported `ccmni_mdma_ppe_rx()` directly (keeping unconditional
+    `HNAT_INFO_HOST` recycling even when `drop != 0` or `mt6990_ppe_mdma=0`).
+    Verified on `6.0.0-alpha.11.dev.7` (Slot B committed): a 10 MiB HTTP
+    download over `wwan0` (`14,001` total RX pkts, `DELTA_PKTS=7,807` >
+    5.7k `HNAT_INFO_HOST` ring depth) completed with `0/0` RX errors/drops,
+    `0` `recycle MED_HNAT_INFO_HOST` / `MEDHW DL stall` / `BUG` / `Oops` /
+    `WARNING` lines in `dmesg`, and `mt6990_ppe=Y`, `mt6990_ppe_mdma=Y`
+    (`eth0`/`eth1` UP with `tx-vlan-offload: on`, `mt7996e` `wed_enable=Y`
+    UP, `11201000.usb` `configured`/`usb0` UP, `clk_summary` 454 lines,
+    `pm_genpd_summary` 11 on / 11 off-0, 13 thermal zones `hw.temp_ok=1`).
   - **Verified on `6.0.0-alpha.6.dev.2` (Slot B trial, Aliyun CDN `41.1 MB`
     over 5G `wwan0`, `eth0` ↔ `wwan0`)**:
     - Mode B (`SW offload`, `1,0`): `4.25 Mbps` (`6.39 MB`), CPU `2.6%`
@@ -366,14 +380,13 @@
   cases (`A_no_offload`, `B_sw_offload`, `C_hw_offload_ppe0`) with zero
   `TX reclaim`, zero `NETDEV WATCHDOG`, and zero hangs.
 - **Patches**: Maintained in `openwrt/target/mt6990/patches-6.18/9865-net-ethernet-mediatek-mt6990-tx-reclaim-and-ppe-fixes.patch`.
-- **Self-healing switch (`mt6990_tx_reclaim`, default `false`)**: Because the
-  root cause (`dtx_ptr` vs `drx_ptr`) is fixed directly in
-  `mtk_poll_tx_qdma()`, the proactive per-jiffy `mtk_tx_lost_completion()`
-  detector in `mtk_poll_tx()` is gated behind
-  `/sys/module/mtk_eth/parameters/mt6990_tx_reclaim` (0644, default `N`).
-  The drained-ring reclaim fallback in `mtk_tx_timeout()` and diagnostic dumps
-  always remain active when a queue has already stalled for the watchdog
-  timeout.
+- **Drained-ring timeout reclaim (`9865`)**: Because the root cause
+  (`dtx_ptr` vs `drx_ptr`) is fixed directly in `mtk_poll_tx_qdma()`, the
+  proactive per-jiffy `mtk_tx_lost_completion()` detector, the
+  `mt6990_tx_reclaim` / `tx_orphan_once` module parameters, and the unused
+  `tx_unfetched_*` / `tx_lost_*` counters have been removed. The drained-ring
+  reclaim fallback in `mtk_tx_timeout()` and diagnostic dumps remain active
+  when a queue has already stalled for the watchdog timeout.
 - **Level-triggered GIC TX IRQ masking (`9842` / `9865`)**: MT6990's FE TX IRQ
   stays asserted until `tx_napi` clears `MTK_TX_DONE_INT | MTK_TX_DONE_INT0`.
   `mtk_mt6990_tx_irq_disable()` masks the GIC line while `tx_napi` is scheduled
@@ -414,11 +427,18 @@
 - **Boot order**: `SET_MD_IMG_EXIST`, `RELOAD_MD_TYPE`, `GET_MD_TYPE`,
   `SET_BOOT_DATA`, and `ccb_register_users()` must run *before* `DO_START_MD`.
   `mdfs` must wait until `md1:2` before opening the port.
-- **DPMAIF DL stall watchdog switch (`9893`)**: With the IPI lost-wakeup race
-  fixed via `atomic_cmpxchg`/`atomic_xchg` memory barriers, the periodic rxq0
-  re-kick in `dpmaif_traffic_monitor_func()` is gated behind
-  `/sys/module/ccci_hif_all/parameters/mt6990_dl_stall_kick` (0644, default
-  `N`). Stall diagnostics continue to log even while re-kicking is off.
+- **DPMAIF DL stall watchdog (`9893`) & `ccci_poll1` idle sleep (`9897`)**:
+  With the IPI lost-wakeup race fixed via `atomic_cmpxchg`/`atomic_xchg` memory
+  barriers, the `mt6990_dl_stall_kick` parameter and periodic rxq0 re-kick in
+  `dpmaif_traffic_monitor_func()` are removed; read-only stall diagnostics
+  remain in `dmesg`. Separately, `9897` replaces `msleep()` with
+  `schedule_timeout_idle()` in `ccci_poll1` (`fsm_poll_main()`), eliminating
+  the permanent false `+1.0` idle load average caused by `TASK_UNINTERRUPTIBLE`.
+  Verified on `6.0.0-alpha.11.dev.7` (Slot B committed): vestigial sysfs
+  params (`mt6990_tx_reclaim`, `tx_orphan_once`, `mt6990_dl_stall_kick`) are
+  absent, `ccci_poll1` sits in `IW` state (zero `D`-state threads), and
+  `/proc/loadavg` dropped from permanent `1.07 1.10 1.09` (`dev.6`) to
+  `0.31 0.39 0.18` (decaying post-boot and post-download).
 
 ## 6. Linux 6.18.44 SLUB / `page_alloc` diagnostic notes
 
