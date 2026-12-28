@@ -17,7 +17,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
 --- a/drivers/net/ethernet/mediatek/mtk_wed_ap_rro.c
 +++ b/drivers/net/ethernet/mediatek/mtk_wed_ap_rro.c
-@@ -205,7 +205,7 @@
+@@ -207,7 +207,7 @@
  	void __iomem *fdbk = rro->dev->rro.dlm_va + AP_RRO_FDBK_OFS;
  
  	while (rro->fdbk_tail != rro->fdbk_cidx) {
@@ -26,7 +26,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  
  		if (val & AP_RRO_FDBK_VLD)
  			break;
-@@ -259,7 +259,7 @@
+@@ -261,7 +261,7 @@
  		rro->fdbk_full++;
  		return -ENOSPC;
  	}
@@ -35,7 +35,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	rro->fdbk_mpdu[rro->fdbk_cidx] = recycle_mpdu;
  	rro->fdbk_cidx = (rro->fdbk_cidx + 1) & AP_RRO_FDBK_MASK;
  	return 0;
-@@ -277,7 +277,7 @@
+@@ -279,7 +279,7 @@
  	if (drop)
  		dw1 |= AP_RRO_MOD_DROP;
  
@@ -44,7 +44,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  }
  
  /*
-@@ -297,8 +297,7 @@
+@@ -299,8 +299,7 @@
  	}
  
  	ap_rro_write_mod(m, orig_dw1, hdr_gap, to_host, drop);
@@ -54,7 +54,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	rro->fdbk_mpdu[rro->fdbk_cidx] = AP_RRO_MPDU_NONE;
  	rro->fdbk_cidx = (rro->fdbk_cidx + 1) & AP_RRO_FDBK_MASK;
  	rro->rx_pkts++;
-@@ -421,11 +420,11 @@
+@@ -423,11 +422,11 @@
  		return -EAGAIN;
  	}
  
@@ -71,7 +71,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  
  	pkt_type = FIELD_GET(C3_RXD0_PKT_TYPE_MASK, rxd0);
  	wcid = FIELD_GET(C3_RXD1_WLAN_IDX_MASK, rxd1);
-@@ -442,7 +441,7 @@
+@@ -444,7 +443,7 @@
  	rro->last_hdr_gap = hdr_gap;
  
  	if (g4) {
@@ -80,7 +80,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  
  		seq_ctrl = FIELD_GET(C3_RXD10_SEQ_CTRL_MASK, v2);
  		qos_ctl = FIELD_GET(C3_RXD10_QOS_CTL_MASK, v2);
-@@ -459,15 +458,15 @@
+@@ -461,15 +460,15 @@
  	    (rxd3 & C3_RXD3_FCS_ERR) || hdr_gap < 32 || hdr_gap > 126) {
  		to_host = true;
  	} else {
@@ -99,7 +99,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  
  			ethertype = ((u16)et0 << 8) | et1;
  			have_et = true;
-@@ -480,8 +479,6 @@
+@@ -482,8 +481,6 @@
  			dma_sync_single_for_cpu(ddev, buf_phys + hdr_gap + 12,
  						2, DMA_FROM_DEVICE);
  			ethertype = get_unaligned_be16(va + hdr_gap + 12);
@@ -108,7 +108,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  			have_et = true;
  		}
  
-@@ -723,7 +720,12 @@
+@@ -725,7 +722,12 @@
  	ap_rro_reclaim_fdbk(rro);
  
  	didx = wed_r32(dev, MTK_WED_RROQM_MIOD_CTRL3) & AP_RRO_MIOD_MASK;
@@ -122,7 +122,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  		ret = ap_rro_handle_miod(rro, rro->miod_idx, &fdbk_pushed);
  		if (ret)
  			break;
-@@ -736,9 +738,6 @@
+@@ -738,9 +740,6 @@
  			wed_w32(dev, MTK_WED_RROQM_MIOD_CTRL2,
  				(rro->miod_idx - 1) & AP_RRO_MIOD_MASK);
  		}
@@ -132,9 +132,9 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	}
  
  	if (from_timer) {
-@@ -767,7 +766,7 @@
- 			(rro->miod_idx - 1) & AP_RRO_MIOD_MASK);
- 	}
+@@ -766,7 +765,7 @@
+ 	else
+ 		rro->coh_retries = 0;
  
 -	if ((miod_done >= 64 || ret == -ENOSPC ||
 +	if ((miod_done >= 256 || ret == -ENOSPC ||

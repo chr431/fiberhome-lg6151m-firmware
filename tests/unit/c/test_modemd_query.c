@@ -371,6 +371,29 @@ static void test_cgpaddr_has_ip(void)
     ok(modem_cgpaddr_has_ip(v4, "") == 0, "cgpaddr empty ip");
 }
 
+static void test_band_20_dl_ranges(void)
+{
+    int is_lte = -1;
+
+    /* 3GPP TS 36.101 LTE Band 20 DL (791-821 MHz): EARFCN 6150..6449. */
+    ok(modem_infer_band_from_arfcn(6150, &is_lte) == 20 && is_lte == 1,
+       "LTE B20 DL lower edge EARFCN 6150");
+    ok(modem_infer_band_from_arfcn(6449, &is_lte) == 20 && is_lte == 1,
+       "LTE B20 DL upper edge EARFCN 6449");
+
+    /* 3GPP TS 38.104 NR Band n20 DL (791-821 MHz): NR-ARFCN 158200..164200.
+     * n28 (151600..160600) overlaps the lower slice and takes precedence;
+     * 166400..172400 is UL (832-862 MHz) and is intentionally absent. */
+    ok(modem_infer_band_from_arfcn(160601, &is_lte) == 20 && is_lte == 0,
+       "NR n20 DL non-overlapping lower edge NR-ARFCN 160601");
+    ok(modem_infer_band_from_arfcn(164200, &is_lte) == 20 && is_lte == 0,
+       "NR n20 DL upper edge NR-ARFCN 164200");
+    ok(modem_infer_band_from_arfcn(158200, &is_lte) == 28 && is_lte == 0,
+       "NR n28 overlaps n20 lower edge 158200 and takes precedence");
+    ok(modem_infer_band_from_arfcn(166400, &is_lte) == 0 && is_lte == 0,
+       "NR n20 UL NR-ARFCN 166400 is not in DL table");
+}
+
 int main(void)
 {
     test_cells_decode();
@@ -379,6 +402,7 @@ int main(void)
     test_band_query();
     test_at_parsers();
     test_neighbor_band_inference();
+    test_band_20_dl_ranges();
     test_default_route();
     test_cgpaddr_has_ip();
     printf("modemd_query host tests: %d checks, %d failures\n", checks, failures);

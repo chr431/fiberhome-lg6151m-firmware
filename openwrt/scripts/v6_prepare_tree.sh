@@ -622,15 +622,33 @@ from_zero() {
 verify_kernel_files_shadow() {
     local dest=$1
     local files_src="$ROOT/openwrt/target/mt6990/files-6.18"
-    local tarball="" cand
+    local tarball="" cand lock_name kver
     [ -d "$files_src" ] || return 0
-    for cand in "$dest"/dl/linux-6.18*.tar.xz; do
-        if [ -f "$cand" ]; then
-            tarball=$cand
-            break
+    if [ -f "$LOCK" ]; then
+        lock_name=$(awk -F'\t' '$1 ~ /^linux-6\.18\./ { print $1; exit }' "$LOCK")
+        if [ -n "$lock_name" ] && [ -f "$dest/dl/${lock_name}.tar.xz" ]; then
+            tarball="$dest/dl/${lock_name}.tar.xz"
         fi
-    done
-    [ -n "$tarball" ] || return 0
+    fi
+    if [ -z "$tarball" ] && [ -f "$dest/target/linux/generic/kernel-6.18" ]; then
+        kver=$(awk -F'=' '/^LINUX_VERSION-6\.18[[:space:]]*=/ { gsub(/[[:space:]]/, "", $2); print $2; exit }' "$dest/target/linux/generic/kernel-6.18")
+        if [ -n "$kver" ] && [ -f "$dest/dl/linux-6.18${kver}.tar.xz" ]; then
+            tarball="$dest/dl/linux-6.18${kver}.tar.xz"
+        fi
+    fi
+    if [ -z "$tarball" ]; then
+        tarball=$(
+            for cand in "$dest"/dl/linux-6.18*.tar.xz; do
+                if [ -f "$cand" ]; then
+                    printf '%s\n' "$cand"
+                fi
+            done | sort -V | tail -n 1
+        )
+    fi
+    if [ -z "$tarball" ]; then
+        say "verify_kernel_files_shadow: skipped (no linux-6.18*.tar.xz under $dest/dl)"
+        return 0
+    fi
     local hits
     hits=$(python3 - "$tarball" "$files_src" <<'PY'
 import sys, tarfile
@@ -658,9 +676,14 @@ PY
 
 is_openwrt_apk_build_key() {
     local dest=$1 name=$2
-    local key_path="$dest/$name"
-    local ossl=""
-    [ -f "$key_path" ] || return 1
+    local priv_path="$dest/private-key.pem"
+    local pub_path="$dest/public-key.pem"
+    local ossl="" priv_pub="" pub_pub=""
+    case "$name" in
+        private-key.pem|public-key.pem) ;;
+        *) return 1 ;;
+    esac
+    [ -f "$priv_path" ] && [ -f "$pub_path" ] || return 1
     if [ ! -d "$dest/build_dir" ] && [ ! -d "$dest/staging_dir" ]; then
         return 1
     fi
@@ -673,11 +696,9 @@ is_openwrt_apk_build_key() {
     else
         return 1
     fi
-    case "$name" in
-        private-key.pem) "$ossl" ec -in "$key_path" -noout >/dev/null 2>&1 ;;
-        public-key.pem) "$ossl" ec -pubin -in "$key_path" -noout >/dev/null 2>&1 ;;
-        *) return 1 ;;
-    esac
+    priv_pub=$("$ossl" ec -in "$priv_path" -pubout 2>/dev/null) || return 1
+    pub_pub=$("$ossl" ec -pubin -in "$pub_path" -pubout 2>/dev/null) || return 1
+    [ -n "$priv_pub" ] && [ "$priv_pub" = "$pub_pub" ]
 }
 
 verify_tree() {

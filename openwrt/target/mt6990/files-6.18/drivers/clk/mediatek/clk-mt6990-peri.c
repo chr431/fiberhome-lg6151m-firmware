@@ -44,6 +44,9 @@ static void mt6990_peri_init_guards(void)
 		rm = syscon_regmap_lookup_by_compatible("mediatek,mt6990-scpsys");
 		if (!IS_ERR(rm))
 			WRITE_ONCE(mt6990_scpsys_regmap, rm);
+		else
+			pr_err_once("clk-mt6990-peri: failed to look up mediatek,mt6990-scpsys syscon (%ld)\n",
+				    PTR_ERR(rm));
 	}
 	if (!READ_ONCE(mt6990_perao_regmap)) {
 		rm = syscon_regmap_lookup_by_compatible("mediatek,mt6990-pericfg_ao");
@@ -51,6 +54,9 @@ static void mt6990_peri_init_guards(void)
 			rm = syscon_regmap_lookup_by_compatible("mediatek,mt6990-pericfg-ao");
 		if (!IS_ERR(rm))
 			WRITE_ONCE(mt6990_perao_regmap, rm);
+		else
+			pr_err_once("clk-mt6990-peri: failed to look up mediatek,mt6990-pericfg_{ao,-ao} syscon (%ld)\n",
+				    PTR_ERR(rm));
 	}
 }
 

@@ -13,11 +13,9 @@ Consolidated from legacy 9857 and 9859..9863.
 
 Upstream-Status: Pending [MT6990 LynxI PCS]
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index 9e2adda..114bac6 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -5842,6 +5842,12 @@ static int mtk_sgmii_init(struct mtk_eth *eth)
+@@ -5841,6 +5841,12 @@
  							 regmap,
  							 eth->soc->ana_rgc3);
  		of_node_put(np);
@@ -30,7 +28,7 @@ index 9e2adda..114bac6 100644
  	}
  
  	return 0;
-@@ -5942,7 +5948,8 @@ static int mtk_probe(struct platform_device *pdev)
+@@ -5941,7 +5947,8 @@
  	}
  
  	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SGMII) &&
@@ -40,7 +38,7 @@ index 9e2adda..114bac6 100644
  		err = mtk_sgmii_init(eth);
  
  		if (err)
-@@ -6034,6 +6041,15 @@ static int mtk_probe(struct platform_device *pdev)
+@@ -6033,6 +6040,15 @@
  	if (err)
  		goto err_wed_exit;
  
@@ -56,8 +54,6 @@ index 9e2adda..114bac6 100644
  	eth->hwlro = MTK_HAS_CAPS(eth->soc->caps, MTK_HWLRO);
  
  	for_each_child_of_node(pdev->dev.of_node, mac_np) {
-diff --git a/drivers/net/pcs/pcs-mtk-lynxi.c b/drivers/net/pcs/pcs-mtk-lynxi.c
-index 1f4045a..5185eb2 100644
 --- a/drivers/net/pcs/pcs-mtk-lynxi.c
 +++ b/drivers/net/pcs/pcs-mtk-lynxi.c
 @@ -42,6 +42,9 @@
@@ -78,7 +74,7 @@ index 1f4045a..5185eb2 100644
  
  #define MTK_NETSYS_V3_AMA_RGC3		0x128
  
-@@ -192,6 +196,95 @@ static void mtk_sgmii_reset(struct mtk_pcs_lynxi *mpcs)
+@@ -192,6 +196,95 @@
  	mdelay(1);
  }
  
@@ -174,7 +170,7 @@ index 1f4045a..5185eb2 100644
  static int mtk_pcs_lynxi_config(struct phylink_pcs *pcs, unsigned int neg_mode,
  				phy_interface_t interface,
  				const unsigned long *advertising,
-@@ -217,6 +310,12 @@ static int mtk_pcs_lynxi_config(struct phylink_pcs *pcs, unsigned int neg_mode,
+@@ -217,6 +310,12 @@
  	 * we assume that fixes it's speed at bitrate = line rate (in
  	 * other words, 1000Mbps or 2500Mbps).
  	 */
@@ -187,8 +183,7 @@ index 1f4045a..5185eb2 100644
  	if (interface == PHY_INTERFACE_MODE_SGMII)
  		sgm_mode = SGMII_IF_MODE_SGMII;
  	else
-@@ -334,8 +433,13 @@ static void mtk_pcs_lynxi_get_state(struct phylink_pcs *pcs,
- 	/* The XFI T-PHY's analog calibration may settle at a bad
+@@ -335,7 +434,12 @@
  	 * operating point after hard reset, leaving the TX output
  	 * non-functional. Re-initialize to get another chance.
  	 */
@@ -202,7 +197,7 @@ index 1f4045a..5185eb2 100644
  		mpcs->interface = PHY_INTERFACE_MODE_NA;
  		mtk_pcs_lynxi_config(pcs, mpcs->neg_mode,
  				     state->interface, NULL, false);
-@@ -356,6 +460,20 @@ static void mtk_pcs_lynxi_link_up(struct phylink_pcs *pcs,
+@@ -356,6 +460,20 @@
  {
  	struct mtk_pcs_lynxi *mpcs = pcs_to_mtk_pcs_lynxi(pcs);
  	unsigned int sgm_mode;
@@ -223,7 +218,7 @@ index 1f4045a..5185eb2 100644
  
  	/* In force mode the PCS provides no link status feedback,
  	 * so re-init the T-PHY here as the only chance to recover
-@@ -428,7 +546,8 @@ static int mtk_pcs_lynxi_enable(struct phylink_pcs *pcs)
+@@ -428,7 +546,8 @@
  
  	if (mpcs->xfi_tphy) {
  		phy_power_on(mpcs->xfi_tphy);
@@ -233,7 +228,7 @@ index 1f4045a..5185eb2 100644
  	}
  
  	return 0;
-@@ -468,14 +587,18 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -468,14 +587,18 @@
  					      struct mtk_pcs_lynxi *prealloc)
  {
  	struct mtk_pcs_lynxi *mpcs;
@@ -253,7 +248,7 @@ index 1f4045a..5185eb2 100644
  		dev_err(dev, "unknown PCS device id %08x\n", id);
  		return ERR_PTR(-ENODEV);
  	}
-@@ -485,7 +608,7 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -485,7 +608,7 @@
  		return ERR_PTR(ret);
  
  	ver = FIELD_GET(SGMII_DEV_VERSION, ver);
@@ -262,7 +257,7 @@ index 1f4045a..5185eb2 100644
  		dev_err(dev, "unknown PCS device version %04x\n", ver);
  		return ERR_PTR(-ENODEV);
  	}
-@@ -493,6 +616,22 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -493,6 +616,22 @@
  	if (fwnode_device_is_compatible(fwnode, "mediatek,mt7987-sgmii"))
  		flags |= MTK_SGMII_FLAG_PHYA_TRX_CK;
  
@@ -285,7 +280,7 @@ index 1f4045a..5185eb2 100644
  	dev_dbg(dev, "MediaTek LynxI SGMII PCS (id 0x%08x, ver 0x%04x)\n", id,
  		ver);
  
-@@ -505,9 +644,11 @@ static struct phylink_pcs *mtk_pcs_lynxi_init(struct device *dev,
+@@ -505,6 +644,8 @@
  	};
  
  	mpcs->ana_rgc3 = ana_rgc3;
@@ -294,6 +289,3 @@ index 1f4045a..5185eb2 100644
  	mpcs->regmap = regmap;
  	mpcs->pcs.ops = &mtk_pcs_lynxi_ops;
  	mpcs->pcs.poll = true;
- 	mpcs->interface = PHY_INTERFACE_MODE_NA;
- 	mpcs->flags = flags;
- 	mpcs->fwnode = fwnode_handle_get(fwnode);

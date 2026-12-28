@@ -259,8 +259,26 @@ class V6PrepareTreeTests(unittest.TestCase):
         self.assertNotEqual(bad_key.returncode, 0)
         self.assertIn("exclusion private-key.pem", bad_key.stderr)
 
-        # Built APK tree with OpenWrt EC build keys: accepted.
+        # Built APK tree with mismatched EC keypair: still refused.
+        other_priv = self.root / "other-priv.pem"
+        other_pub = self.root / "other-pub.pem"
+        subprocess.run(
+            ["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(other_priv)],
+            check=True, capture_output=True,
+        )
+        subprocess.run(
+            ["openssl", "ec", "-in", str(other_priv), "-pubout", "-out", str(other_pub)],
+            check=True, capture_output=True,
+        )
+        saved_pub = pub.read_bytes()
         priv.write_bytes(saved_priv)
+        pub.write_bytes(other_pub.read_bytes())
+        mismatch = self.run_script("--verify", "--dest", str(dest))
+        self.assertNotEqual(mismatch.returncode, 0)
+        self.assertIn("exclusion private-key.pem", mismatch.stderr)
+
+        # Built APK tree with matching OpenWrt EC build keys: accepted.
+        pub.write_bytes(saved_pub)
         ok = self.run_script("--verify", "--dest", str(dest))
         self.assertEqual(ok.returncode, 0, ok.stderr)
 
@@ -286,6 +304,55 @@ class V6PrepareTreeTests(unittest.TestCase):
         shadow.unlink()
         ok = self.run_script("--verify", "--dest", str(dest))
         self.assertEqual(ok.returncode, 0, ok.stderr)
+
+    def test_verify_kernel_files_shadow_prefers_sources_lock_and_logs_skip(self) -> None:
+        dest = self.root / "tree"
+        self._prepare_verifiable_dest(dest)
+        (dest / "dl").mkdir()
+
+        shadow = self.root / "openwrt" / "target" / "mt6990" / "files-6.18" / "include" / "only68.h"
+        shadow.parent.mkdir(parents=True)
+        shadow.write_bytes(b"/* overlay */\n")
+
+        # No kernel tarball: logs skipped and returns 0.
+        skipped = self.run_script("--verify", "--dest", str(dest))
+        self.assertEqual(skipped.returncode, 0, skipped.stderr)
+        self.assertIn("verify_kernel_files_shadow: skipped", skipped.stdout)
+
+        # Older 6.18.44 without the file + newer 6.18.68 with the file.
+        payload = self.root / "fake_kernel.h"
+        payload.write_bytes(b"/* upstream */\n")
+        with tarfile.open(dest / "dl" / "linux-6.18.44.tar.xz", "w:xz") as tar:
+            tar.add(payload, arcname="linux-6.18.44/include/other.h")
+        with tarfile.open(dest / "dl" / "linux-6.18.68.tar.xz", "w:xz") as tar:
+            tar.add(payload, arcname="linux-6.18.68/include/only68.h")
+
+        # Fallback via sort -V picks 6.18.68 over 6.18.44.
+        via_sort = self.run_script("--verify", "--dest", str(dest))
+        self.assertNotEqual(via_sort.returncode, 0)
+        self.assertIn("include/only68.h", via_sort.stderr)
+
+        # target/linux/generic/kernel-6.18 picks 6.18.68 deterministically.
+        kver_file = dest / "target" / "linux" / "generic" / "kernel-6.18"
+        kver_file.parent.mkdir(parents=True, exist_ok=True)
+        kver_file.write_text("LINUX_VERSION-6.18 = .68\n", encoding="utf-8")
+        via_kver = self.run_script("--verify", "--dest", str(dest))
+        self.assertNotEqual(via_kver.returncode, 0)
+        self.assertIn("include/only68.h", via_kver.stderr)
+
+        # sources.lock row overrides kernel-6.18 / sort fallback.
+        kver_file.write_text("LINUX_VERSION-6.18 = .44\n", encoding="utf-8")
+        lock = self.root / "sources.lock"
+        lock.write_text(
+            lock.read_text(encoding="utf-8")
+            + "linux-6.18.68\thttps://example.invalid/linux-6.18.68.tar.xz\t6.18.68\t"
+            + ("0" * 64)
+            + "\tGPL-2.0\tpin\n",
+            encoding="utf-8",
+        )
+        via_lock = self.run_script("--verify", "--dest", str(dest))
+        self.assertNotEqual(via_lock.returncode, 0)
+        self.assertIn("include/only68.h", via_lock.stderr)
 
     def test_from_zero_copy_dir_refuses_existing_target_collision(self) -> None:
         src_tree = self.root / "base_src"

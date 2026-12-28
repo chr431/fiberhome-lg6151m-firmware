@@ -14,11 +14,9 @@ Consolidated from legacy 9865..9871 (TX IRQ/timeout recovery, poll-edge reclaim,
 
 Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index 114bac6..dda2f97 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -37,11 +37,35 @@
+@@ -37,11 +37,36 @@
  
  #include "mtk_eth_soc.h"
  #include "mtk_wed.h"
@@ -28,14 +26,15 @@ index 114bac6..dda2f97 100644
  module_param_named(msg_level, mtk_msg_level, int, 0);
  MODULE_PARM_DESC(msg_level, "Message level (-1=defaults,0=none,...,16=all)");
  
-+/* Default-off runtime switch for the MT6990 TX lost-completion detector and
-+ * reclaim safety net. Root cause (polling dtx_ptr instead of drx_ptr) is fixed
-+ * in mtk_poll_tx_qdma(), so leave this disabled unless diagnosing a stall.
++/* Default-off runtime switch for the MT6990 proactive per-jiffy TX
++ * lost-completion detector in mtk_poll_tx(). Root cause (polling dtx_ptr
++ * instead of drx_ptr) is fixed in mtk_poll_tx_qdma(); the drained-ring
++ * reclaim fallback in mtk_tx_timeout() remains active for stalled queues.
 + */
 +static bool mt6990_tx_reclaim;
 +module_param(mt6990_tx_reclaim, bool, 0644);
 +MODULE_PARM_DESC(mt6990_tx_reclaim,
-+		 "Enable MT6990 TX lost-completion detector and reclaim safety net (default: false)");
++		 "Enable proactive per-jiffy MT6990 TX lost-completion detector (default: false; timeout reclaim stays on)");
 +
 +/* Fault injection, for the detector's and the reclaim's test on the box
 + * (patch 0019): 1, the next TX poll that meets a buffer at dtx_ptr with
@@ -54,7 +53,7 @@ index 114bac6..dda2f97 100644
  #define MTK_ETHTOOL_STAT(x) { #x, \
  			      offsetof(struct mtk_hw_stats, x) / sizeof(u64) }
  
-@@ -2163,6 +2178,9 @@ static netdev_tx_t mtk_start_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -2165,6 +2190,9 @@
  
  	tx_num = mtk_cal_txd_req(eth, skb);
  	if (unlikely(atomic_read(&ring->free_count) <= tx_num)) {
@@ -64,7 +63,7 @@ index 114bac6..dda2f97 100644
  		netif_tx_stop_all_queues(dev);
  		netif_err(eth, tx_queued, dev,
  			  "Tx Ring full when queue awake!\n");
-@@ -2866,8 +2884,8 @@ static int mtk_poll_tx_qdma(struct mtk_eth *eth, int budget,
+@@ -2868,8 +2896,8 @@
  	u32 cpu, dma;
  
  	cpu = ring->last_free_ptr;
@@ -75,7 +74,7 @@ index 114bac6..dda2f97 100644
  
  	desc = mtk_qdma_phys_to_virt(ring, cpu);
  	xdp_frame_bulk_init(&bq);
-@@ -2954,6 +2972,9 @@ static int mtk_poll_tx_pdma(struct mtk_eth *eth, int budget,
+@@ -2956,6 +2984,9 @@
  	return budget;
  }
  
@@ -85,7 +84,7 @@ index 114bac6..dda2f97 100644
  static int mtk_poll_tx(struct mtk_eth *eth, int budget)
  {
  	struct mtk_tx_ring *ring = &eth->tx_ring;
-@@ -2968,6 +2989,25 @@ static int mtk_poll_tx(struct mtk_eth *eth, int budget)
+@@ -2970,6 +3001,25 @@
  	if (state.txq)
  		netdev_tx_completed_queue(state.txq, state.done, state.bytes);
  
@@ -111,7 +110,7 @@ index 114bac6..dda2f97 100644
  	dim_update_sample(eth->tx_events, eth->tx_packets, eth->tx_bytes,
  			  &dim_sample);
  	net_dim(&eth->tx_dim, &dim_sample);
-@@ -2999,6 +3038,26 @@ static u32 mtk_tx_done_mask(struct mtk_eth *eth)
+@@ -2998,6 +3048,26 @@
  	return MTK_TX_DONE_INT;
  }
  
@@ -138,7 +137,7 @@ index 114bac6..dda2f97 100644
  static int mtk_napi_tx(struct napi_struct *napi, int budget)
  {
  	struct mtk_eth *eth = container_of(napi, struct mtk_eth, tx_napi);
-@@ -3026,8 +3079,7 @@ static int mtk_napi_tx(struct napi_struct *napi, int budget)
+@@ -3025,8 +3095,7 @@
  
  	if (napi_complete_done(napi, tx_done)) {
  		mtk_tx_irq_enable(eth, tx_done_mask);
@@ -148,7 +147,7 @@ index 114bac6..dda2f97 100644
  	}
  
  	return tx_done;
-@@ -3129,7 +3181,7 @@ static int mtk_tx_alloc(struct mtk_eth *eth)
+@@ -3128,7 +3197,7 @@
  	ring->next_free = ring->dma;
  	ring->last_free = (void *)txd;
  	ring->last_free_ptr = (u32)(ring->phys + TX_DESC_OFS(eth, ring_size - 1));
@@ -157,7 +156,7 @@ index 114bac6..dda2f97 100644
  
  	/* make sure that all changes to the dma ring are flushed before we
  	 * continue
-@@ -3778,6 +3830,447 @@ static bool mtk_hw_reset_check(struct mtk_eth *eth)
+@@ -3777,6 +3846,447 @@
  	       (val & MTK_FE_INT_TSO_ALIGN) || (val & MTK_FE_INT_TSO_ILLEGAL);
  }
  
@@ -605,7 +604,7 @@ index 114bac6..dda2f97 100644
  static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
  {
  	struct mtk_mac *mac = netdev_priv(dev);
-@@ -3789,7 +4282,18 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
+@@ -3788,7 +4298,18 @@
  	 */
  	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
  		struct mtk_tx_ring *ring = &eth->tx_ring;
@@ -625,7 +624,7 @@ index 114bac6..dda2f97 100644
  		netdev_err(dev,
  			   "MT6990 TX state: free=%d size=%u thresh=%u next=%td last=%td last_ptr=%#x ctx=%#x dtx=%#x crx=%#x drx=%#x int=%#x mask=%#x\n",
  			   atomic_read(&ring->free_count), ring->dma_size,
-@@ -3797,19 +4301,57 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
+@@ -3796,19 +4317,55 @@
  			   (char *)ring->next_free - (char *)ring->dma,
  			   (char *)ring->last_free - (char *)ring->dma,
  			   ring->last_free_ptr,
@@ -672,13 +671,11 @@ index 114bac6..dda2f97 100644
 +			 * and, if no poll is coming, one more: the balanced poll of
 +			 * patch 0016, which its own completion re-arms.
 +			 */
-+			if (READ_ONCE(mt6990_tx_reclaim)) {
-+				set_bit(MTK_TX_RECLAIMING, &eth->state);
-+				if (napi_schedule_prep(&eth->tx_napi)) {
-+					mtk_mt6990_tx_irq_disable(eth);
-+					mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
-+					__napi_schedule(&eth->tx_napi);
-+				}
++			set_bit(MTK_TX_RECLAIMING, &eth->state);
++			if (napi_schedule_prep(&eth->tx_napi)) {
++				mtk_mt6990_tx_irq_disable(eth);
++				mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
++				__napi_schedule(&eth->tx_napi);
 +			}
 +			return;
 +		}
@@ -692,7 +689,7 @@ index 114bac6..dda2f97 100644
  
  	eth->netdev[mac->id]->stats.tx_errors++;
  	netif_err(eth, tx_err, dev, "transmit timed out\n");
-@@ -3909,10 +4449,8 @@ static irqreturn_t mtk_handle_irq_tx(int irq, void *_eth)
+@@ -3908,10 +4465,8 @@
  	struct mtk_eth *eth = _eth;
  
  	eth->tx_events++;
@@ -704,7 +701,7 @@ index 114bac6..dda2f97 100644
  		mtk_tx_irq_disable(eth, mtk_tx_done_mask(eth));
  		__napi_schedule(&eth->tx_napi);
  	}
-@@ -4204,6 +4742,7 @@ static int mtk_open(struct net_device *dev)
+@@ -4203,6 +4758,7 @@
  		napi_enable(&eth->tx_napi);
  		napi_enable(&eth->rx_napi);
  		mtk_tx_irq_enable(eth, mtk_tx_done_mask(eth));
@@ -712,7 +709,7 @@ index 114bac6..dda2f97 100644
  		mtk_rx_irq_enable(eth, soc->rx.irq_done_mask);
  		refcount_set(&eth->dma_refcnt, 1);
  	} else {
-@@ -4300,6 +4839,12 @@ static int mtk_stop(struct net_device *dev)
+@@ -4299,6 +4855,12 @@
  		mtk_stop_dma(eth, eth->soc->reg_map->qdma.glo_cfg);
  	mtk_stop_dma(eth, eth->soc->reg_map->pdma.glo_cfg);
  
@@ -725,7 +722,7 @@ index 114bac6..dda2f97 100644
  	mtk_dma_free(eth);
  
  	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
-@@ -4841,6 +5386,47 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
+@@ -4840,6 +5402,47 @@
  
  		/* Exact CONFIG_MEDIATEK_NETSYS_V2 MT6990 SDK value. */
  		mtk_w32(eth, 0x04000404, MTK_CDMW0_THRES);
@@ -773,7 +770,7 @@ index 114bac6..dda2f97 100644
  	} else {
  		mtk_w32(eth, mtk_tx_done_mask(eth), reg_map->pdma.int_grp);
  		mtk_w32(eth, eth->soc->rx.irq_done_mask,
-@@ -5050,6 +5636,33 @@ static void mtk_pending_work(struct work_struct *work)
+@@ -5049,6 +5652,33 @@
  	rtnl_lock();
  	set_bit(MTK_RESETTING, &eth->state);
  
@@ -807,7 +804,7 @@ index 114bac6..dda2f97 100644
  	mtk_hw_dump(eth);
  
  	mtk_prepare_for_reset(eth);
-@@ -6036,6 +6649,12 @@ static int mtk_probe(struct platform_device *pdev)
+@@ -6035,6 +6665,12 @@
  
  	eth->msg_enable = netif_msg_init(mtk_msg_level, MTK_DEFAULT_MSG_ENABLE);
  	INIT_WORK(&eth->pending_work, mtk_pending_work);
@@ -820,11 +817,9 @@ index 114bac6..dda2f97 100644
  
  	err = mtk_hw_init(eth, false);
  	if (err)
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-index ce2fdd2..dede166 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -915,7 +915,9 @@ enum mtk_clks_map {
+@@ -915,7 +915,9 @@
  
  enum mtk_dev_state {
  	MTK_HW_INIT,
@@ -835,7 +830,7 @@ index ce2fdd2..dede166 100644
  };
  
  /* PSE Port Definition */
-@@ -1390,6 +1392,15 @@ struct mtk_soc_data {
+@@ -1390,6 +1392,15 @@
   * @tx_events:		Net DIM TX event counter
   * @tx_packets:		Net DIM TX packet counter
   * @tx_bytes:		Net DIM TX byte counter
@@ -851,7 +846,7 @@ index ce2fdd2..dede166 100644
   * @tx_dim:		Net DIM TX context
   * @scratch_ring:	Newer SoCs need memory for a second HW managed TX ring
   * @phy_scratch_ring:	physical address of scratch_ring
-@@ -1449,6 +1460,12 @@ struct mtk_eth {
+@@ -1449,6 +1460,12 @@
  	u32				tx_events;
  	u32				tx_packets;
  	u32				tx_bytes;
@@ -864,7 +859,7 @@ index ce2fdd2..dede166 100644
  	struct dim			tx_dim;
  
  	int				ip_align;
-@@ -1456,6 +1473,8 @@ struct mtk_eth {
+@@ -1456,6 +1473,8 @@
  	struct metadata_dst		*dsa_meta[MTK_MAX_DSA_PORTS];
  
  	struct mtk_ppe			*ppe[3];

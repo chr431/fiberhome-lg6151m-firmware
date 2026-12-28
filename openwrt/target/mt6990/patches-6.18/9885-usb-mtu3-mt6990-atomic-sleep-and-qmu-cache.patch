@@ -41,7 +41,6 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  struct usb_request *mtu3_alloc_request(struct usb_ep *ep, gfp_t gfp_flags);
  void mtu3_free_request(struct usb_ep *ep, struct usb_request *req);
  void mtu3_req_complete(struct mtu3_ep *mep,
-
 --- a/drivers/usb/mtu3/mtu3_plat.c
 +++ b/drivers/usb/mtu3/mtu3_plat.c
 @@ -228,6 +228,8 @@
@@ -53,7 +52,6 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	ssusb->vusb33 = devm_regulator_get(dev, "vusb33");
  	if (IS_ERR(ssusb->vusb33)) {
  		dev_warn(dev, "vusb33 provider unavailable, relying on boot firmware\n");
-
 --- a/drivers/usb/mtu3/mtu3_core.c
 +++ b/drivers/usb/mtu3/mtu3_core.c
 @@ -102,14 +102,10 @@
@@ -72,7 +70,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	/*
  	 * The board has no ID pin: the Type-C port controller never answers
  	 * (the HD3SS3220 at i2c-4 0x47 times out on the vendor kernel too,
-@@ -127,13 +122,23 @@
+@@ -127,7 +123,7 @@
  	value |= SSUSB_U2_PORT_FORCE_IDDIG;
  	mtu3_writel(ssusb->ippc_base, SSUSB_U2_CTRL(0), value);
  
@@ -81,12 +79,10 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  		value = mtu3_readl(ssusb->ippc_base, SSUSB_U2_CTRL(0));
  		value &= ~SSUSB_U2_PORT_OTG_SEL;
  		mtu3_writel(ssusb->ippc_base, SSUSB_U2_CTRL(0), value);
- 
- 		mtu3_setbits(ssusb->mac_base, U3D_MISC_CTRL,
- 			     VBUS_FRC_EN | VBUS_ON);
+@@ -137,6 +133,16 @@
  	}
-+}
-+
+ }
+ 
 +void ssusb_device_mode_program(struct ssusb_mtk *ssusb)
 +{
 +	unsigned int i;
@@ -95,9 +91,12 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 +		phy_set_mode(ssusb->phys[i], PHY_MODE_USB_DEVICE);
 +
 +	ssusb_device_mode_regs_program(ssusb);
- }
- 
-@@ -412,17 +417,14 @@
++}
++
+ /* only port0 of U2/U3 supports device mode */
+ int mtu3_device_enable(struct mtu3 *mtu)
+ {
+@@ -412,17 +418,14 @@
  	mtu3_dev_power_on(mtu);
  	mtu3_csr_init(mtu);
  	/*
@@ -130,7 +129,6 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	if (device_property_read_bool(mtu->dev,
  				      "mediatek,original-qmu-gpd")) {
  		mtu->gen2cp = false;
-
 --- a/drivers/usb/mtu3/mtu3_gadget.c
 +++ b/drivers/usb/mtu3/mtu3_gadget.c
 @@ -529,6 +529,9 @@
@@ -143,7 +141,6 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  	spin_lock_irqsave(&mtu->lock, flags);
  
  	mtu->softconnect = 0;
-
 --- a/drivers/usb/mtu3/mtu3_qmu.c
 +++ b/drivers/usb/mtu3/mtu3_qmu.c
 @@ -132,8 +132,7 @@

@@ -129,6 +129,24 @@ is init's `::respawn` line - kill it and init rebuilds the whole set.
 - **Evidence as usual**: `_local/evidence/<date>-devloop-<topic>/`, with the
   candidate's hash and the facts that judged it.
 
+### Operating intentional flight mode (`lg6151m-modemd flight-mode`)
+
+By default, `lg6151m-modemd` treats an unexpected `AT+CFUN=0` as a fault and
+recovers to `AT+CFUN=1` after the 12 s settle window. To keep the modem
+intentionally in flight mode without triggering automatic recovery:
+
+- **Temporary (until reboot)**: `lg6151m-modemd flight-mode on` creates
+  `/run/lg6151m/flight-mode`. Clear with `lg6151m-modemd flight-mode off`.
+- **Persistent (across reboot)**: `lg6151m-modemd flight-mode on --persist`
+  creates `/etc/lg6151m/flight-mode`. Clear with
+  `lg6151m-modemd flight-mode off --persist`.
+- **Inspect**: `lg6151m-modemd flight-mode status` prints
+  `flight-mode=<on|off> run=<0|1> persist=<0|1>`.
+- When `off` is run without `--persist` while `/etc/lg6151m/flight-mode` is
+  present, the command leaves the persistent flag intact and warns on stderr.
+- For isolated host testing, `LG_FLIGHT_FLAG` and `LG_PERSIST_FLIGHT_FLAG`
+  override the runtime and persistent flag paths.
+
 ## Mid-development bug investigations, diagnostic switches, and evidence
 
 ### Diagnostic switches (ADR-0065 single field profile)
