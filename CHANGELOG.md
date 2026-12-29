@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.12] - 2026-12-29
+
+- **V6 alpha.12 checkpoint (`6.0.0-alpha.12`)**: Completes the full four-batch hardware driver layer cleanup (`#176`–`#179`), fixes single-wiphy multi-radio 5 GHz relay STA cross-band roaming onto 2.4 GHz (`#180`), and closes all physical-bench case I/O verifications with a distilled hardware facts reference (`#181`). Live-verified on `6.0.0-alpha.12.dev.8` (Slot B, committed, `boot_audit` 12/12, `devices_deferred=0`, clean `dmesg`).
+- **Driver cleanup Batch 1 (`#176`)**:
+  - Removed legacy `CONFIG_HW_NAT` / `9840` / `foe_hook` / `ra_nat` / `9830` dead code and wired `dpmaif` directly to `ccmni_mdma_ppe_rx()` while preserving unconditional `HNAT_INFO_HOST` ring recycling.
+  - Removed vestigial `mt6990_tx_reclaim`, `tx_orphan_once`, `mt6990_dl_stall_kick`, and `LDVT` stubs, trimmed non-board kernel configs, and switched `ccci_poll1` (`9897`) to `schedule_timeout_idle()` (eliminating the permanent false `+1.0` idle load average).
+- **Driver cleanup Batch 2 (`#177`)**:
+  - Fixed `imp_iic_top_wrap` dual-window MMIO (`0x11d44000`/`0x11ed2000`), migrated `sgmii_phy0`/`sgmii_phy1` power control to `scpsys`/`pm_runtime`, resolved 9 of 12 orphan clocks (leaving only the 3 ATF/preloader DRAM clocks), enabled full `mmc0` CQHCI runtime PM (removing the last `GENPD_FLAG_ALWAYS_ON` domain), marked hardware-active clocks `CLK_IS_CRITICAL`, disabled 11 unbound `scpsys` consumer DT nodes (`state_synced=1`), and removed `clk_ignore_unused` and `fw_devlink=off` from `bootargs`.
+- **Driver cleanup Batch 3 (`#178`)**:
+  - Disabled dead non-MT6990 drivers (`CONFIG_ARM_MEDIATEK_CPUFREQ`, `CONFIG_ARM_MEDIATEK_CCI_DEVFREQ`), trimmed 354 dead lines from `soc_temp_lvts.c`, disabled unpopulated `pwmleds` (`devices_deferred=0`), and reclaimed `15.75 MiB` of `no-map` DRAM (`wocpu0..2_emi` + `wocpu_data`), raising `MemTotal` to `1,752,804 kB`.
+- **Driver cleanup Batch 4 (`#179`)**:
+  - Added minimal `mt6361-core` MFD and `mt6361-regulator` (`LDO27`/`vusb` at `0x0864`), converted `mt6361-pwrkey` to a platform driver, and retired the `mtu3` `vusb33` fallback.
+  - Enabled hardware CPUFreq DVFS (`CONFIG_ARM_MEDIATEK_CPUFREQ_HW=y` + `schedutil`, 16 OPPs `430 MHz`–`2.20 GHz`), switched `mtk-devinfo` to `subsys_initcall`, excluded colliding `kmod-gpio-button-hotplug`, fixed `mtk_eth_soc` `%pM` logging, added `device_type = "pci"` to PCIe nodes, lowered `medmcu` enable log to `pr_info`, and gated routine 10 s CCCI traffic dumps behind default-off module params.
+- **Single-wiphy multi-radio Wi-Fi relay band lock & MLO self-healing (`#180`)**:
+  - Added `openwrt/target/wifi-scripts/supplicant-network-freq-list.patch` to emit per-network `freq_list` inside `network={ ... }` for non-MLO STAs so `wpa_scan_res_match()` never matches cached 2.4 GHz BSSes on a 5 GHz relay STA.
+  - Added defense-in-depth band verification in `lg6151m-wifi-relay` `probe_sta_assoc()` and degraded-MLO link recovery (`< 2` active links for `>= 25 s`, `90 s` cooldown).
+- **Physical-bench I/O closeout & errata rewrite (`#181`)**:
+  - Verified `RESET` hole on `pio 110` (`RESET_KEY`), `POWER` short press via `mt6361-core`/`mt6361-pwrkey`, unwired EVB LED channels (`pio 4`/`18`/`19`), 16-pin USB 2.0-only Type-C receptacle, bottom-edge front-to-back layout (`SIM` -> `USB-C` -> `RESET`), and original `12 V 2.5 A` (`5.5x2.1 mm`) DC adapter.
+  - Removed unwired EVB `button0` (`RESTORE_KEY`) and `led0`/`led2`/`led3` from the board DTS, updated `docs/reference/board-io-registry.md`, and rewrote `docs/hardware/mt6990-errata.md` to contain only established hardware and driver facts.
+- **Live verification (`6.0.0-alpha.12.dev.8`, Slot B, committed; Slot A retains `dev.7`)**:
+  - Boot `39.3 s`, `boot_audit` 12/12 OK, `devices_deferred=0`, `gpio-keys` (`pio 1` + `pio 110`) and `gpio_leds` (8 verified case channels) clean, `ap-mld0` dual-band MLO (`2412 MHz` + `5785 MHz`) and `phy0.1-sta0` (`5785 MHz`) UP.
+
 ## [6.0.0-alpha.11] - 2026-12-28
 
 - **V6 alpha.11 checkpoint (`6.0.0-alpha.11`)**: Completes the V6 overlay root-cause audit remediation (`#168`–`#174`), covering kernel/overlay hygiene, modem crash recovery, default-off self-healing switches, USB gadget `force-VBUS`, MT6990 TX VLAN HW offload, `clk_summary` bus-hang root-cause fix, SPMI VLP clocks, MD regulator init hardening, full 22-domain MT6990 `scpsys` power-domain modeling (`SYM-05`), and independent post-fix review follow-ups (`RV-01`..`RV-11`). Live-verified on `6.0.0-alpha.11.dev.6` (Slot A, committed & reboot-verified, `boot_audit` 12/12, `lg6151m-health` 10/10 ok, zero `dmesg` errors).
