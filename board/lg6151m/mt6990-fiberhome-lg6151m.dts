@@ -129,39 +129,17 @@
 		method = "smc";
 	};
 
-	/* stock boot DTB lines 45-75: gpio_leds */
+	/* Front-panel and wired-WAN GPIO LEDs (all active high).
+	 * Unused stock EVB channels (pio 4/18/19) were bench-verified unwired
+	 * to any case lamp and removed. */
 	gpio_leds {
 		compatible = "gpio-leds";
-
-		led0 {
-			label = "5g_evb_sim";
-			gpios = <0x05 0x12 0x00>;
-			linux,default-trigger = "none";
-			default-state = "off";
-			status = "disabled";
-		};
 
 		led1 {
 			label = "green:wan";
 			gpios = <0x05 0x10 0x00>;
 			linux,default-trigger = "none";
 			default-state = "off";
-		};
-
-		led2 {
-			label = "5g_evb_wifi_mesh";
-			gpios = <0x05 0x13 0x00>;
-			linux,default-trigger = "none";
-			default-state = "off";
-			status = "disabled";
-		};
-
-		led3 {
-			label = "5g_evb_net_mode";
-			gpios = <0x05 0x04 0x00>;
-			linux,default-trigger = "none";
-			default-state = "off";
-			status = "disabled";
 		};
 
 		/* Front-panel LEDs, physically verified on the product board.
@@ -2850,26 +2828,13 @@
 	};
 
 	/*
-	 * Stock boot DTB lines 2659-2676 use vendor-private key codes 6/7.
-	 * Keep the exact board GPIOs, but translate their documented RESTORE/WPS
-	 * functions to the standard Linux codes accepted by OpenWrt hotplug.
-	 *
-	 * V5, 2026-11-27 (ADR-0043): the stock node describes MediaTek's EVB.
-	 * The product's Reset key is the one the vendor's own board driver reads,
-	 * IN_SYS_RESET on pio 110, which no node named until now. pio 6 stays and
-	 * reports the same code until a press has shown which pad a unit's hole
-	 * is on. No pinctrl: GPIO mode is taken when the line is requested, and
-	 * the pad's own pull-up was read on the box (30 s of solid high).
+	 * Physical GPIO keys (both active low, verified by live press probes):
+	 *   - WPS button (back panel): pio 1 -> KEY_WPS_BUTTON
+	 *   - RESET hole (bottom edge): pio 110 -> KEY_RESTART
+	 * Stock MediaTek EVB RESTORE_KEY on pio 6 was verified unwired and removed.
 	 */
 	gpio-keys {
 		compatible = "gpio-keys";
-
-		button0 {
-			label = "RESTORE_KEY";
-			gpios = <0x05 0x06 0x01>;
-			linux,code = <KEY_RESTART>;
-			linux,input-type = <0x01>;
-		};
 
 		button1 {
 			label = "WPS_KEY";

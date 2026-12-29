@@ -39,7 +39,7 @@ NL = chr(10)
 # nothing in the tree can compute it, which is why it is a pin.
 PINS = {
     "FRONT": ("f1e313def56c6fb584c77b7a3a9272c9d4984096d49180eabc22ff52fd3cb8fb", 5),
-    "BOTTOM": ("003cb754365ad03f099ec40dad2a1a4f40a05cee73d6996fc59abf8d5b925d09", 3),
+    "BOTTOM": ("2c141824c3d7106182c140974480279b5085edaea45e82fbc67200cc74d976a8", 3),
     "BACK": ("ef99d33633c9a78bcb588cb7e25bff19c01c1bfd1130263035e0c9a3aa7c01a9", 5),
 }
 
@@ -271,21 +271,22 @@ class CaseRegisterTest(unittest.TestCase):
         array are joined as sets, not searched for as strings. A channel the
         register promises and the DT lacks is a lamp the box cannot light.
 
-        The three unused stock channels (`5g_evb_sim`, `wifi_mesh`,
-        `net_mode`) stay outside the set on purpose: the register records
-        them as candidates for LED-PWR, and no measurement has tied one to it.
+        The three stock EVB channels (`5g_evb_sim`, `5g_evb_wifi_mesh`,
+        `5g_evb_net_mode`) were bench-verified unwired to any case lamp and
+        removed from the board DT.
         """
         named = register_channels()
         driven = led_channels()
         self.assertEqual(named, driven, "the register and lg6151m-led disagree about the panel")
         leds = dt_leds()
-        # Every LG6851F channel the DT declares is a lamp some row owns. The
-        # stock 5g_evb_* namespace is the vendor's: the register claims the one
-        # lamp it uses (voice) and records the other three as unmeasured.
+        # Every GPIO LED channel declared in the board DT must be owned by a
+        # row in the register.
         panel = {label for label in leds if label.startswith(("green:", "amber:", "red:"))}
         claimed = {channel for channel in named if channel.startswith(("green:", "amber:", "red:"))}
         self.assertEqual(panel, claimed,
                          "the DT carries a panel channel the register does not name")
+        self.assertEqual(set(leds), panel,
+                         "the DT carries an unclaimed gpio-leds channel")
         for channel in sorted(driven):
             with self.subTest(channel=channel):
                 self.assertIn(channel, leds, "lg6151m-led drives a channel the DT does not declare")
