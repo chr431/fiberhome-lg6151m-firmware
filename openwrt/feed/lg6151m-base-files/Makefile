@@ -81,6 +81,8 @@ define Package/lg6151m-base-files/install
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
 	$(INSTALL_DATA) ./files/etc/hotplug.d/iface/90-lg6151m-wanprobe-dns $(1)/etc/hotplug.d/iface/90-lg6151m-wanprobe-dns
 	$(INSTALL_DATA) ./files/etc/hotplug.d/iface/95-lg6151m-pkg-online $(1)/etc/hotplug.d/iface/95-lg6151m-pkg-online
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/net
+	$(INSTALL_DATA) ./files/etc/hotplug.d/net/20-lg6151m-usb $(1)/etc/hotplug.d/net/20-lg6151m-usb
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-wifi-eeprom $(1)/usr/sbin/lg6151m-wifi-eeprom
 	$(INSTALL_BIN) ./files/usr/sbin/lg6151m-usb-setup $(1)/usr/sbin/lg6151m-usb-setup

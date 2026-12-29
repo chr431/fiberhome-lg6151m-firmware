@@ -777,6 +777,14 @@ if [ -z "$(uci -q get lg6151m.wifi_relay)" ]; then
 	EOF
 fi
 
+# Raise dnsmasq cachesize from stock 1000/150 to 8192 (device has >1.3 GiB free RAM),
+# preserving any explicit user-chosen value.
+_cur_cachesize=$(uci -q get dhcp.@dnsmasq[0].cachesize || true)
+if [ -z "$_cur_cachesize" ] || [ "$_cur_cachesize" = "150" ] || [ "$_cur_cachesize" = "1000" ]; then
+	uci -q set dhcp.@dnsmasq[0].cachesize='8192'
+	uci -q commit dhcp
+fi
+
 # Ensure uhttpd handles concurrent LuCI/ubus requests smoothly (avoid default max_requests=3 queueing).
 _cur_maxreq=$(uci -q get uhttpd.main.max_requests || true)
 if [ -z "$_cur_maxreq" ] || [ "$_cur_maxreq" = "3" ]; then

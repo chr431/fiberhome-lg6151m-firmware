@@ -1,0 +1,11 @@
+# shellcheck shell=dash
+# Apply USB LAN bridge / OOB policy when usb0 appears (replaces 15s polling loop).
+# Sourced by OpenWrt hotplug-call; must not carry a shebang or call exit.
+
+case "${ACTION:-}:${INTERFACE:-}" in
+	add:usb0)
+		if [ -x "${LG_USB_APPLY_BIN:-/usr/sbin/lg6151m-usb-apply}" ]; then
+			"${LG_USB_APPLY_BIN:-/usr/sbin/lg6151m-usb-apply}" >/dev/null 2>&1 || true
+		fi
+		;;
+esac
