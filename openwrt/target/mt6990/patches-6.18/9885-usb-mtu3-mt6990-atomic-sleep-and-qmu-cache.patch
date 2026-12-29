@@ -43,7 +43,7 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
  void mtu3_req_complete(struct mtu3_ep *mep,
 --- a/drivers/usb/mtu3/mtu3_plat.c
 +++ b/drivers/usb/mtu3/mtu3_plat.c
-@@ -228,6 +228,8 @@
+@@ -228,8 +228,10 @@
  	int i;
  	int ret;
  
@@ -51,7 +51,11 @@ Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
 +
  	ssusb->vusb33 = devm_regulator_get(dev, "vusb33");
  	if (IS_ERR(ssusb->vusb33)) {
- 		dev_warn(dev, "vusb33 provider unavailable, relying on boot firmware\n");
+-		dev_err(dev, "failed to get vusb33\n");
+-		return PTR_ERR(ssusb->vusb33);
++		return dev_err_probe(dev, PTR_ERR(ssusb->vusb33),
++				     "failed to get vusb33\n");
+ 	}
 --- a/drivers/usb/mtu3/mtu3_core.c
 +++ b/drivers/usb/mtu3/mtu3_core.c
 @@ -102,14 +102,10 @@

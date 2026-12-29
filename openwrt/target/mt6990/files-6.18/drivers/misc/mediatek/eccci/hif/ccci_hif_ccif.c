@@ -550,6 +550,11 @@ static int ccif_check_flow_ctrl(struct md_ccif_ctrl *md_ctrl,
 	return ret;
 }
 
+static bool ccif_traffic_log;
+module_param(ccif_traffic_log, bool, 0644);
+MODULE_PARM_DESC(ccif_traffic_log,
+		 "enable periodic 10 s CCIF/CCMNI/port traffic logging");
+
 static void md_ccif_traffic_work_func(struct work_struct *work)
 {
 	struct ccci_hif_traffic *traffic_inf =
@@ -560,6 +565,9 @@ static void md_ccif_traffic_work_func(struct work_struct *work)
 	char *string = NULL;
 	char *string_temp = NULL;
 	int idx, ret;
+
+	if (!ccif_traffic_log)
+		goto rearm;
 
 	ccci_port_dump_status(md_ctrl->md_id);
 	ccci_channel_dump_packet_counter(md_ctrl->md_id,
@@ -599,6 +607,7 @@ err_exit1:
 	kfree(string);
 	kfree(string_temp);
 
+rearm:
 	mod_timer(&md_ctrl->traffic_monitor,
 		jiffies + CCIF_TRAFFIC_MONITOR_INTERVAL * HZ);
 }

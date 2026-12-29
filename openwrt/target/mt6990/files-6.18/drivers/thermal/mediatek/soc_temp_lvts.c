@@ -1150,11 +1150,10 @@ static int get_calibration_data(struct lvts_data *lvts_data)
 	for (i = 0; i < lvts_data->num_efuse_block; i++) {
 		cell_name[6] = '1' + i;
 		cell = nvmem_cell_get(dev, cell_name);
-		if (IS_ERR(cell)) {
-			dev_err(dev, "Error: Failed to get nvmem cell %s\n",
-				cell_name);
-			return PTR_ERR(cell);
-		}
+		if (IS_ERR(cell))
+			return dev_err_probe(dev, PTR_ERR(cell),
+					     "Failed to get nvmem cell %s\n",
+					     cell_name);
 
 		buf = (u32 *)nvmem_cell_read(cell, &len);
 		nvmem_cell_put(cell);

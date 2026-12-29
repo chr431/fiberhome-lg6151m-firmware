@@ -116,14 +116,19 @@ retires the "unpowered RF section" explanation for `+CSQ: 99,99`; the evidence
 and the remaining explanations are in
 p5-modem.md.
 
-## 5. Still open
+## 5. Current driver state and still open
 
-1. **No regulator driver.** Nothing in Linux 6.18 registers an MT6361
-   regulator, so the kernel cannot read a rail except with the probe module and
-   cannot set one at all. Whether V5 needs that is now a design question, not a
-   blocker: the modem does not wait for it.
+1. **Minimal MFD + `LDO27` (`vusb`) regulator (Batch 4, `6.0.0-alpha.12.dev.6`).**
+   `mt6361-core` (`drivers/mfd/mt6361-core.c`) binds `mediatek,mt6361` at
+   USID 4 and populates its DT children for `mt6361-pwrkey`
+   (`mediatek,mt6361-keys`, read-only `0x0c0` bit 4 per ADR-0044) and
+   `mt6361-regulator` (`mediatek,mt6361-regulator`, exposing only `LDO27`
+   `vusb` enable control at `0x0864` bit 0 with read-only 3.3 V voltage).
+   Modem-firmware-owned rails (`BUCK6`, `BUCK8`, `LDO19`) remain intentionally
+   unclaimed so Linux never contends with modem firmware.
 2. **Selector ranges are only partly recovered.** LDO19's linear range is known
-   (0.4 V + n * 6.25 mV, 128 steps); the buck ramps were not extracted. A
-   driver that writes a voltage without them would be guessing.
-3. **Writes are still unattempted.** Nothing in this tree has written an SPMI
-   register, and nothing should until a rail's selector is verified twice.
+   (0.4 V + n * 6.25 mV, 128 steps); the buck ramps were not extracted. Voltage
+   writes remain unattempted until a rail's selector is verified twice.
+3. **Only `LDO27` enable bit (`0x0864` bit 0) is managed.** `mt6361-regulator`
+   skips writing if firmware already enabled `LDO27` (`val=0x03` observed live);
+   no other MT6361 register is written.

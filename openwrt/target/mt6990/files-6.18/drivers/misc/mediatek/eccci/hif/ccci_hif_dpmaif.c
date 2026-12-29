@@ -453,6 +453,11 @@ unsigned int ccci_skb_drop_count = 0;
 static atomic_t med_rx_irq_count = ATOMIC_INIT(0);
 #endif
 #if DPMAIF_TRAFFIC_MONITOR_INTERVAL
+static bool dpmaif_traffic_log;
+module_param(dpmaif_traffic_log, bool, 0644);
+MODULE_PARM_DESC(dpmaif_traffic_log,
+		 "enable periodic 10 s DPMAIF traffic stats logging");
+
 static void dpmaif_traffic_monitor_func(struct timer_list *t)
 {
 	struct hif_dpmaif_ctrl *hif_ctrl =
@@ -462,6 +467,9 @@ static void dpmaif_traffic_monitor_func(struct timer_list *t)
 	unsigned long q_rx_rem_nsec[DPMAIF_RXQ_NUM] = {0};
 	unsigned long isr_rem_nsec;
 	int i, q_state = 0;
+
+	if (!dpmaif_traffic_log)
+		goto check_medhw;
 
 	if (3 < DPMAIF_TXQ_NUM) {
 		q_state = (hif_ctrl->txq[0].que_started << 0) |
@@ -565,6 +573,7 @@ static void dpmaif_traffic_monitor_func(struct timer_list *t)
 			hif_ctrl->rxq[i].bat_req.bat_wr_idx,
 			hif_ctrl->rxq[i].bat_req.bat_rel_rd_idx);
 	}
+check_medhw:
 #if defined(_DPMAIF_GEN98_CODA_V2) && defined(_DPMAIF_MED_SUPPORT_) && \
 	defined(DPMAIF_MEDHW_RXIRQ)
 	CCCI_NORMAL_LOG(hif_ctrl->md_id, TAG,

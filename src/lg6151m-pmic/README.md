@@ -37,10 +37,14 @@ SPMI byte read per poll, no interrupt requested, no register written - and
 it must stay that way: the PMIC's mode and time registers are the
 preloader's, and their meaning is unknown.
 
-It binds the PMIC's own node (`mediatek,mt6361`), not the device tree's
-`keys` child: that child has no `reg` property and so is not an SPMI device.
-Because both it and the peeks bind the same node, load either the driver or
-the peeks, not both.
+In V6 (Batch 4, `6.0.0-alpha.12.dev.6`), the in-tree `mt6361-pwrkey` binds the
+DT `keys` child (`mediatek,mt6361-keys`) populated by the minimal
+`mt6361-core` SPMI MFD parent driver (`mediatek,mt6361`), accessing the parent
+SPMI device alongside `mt6361-regulator` (`LDO27`/`vusb` only). This source
+copy stays byte-identical to
+`openwrt/target/mt6990/files-6.18/drivers/input/misc/mt6361-pwrkey.c` and
+strictly read-only. Because `mt6361-core` claims `mediatek,mt6361`, unbind it
+before loading the standalone peek modules.
 
 ## Why a module and not an in-tree driver
 
