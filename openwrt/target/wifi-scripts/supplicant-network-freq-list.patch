@@ -1,0 +1,12 @@
+--- a/package/network/config/wifi-scripts/files-ucode/usr/share/ucode/wifi/supplicant.uc
++++ b/package/network/config/wifi-scripts/files-ucode/usr/share/ucode/wifi/supplicant.uc
+@@ -283,6 +283,9 @@
+ 		'bssid_blacklist', 'bssid_whitelist', 'erp', 'eap', 'phase2',
+ 		'dpp_csign', 'dpp_netaccesskey',
+ 	]);
++
++	if (config.mode == 'sta' && !config.mlo && config.freq_list)
++		network_append_vars(config, [ 'freq_list' ]);
+ }
+ 
+ 

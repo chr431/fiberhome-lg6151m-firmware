@@ -736,3 +736,50 @@
   `gadget (super-speed-plus) pullup D+`, `usb0` is `UP` and bridged into
   `br-lan` (`entered forwarding state`), and the connected Windows host
   enumerates `UsbNcm Host Device` as `Up` at `426.0 Mbps`.
+
+## 9. Single-wiphy multi-radio (`mt7996e`) cross-band STA roaming & MLO 5 GHz AP teardown
+
+- **Symptom**: Under dual-band Wi-Fi relay on `radio1` (`phy0.1-sta0`, 5 GHz)
+  co-located with the MLO AP (`ap-mld0`, `radio0` 2.4 GHz + `radio1` 5 GHz),
+  wireless LAN latency jumped from normal low-latency 5 GHz RTT to ~60 ms
+  jitter (`17–95 ms`), with `ap-mld0` reduced to a single active link
+  (`link ID 0`, 2.4 GHz Ch 1 20 MHz) and `phy0.1-sta0` associated on
+  `2412 MHz` despite being configured on `radio1` (`band=5g`).
+- **Root cause**:
+  1. Upstream OpenWrt `wifi-scripts` (`usr/share/ucode/wifi/supplicant.uc`)
+     emitted `freq_list=5180 ... 5825` only at the top-level global scope
+     (`wpa_s->conf->freq_list`), not inside `network={ ... }`
+     (`ssid->freq_list`). In `wpa_supplicant`, top-level `freq_list` is only a
+     scan-frequency hint (`scan.c`), whereas `wpa_scan_res_match()`
+     (`events.c`) enforces `freq_allowed(ssid->freq_list, bss->freq)` only on
+     the per-network `freq_list`.
+  2. Because MT7992E exposes both 2.4 GHz (`radio0`) and 5 GHz (`radio1`) under
+     a single `cfg80211` wiphy (`phy#0`), 2.4 GHz BSSes from `radio0` live in
+     the shared `phy#0` scan cache. When `phy0.1-sta0` suffered a transient
+     `CTRL-EVENT-BEACON-LOSS` and temporarily ignored its 5 GHz BSSID,
+     `wpa_supplicant` matched the same upstream SSID on a cached 2.4 GHz BSS
+     (`2412 MHz`) and associated `phy0.1-sta0` on 2.4 GHz.
+  3. `hostapd` (`channel_follow=1`) then attempted to switch `radio1`'s 5 GHz
+     `ap-mld0` link to `2412 MHz`, failed with
+     `Configured VHT capability [VHT_CAP_MAX_MPDU_LENGTH_MASK] exceeds max value supported by the driver (2 > 0)`
+     and `ap-mld0: Unable to setup interface.`, permanently killing the 5 GHz
+     MLO link until `wifi reload radio1`.
+- **Root-cause fix**:
+  - `openwrt/target/wifi-scripts/supplicant-network-freq-list.patch` (applied
+    via `openwrt/target/overlay.tsv`): in `setup_sta()`, emit `freq_list`
+    inside `network={ ... }` whenever `config.mode == 'sta' && !config.mlo &&
+    config.freq_list`, enforcing strict per-radio band locking in
+    `wpa_scan_res_match()` while preserving multi-radio MLO STAs.
+  - Defense-in-depth in `lg6151m-wifi-relay`: `probe_sta_assoc()` validates the
+    associated frequency/channel against `CFG_DEVICE`'s band (`radio0`
+    `2400–2500 MHz` / Ch `1–14`, `radio1` `>= 4900 MHz` / Ch `> 14`), and
+    `cmd_daemon()` monitors MLO AP active link count while the co-located STA
+    is connected, reloading `CFG_DEVICE` and reassociating clients (with a
+    25 s dwell and 90 s cooldown) if an MLO AP stays degraded at `< 2` links.
+- **Live verification (`6.0.0-alpha.12.dev.7`, Slot A committed, Slot B
+  retains `dev.6`)**: `boot_audit` 12/12 `ok` (`39.3 s`), `lg6151m-health`
+  `10/10 ok`, `/var/run/wpa-supplicant-phy0.1-sta0.conf` contains
+  `freq_list=5180 ... 5825` inside `network={ ... }`, `phy0.1-sta0` associated
+  on `5785 MHz` (Ch 157, 40 MHz) and healthy in `wanprobe`, and `ap-mld0`
+  reports both `link ID 0` (`2412 MHz`) and `link ID 1` (`5785 MHz`, 40 MHz)
+  `ENABLED` with zero `Unable to setup interface` / `VHT_CAP` errors.
