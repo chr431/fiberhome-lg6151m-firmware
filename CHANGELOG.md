@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0-alpha.13] - 2026-12-29
+
+- **V6 alpha.13 checkpoint (`6.0.0-alpha.13`)**: Completes four incremental, A/B-verified, non-security-impacting performance optimization batches (`#183`) spanning userspace tuning, Wi-Fi 7 WED1 AP-RRO hotpath, wired `mtk_eth` NAPI/GRO coalescing, and MT6990 PSCI `cpuidle` + `CONFIG_HZ=250`, leaving `config-6.18-hardening.fragment` untouched. Live-verified and committed on Slot A `6.0.0-alpha.13.dev.5` (Slot B retains `6.0.0-alpha.13.dev.4`, `boot_audit` 12/12, `lg6151m-health` 10/10, clean `dmesg`).
+- **Batch 1 — Userspace & system tuning (`#183`)**:
+  - Extended wireless RPS in `lg6151m-irq` to `phy*-sta*` (`rps_cpus=e`, `rps_flow_cnt=0`), disabled `net.ipv4.tcp_slow_start_after_idle` in `99-lg6151m-perf.conf`, raised default `dnsmasq` cache size to `8192` in `10-lg6151m-defaults` (preserving custom values), replaced the 15 s polling `usb_watch` loop in `lg6151m_usb` with event-driven procd/net hotplug (`20-lg6151m-usb`), and enabled `noatime` on ext4 `/data` and `/overlay` mounts (`81_lg6151m_overlay`).
+- **Batch 2 — Wi-Fi 7 WED1 AP-RRO hotpath (`#183`, `9878`)**:
+  - Serialized `MTK_WED_EXT_INT_MASK` via `hw->ext_int_lock` and masked `WPDMA_MID_RDY` while the AP-RRO tasklet polls (NAPI-style W1C ACK + unmask + `MIOD_CTRL3` recheck), replaced the 1024x8 BA timeout scan with an `active_ba` list and strictly on-demand 10 ms timer (idle CPU3 `TIMER` softirq `-62.7%`), and added a Connac3 RXD3 checksum fast path skipping DRAM ethertype peeks on PPE-eligible IPv4/IPv6 TCP/UDP frames (`rxd_csum_fast` 100% of PPE-eligible packets under Wi-Fi 7 stress, `rx_pkts/irq_cnt` `1.21-1.48 -> 2.29`, zero stalls/drops).
+- **Batch 3 — Wired `mtk_eth` datapath (`#183`, `9879`)**:
+  - Enabled `gro_flush_timeout = 20000 ns` and `napi_defer_hard_irqs = 2` on MT6990's shared `dummy_dev` for RX coalescing while completing `mtk_napi_tx()` via `napi_complete(napi)` so hardware `tx_dim` governs QDMA TX completion directly (`eth_rx_irq` `-95%` on 1G UL / `-65%` on DL, `UL-4` CPU `28.4% -> 21.8-22.3%`).
+- **Batch 4 — PSCI CPUIdle (`teo`) & `CONFIG_HZ=250` (`#183`)**:
+  - Enabled `CONFIG_CPU_IDLE=y`, `CONFIG_ARM_PSCI_CPUIDLE=y`, `CONFIG_CPU_IDLE_GOV_TEO=y` (`# CONFIG_ARM_PSCI_CPUIDLE_DOMAIN is not set`) backed by `mtk-clkevt` broadcast clockevent, switched kernel tick from `HZ=100` to `HZ=250` (with `CONFIG_NO_HZ_IDLE=y`, `netdev_budget_usecs=8000`), and updated `docs/hardware/mt6990-errata.md`.
+- **Live verification (`6.0.0-alpha.13.dev.5`, Slot A, committed; Slot B retains `dev.4`)**:
+  - Warm reboot `39.3 s`, `boot_audit` 12/12 OK, `lg6151m-health` 10/10 OK, zero `dmesg` errors; steady-state idle thermal `50.05 C -> 45.20-45.70 C` (`-4.4` to `-4.9 C`, fan off); pure Ethernet `DL-4 947.72 Mbps` (`CPU 31.7%`) / `UL-4 946.04 Mbps` (`CPU 21.9%`, 4-core `20-24%` balanced); idle Ethernet ping `0.513/0.896/1.611 ms` (0% loss); `HZ=250` confirmed (`jiffies_2s=502`).
+
 ## [6.0.0-alpha.12] - 2026-12-29
 
 - **V6 alpha.12 checkpoint (`6.0.0-alpha.12`)**: Completes the full four-batch hardware driver layer cleanup (`#176`–`#179`), fixes single-wiphy multi-radio 5 GHz relay STA cross-band roaming onto 2.4 GHz (`#180`), and closes all physical-bench case I/O verifications with a distilled hardware facts reference (`#181`). Live-verified on `6.0.0-alpha.12.dev.8` (Slot B, committed, `boot_audit` 12/12, `devices_deferred=0`, clean `dmesg`).
