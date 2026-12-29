@@ -346,10 +346,32 @@ reassoc_mlo_clients() {
 	done
 }
 
+# Verify an associated frequency (MHz) or channel matches the target radio's band.
+freq_matches_radio() {
+	local freq=${1%%.*} radio=${2:-}
+	[ -n "$radio" ] || return 0
+	is_uint "$freq" || return 0
+	case "$radio" in
+		radio0) [ "$freq" -ge 2400 ] && [ "$freq" -le 2500 ] ;;
+		*) [ "$freq" -ge 4900 ] ;;
+	esac
+}
+
+chan_matches_radio() {
+	local ch=$1 radio=${2:-}
+	[ -n "$radio" ] || return 0
+	is_uint "$ch" || return 1
+	case "$radio" in
+		radio0) [ "$ch" -ge 1 ] && [ "$ch" -le 14 ] ;;
+		*) [ "$ch" -gt 14 ] ;;
+	esac
+}
+
 # Check true STA association via `iw dev <ifname> link` first (on MT7992, `iwinfo info` reports
 # the STA's own local MAC with Channel 0 / unknown rate even when unassociated).
+# Optional $2 (radio0/radio1) enforces same-band association on single-wiphy hardware.
 probe_sta_assoc() {
-	local ifname=$1 iw_out out ap sig ch br
+	local ifname=$1 radio=${2:-} iw_out out ap sig ch br freq
 	[ -n "$ifname" ] || return 1
 	iw_out=$("$IW_BIN" dev "$ifname" link 2>/dev/null || true)
 	if [ -n "$iw_out" ]; then
@@ -358,6 +380,11 @@ probe_sta_assoc() {
 			'') return 1 ;;
 		esac
 		[ -n "$(printf '%s' "$ap" | tr -d '0:')" ] || return 1
+		freq=$(printf '%s\n' "$iw_out" | sed -n 's/.*freq:[[:space:]]*\([0-9]*\).*/\1/p' | head -n1)
+		if [ -n "$radio" ] && [ -n "$freq" ] && ! freq_matches_radio "$freq" "$radio"; then
+			"$LOGGER_BIN" -t lg6151m-wifi-relay "STA ${ifname} associated on wrong band (freq=${freq} MHz for ${radio}), rejecting" >/dev/null 2>&1 || true
+			return 1
+		fi
 		sig=$(printf '%s\n' "$iw_out" | sed -n 's/.*signal:[[:space:]]*\(-*[0-9]*\).*/\1/p' | head -n1)
 		printf '%s|%s' "$ap" "$sig"
 		return 0
@@ -372,6 +399,10 @@ probe_sta_assoc() {
 	esac
 	[ -n "$(printf '%s' "$ap" | tr -d '0:')" ] || return 1
 	is_uint "$ch" && [ "$ch" -gt 0 ] || return 1
+	if [ -n "$radio" ] && ! chan_matches_radio "$ch" "$radio"; then
+		"$LOGGER_BIN" -t lg6151m-wifi-relay "STA ${ifname} associated on wrong band (channel=${ch} for ${radio}), rejecting" >/dev/null 2>&1 || true
+		return 1
+	fi
 	if [ -z "$br" ] || [ "$br" = "unknown" ]; then
 		is_uint "${sig#-}" && [ "${sig:-0}" -lt 0 ] || return 1
 	fi
@@ -452,7 +483,8 @@ scan_sees_ssid() {
 
 cmd_daemon() {
 	local stop_req=0 unassoc_s=0 yielding=0 retry_s=0 was_connected=0 last_bssid=""
-	local conflicts shared mlo ifname assoc bssid sig scan_dev
+	local mlo_degraded_s=0 mlo_recover_cd=0
+	local conflicts shared mlo ifname assoc bssid sig scan_dev ap_ifs ap_if ch_cnt degraded
 	trap 'stop_req=1' TERM INT
 
 	load_cfg
@@ -497,8 +529,11 @@ cmd_daemon() {
 			continue
 		fi
 
+		[ "$mlo_recover_cd" -gt 0 ] && mlo_recover_cd=$((mlo_recover_cd - 5))
+		[ "$mlo_recover_cd" -lt 0 ] && mlo_recover_cd=0
+
 		ifname=$(find_sta_ifname)
-		if assoc=$(probe_sta_assoc "$ifname"); then
+		if assoc=$(probe_sta_assoc "$ifname" "$CFG_DEVICE"); then
 			bssid=${assoc%%|*}
 			sig=${assoc#*|}
 			unassoc_s=0
@@ -507,8 +542,35 @@ cmd_daemon() {
 			fi
 			was_connected=1
 			last_bssid="$bssid"
+			if [ "$mlo" = "1" ]; then
+				degraded=0
+				ap_ifs=$(find_mlo_ap_ifnames_on_radio)
+				for ap_if in $ap_ifs; do
+					ch_cnt=$("$IW_BIN" dev "$ap_if" info 2>/dev/null | grep -c 'channel ' || true)
+					is_uint "$ch_cnt" || ch_cnt=0
+					if [ "$ch_cnt" -lt 2 ]; then
+						degraded=1
+						break
+					fi
+				done
+				if [ "$degraded" = "1" ]; then
+					mlo_degraded_s=$((mlo_degraded_s + 5))
+					if [ "$mlo_degraded_s" -ge 25 ] && [ "$mlo_recover_cd" -eq 0 ]; then
+						"$LOGGER_BIN" -t lg6151m-wifi-relay "MLO AP ${ap_if} degraded (${ch_cnt}/2 links) while STA connected on ${CFG_DEVICE}, reloading radio" >/dev/null 2>&1 || true
+						"$WIFI_BIN" reload "$CFG_DEVICE" >/dev/null 2>&1 || true
+						reassoc_mlo_clients "mlo-link-recover" 3
+						mlo_degraded_s=0
+						mlo_recover_cd=90
+					fi
+				else
+					mlo_degraded_s=0
+				fi
+			else
+				mlo_degraded_s=0
+			fi
 			write_state "connected" "$bssid" "$sig" "$ifname" "$shared" "$mlo" ""
 		else
+			mlo_degraded_s=0
 			unassoc_s=$((unassoc_s + 5))
 			if [ "$unassoc_s" -ge 10 ]; then
 				was_connected=0

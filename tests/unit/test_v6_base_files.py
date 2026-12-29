@@ -2385,26 +2385,36 @@ exit 0
         r1 = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", env_extra=env)
         self.assertNotEqual(r1.returncode, 0)
 
-        # 2. iw Connected to parses BSSID and signal.
+        # 2. iw Connected to parses BSSID and signal, and rejects cross-band association when radio is given.
         iw_out_file.write_text(
-            f"Connected to {mac_b.lower()} (on phy0.1-sta0)\n\tSSID: TestAP\n\tsignal: -48 dBm\n",
+            f"Connected to {mac_b.lower()} (on phy0.1-sta0)\n\tSSID: TestAP\n\tfreq: 5785.0\n\tsignal: -48 dBm\n",
             encoding="utf-8", newline="\n",
         )
-        r2 = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", env_extra=env)
+        r2 = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", "radio1", env_extra=env)
         self.assertEqual(r2.returncode, 0, r2.stderr)
         self.assertEqual(r2.stdout.strip(), f"{mac_b.lower()}|-48")
+        # 5 GHz freq on 2.4 GHz radio0 must be rejected.
+        self.assertNotEqual(self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", "radio0", env_extra=env).returncode, 0)
+        # 2.4 GHz freq on 5 GHz radio1 (single-wiphy cross-band roam) must be rejected.
+        iw_out_file.write_text(
+            f"Connected to {mac_b.lower()} (on phy0.1-sta0)\n\tSSID: TestAP\n\tfreq: 2412.0\n\tsignal: -50 dBm\n",
+            encoding="utf-8", newline="\n",
+        )
+        self.assertNotEqual(self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", "radio1", env_extra=env).returncode, 0)
+        self.assertEqual(self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", "radio0", env_extra=env).returncode, 0)
 
-        # 3. Fallback when iw output is empty: Channel 0 fails, Channel 157 succeeds.
+        # 3. Fallback when iw output is empty: Channel 0 fails, Channel 157 succeeds on radio1 and fails on radio0.
         iw_out_file.write_text("", encoding="utf-8", newline="\n")
-        r3a = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", env_extra=env)
+        r3a = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", "radio1", env_extra=env)
         self.assertNotEqual(r3a.returncode, 0)
         iwinfo_out_file.write_text(
             f"phy0.1-sta0 ESSID: \"TestAP\"\n         Access Point: {mac_b.upper()}\n         Channel: 157 (5.785 GHz)\n         Signal: -51 dBm\n         Bit Rate: 360.0 MBit/s\n",
             encoding="utf-8", newline="\n",
         )
-        r3b = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", env_extra=env)
+        r3b = self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", "radio1", env_extra=env)
         self.assertEqual(r3b.returncode, 0, r3b.stderr)
         self.assertEqual(r3b.stdout.strip(), f"{mac_b.upper()}|-51")
+        self.assertNotEqual(self._run_sh(runner, "probe_sta_assoc", "phy0.1-sta0", "radio0", env_extra=env).returncode, 0)
 
         # 4. Band- and BSSID-filtered scan on MLO AP netdev.
         iwinfo_out_file.write_text(
