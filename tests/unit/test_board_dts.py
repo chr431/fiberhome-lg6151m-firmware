@@ -21,7 +21,7 @@ SUBPATH = Path("arch/arm64/boot/dts/mediatek/mt6990-fiberhome-lg6151m.dts")
 DTS_HEADER = "+++ b/" + SUBPATH.as_posix()
 # The file V6 builds from: the converged tracked base (with root=/dev/mmcblk0p24
 # placeholder for dual-slot A/B) + openwrt/kernel/dts/v6-overlay.patch.
-AS_BUILT = "4394502e72ed55bacc1a32e0f9f52251f4093186ecf3b5afec433bbe17b0a995"
+AS_BUILT = "d3e3b283042005019fc53b03116dc71a21c2c318fb21ebd46c95120d0b8a221d"
 
 
 def dts_hash(data: bytes) -> str:

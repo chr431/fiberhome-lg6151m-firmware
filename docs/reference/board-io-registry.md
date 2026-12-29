@@ -45,21 +45,20 @@ DC 电源口 = `DC`.
 | 2 | `LED-5G` | front panel, lamp 2 of 5 | Cellular data-plane and quality lamp, tri-colour (**green** / **amber** / **red**). | `green:5g` pio 199, `amber:5g` pio 197, `red:5g` pio 198 — `board/lg6151m/mt6990-fiberhome-lg6151m.dts`, `src/lg6151m-led/lg6151m-led.c`, `openwrt/feed/lg6151m-hw/files/lg6151m-led` |
 | 3 | `LED-4G` | front panel, lamp 3 of 5 | Cellular 4G signal lamp, tri-colour (**green** / **amber** / **red**). | `green:4g` pio 194, `amber:4g` pio 195, `red:4g` pio 196 — `board/lg6151m/mt6990-fiberhome-lg6151m.dts`, `src/lg6151m-led/lg6151m-led.c` |
 | 4 | `LED-WIFI` | front panel, lamp 4 of 5 | AP status lamp, driven by OpenWrt `netdev` trigger / `lg6151m-led`. | `green:wifi` (pio 191) — `openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults`, `src/lg6151m-led/lg6151m-led.c` |
-| 5 | `LED-PWR` | front panel, lamp 5 of 5 (bottom of the column) | Power-presence lamp with no V6/platform function and no identified channel. | no channel by design of this register: absence checked against `board/lg6151m/mt6990-fiberhome-lg6151m.dts` and `src/lg6151m-led/lg6151m-led.c` |
+| 5 | `LED-PWR` | front panel, lamp 5 of 5 (bottom of the column) | Power-presence lamp with no V6/platform function and no identified channel (unused EVB GPIO LED channels pio 4/18/19 and PMIC ISINK channels were ruled out on hardware; behaves as a power-rail indicator). | no channel by design of this register: absence checked against `board/lg6151m/mt6990-fiberhome-lg6151m.dts` and `src/lg6151m-led/lg6151m-led.c` |
 <!-- /BOARD-IO:FRONT -->
 
-### 2.2 Bottom edge: three connectors
+### 2.2 Bottom edge, front to back: three items
 
-The three are on the bottom edge. This register does **not** order them left
-to right, because the case does not print that order and nobody has recorded
-it; an invented order is worse than an open field.
+Facing the front panel, the three bottom-edge items are arranged front to back
+in a single longitudinal line: `SIM` (front), `USB-C` (middle), `RESET` (rear).
 
 <!-- BOARD-IO:BOTTOM -->
 | # | Name | Physical position | Function | Control / what proves it |
 |---:|---|---|---|---|
-| 6 | `SIM` | bottom edge | The modem's SIM slot. The card is the cellular identity: `lg6151m-modemd` asks `AT+CPIN?` every keep pass and publishes `modem.sim` (`ready`/`absent`/`locked`/`unknown`). A card that is out or locked reds both signal lamps at once, ahead of any stale bearer (a pulled card leaves `wwan0`'s old address in place). The supervised redial (`lg6151m-modem-up`, at most 6 an hour) rebuilds the bearer when the modem allows it; re-inserting a card at runtime is not a tested gesture. | `AT+CPIN?` on the AT channel, `modem.sim` on the bus - `src/lg6151m-modemd/lg6151m-modemd.c`, `src/lg6151m-modemd/modemd_query.h`, `src/lg6151m-led/lg6151m-led_core.c` |
-| 7 | `USB-C` | bottom edge | Device-mode LAN + OOB link. Early in boot `lg6151m_usb` binds one gadget (`ncm ecm` by default) and `usb0` carries `169.254.9.1/16` protected by firewall zone (`usb`) (ICMP and key-only SSH). Once `br-lan` is ready, `lg6151m-usb-apply` can bridge `usb0` onto `br-lan`. | `lg6151m_usb` (`LG_USB_FUNCS`), `lg6151m-usb-setup`, firewall zone `usb` - `openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-usb-setup`, `openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults`, `docs/architecture.md` |
-| 8 | `RESET` | bottom edge, recessed hole (needs a pin) | Hardware reset key managed by `lg6151m-keyd` / procd (`KEY_RESTART`). | pio 110, `KEY_RESTART` - `src/lg6151m-keyd/lg6151m-keyd.c`, `src/lg6151m-keyd/key_core.h`, `openwrt/feed/lg6151m-hw/files/lg6151m_keyd.init`, `docs/architecture.md` |
+| 6 | `SIM` | bottom edge, front (1 of 3) | The modem's SIM slot. The card is the cellular identity: `lg6151m-modemd` asks `AT+CPIN?` every keep pass and publishes `modem.sim` (`ready`/`absent`/`locked`/`unknown`). A card that is out or locked reds both signal lamps at once, ahead of any stale bearer (a pulled card leaves `wwan0`'s old address in place). The supervised redial (`lg6151m-modem-up`, at most 6 an hour) rebuilds the bearer when the modem allows it; re-inserting a card at runtime is not a tested gesture. | `AT+CPIN?` on the AT channel, `modem.sim` on the bus - `src/lg6151m-modemd/lg6151m-modemd.c`, `src/lg6151m-modemd/modemd_query.h`, `src/lg6151m-led/lg6151m-led_core.c` |
+| 7 | `USB-C` | bottom edge, middle (2 of 3) | Device-mode LAN + OOB link over a physically **16-pin USB 2.0-only** Type-C receptacle (8 contacts per side; SuperSpeed TX/RX pins unpopulated, max High-Speed 480 Mbps). Early in boot `lg6151m_usb` binds one gadget (`ncm ecm` by default) and `usb0` carries `169.254.9.1/16` protected by firewall zone (`usb`) (ICMP and key-only SSH). Once `br-lan` is ready, `lg6151m-usb-apply` can bridge `usb0` onto `br-lan`. | `lg6151m_usb` (`LG_USB_FUNCS`), `lg6151m-usb-setup`, firewall zone `usb` - `openwrt/feed/lg6151m-base-files/files/usr/sbin/lg6151m-usb-setup`, `openwrt/feed/lg6151m-base-files/files/etc/uci-defaults/10-lg6151m-defaults`, `docs/architecture.md` |
+| 8 | `RESET` | bottom edge, rear (3 of 3), recessed hole (needs a pin) | Hardware reset key managed by `lg6151m-keyd` / procd (`KEY_RESTART`, physically verified on pio 110). | pio 110, `KEY_RESTART` - `src/lg6151m-keyd/lg6151m-keyd.c`, `src/lg6151m-keyd/key_core.h`, `openwrt/feed/lg6151m-hw/files/lg6151m_keyd.init`, `docs/architecture.md` |
 <!-- /BOARD-IO:BOTTOM -->
 
 ### 2.3 Back panel, top to bottom: five items
@@ -71,21 +70,22 @@ it; an invented order is worse than an open field.
 | 10 | `WPS` | back panel, item 2 of 5 | **Physical slot switch (`ADR-0050`).** pio 1 `KEY_WPS_BUTTON` handled by `lg6151m-keyd` (`--boot-check`) using `lg6151m-slot switch <peer> --yes`. | pio 1, `KEY_WPS_BUTTON` - `src/lg6151m-keyd/lg6151m-keyd.c`, `openwrt/feed/lg6151m-slot/files/usr/sbin/lg6151m-slot`, `docs/architecture.md` |
 | 11 | `LAN1/WAN` | back panel, item 3 of 5, 2.5G jack | The uplink jack (`eth1`, RTL8221B, 2.5G) assigned to `wan` in OpenWrt board defaults. | `eth1` - `openwrt/feed/lg6151m-base-files/files/etc/board.d/03_lg6151m_network`, `docs/reference/board-io-registry.md` |
 | 12 | `LAN2` | back panel, item 4 of 5, 1G jack | The LAN jack (`eth0`, RTL8211F, 1G) assigned to `lan` in OpenWrt board defaults. | `eth0` - `openwrt/feed/lg6151m-base-files/files/etc/board.d/03_lg6151m_network`, `docs/reference/board-io-registry.md` |
-| 13 | `DC` | back panel, item 5 of 5 (bottom) | The DC power input - the box's supply. No software reads or controls it, and the voltage and current are not recorded in this repository. It is the input the box is powered from; the `USB-C` jack is not claimed as one. | no software path; the case is the evidence for the jack, and no file in the tree names its rating |
+| 13 | `DC` | back panel, item 5 of 5 (bottom) | The DC power input (original adapter: 5.5×2.1 mm barrel, 12 V 2.5 A). No software reads or controls it; the `USB-C` jack is not a power input. | no software path; the case and original adapter rating are the evidence |
 <!-- /BOARD-IO:BACK -->
 
 ## 3. What this register refuses to claim
 
 An open field is recorded as open, not filled with the likeliest answer:
 
-| Open field | State | What would close it |
+| Field | State | Evidence / what would close it |
 |---|---|---|
-| `LED-PWR`'s control path | no DT node, no driver, no fact | a bench probe of the three unused stock channels while the box is powered, or the schematic |
-| `POWER`'s hardware path | closed 2026-11-27: the case key is the MT6361 `PWRKEY`, read through SPMI on a running box | - |
-| which pad the `RESET` hole is on | the DT names pio 110 and keeps the EVB's pio 6 | the press probe in the reset runbook step 1 |
-| the left-to-right order of the bottom three | not recorded | reading it off the case |
-| the `DC` jack's voltage and current | not recorded in the tree | the label on the supplied adapter, recorded with the model |
-| whether `5g_evb_sim`, `5g_evb_wifi_mesh`, `5g_evb_net_mode` are wired at all | no case lamp is left for them; unmeasured | the same bench probe as `LED-PWR` |
+| `LED-PWR`'s exact circuit | no DT node, no driver; stock EVB GPIO channels (`pio 4 / 18 / 19`) and PMIC ISINK channels were ruled out on live hardware | behaves as a hard-wired power-rail indicator; exact rail only verifiable via schematic or PCB trace |
+| `POWER`'s hardware path | closed: MT6361 `PWRKEY` (`0x0c0` bit 4) read via `mt6361-core` MFD / `mt6361-pwrkey` | verified by physical short press |
+| which pad the `RESET` hole is on | closed: `pio 110` (`RESET_KEY`); stock EVB `pio 6` (`RESTORE_KEY`) stayed silent and was removed from DTS | verified by physical press (`mt-eint 110`) |
+| bottom-edge layout | closed: longitudinal front-to-back order `SIM` → `USB-C` → `RESET` (facing front panel) | verified by physical inspection of the case |
+| `USB-C` physical lanes | closed: 16-pin USB 2.0-only receptacle (8 contacts per side, SuperSpeed pins unpopulated) | verified by physical inspection of the receptacle and High-Speed gadget link |
+| `DC` jack voltage and current | closed: 5.5×2.1 mm barrel, 12 V 2.5 A | read from the supplied original adapter |
+| `5g_evb_sim` / `5g_evb_wifi_mesh` / `5g_evb_net_mode` (`pio 18 / 19 / 4`) | closed: unwired to any case lamp; removed from board DTS | verified by live GPIO toggle/blink test with zero lamp change |
 
 ## 4. What this corrected (2026-11-27)
 
@@ -125,8 +125,8 @@ not.
 
 ## 6. Provenance
 
-The names, the positions and the five-lamp order are the operator's reading
-of the case, stated 2026-11-27; the functions are read out of the tree at the
-same commit and each row names its file. Where a position is not printed on
-the case (the bottom edge's left-to-right order) it is recorded as open
-rather than guessed.
+The names, the positions, the five-lamp order, the bottom-edge front-to-back
+order, the 16-pin USB-C receptacle geometry, the 12 V 2.5 A (5.5×2.1 mm)
+adapter rating, and the button/LED GPIO probes are physically verified on the
+LG6151M unit; the software functions are checked against the repository tree by
+`tests/unit/test_board_io_registry.py`.
