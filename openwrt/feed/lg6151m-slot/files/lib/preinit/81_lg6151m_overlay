@@ -47,9 +47,9 @@ lg6151m_mount_per_slot_overlay() {
 
 	mkdir -p "$data_mnt" 2>/dev/null || true
 	if ! grep -qs " $data_mnt " "$mounts" 2>/dev/null; then
-		if ! "$mount_bin" -t ext4 "$dev" "$data_mnt" 2>/dev/null; then
+		if ! "$mount_bin" -t ext4 -o noatime "$dev" "$data_mnt" 2>/dev/null; then
 			[ -x "$e2fsck_bin" ] && "$e2fsck_bin" -p "$dev" >/dev/null 2>&1 || true
-			if ! "$mount_bin" -t ext4 "$dev" "$data_mnt" 2>/dev/null; then
+			if ! "$mount_bin" -t ext4 -o noatime "$dev" "$data_mnt" 2>/dev/null; then
 				echo "lg6151m_overlay: failed to mount $dev on $data_mnt; falling back to ramoverlay" >&2
 				ramoverlay
 				return 0

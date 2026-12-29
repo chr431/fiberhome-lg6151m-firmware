@@ -1,0 +1,52 @@
+From: LG6151M V6 <dev@local>
+Subject: [PATCH] net: ethernet: mediatek: enable MT6990 RX NAPI/GRO coalescing without deferring TX NAPI
+
+Enable mild NAPI IRQ deferral and GRO coalescing on MT6990 eth->dummy_dev
+(gro_flush_timeout=20000 ns, napi_defer_hard_irqs=2, tunable via
+mt6990_gro_flush_ns and mt6990_napi_defer) for the 4-ring PDMA HWRSS RX
+NAPIs, while letting mtk_napi_tx() complete with napi_complete(napi) so
+hardware tx_dim governs TX completion without hrtimer interference under
+TSO bursts.
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -65,6 +65,16 @@
+ MODULE_PARM_DESC(mt6990_page_pool,
+ 		 "Enable PDMA RX page_pool on MT6990 (default: true)");
+ 
++static unsigned long mt6990_gro_flush_ns = 20000;
++module_param(mt6990_gro_flush_ns, ulong, 0444);
++MODULE_PARM_DESC(mt6990_gro_flush_ns,
++		 "MT6990 dummy_dev gro_flush_timeout in ns (default: 20000)");
++
++static unsigned int mt6990_napi_defer = 2;
++module_param(mt6990_napi_defer, uint, 0444);
++MODULE_PARM_DESC(mt6990_napi_defer,
++		 "MT6990 dummy_dev napi_defer_hard_irqs count (default: 2)");
++
+ static inline bool mtk_mt6990_hwrss_enabled(const struct mtk_eth *eth)
+ {
+ 	return MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) && mt6990_hwrss;
+@@ -3555,7 +3565,8 @@
+ 	if (mtk_r32(eth, reg_map->tx_irq_status) & tx_done_mask)
+ 		return budget;
+ 
+-	if (napi_complete_done(napi, tx_done)) {
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990) ?
++	    napi_complete(napi) : napi_complete_done(napi, tx_done)) {
+ 		mtk_tx_irq_enable(eth, tx_done_mask);
+ 		mtk_mt6990_tx_irq_enable(eth);
+ 	}
+@@ -7285,6 +7296,10 @@
+ 		goto err_free_dev;
+ 	}
+ 	eth->dummy_dev->threaded = 1;
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT6990)) {
++		eth->dummy_dev->gro_flush_timeout = mt6990_gro_flush_ns;
++		eth->dummy_dev->napi_defer_hard_irqs = mt6990_napi_defer;
++	}
+ 	strcpy(eth->dummy_dev->name, "mtk_eth");
+ 	netif_napi_add(eth->dummy_dev, &eth->tx_napi, mtk_napi_tx);
+ 	if (mtk_mt6990_hwrss_enabled(eth)) {

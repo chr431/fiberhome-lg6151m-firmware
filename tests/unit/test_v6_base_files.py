@@ -1267,7 +1267,7 @@ exit 0
             (pd / "comm").write_text(f"{comm}\n", encoding="utf-8", newline="\n")
             (pd / "status").write_text("Cpus_allowed_list:\t0-3\n", encoding="utf-8", newline="\n")
 
-        for dev in ("eth0", "eth1", "br-lan", "wwan0", "ap-mld0", "usb0", "usb1"):
+        for dev in ("eth0", "eth1", "br-lan", "wwan0", "ap-mld0", "phy0.1-sta0", "usb0", "usb1"):
             qd = sys_net / dev / "queues" / "rx-0"
             qd.mkdir(parents=True)
             (qd / "rps_cpus").write_text("4\n", encoding="utf-8", newline="\n")
@@ -1289,7 +1289,7 @@ exit 0
 
         r_app = self._run_sh(steering_hook, "1", env_extra=env)
         self.assertEqual(r_app.returncode, 0, r_app.stderr)
-        self.assertIn("applied irqs=7 threads=7 netdevs=7", r_app.stdout)
+        self.assertIn("applied irqs=7 threads=7 netdevs=8", r_app.stdout)
 
         # Verify CPU affinities: mt7996e & pwm-fan untouched (f), eth split 4/8, usb -> 4, modem/mmc -> 8.
         self.assertEqual((irq_dir / "212" / "smp_affinity").read_text(encoding="utf-8").strip(), "f")
@@ -1317,6 +1317,7 @@ exit 0
             "br-lan": ("0", "0"),
             "wwan0": ("e", "0"),
             "ap-mld0": ("e", "0"),
+            "phy0.1-sta0": ("e", "0"),
             "usb0": ("e", "0"),
             "usb1": ("e", "0"),
         }
@@ -1330,6 +1331,7 @@ exit 0
         self.assertIn("irq=184 smp_affinity=8", r_st.stdout)
         self.assertIn("irq=194 smp_affinity=4", r_st.stdout)
         self.assertIn("wwan0/rx-0 rps_cpus=e rps_flow_cnt=0", r_st.stdout)
+        self.assertIn("phy0.1-sta0/rx-0 rps_cpus=e rps_flow_cnt=0", r_st.stdout)
 
         r_clr = self._run_sh(steering_hook, "0", env_extra=env)
         self.assertEqual(r_clr.returncode, 0, r_clr.stderr)
@@ -2523,6 +2525,120 @@ fi
             (hl_run / "wanprobe.state").write_text(f"primary_state=healthy\nactive_uplink={uplink}\n", encoding="utf-8", newline="\n")
             doc = json.loads(self._run_sh(HEALTH_BIN, "json", env_extra=hl_env).stdout)
             self.assertEqual(doc["checks"]["net.wanprobe"]["value"], "ok", uplink)
+
+    def test_batch1_perf_defaults_sysctl_and_event_driven_usb(self) -> None:
+        sysctl_entries: dict[str, str] = {}
+        for line in (BASE_FILES / "etc" / "sysctl.d" / "99-lg6151m-perf.conf").read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            k, v = stripped.split("=", 1)
+            sysctl_entries[k.strip()] = v.strip()
+        self.assertEqual(sysctl_entries.get("net.ipv4.tcp_slow_start_after_idle"), "0")
+
+        usb_init = BASE_FILES / "etc" / "init.d" / "lg6151m_usb"
+        usb_log = self.tmp / "usb_init.log"
+        usb_setup_stub = self.tmp / "usb_setup_stub"
+        usb_setup_stub.write_text(
+            f'#!/bin/sh\nprintf "setup\\n" >> "{msys_path(usb_log)}"\n',
+            encoding="utf-8", newline="\n",
+        )
+        usb_setup_stub.chmod(0o755)
+        usb_apply_stub = self.tmp / "usb_apply_stub"
+        usb_apply_stub.write_text(
+            f'#!/bin/sh\nprintf "apply\\n" >> "{msys_path(usb_log)}"\n',
+            encoding="utf-8", newline="\n",
+        )
+        usb_apply_stub.chmod(0o755)
+
+        init_harness = (
+            f'procd_open_instance() {{ printf "spawn:%s\\n" "$*" >> "{msys_path(usb_log)}"; }}\n'
+            f'procd_add_interface_trigger() {{ printf "trigger:%s\\n" "$*" >> "{msys_path(usb_log)}"; }}\n'
+            f'. "{msys_path(usb_init)}"\n'
+            f'start_service\n'
+            f'reload_service\n'
+            f'service_triggers\n'
+        )
+        r_init = subprocess.run(
+            [SH, "-c", init_harness],
+            env={
+                **os.environ,
+                "LG_USB_SETUP_BIN": msys_path(usb_setup_stub),
+                "LG_USB_APPLY_BIN": msys_path(usb_apply_stub),
+            },
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(r_init.returncode, 0, r_init.stderr)
+        events = usb_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(events[:3], ["setup", "apply", "apply"])
+        self.assertFalse(any(e.startswith("spawn:") for e in events), f"unexpected polling daemon: {events}")
+        self.assertIn("trigger:interface.* lan /usr/sbin/lg6151m-usb-apply", events)
+
+        usb_hotplug = BASE_FILES / "etc" / "hotplug.d" / "net" / "20-lg6151m-usb"
+        hp_text = usb_hotplug.read_text(encoding="utf-8")
+        self.assertFalse(hp_text.startswith("#!"), "hotplug.d script must be sourced without a shebang")
+
+        hp_log = self.tmp / "usb_hp.log"
+        hp_apply_stub = self.tmp / "usb_hp_apply_stub"
+        hp_apply_stub.write_text(
+            f'#!/bin/sh\nprintf "applied\\n" >> "{msys_path(hp_log)}"\n',
+            encoding="utf-8", newline="\n",
+        )
+        hp_apply_stub.chmod(0o755)
+
+        for action, iface, expect in (
+            ("add", "eth0", 0),
+            ("remove", "usb0", 0),
+            ("add", "usb0", 1),
+        ):
+            hp_log.unlink(missing_ok=True)
+            res = subprocess.run(
+                [SH, "-c", f'. "{msys_path(usb_hotplug)}"; printf "continued\\n"'],
+                env={
+                    **os.environ,
+                    "ACTION": action,
+                    "INTERFACE": iface,
+                    "LG_USB_APPLY_BIN": msys_path(hp_apply_stub),
+                },
+                capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "continued", f"{action}:{iface} exited caller shell")
+            hits = len(hp_log.read_text(encoding="utf-8").splitlines()) if hp_log.exists() else 0
+            self.assertEqual(hits, expect, f"{action}:{iface}")
+
+        defaults_script = BASE_FILES / "etc" / "uci-defaults" / "10-lg6151m-defaults"
+        stubs = self.tmp / "cache_stubs"
+        stubs.mkdir()
+        uci_log = self.tmp / "cache_uci.log"
+        uci_stub = stubs / "uci"
+        uci_stub.write_text(
+            f'#!/bin/sh\n'
+            f'if [ "$1" = "-q" ] && [ "$2" = "set" ]; then printf "%s\\n" "$3" >> "{msys_path(uci_log)}"; exit 0; fi\n'
+            f'if [ "$1" = "-q" ] && [ "$2" = "get" ] && [ "$3" = "dhcp.@dnsmasq[0].cachesize" ]; then\n'
+            f'  printf "%s" "${{TEST_CACHESIZE:-}}"; exit 0\n'
+            f'fi\n'
+            f'exit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        uci_stub.chmod(0o755)
+
+        for cur, should_set in (("", True), ("150", True), ("1000", True), ("2048", False), ("0", False)):
+            uci_log.unlink(missing_ok=True)
+            res = self._run_sh(
+                defaults_script,
+                env_extra={
+                    "PATH": f"{msys_path(stubs)}:{os.environ.get('PATH', '')}",
+                    "LG_POST_RESTORE": "1",
+                    "TEST_CACHESIZE": cur,
+                },
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            applied = uci_log.read_text(encoding="utf-8") if uci_log.exists() else ""
+            if should_set:
+                self.assertIn("dhcp.@dnsmasq[0].cachesize=8192", applied, f"cur={cur!r}")
+            else:
+                self.assertNotIn("dhcp.@dnsmasq[0].cachesize", applied, f"cur={cur!r}")
 
 
 if __name__ == "__main__":

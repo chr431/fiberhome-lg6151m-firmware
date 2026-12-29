@@ -287,6 +287,7 @@ class V6SlotGateTests(unittest.TestCase):
                 res = subprocess.run([SH, "-c", script], capture_output=True, text=True, timeout=15)
                 self.assertEqual(res.returncode, 0, res.stderr)
                 ev = log.read_text(encoding="utf-8")
+                self.assertIn(f"mount -t ext4 -o noatime {msys_path(p46)} {msys_path(data_root)}", ev)
                 self.assertIn(f"--bind {msys_path(data_root)}/v6/overlay/{slot} {msys_path(ovl_mnt)}", ev)
                 self.assertIn("fopivot:", ev)
                 self.assertNotIn("ramoverlay", ev)
