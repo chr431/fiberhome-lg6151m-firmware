@@ -70,13 +70,20 @@
   `mtk_foe_entry_set_queue()`). Switch off `qdisc mq` (e.g. via `pfifo_fast`)
   before attaching `htb offload` to avoid a benign `sch_htb.c` `TCQ_F_BUILTIN`
   warning. Read-only dump: `/sys/kernel/debug/ppe0/hqos`.
+- **RX NAPI GRO coalescing & TX completion (`9879`)**: MT6990 enables
+  `gro_flush_timeout = 20000 ns` and `napi_defer_hard_irqs = 2` on the shared
+  `dummy_dev` for RX coalescing (`eth_rx_irq` `-95%` on 1G UL, `-65%` on DL),
+  while `mtk_napi_tx()` completes with `napi_complete(napi)` (never deferring
+  TX completion via the shared `dummy_dev` hrtimer) so hardware `tx_dim`
+  governs QDMA TX IRQs directly.
 - **Implementation**:
   `openwrt/target/mt6990/patches-6.18/9842-net-ethernet-mediatek-add-mt6990-support.patch`,
   `openwrt/target/mt6990/patches-6.18/9865-net-ethernet-mediatek-mt6990-tx-reclaim-and-ppe-fixes.patch`,
   `openwrt/target/mt6990/patches-6.18/9872-net-ethernet-mediatek-mt6990-qdma-hqos.patch`,
   `openwrt/target/mt6990/patches-6.18/9874-phy-net-mt6990-sgmii-and-eth-hardening.patch`,
   `openwrt/target/mt6990/patches-6.18/9875-net-ethernet-mediatek-mt6990-hwrss.patch`,
-  `openwrt/target/mt6990/patches-6.18/9876-net-ethernet-mediatek-mt6990-hwrss-per-ring-dim-and-page-pool.patch`.
+  `openwrt/target/mt6990/patches-6.18/9876-net-ethernet-mediatek-mt6990-hwrss-per-ring-dim-and-page-pool.patch`,
+  `openwrt/target/mt6990/patches-6.18/9879-net-ethernet-mediatek-mt6990-rx-napi-gro-coalesce.patch`.
 
 ### 1.4 WED1 + MT7992E Wi-Fi 7 offload and zero-blob AP-driven RROQM
 - **WED silicon version & mapping**: MT6990 WED is v2.3 (`REV_ID=0x20030000`)
@@ -106,7 +113,12 @@
     `DW1[10]` and pipeline `FDBK_CTRL2` doorbells during BA flushes to avoid
     deadlocking against the 1023-slot ring.
   - `MTK_WED_EXT_INT_STATUS 0x020 BIT(27)` (`WPDMA_MID_RDY`) drives tasklet
-    draining; `MTK_WED_RESET_RX_RRO_QM` (`0x008 BIT(20)`) resets the RROQM FSM
+    draining (masked while the tasklet polls under `hw->ext_int_lock`, then
+    W1C-acked, unmasked, and rechecked against `MIOD_CTRL3` to avoid
+    per-packet IRQ storms); an active-BA list arms the 10 ms timeout timer
+    strictly on demand, and the Connac3 RXD3 checksum fast path skips DRAM
+    ethertype peeks on PPE-eligible IPv4/IPv6 TCP/UDP frames.
+    `MTK_WED_RESET_RX_RRO_QM` (`0x008 BIT(20)`) resets the RROQM FSM
     and MIBs. Read-only counters: `/sys/kernel/debug/wed<N>/ap_rro`.
 - **Two-switch runtime controls**:
   - Wired + 5G PPE: `firewall.@defaults[0].flow_offloading_hw` (default `'1'`,
@@ -121,6 +133,7 @@
   `openwrt/target/mt6990/patches-6.18/9870-net-ethernet-mediatek-mt6990-wed-ap-rro.patch`,
   `openwrt/target/mt6990/patches-6.18/9873-net-ethernet-mediatek-mt6990-wed-ap-rro-hardening.patch`,
   `openwrt/target/mt6990/patches-6.18/9877-net-ethernet-mediatek-mt6990-wed-ap-rro-perf.patch`,
+  `openwrt/target/mt6990/patches-6.18/9878-net-ethernet-mediatek-mt6990-wed-ap-rro-irq-and-timer.patch`,
   `openwrt/target/mt76/patches/997-mt7996-mt6990-wed-v2-compat.patch`.
 
 ### 1.5 Ethernet PHYs (`eth0` / `eth1`) and SGMII PCS
@@ -217,11 +230,20 @@
 
 ## 4. CPUFreq, LVTS Thermal, Crypto ISA, and Kernel Memory Notes
 
-- **Hardware CPUFreq (`mtk-cpufreq-hw`)**: Enabled via
-  `CONFIG_ARM_MEDIATEK_CPUFREQ_HW=y` with default governor `schedutil`
-  (16 hardware OPPs from `430 MHz` to `2.20 GHz`; MCUPM manages core voltage
-  internally, so `cpu cpu0: supply cpu not found, using dummy regulator` is
-  benign).
+- **Hardware CPUFreq (`mtk-cpufreq-hw`), PSCI CPUIdle, and tick rate**:
+  - `CONFIG_ARM_MEDIATEK_CPUFREQ_HW=y` with default governor `schedutil`
+    (16 hardware OPPs from `430 MHz` to `2.20 GHz`; MCUPM manages core voltage
+    internally, so `cpu cpu0: supply cpu not found, using dummy regulator` is
+    benign).
+  - `CONFIG_ARM_PSCI_CPUIDLE=y` (`# CONFIG_ARM_PSCI_CPUIDLE_DOMAIN is not set`,
+    matching the non-hierarchical `cpu-idle-states` DT layout) with governor
+    `teo` (`CONFIG_CPU_IDLE_GOV_TEO=y`) activates `WFI`, `cpuoff_l`,
+    `clusteroff_l`, and `mcusysoff` backed by broadcast clockevent `mtk-clkevt`
+    (`local-timer-stop`), reducing steady-state idle SoC temperature by ~4.5 °C
+    at zero wired throughput cost.
+  - `CONFIG_HZ=250` (`CONFIG_NO_HZ_IDLE=y`) provides 4 ms tick granularity
+    (lowering `net.core.netdev_budget_usecs` default to `8000 us` and tightening
+    `teo` wake latency) without waking idle cores.
 - **LVTS Thermal (`soc_temp_lvts.c`)**: MT6990 uses a dual-domain single-node
   4-clock no-reset LVTS binding with `CALI_HT` dual calibration, MT6980 RCK
   sequencing, and 13 zones including sensor-0 `soc_max` aggregate.
