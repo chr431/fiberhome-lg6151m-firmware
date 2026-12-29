@@ -1,0 +1,528 @@
+From: LG6151M V6 <dev@local>
+Subject: [PATCH] net: ethernet: mediatek: add AP-RRO IRQ masking, on-demand BA timer, and RXD checksum fast path
+
+Reduce CPU 0 hard-IRQ/tasklet pressure and eliminate idle 100 Hz wakeups on
+MT6990 WED1 AP-RRO (mt6990_wed_rx=3):
+- Suppress MTK_WED_EXT_INT_STATUS_WPDMA_MID_RDY while the AP-RRO tasklet is
+  scheduled/polling, serialized via hw->ext_int_lock so concurrent
+  mtk_wed_set_ext_int() calls (mt7996e IRQ toggle / flow_add) never unmask
+  WPDMA_MID_RDY mid-poll, with NAPI-style W1C ACK + unmask + MIOD_CTRL3
+  recheck to guarantee zero lost wakeups.
+- Maintain an active_ba linked list and global ba_buffered_total counter so
+  BA timeout checks iterate only active sessions instead of scanning all
+  1024x8 pointers (64 KiB) under spin_lock_irqsave, and arm the 10 ms timer
+  strictly on demand (when ba_buffered_total > 0 or COH recovery yields).
+- Skip per-packet pfn_valid() + dma_sync_single_for_cpu() DRAM ethertype
+  peeks when Connac3 RXD3 already validated IP+TCP/UDP checksums without
+  VLAN2ETH, keeping the DRAM peek fallback for ARP/EAPOL/ICMP/VLAN frames.
+
+Upstream-Status: Pending [FiberHome LG6151M MT6990 board series]
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed.h
++++ b/drivers/net/ethernet/mediatek/mtk_wed.h
+@@ -47,6 +47,9 @@
+ 	struct mtk_wed_wo *wed_wo;
+ 	struct mtk_wed_ap_rro *ap_rro;
+ 	struct mtk_wed_amsdu *wed_amsdu;
++	spinlock_t ext_int_lock;
++	bool ext_int_enabled;
++	bool ap_rro_irq_masked;
+ 	u32 pcie_base;
+ 	u32 debugfs_reg;
+ 	u32 num_flows;
+@@ -214,6 +217,8 @@
+ void mtk_wed_ap_rro_stop(struct mtk_wed_device *dev);
+ void mtk_wed_ap_rro_deinit(struct mtk_wed_device *dev);
+ void mtk_wed_ap_rro_irq(struct mtk_wed_device *dev);
++bool mtk_wed_ap_rro_try_mask_irq(struct mtk_wed_device *dev);
++void mtk_wed_ap_rro_set_irq_mask(struct mtk_wed_device *dev, bool masked);
+ int mtk_wed_ap_rro_sta_rec(struct mtk_wed_device *dev, void *data, int len);
+ void mtk_wed_ap_rro_dump(struct mtk_wed_hw *hw, struct seq_file *s);
+ void mtk_wed_hw_lock(void);
+--- a/drivers/net/ethernet/mediatek/mtk_wed.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+@@ -1006,8 +1006,9 @@
+ }
+ 
+ static void
+-mtk_wed_set_ext_int(struct mtk_wed_device *dev, bool en)
++mtk_wed_write_ext_int_locked(struct mtk_wed_device *dev)
+ {
++	struct mtk_wed_hw *hw = dev->hw;
+ 	u32 mask = MTK_WED_EXT_INT_STATUS_ERROR_MASK;
+ 
+ 	switch (dev->hw->version) {
+@@ -1031,14 +1032,52 @@
+ 	if (!dev->hw->num_flows)
+ 		mask &= ~MTK_WED_EXT_INT_STATUS_TKID_WO_PYLD;
+ 
+-	if (dev->rx_ap_rro)
++	if (dev->rx_ap_rro && !hw->ap_rro_irq_masked)
+ 		mask |= MTK_WED_EXT_INT_STATUS_WPDMA_MID_RDY;
+ 
+-	wed_w32(dev, MTK_WED_EXT_INT_MASK, en ? mask : 0);
++	wed_w32(dev, MTK_WED_EXT_INT_MASK, hw->ext_int_enabled ? mask : 0);
+ 	wed_r32(dev, MTK_WED_EXT_INT_MASK);
+ }
+ 
+ static void
++mtk_wed_set_ext_int(struct mtk_wed_device *dev, bool en)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&dev->hw->ext_int_lock, flags);
++	dev->hw->ext_int_enabled = en;
++	mtk_wed_write_ext_int_locked(dev);
++	spin_unlock_irqrestore(&dev->hw->ext_int_lock, flags);
++}
++
++bool mtk_wed_ap_rro_try_mask_irq(struct mtk_wed_device *dev)
++{
++	unsigned long flags;
++	bool masked_now = false;
++
++	spin_lock_irqsave(&dev->hw->ext_int_lock, flags);
++	if (!dev->hw->ap_rro_irq_masked) {
++		dev->hw->ap_rro_irq_masked = true;
++		mtk_wed_write_ext_int_locked(dev);
++		masked_now = true;
++	}
++	spin_unlock_irqrestore(&dev->hw->ext_int_lock, flags);
++	return masked_now;
++}
++
++void mtk_wed_ap_rro_set_irq_mask(struct mtk_wed_device *dev, bool masked)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&dev->hw->ext_int_lock, flags);
++	if (dev->hw->ap_rro_irq_masked != masked) {
++		dev->hw->ap_rro_irq_masked = masked;
++		mtk_wed_write_ext_int_locked(dev);
++	}
++	spin_unlock_irqrestore(&dev->hw->ext_int_lock, flags);
++}
++
++static void
+ mtk_wed_set_512_support(struct mtk_wed_device *dev, bool enable)
+ {
+ 	if (!mtk_wed_is_v2(dev->hw))
+@@ -3132,6 +3171,7 @@
+ 	if (!hw)
+ 		goto unlock;
+ 
++	spin_lock_init(&hw->ext_int_lock);
+ 	hw->node = np;
+ 	hw->regs = regs;
+ 	hw->eth = eth;
+--- a/drivers/net/ethernet/mediatek/mtk_wed_ap_rro.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed_ap_rro.c
+@@ -28,6 +28,7 @@
+ #include <linux/mm.h>
+ #include <linux/unaligned.h>
+ #include <linux/delay.h>
++#include <linux/list.h>
+ 
+ #include "mtk_eth_soc.h"
+ #include "mtk_wed.h"
+@@ -79,6 +80,10 @@
+ #define C3_RXD3_ADDR_TYPE_MASK	GENMASK(17, 16)
+ #define C3_RXD3_U2M		1
+ #define C3_RXD3_FCS_ERR		BIT(24)
++#define C3_RXD3_IP_SUM		BIT(26)
++#define C3_RXD3_UDP_TCP_SUM	BIT(27)
++#define C3_RXD3_CSUM_IP_L4	(C3_RXD3_IP_SUM | C3_RXD3_UDP_TCP_SUM)
++#define C3_RXD3_VLAN2ETH	BIT(31)
+ #define C3_RXD4_PAY_FMT_MASK	GENMASK(1, 0)
+ #define C3_RXD4_AMSDU_FIRST	3
+ #define C3_RXD4_AMSDU_MID	2
+@@ -126,6 +131,7 @@
+ };
+ 
+ struct mtk_wed_ap_ba {
++	struct list_head active_node;
+ 	u16 head_sn;
+ 	u16 win_size;
+ 	u16 buffered;
+@@ -155,6 +161,9 @@
+ 	u8 mpdu_to_host[AP_RRO_MPDU_CNT];
+ 
+ 	struct mtk_wed_ap_ba *ba[AP_RRO_MAX_WCID][AP_RRO_MAX_TID];
++	struct list_head active_ba;
++	u32 ba_active_cnt;
++	u32 ba_buffered_total;
+ 
+ 	/* Diagnostics */
+ 	u64 rx_pkts;
+@@ -175,6 +184,7 @@
+ 	u64 coh_wait;
+ 	u64 irq_cnt;
+ 	u64 timer_pkts;
++	u64 rxd_csum_fast;
+ 	u32 last_hdr_gap;
+ 	u32 last_ethertype;
+ 	u32 coh_retries;
+@@ -337,8 +347,11 @@
+ 		}
+ 	}
+ 
+-	if (slot->head_mpdu == AP_RRO_MPDU_NONE && ba->buffered)
++	if (emitted && slot->head_mpdu == AP_RRO_MPDU_NONE && ba->buffered) {
+ 		ba->buffered--;
++		if (rro->ba_buffered_total)
++			rro->ba_buffered_total--;
++	}
+ 
+ 	return emitted;
+ }
+@@ -403,7 +416,13 @@
+ 			ap_rro_reclaim_fdbk(rro);
+ 		}
+ 	}
+-	ba->buffered = 0;
++	if (ba->buffered) {
++		if (rro->ba_buffered_total >= ba->buffered)
++			rro->ba_buffered_total -= ba->buffered;
++		else
++			rro->ba_buffered_total = 0;
++		ba->buffered = 0;
++	}
+ }
+ 
+ static int ap_rro_handle_miod(struct mtk_wed_ap_rro *rro, u16 idx,
+@@ -460,36 +479,44 @@
+ 	    (rxd3 & C3_RXD3_FCS_ERR) || hdr_gap < 32 || hdr_gap > 126) {
+ 		to_host = true;
+ 	} else {
+-		u32 buf_phys = readl_relaxed(m + 0x00);
+ 		u32 buf_len = (dw1 >> 16) & 0x3fff;
+-		u16 ethertype = 0;
+-		bool have_et = false;
+ 
+-		if (hdr_gap + 14 <= 96) {
+-			/* MID reliably holds bytes +0x10..+0x6f (96 bytes) */
+-			u8 et0 = readb_relaxed(m + 0x10 + hdr_gap + 12);
+-			u8 et1 = readb_relaxed(m + 0x10 + hdr_gap + 13);
+-
+-			ethertype = ((u16)et0 << 8) | et1;
+-			have_et = true;
+-		} else if (buf_phys && hdr_gap + 14 <= buf_len &&
+-			   pfn_valid(__phys_to_pfn(buf_phys))) {
+-			/* MT7992 RXD+pad is 98B; +0x70..+0x7f in DLM is uncopied! */
+-			u8 *va = phys_to_virt(buf_phys);
+-			struct device *ddev = rro->dev->hw->dev;
+-
+-			dma_sync_single_for_cpu(ddev, buf_phys + hdr_gap + 12,
+-						2, DMA_FROM_DEVICE);
+-			ethertype = get_unaligned_be16(va + hdr_gap + 12);
+-			have_et = true;
+-		}
++		if (hdr_gap + 14 > buf_len) {
++			to_host = true;
++		} else if ((rxd3 & C3_RXD3_CSUM_IP_L4) == C3_RXD3_CSUM_IP_L4 &&
++			   !(rxd3 & C3_RXD3_VLAN2ETH)) {
++			/* Hardware RX checksum engine validated IPv4/IPv6 + TCP/UDP */
++			rro->rxd_csum_fast++;
++		} else {
++			u32 buf_phys = readl_relaxed(m + 0x00);
++			u16 ethertype = 0;
++			bool have_et = false;
++
++			if (hdr_gap + 14 <= 96) {
++				/* MID reliably holds bytes +0x10..+0x6f (96 bytes) */
++				u8 et0 = readb_relaxed(m + 0x10 + hdr_gap + 12);
++				u8 et1 = readb_relaxed(m + 0x10 + hdr_gap + 13);
++
++				ethertype = ((u16)et0 << 8) | et1;
++				have_et = true;
++			} else if (buf_phys && pfn_valid(__phys_to_pfn(buf_phys))) {
++				/* MT7992 RXD+pad is 98B; +0x70..+0x7f in DLM is uncopied! */
++				u8 *va = phys_to_virt(buf_phys);
++				struct device *ddev = rro->dev->hw->dev;
++
++				dma_sync_single_for_cpu(ddev, buf_phys + hdr_gap + 12,
++							2, DMA_FROM_DEVICE);
++				ethertype = get_unaligned_be16(va + hdr_gap + 12);
++				have_et = true;
++			}
+ 
+-		if (have_et) {
+-			rro->last_ethertype = ethertype;
+-			if (ethertype != ETH_P_IP && ethertype != ETH_P_IPV6)
++			if (have_et) {
++				rro->last_ethertype = ethertype;
++				if (ethertype != ETH_P_IP && ethertype != ETH_P_IPV6)
++					to_host = true;
++			} else {
+ 				to_host = true;
+-		} else {
+-			to_host = true;
++			}
+ 		}
+ 		if (!to_host && rro->dev->hw->eth &&
+ 		    refcount_read(&rro->dev->hw->eth->dma_refcnt) == 0)
+@@ -659,6 +686,7 @@
+ 				slot->tail_mpdu = mpdu;
+ 				slot->ts = jiffies;
+ 				ba->buffered++;
++				rro->ba_buffered_total++;
+ 			} else {
+ 				rro->next_mpdu[slot->tail_mpdu] = mpdu;
+ 				slot->tail_mpdu = mpdu;
+@@ -673,33 +701,34 @@
+ 
+ static int ap_rro_check_ba_timeouts(struct mtk_wed_ap_rro *rro)
+ {
+-	unsigned long exp = msecs_to_jiffies(AP_RRO_BA_TIMEOUT_MS);
+-	unsigned long now = jiffies;
++	unsigned long exp, now;
++	struct mtk_wed_ap_ba *ba;
+ 	int emitted = 0;
+-	int w, t;
+ 
+-	for (w = 0; w < AP_RRO_MAX_WCID; w++) {
+-		for (t = 0; t < AP_RRO_MAX_TID; t++) {
+-			struct mtk_wed_ap_ba *ba = rro->ba[w][t];
+-			u16 i, last_exp = 0xffff;
++	if (!rro->ba_buffered_total)
++		return 0;
+ 
+-			if (!ba || !ba->active || !ba->buffered)
+-				continue;
++	exp = msecs_to_jiffies(AP_RRO_BA_TIMEOUT_MS);
++	now = jiffies;
++	list_for_each_entry(ba, &rro->active_ba, active_node) {
++		u16 i, last_exp = 0xffff;
++
++		if (!ba->active || !ba->buffered)
++			continue;
++
++		for (i = 0; i < ba->win_size; i++) {
++			u16 sn = (ba->head_sn + i) & 0xfff;
++			struct mtk_wed_ap_ba_slot *s =
++				&ba->slots[sn & AP_RRO_BA_WIN_MASK];
+ 
+-			for (i = 0; i < ba->win_size; i++) {
+-				u16 sn = (ba->head_sn + i) & 0xfff;
+-				struct mtk_wed_ap_ba_slot *s =
+-					&ba->slots[sn & AP_RRO_BA_WIN_MASK];
+-
+-				if (s->head_mpdu != AP_RRO_MPDU_NONE &&
+-				    time_after(now, s->ts + exp))
+-					last_exp = (sn + 1) & 0xfff;
+-			}
++			if (s->head_mpdu != AP_RRO_MPDU_NONE &&
++			    time_after(now, s->ts + exp))
++				last_exp = (sn + 1) & 0xfff;
++		}
+ 
+-			if (last_exp != 0xffff) {
+-				emitted += ap_rro_flush_upto(rro, ba, last_exp);
+-				rro->ba_timeout++;
+-			}
++		if (last_exp != 0xffff) {
++			emitted += ap_rro_flush_upto(rro, ba, last_exp);
++			rro->ba_timeout++;
+ 		}
+ 	}
+ 	return emitted;
+@@ -711,7 +740,7 @@
+ 	unsigned long flags;
+ 	u32 didx;
+ 	int miod_done = 0, fdbk_pushed = 0, ret = 0;
+-	bool need_resched = false;
++	bool need_resched = false, coh_yield;
+ 
+ 	spin_lock_irqsave(&rro->lock, flags);
+ 	if (!rro->running || !dev->rro.dlm_va) {
+@@ -765,13 +794,35 @@
+ 	else
+ 		rro->coh_retries = 0;
+ 
++	coh_yield = (ret == -EAGAIN && rro->coh_retries > AP_RRO_COH_RESCHED_MAX);
++
+ 	if ((miod_done >= 256 || ret == -ENOSPC ||
+-	     (ret == -EAGAIN && !from_timer &&
+-	      rro->coh_retries <= AP_RRO_COH_RESCHED_MAX)) &&
++	     (ret == -EAGAIN && !from_timer && !coh_yield)) &&
+ 	    rro->running &&
+ 	    rro->miod_idx != (wed_r32(dev, MTK_WED_RROQM_MIOD_CTRL3) & AP_RRO_MIOD_MASK))
+ 		need_resched = true;
+ 
++	if (need_resched) {
++		if (from_timer)
++			mtk_wed_ap_rro_try_mask_irq(dev);
++	} else if (!from_timer) {
++		/* NAPI-style ACK + unmask + MIOD_CTRL3 recheck (no lost IRQs) */
++		wed_w32(dev, MTK_WED_EXT_INT_STATUS,
++			MTK_WED_EXT_INT_STATUS_WPDMA_MID_RDY);
++		mtk_wed_ap_rro_set_irq_mask(dev, false);
++		if (rro->running && !coh_yield &&
++		    rro->miod_idx != (wed_r32(dev, MTK_WED_RROQM_MIOD_CTRL3) & AP_RRO_MIOD_MASK)) {
++			if (mtk_wed_ap_rro_try_mask_irq(dev))
++				need_resched = true;
++		}
++	}
++
++	if (rro->running && (rro->ba_buffered_total > 0 || coh_yield)) {
++		if (from_timer || !timer_pending(&rro->timer))
++			mod_timer(&rro->timer,
++				  jiffies + msecs_to_jiffies(AP_RRO_TIMER_MS));
++	}
++
+ 	spin_unlock_irqrestore(&rro->lock, flags);
+ 
+ 	if (need_resched)
+@@ -790,8 +841,6 @@
+ 	struct mtk_wed_ap_rro *rro = timer_container_of(rro, t, timer);
+ 
+ 	mtk_wed_ap_rro_poll(rro, true);
+-	if (READ_ONCE(rro->running))
+-		mod_timer(&rro->timer, jiffies + msecs_to_jiffies(AP_RRO_TIMER_MS));
+ }
+ 
+ int mtk_wed_ap_rro_init(struct mtk_wed_device *dev)
+@@ -808,6 +857,7 @@
+ 
+ 	rro->dev = dev;
+ 	spin_lock_init(&rro->lock);
++	INIT_LIST_HEAD(&rro->active_ba);
+ 	tasklet_setup(&rro->tasklet, mtk_wed_ap_rro_tasklet);
+ 	timer_setup(&rro->timer, mtk_wed_ap_rro_timer, 0);
+ 
+@@ -840,11 +890,15 @@
+ 	for (w = 0; w < AP_RRO_MAX_WCID; w++) {
+ 		for (t = 0; t < AP_RRO_MAX_TID; t++) {
+ 			if (rro->ba[w][t]) {
++				list_del_init(&rro->ba[w][t]->active_node);
+ 				kvfree(rro->ba[w][t]);
+ 				rro->ba[w][t] = NULL;
+ 			}
+ 		}
+ 	}
++	INIT_LIST_HEAD(&rro->active_ba);
++	rro->ba_active_cnt = 0;
++	rro->ba_buffered_total = 0;
+ 	for (i = 0; i < AP_RRO_FDBK_CNT; i++)
+ 		rro->fdbk_mpdu[i] = AP_RRO_MPDU_NONE;
+ 	for (i = 0; i < AP_RRO_MPDU_CNT; i++) {
+@@ -862,9 +916,8 @@
+ 	rro->fdbk_tail = 0;
+ 	rro->coh_retries = 0;
+ 	WRITE_ONCE(rro->running, true);
++	mtk_wed_ap_rro_set_irq_mask(dev, false);
+ 	spin_unlock_irqrestore(&rro->lock, flags);
+-
+-	mod_timer(&rro->timer, jiffies + msecs_to_jiffies(AP_RRO_TIMER_MS));
+ }
+ 
+ void mtk_wed_ap_rro_stop(struct mtk_wed_device *dev)
+@@ -877,6 +930,7 @@
+ 
+ 	spin_lock_irqsave(&rro->lock, flags);
+ 	rro->running = false;
++	mtk_wed_ap_rro_set_irq_mask(dev, false);
+ 	spin_unlock_irqrestore(&rro->lock, flags);
+ 
+ 	timer_delete_sync(&rro->timer);
+@@ -895,10 +949,15 @@
+ 
+ 	for (w = 0; w < AP_RRO_MAX_WCID; w++) {
+ 		for (t = 0; t < AP_RRO_MAX_TID; t++) {
+-			kvfree(rro->ba[w][t]);
+-			rro->ba[w][t] = NULL;
++			if (rro->ba[w][t]) {
++				list_del_init(&rro->ba[w][t]->active_node);
++				kvfree(rro->ba[w][t]);
++				rro->ba[w][t] = NULL;
++			}
+ 		}
+ 	}
++	rro->ba_active_cnt = 0;
++	rro->ba_buffered_total = 0;
+ 
+ 	WRITE_ONCE(dev->hw->ap_rro, NULL);
+ 	if (dev->irq > 0)
+@@ -913,6 +972,9 @@
+ 	if (!rro || !READ_ONCE(rro->running))
+ 		return;
+ 
++	if (!mtk_wed_ap_rro_try_mask_irq(dev))
++		return;
++
+ 	rro->irq_cnt++;
+ 	tasklet_schedule(&rro->tasklet);
+ }
+@@ -958,6 +1020,9 @@
+ 						ap_rro_flush_all(rro, old_ba[tid]);
+ 						ap_rro_kick_fdbk(rro);
+ 					}
++					list_del_init(&old_ba[tid]->active_node);
++					if (rro->ba_active_cnt)
++						rro->ba_active_cnt--;
+ 					rro->ba[wcid][tid] = NULL;
+ 					rro->ba_del++;
+ 				}
+@@ -985,6 +1050,7 @@
+ 				new_ba = kvzalloc(sizeof(*new_ba), GFP_KERNEL);
+ 				if (!new_ba)
+ 					return -ENOMEM;
++				INIT_LIST_HEAD(&new_ba->active_node);
+ 				for (j = 0; j < AP_RRO_BA_WIN_MAX; j++) {
+ 					new_ba->slots[j].head_mpdu = AP_RRO_MPDU_NONE;
+ 					new_ba->slots[j].tail_mpdu = AP_RRO_MPDU_NONE;
+@@ -1002,11 +1068,16 @@
+ 					ap_rro_flush_all(rro, ba);
+ 					ap_rro_kick_fdbk(rro);
+ 				}
++				list_del_init(&ba->active_node);
++				if (rro->ba_active_cnt)
++					rro->ba_active_cnt--;
+ 				rro->ba[wcid][tid] = NULL;
+ 				rro->ba_del++;
+ 			}
+ 			if (en) {
+ 				rro->ba[wcid][tid] = new_ba;
++				list_add_tail(&new_ba->active_node, &rro->active_ba);
++				rro->ba_active_cnt++;
+ 				rro->ba_add++;
+ 			}
+ 			spin_unlock_irqrestore(&rro->lock, flags);
+@@ -1024,22 +1095,18 @@
+ void mtk_wed_ap_rro_dump(struct mtk_wed_hw *hw, struct seq_file *s)
+ {
+ 	struct mtk_wed_ap_rro *rro = hw ? hw->ap_rro : NULL;
+-	int w, t, active = 0;
++	u32 active, buffered;
+ 
+ 	if (!rro)
+ 		return;
+ 
+-	spin_lock_bh(&rro->lock);
+-	for (w = 0; w < AP_RRO_MAX_WCID; w++)
+-		for (t = 0; t < AP_RRO_MAX_TID; t++)
+-			if (rro->ba[w][t] && rro->ba[w][t]->active)
+-				active++;
+-	spin_unlock_bh(&rro->lock);
++	active = READ_ONCE(rro->ba_active_cnt);
++	buffered = READ_ONCE(rro->ba_buffered_total);
+ 
+ 	seq_printf(s, "\n======== AP_RRO:\n");
+-	seq_printf(s, "running=%d miod_idx=%u fdbk_cidx=%u fdbk_tail=%u free_mpdu=%u ba_active=%d\n",
++	seq_printf(s, "running=%d miod_idx=%u fdbk_cidx=%u fdbk_tail=%u free_mpdu=%u ba_active=%u ba_buffered=%u\n",
+ 		   rro->running, rro->miod_idx, rro->fdbk_cidx, rro->fdbk_tail,
+-		   rro->free_cnt, active);
++		   rro->free_cnt, active, buffered);
+ 	seq_printf(s, "rx_pkts=%llu ind_ppe=%llu ind_host=%llu enq=%llu anc=%llu anc2h=%llu\n",
+ 		   rro->rx_pkts, rro->ind_ppe, rro->ind_host, rro->enq,
+ 		   rro->anc, rro->anc2h);
+@@ -1049,7 +1116,7 @@
+ 	seq_printf(s, "ba_add=%llu ba_del=%llu fdbk_full=%llu mpdu_empty=%llu coh_wait=%llu\n",
+ 		   rro->ba_add, rro->ba_del, rro->fdbk_full,
+ 		   rro->mpdu_empty, rro->coh_wait);
+-	seq_printf(s, "irq_cnt=%llu timer_pkts=%llu last_hdr_gap=%u last_ethertype=0x%04x\n",
++	seq_printf(s, "irq_cnt=%llu timer_pkts=%llu rxd_csum_fast=%llu last_hdr_gap=%u last_ethertype=0x%04x\n",
+ 		   rro->irq_cnt, rro->timer_pkts,
+-		   rro->last_hdr_gap, rro->last_ethertype);
++		   rro->rxd_csum_fast, rro->last_hdr_gap, rro->last_ethertype);
+ }
